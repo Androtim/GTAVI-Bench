@@ -185,3 +185,18 @@ def test_family_profiles_map_the_default_preset():
     hw = resolve(load_preset("series-x-default"), {"ray_tracing": "hardware"}).settings
     assert map_settings(get_profile("victory"), hw).channels["set"]["VICTORY_HW_RT"] == "1"
     assert map_settings(get_profile("victory-env"), hw).unsupported
+
+
+def test_bundled_save_matches_its_hash_list():
+    """The benchmark save shipped with the tool (saves/first) is byte-identical to saves/first.sha256."""
+    import hashlib
+    from gtavi_bench.appdirs import bundled_saves
+    root = bundled_saves()
+    listed = {}
+    for line in (root / "first.sha256").read_text(encoding="utf-8").splitlines():
+        h, name = line.split(" ", 1)
+        listed[name.lstrip("*")] = h
+    found = {p.relative_to(root / "first").as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in (root / "first").rglob("*") if p.is_file()}
+    assert found == listed
+    assert "7952987A/storage/settings/settings.xml" in found

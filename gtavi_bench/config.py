@@ -8,7 +8,7 @@ import os
 import tomllib
 from pathlib import Path
 
-from .definitions import ROOT
+from .appdirs import config_file
 
 DEFAULTS = {
     "layer": {"path": "", "profile": "", "generic_args": []},
@@ -27,8 +27,8 @@ DEFAULTS = {
 
 
 def config_path() -> Path:
-    env = os.environ.get("GTAVI_BENCH_CONFIG")
-    return Path(env) if env else ROOT / "config.toml"
+    """config.toml beside the code (source checkout) or in %LOCALAPPDATA%/GTAVI-Bench (the exe)."""
+    return config_file()
 
 
 def load_config(path: Path | None = None) -> dict:

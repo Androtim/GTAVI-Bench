@@ -584,27 +584,32 @@
           }
         },
         "save": {
-          "type": "object",
-          "required": [
-            "name"
+          "type": [
+            "object",
+            "null"
           ],
-          "additionalProperties": false,
+          "description": "the frozen save copied into the run: name, bundled or configured, SHA-256 over its files, the game's settings.xml hash, per-file hashes",
           "properties": {
             "name": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "bundled",
+                "configured"
+              ]
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "settings_xml_sha256": {
               "type": [
                 "string",
                 "null"
               ]
             },
-            "tree_sha256": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/sha256"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+            "files": {
+              "type": "array"
             }
           }
         },

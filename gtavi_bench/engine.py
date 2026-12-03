@@ -30,6 +30,7 @@ from pathlib import Path
 
 from . import __version__, audio, collectors, gates, report as reportmod, runfolder, sysinfo, winproc
 from .adapter import ProfileAdapter
+from .appdirs import default_cache
 from .camera import CameraPin, base_from_log, load_map
 from .definitions import ROOT, Loaded, load_path, load_preset, load_scenario, plan as path_timeline
 from .framewatch import FrameWatch, PlayLogWatch
@@ -168,20 +169,32 @@ class Context:
 
 
 def context(req, plan: dict, sid: str, cfg: dict, opts: Options) -> Context:
-    from .run import _detection, definitions_root, find_game_exe, output_root
+    from .run import _detection, definitions_root, find_game_exe, output_root, saves_root
     root = definitions_root(req)
     det = _detection(req)
     scenario = load_scenario(sid, root)
     path = load_path(scenario.data["path"], root)
     preset = load_preset(req.preset, root)
     out_root, label = output_root(req.output)
-    cache_root = Path(req.cache) if req.cache else out_root / "cache"
+    cache_root = Path(req.cache) if req.cache else default_cache(out_root)
     return Context(req=req, cfg=cfg, opts=opts, scenario=scenario, path=path, preset=preset,
                    resolved=resolve(preset, req.overrides), profile=det.profile, adapter=ProfileAdapter(det.profile),
                    layer_exe=det.exe, game_exe=find_game_exe(req.game, req.game_exe_name), out_root=out_root, out_label=label,
                    cache_dir=cache_root / sid, home=cache_root / f"home-{det.profile.id}",
                    detection={"profile": det.profile.id, "score": det.score, "evidence": det.evidence,
                               "alternatives": det.alternatives, "chosen_by_hand": bool(req.profile)})
+
+
+def save_manifest(folder: Path, name: str, bundled: bool) -> dict:
+    """SHA-256 of every file of the save copy (relative paths) and one hash over that list."""
+    files = []
+    for p in sorted(x for x in Path(folder).rglob("*") if x.is_file()):
+        files.append({"path": p.relative_to(folder).as_posix(), "bytes": p.stat().st_size,
+                      "sha256": hashlib.sha256(p.read_bytes()).hexdigest()})
+    whole = hashlib.sha256("".join(f"{f['sha256']}  {f['path']}\n" for f in files).encode()).hexdigest()
+    settings = next((f["sha256"] for f in files if f["path"].endswith("storage/settings/settings.xml")), None)
+    return {"name": name, "source": "bundled" if bundled else "configured", "sha256": whole,
+            "settings_xml_sha256": settings, "files": files}
 
 
 def _wait(cond, timeout: float, proc, step: float = 0.1):
@@ -258,16 +271,19 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         if k.endswith(("_keys_file", "_live_file")):
             Path(v).parent.mkdir(parents=True, exist_ok=True)
             Path(v).write_text("", encoding="utf-8")
+    save_info = None
     uses_save = any("{save}" in str(v) for v in launch_spec.get("env", {}).values()) or \
         any("{save}" in str(v) for v in launch_spec.get("set", {}).values())
     if uses_save and sc.data.get("save"):
-        src = Path(ctx.req.saves) / sc.data["save"] if ctx.req.saves else None
+        from .run import saves_root
+        src = saves_root(ctx.req) / sc.data["save"]
         if src is None or not src.is_dir():
             result["reason"] = f"frozen save {sc.data['save']!r} not found under the configured saves folder"
             ev(event="refused", reason=result["reason"])
             return result
         shutil.copytree(src, save_dir)
-        ev(event="save-copied", save=sc.data["save"])
+        save_info = save_manifest(save_dir, sc.data["save"], bundled=not ctx.req.saves)
+        ev(event="save-copied", save=sc.data["save"], sha256=save_info["sha256"], files=len(save_info["files"]))
 
     # ---- camera map (before launch: a run that needs it and lacks it is refused, not wasted)
     cmap = None
@@ -541,6 +557,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         "frame_log": fl,
         "clock": {**(watch.alignment() if watch else {}), "t0_s": t0, "world_s": world_t, "ready_s": ready_t},
         "readiness": ready_info or None,
+        "save": save_info,
         "shader_cache": cache_state,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
         "collectors_enabled": enabled_names,

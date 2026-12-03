@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .config import load_config
 from .definitions import ROOT, load_scenario
+from .appdirs import state_dir
 from .run import DEFAULT_OUTPUT, RunRequest, launch, plan_run
 from .settings import SETTINGS, parse_overrides
 
@@ -27,12 +28,7 @@ DEFAULT_STATE = {"version": STATE_VERSION, "layer": "", "game": "", "preset": "s
 
 
 def config_dir() -> Path:
-    env = os.environ.get("GTAVI_BENCH_CONFIG_DIR")
-    if env:
-        return Path(env)
-    if sys.platform == "win32" and os.environ.get("APPDATA"):
-        return Path(os.environ["APPDATA"]) / "gtavi-bench"
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "gtavi-bench"
+    return state_dir()
 
 
 def load_state() -> dict:

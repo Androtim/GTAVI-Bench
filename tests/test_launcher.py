@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Launcher choices, layer detection, run planning and the refusing Run button. Never opens a window."""
 import os
+import sys
 import tempfile
 import types
 from pathlib import Path
@@ -99,8 +100,10 @@ def test_state_round_trip_and_config_defaults():
 
 def test_output_folder_default_and_naming():
     root, label = output_root("")
-    assert root == DEFAULT_OUTPUT and label == "benchmark-output" and DEFAULT_OUTPUT.name == "benchmark-output"
-    assert "benchmark-output/" in (DEFAULT_OUTPUT.parent / ".gitignore").read_text(encoding="utf-8")
+    assert root == DEFAULT_OUTPUT and label == "benchmark-output"
+    if not getattr(sys, "frozen", False):       # the packaged exe writes to Documents\GTAVI-Bench instead
+        assert DEFAULT_OUTPUT.name == "benchmark-output"
+        assert "benchmark-output/" in (DEFAULT_OUTPUT.parent / ".gitignore").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as d:
         assert output_root(d) == (Path(d), "custom")
     n = run_folder_name("indoor", "series-x-default", False, NOW)
@@ -144,7 +147,8 @@ def test_plan_ready_standard_and_refusal():
 def test_plan_blocks_and_degrades():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        p = plan_run(RunRequest(layer=str(fake_victory(d, with_exe=False)), game=str(d), scenarios=["standard"]), now=NOW)
+        p = plan_run(RunRequest(layer=str(fake_victory(d, with_exe=False)), game=str(d), scenarios=["standard"],
+                                saves=str(d / "no-saves")), now=NOW)
         assert not p["ready"]
         assert any("victory.exe" in b for b in p["blockers"]) and any("game executable" in b for b in p["blockers"])
         assert any("frozen save 'first'" in b for b in p["scenarios"][0]["blockers"])

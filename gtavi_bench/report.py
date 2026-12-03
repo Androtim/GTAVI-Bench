@@ -37,6 +37,9 @@ def utc(t: float | None) -> str | None:
 
 
 def _git_commit() -> str | None:
+    from .appdirs import build_info, frozen
+    if frozen():
+        return build_info().get("commit")
     try:
         r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
@@ -459,6 +462,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "readiness": readiness,
         },
         "provenance": {
+            "save": meta.get("save"),
             "game": {"exe_sha256": run.provenance.get("game_exe_sha256"),
                      "build": game_build or path.data.get("game_build"),
                      "build_label": run.provenance.get("game_build_label"),

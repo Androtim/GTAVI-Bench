@@ -16,12 +16,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .adapter import ProfileAdapter
+from .appdirs import bundled_saves, default_cache, default_output
 from .definitions import ROOT, load_path, load_preset, load_scenario, path_shots
 from .layers import Detection, detect, expand, get_profile
 from .settings import resolve
 from .shadercache import banner, classify
 
-DEFAULT_OUTPUT = ROOT / "benchmark-output"
+DEFAULT_OUTPUT = default_output()
 DEFAULT_GAME_EXE = "game_scarlett_master.exe"
 LAUNCH_OFF = "launching is off: set [run] allow_launch = true in config.toml to let the Run button start the game"
 CAP_MESSAGES = {
@@ -47,6 +48,11 @@ class RunRequest:
     saves: str = ""                  # frozen saves root: <saves>/<save name>/ is copied into each run
     camera_map: str = ""             # local camera/clock address map for the game build
     definitions: str = ""            # folder with scenarios/ and paths/ (empty: this repository)
+
+
+def saves_root(req) -> Path:
+    """The frozen saves: the configured folder, else the benchmark save bundled with the tool."""
+    return Path(req.saves) if req.saves else bundled_saves()
 
 
 def definitions_root(req: RunRequest) -> Path:
@@ -119,7 +125,7 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
     preset = load_preset(req.preset, droot)
     resolved = resolve(preset, req.overrides)
     root, label = output_root(req.output)
-    cache_root = Path(req.cache) if req.cache else root / "cache"
+    cache_root = Path(req.cache) if req.cache else default_cache(root)
     home = cache_root / f"home-{prof.id}" if prof else None
     run_degr = []
     if prof is not None:
@@ -158,7 +164,7 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
             launch_spec = prof.data.get("launch", {})
             uses_save = any("{save}" in str(v) for v in [*launch_spec.get("env", {}).values(), *launch_spec.get("set", {}).values()])
             if uses_save and sc.data.get("save"):
-                if not req.saves or not (Path(req.saves) / sc.data["save"]).is_dir():
+                if not (saves_root(req) / sc.data["save"]).is_dir():
                     s_block.append(f"frozen save {sc.data['save']!r} not found: set [saves] root (a folder holding "
                                    f"{sc.data['save']}/)")
             if "camera_pin" in path.data.get("requires", []) and prof.has("camera_pin"):
