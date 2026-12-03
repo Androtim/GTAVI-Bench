@@ -29,6 +29,9 @@ until you press Publish.
    The test `path_player_on_fake_game_smooth_untorn_and_restored` checks its limits against the
    write gap it measures, so load does not fail it. On a quiet machine,
    `GTAVI_BENCH_STRICT_TIMING=1` also checks the nominal 500 writes a second.
+   The test `records_a_fake_game_window_on_a_private_desktop` bounds the recorder's CPU a frame and
+   accounts for every tick, so dropped frames under load do not fail it; the same variable also
+   asserts the recorder's own `cost_high` threshold and the nominal frame count.
 7. **Verify the draft.** Download both assets and check:
    ```
    Get-FileHash .\GTAVI-Bench.exe -Algorithm SHA256
