@@ -11,9 +11,23 @@
 //! not in this file's image), then 8 "original" instruction bytes, then a 64-byte frame of floats.
 //! The frame is rewritten every tick from the site bytes: while the site holds its original bytes
 //! the "game" keeps moving the camera; once patched, the frame is left alone.
+//!
+//! Play mode (a Rust port of `tests/fakegame.py`, which is its spec): invoked like the VIctory
+//! layer, `fake_game play <game exe> --set NAME=VALUE ...` (or `run <game exe>`, which skips the
+//! key wait). The prefix P is the part before `_KEYS_FILE` of a `--set *_KEYS_FILE=`, default
+//! VICTORY. It prints `Log: <path>` first (`{P}_HOME/logs/play-<pid>.log`), writes the image-base,
+//! switches, window-size and adapter lines, then a stats line a second; writes `{P}_BENCH_CSV`
+//! (`frame,elapsed_ms,frame_ms,draws`, ~60 rows/s); polls `{P}_KEYS_FILE` every 50 ms (menu: 20
+//! draws, an `Enter` line: 0.5 s load at 0 draws, then the world at 3000); keeps a camera block
+//! at the image base like fakegame.py; on WM_CLOSE saves a pipeline cache into `{P}_CACHE_DIR`
+//! and exits 0; exits 3 after `FAKEGAME_MAX_S` seconds (default 300).
 
-use std::io::Write;
-use std::time::{Duration, Instant};
+use std::collections::BTreeMap;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -45,6 +59,10 @@ fn arg(name: &str) -> Option<String> {
 }
 
 fn main() {
+    let argv: Vec<String> = std::env::args().collect();
+    if matches!(argv.get(1).map(String::as_str), Some("play") | Some("run")) {
+        play::main(&argv[1..]);
+    }
     let exit_after = arg("--exit-after").and_then(|s| s.parse::<f64>().ok()).unwrap_or(120.0);
     let mut log = arg("--frame-log").map(|p| {
         let mut f = std::fs::File::create(p).expect("frame log");
@@ -103,5 +121,309 @@ fn main() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+}
+
+/// Play mode: see the module documentation and `tests/fakegame.py`.
+mod play {
+    use super::*;
+
+    const PREFERRED: u64 = 0x1_4000_0000;
+    const SITE_MAIN: usize = 0x10;
+    const SITE_ALT: usize = 0x20;
+    const FRAME: usize = 0x40;
+    const CLOCK_FLAG: usize = 0x90;
+    const CLOCK_HMS: usize = 0xA0;
+    const BLOCK: usize = 0x100;
+    const SITE_MAIN_BYTES: [u8; 5] = [0xe8, 0x81, 0xd8, 0x45, 0x04];
+    const SITE_ALT_BYTES: [u8; 5] = [0xe8, 0xdd, 0x0f, 0x33, 0x05];
+    const MENU_DRAWS: u32 = 20;
+    const WORLD_DRAWS: u32 = 3000;
+
+    static STOP: AtomicBool = AtomicBool::new(false);
+    static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
+
+    /// UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as fakegame.py's `ts()`.
+    fn ts() -> String {
+        let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let secs = d.as_secs() as i64;
+        let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+        // civil-from-days (H. Hinnant)
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + i64::from(month <= 2);
+        format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:06}Z", rem / 3600, rem % 3600 / 60, rem % 60, d.subsec_micros())
+    }
+
+    fn raw(text: &str) {
+        if let Some(l) = LOG.get() {
+            let mut f = l.lock().unwrap();
+            let _ = f.write_all(text.as_bytes());
+            let _ = f.flush();
+        }
+    }
+
+    fn line(text: &str) {
+        raw(&format!("{}  INFO {text}\n", ts()));
+    }
+
+    struct Block(*mut u8);
+    unsafe impl Send for Block {}
+    unsafe impl Sync for Block {}
+    impl Block {
+        fn read(&self, off: usize, n: usize) -> Vec<u8> {
+            (0..n).map(|i| unsafe { std::ptr::read_volatile(self.0.add(off + i)) }).collect()
+        }
+        fn write(&self, off: usize, b: &[u8]) {
+            for (i, v) in b.iter().enumerate() {
+                unsafe { std::ptr::write_volatile(self.0.add(off + i), *v) }
+            }
+        }
+        fn camera_tick(&self, t: f64) {
+            if self.read(SITE_MAIN, 5) == SITE_MAIN_BYTES {
+                let yaw = (t * 0.5) as f32;
+                let rows = [1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0 + yaw, -5.0, 7.5, 0.0];
+                let bytes: Vec<u8> = rows.iter().flat_map(|v| v.to_le_bytes()).collect();
+                self.write(FRAME, &bytes);
+            }
+        }
+        fn clock_tick(&self) {
+            if self.read(CLOCK_FLAG, 1)[0] == 0 {
+                let b = self.read(CLOCK_HMS, 12);
+                let g = |i: usize| i32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
+                let (h, mut m, mut s) = (g(0), g(1), g(2));
+                s += 1;
+                m += s.div_euclid(60);
+                s = s.rem_euclid(60);
+                let h = (h + m.div_euclid(60)).rem_euclid(24);
+                m = m.rem_euclid(60);
+                let out: Vec<u8> = [h, m, s].iter().flat_map(|v| v.to_le_bytes()).collect();
+                self.write(CLOCK_HMS, &out);
+            }
+        }
+    }
+
+    /// fakegame.py's `effective_switches`, with the prefix generalised.
+    fn effective_switches(px: &str, sets: &BTreeMap<String, String>, home: &Path) -> (String, BTreeMap<String, String>, (u32, u32)) {
+        let mut menu = BTreeMap::new();
+        if let Ok(t) = std::fs::read_to_string(home.join("victory-settings.txt")) {
+            for l in t.lines() {
+                if let Some((k, v)) = l.split_once('=').filter(|_| !l.starts_with('#')) {
+                    menu.insert(k.trim().to_string(), v.trim().to_string());
+                }
+            }
+        }
+        let key = |s: &str| format!("{px}_{s}");
+        let get = |s: &str, d: &str| menu.get(&key(s)).cloned().unwrap_or_else(|| d.to_string());
+        let mut sw: BTreeMap<String, String> = sets
+            .iter()
+            .filter(|(k, _)| k.starts_with(&format!("{px}_")) && !k.ends_with("_FILE") && !k.ends_with("_CSV"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let dlss = get("MENU_DLSS", "off");
+        if dlss != "off" {
+            sw.insert(key("DLSS"), "1".into());
+            sw.insert(key("DLSS_MODE"), dlss);
+        }
+        let fps: i64 = get("MENU_FPS", "60").trim().parse().unwrap_or(60);
+        let interval = if fps < 1000 && fps > 0 { format!("{}", (1_000_000.0 / fps as f64).round_ties_even() as i64) } else { "0".into() };
+        sw.insert(key("FRAME_INTERVAL_US"), interval);
+        let fg = get("MENU_FRAMEGEN", "0");
+        if fg != "0" {
+            sw.insert(key("FRAMEGEN"), "1".into());
+            sw.insert(key("FRAMEGEN_X"), fg);
+        }
+        let console = get("MENU_CONSOLE", "series-x");
+        let size = if console == "series-x" {
+            match get("MENU_RES", "1440").as_str() {
+                "4k" => (3840, 2160),
+                _ => (2560, 1440),
+            }
+        } else {
+            (1920, 1080)
+        };
+        (console, sw, size)
+    }
+
+    fn frames(run_mode: bool, csv: Option<PathBuf>, keys: Option<PathBuf>, block: &Block) {
+        let mut out = csv.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
+        if let Some(o) = out.as_mut() {
+            let _ = o.write_all(b"frame,elapsed_ms,frame_ms,draws\n");
+            let _ = o.flush();
+        }
+        let (mut keys_pos, mut entered_at, mut n) = (0u64, None::<Instant>, 0u64);
+        let t_first = Instant::now();
+        let mut last = t_first;
+        let (mut next_stats, mut next_clock, mut next_keys) = (t_first, t_first, t_first);
+        let mut next_frame = t_first;
+        while !STOP.load(Ordering::SeqCst) {
+            next_frame += Duration::from_micros(16_667);
+            let now = Instant::now();
+            if next_frame > now {
+                std::thread::sleep(next_frame - now);
+            } else {
+                next_frame = now;
+            }
+            let now = Instant::now();
+            if let Some(kp) = keys.as_ref().filter(|_| now >= next_keys) {
+                next_keys = now + Duration::from_millis(50);
+                let mut new = String::new();
+                if let Ok(mut f) = std::fs::File::open(kp) {
+                    if f.seek(SeekFrom::Start(keys_pos)).is_ok() {
+                        let mut b = Vec::new();
+                        if f.read_to_end(&mut b).is_ok() {
+                            keys_pos += b.len() as u64;
+                            new = String::from_utf8_lossy(&b).into_owned();
+                        }
+                    }
+                }
+                if entered_at.is_none() && new.lines().any(|l| l.split_whitespace().next() == Some("Enter")) {
+                    entered_at = Some(now);
+                    line("victory_hle::gameinput: scripted key Enter");
+                }
+            }
+            if run_mode && entered_at.is_none() {
+                entered_at = Some(t_first); // the generic form has no key file: straight into the world
+            }
+            let since = entered_at.map(|e| (now - e).as_secs_f64());
+            let draws = match since {
+                None => MENU_DRAWS,
+                Some(s) if s < 0.5 => 0,
+                Some(_) => WORLD_DRAWS,
+            };
+            let frame_ms = (now - last).as_secs_f64() * 1000.0;
+            last = now;
+            n += 1;
+            if let Some(o) = out.as_mut() {
+                let _ = writeln!(o, "{n},{:.3},{frame_ms:.3},{draws}", (now - t_first).as_secs_f64() * 1000.0);
+                if n % 5 == 0 {
+                    let _ = o.flush();
+                }
+            }
+            block.camera_tick((now - t_first).as_secs_f64());
+            if now >= next_clock {
+                next_clock = now + Duration::from_secs(1);
+                block.clock_tick();
+            }
+            if now >= next_stats {
+                next_stats = now + Duration::from_secs(1);
+                // pipelines are still being made during the first 2 s in the world (the ready detector waits)
+                let making = if since.is_some_and(|s| s < 2.5) { 2 } else { 0 };
+                line(&format!(
+                    "victory_gpu::host: 60.0 fps, {frame_ms:.1} ms/frame (cpu 1.0 ms), {draws} draws/frame, \
+                     dropped 300 draws or dispatches ({making} being made)"
+                ));
+            }
+        }
+        if let Some(mut o) = out {
+            let _ = o.flush();
+        }
+    }
+
+    fn save_cache(cache: Option<PathBuf>) {
+        let Some(c) = cache else { return };
+        let p = c.join("pipelines");
+        let _ = std::fs::create_dir_all(&p);
+        let _ = std::fs::write(p.join("known-pipelines.bin"), vec![1u8; 4096]);
+        let mut host = vec![2u8; 1 << 20];
+        host.extend(std::iter::repeat_n(3u8, 4096));
+        let _ = std::fs::write(p.join("host-pipelines.bin"), host);
+    }
+
+    unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match msg {
+            WM_CLOSE => {
+                line("victory::play: close requested; saving the pipeline cache");
+                STOP.store(true, Ordering::SeqCst);
+                let _ = DestroyWindow(h);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(h, msg, wp, lp),
+        }
+    }
+
+    pub fn main(args: &[String]) -> ! {
+        let run_mode = args[0] == "run";
+        let mut sets = BTreeMap::new();
+        let mut i = 2;
+        while i < args.len() {
+            if args[i] == "--set" && i + 1 < args.len() {
+                let (k, v) = args[i + 1].split_once('=').unwrap_or((args[i + 1].as_str(), ""));
+                sets.insert(k.to_string(), v.to_string());
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        let px = sets.keys().find_map(|k| k.strip_suffix("_KEYS_FILE")).unwrap_or("VICTORY").to_string();
+        let env = |s: &str| std::env::var(format!("{px}_{s}")).or_else(|_| std::env::var(format!("VICTORY_{s}"))).ok().filter(|v| !v.is_empty());
+        let home = env("HOME").map(PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+        let cache = env("CACHE_DIR").map(PathBuf::from);
+        let logs = home.join("logs");
+        let _ = std::fs::create_dir_all(&logs);
+        let log_path = logs.join(format!("play-{}.log", std::process::id()));
+        let _ = LOG.set(Mutex::new(std::fs::File::create(&log_path).expect("play log")));
+
+        // the camera block: leaked so its address stays valid for the whole process
+        let block = Block(Box::leak(vec![0u8; BLOCK].into_boxed_slice()).as_mut_ptr());
+        block.write(SITE_MAIN, &SITE_MAIN_BYTES);
+        block.write(SITE_ALT, &SITE_ALT_BYTES);
+        let base = block.0 as usize;
+
+        println!("Log: {}", log_path.display());
+        let _ = std::io::stdout().flush();
+        let (console, sw, size) = effective_switches(&px, &sets, &home);
+        line(&format!(
+            "victory::loader: image mapped base={base:#x} preferred={PREFERRED:#x} path=fake\\victory-image-0123456789abcdef.dll"
+        ));
+        let sws: Vec<String> = sw.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        raw(&format!("# console={console} build=release switches: {}\n", sws.join(" ")));
+        line(&format!("victory_gpu::host: presenting to a window width={} height={}", size.0, size.1));
+        line("victory_gpu::host: adapter=Test Adapter own_memory_mb=1024");
+
+        let limit = std::env::var("FAKEGAME_MAX_S").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(300.0);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs_f64(limit.max(0.0)));
+            std::process::exit(3);
+        });
+        let csv = sets.get(&format!("{px}_BENCH_CSV")).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let block = std::sync::Arc::new(block);
+        let worker = {
+            let block = block.clone();
+            std::thread::spawn(move || frames(run_mode, csv, keys, &block))
+        };
+
+        unsafe {
+            let inst = GetModuleHandleW(PCWSTR::null()).unwrap();
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: w!("GtaviBenchFakeGame"), ..Default::default() };
+            RegisterClassW(&wc);
+            // Never shown (no WS_VISIBLE, no ShowWindow): nothing appears on the desktop or the taskbar.
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("GtaviBenchFakeGame"), w!("fake game"), WS_POPUP,
+                0, 0, 0, 0, None, None, Some(inst.into()), None,
+            );
+            line(&format!("victory::play: title window created (hidden test window {})", if hwnd.is_ok() { "True" } else { "False" }));
+            let mut msg = MSG::default();
+            while !STOP.load(Ordering::SeqCst) && GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+        STOP.store(true, Ordering::SeqCst);
+        let _ = worker.join();
+        save_cache(cache);
+        line("victory::play: the title ended");
+        std::process::exit(0);
     }
 }
