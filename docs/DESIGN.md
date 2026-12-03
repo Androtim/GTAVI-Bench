@@ -6,37 +6,89 @@ save, holds or moves the camera along a fixed path for exact durations, records 
 process memory, CPU and a video, closes the game, and writes a report that follows a versioned
 JSON schema.
 
-Status of this milestone: the definitions (presets, paths, scenarios), the report schema, the
-report builder, validation, summaries, comparisons and the sanitiser work offline and are
-tested. The launch sequence below is designed but **not implemented**: `run` prints the launch
-plan and refuses to start anything.
+Status of this milestone: the definitions (presets, paths, scenarios, layer profiles), the
+report schema, the report builder, validation, summaries, comparisons, the sanitiser, the
+launcher (window and command line), layer detection, run planning, the system-spec and pre-test
+collectors and the updater work offline and are tested. The launch sequence below is designed but
+**not implemented**: the launcher's Run button and `launch --run` plan the run and refuse to
+start anything.
 
 ## Pieces
 
 ```
-config.toml ──┐   (machine-specific: exe paths, saves, run and cache folders; never committed)
-presets/*.toml ─┤
-paths/*.json ───┼──► run (planned) ──► layer adapter ──► layer process (game inside)
-scenarios/*.toml┘        │                 │  launch env + settings file, key-file input,
-                         │                 │  camera/clock pin, per-frame log
-                         │                 ▼
-                         │           run folder: run.json, frames.csv, markers.jsonl, procmem.csv,
-                         │           gpumem.csv, host.csv, events.jsonl, video.mp4
-                         ▼
+config.toml ──────┐ (machine-specific; never committed)   ~/.../gtavi-bench/launcher.json (last choices)
+presets/*.toml ───┤                                                  │
+paths/*.json ─────┼──► launcher (window / `launch`) ──► plan_run ──► launch (refused in this milestone)
+scenarios/*.toml ─┤          │  layer folder ──► detect ──► adapters/<family>.toml
+adapters/*.toml ──┘          │  preset + per-setting changes ──► resolved settings ──► layer channels
+                             ▼
+       <output>/<stamp>-<scenario>-<preset>[-custom]/ : run.json, system.json, pretest.json, frames.csv,
+       markers.jsonl, procmem.csv, gpumem.csv, host.csv, gpu.csv, events.jsonl, video.mp4, report.json, summary.md
+                             ▼
                report-from-run ──► report.json (schema/report.schema.json) ──► validate / summarize / compare
 ```
 
 | Module | Role |
 |---|---|
 | `gtavi_bench/definitions.py` | load and check presets, camera paths (JSON Schema + semantic checks) and scenarios; build a path's timeline |
-| `gtavi_bench/adapter.py` | the layer adapter interface and the kilo-nvidia adapter (preset to settings file and switches, effective settings read back) |
+| `gtavi_bench/settings.py` | the abstract settings, their allowed values, preset + per-setting changes resolved into one set |
+| `gtavi_bench/layers.py` | layer profiles (`adapters/*.toml`), detection of a layer folder, settings mapping, capability matrix |
+| `gtavi_bench/adapter.py` | a profile as an adapter: launch command, environment and settings file; effective settings read back |
+| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` refuses in this milestone |
+| `gtavi_bench/launcher.py` | the launcher window (tkinter) and the `launch` command; remembers the last choices |
+| `gtavi_bench/config.py` | `config.toml` with defaults |
+| `gtavi_bench/sysinfo.py` | system specs (no names, hostnames or serials) |
+| `gtavi_bench/collectors.py` | collector registry, pre-test host sampling, per-process sampling, nvidia-smi parsing |
 | `gtavi_bench/runfolder.py` | read a recorded run folder (this harness's layout, or the earlier in-house layout) into one structure |
 | `gtavi_bench/stats.py` | frame-time metrics with fixed definitions |
 | `gtavi_bench/report.py` | segment the run along the path, compute statistics, raise validity flags, assemble the report |
 | `gtavi_bench/validate.py` | schema plus semantic validation |
 | `gtavi_bench/summarize.py`, `compare.py` | Markdown summary of one report; per-segment comparison of two |
 | `gtavi_bench/sanitize.py` | copy a recorded run without paths, machine names or other processes' names |
-| `gtavi_bench/run.py` | run planner; launching refused in this milestone |
+| `gtavi_bench/update.py` | self-update from GitHub Releases (off by default) |
+| `gtavi_bench/framelogs.py` | readers for the layers' per-frame files and the 5 s stats line |
+| `gtavi_bench/shadercache.py` | shader-cache state (warm, cold, stale, unknown), harness stamp, compile counting |
+
+## The launcher
+
+`python -m gtavi_bench launcher` opens a small window; `python -m gtavi_bench launch` takes the
+same choices as flags. Fields:
+
+- **Compatibility layer:** a folder (or its executable). Detection runs as soon as it is chosen
+  and shows the recognised family, its status (reference, stub, fallback), the version (Git
+  commit read from `.git` files, package version from `Cargo.toml`) and the evidence.
+- **Layer profile:** `auto` (detected) or a profile chosen by hand, for example `generic` for a
+  layer no profile describes.
+- **Game folder** (or executable; the executable name comes from `[game] exe_name`).
+- **Preset** (dropdown) and **per-setting changes**: each setting shows "preset" or a value.
+  Flags: `--preset ID`, `--set key=value` (repeatable), `--clear-settings`. `python -m gtavi_bench settings` lists them.
+- **Scenarios:** checkboxes; unscouted ones are labelled.
+- **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
+- **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
+  scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
+  needed, asks for confirmation, then (in this milestone) refuses; **Check for updates** queries
+  the configured release repository.
+
+The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
+on Windows, `$XDG_CONFIG_HOME/gtavi-bench` elsewhere, or `$GTAVI_BENCH_CONFIG_DIR`), never in the
+repository. Empty fields fall back to `config.toml` (`[layer] path`, `[game] path`, `[output] root`).
+
+### Presets and per-setting changes
+
+A run's settings are a preset plus zero or more changes. `settings.resolve` checks each change
+against the allowed values, drops changes equal to the preset's value, and returns the resolved
+set. The report records `run.settings`: the base preset (id, version, SHA-256), each change
+(`key`, `preset_value`, `value`), `custom` and the resolved settings. A run with changes gets the
+`CUSTOM_SETTINGS` flag (info) and a `-custom` suffix on its folder, so it is never mistaken for a
+preset run when comparing.
+
+### Output folder
+
+`--output` / the launcher field; default `<tool>/benchmark-output/`. Each run gets
+`<output>/<YYYYMMDD-HHMMSS>-<scenario>-<preset>[-custom]/` holding the report JSON, the Markdown
+summary, the logs, the samples and the video. The report records `run.output` with
+`root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
+root): never an absolute path. Planning creates no folders.
 
 ## Run sequence (planned)
 
@@ -50,20 +102,106 @@ Every step writes an event with a wall-clock (`time.time()`) and a monotonic (`t
    - disk quiet: the run and cache volumes under 10 % busy for `disk_quiet_s` seconds;
    - host CPU under `max_host_cpu_pct` over the same window;
    - optional: close the processes listed in `[run] close_apps` (gently, then forced), before the gates.
-3. **Run folder.** `<runs>/<stamp>-<scenario>-<preset>/` with a copy of the frozen save (`data/`), an empty key file, an empty live-settings file, the preset's settings-menu file in the run's own layer home, and `run.json` with every input's id, version and SHA-256.
+   - system specs (`system.json`) and the host state before the test (`pretest.json`, 12 s);
+   - shader cache state per scenario (`run.json` `shader_cache`); a warm-up pass first when chosen (`warmup_before`).
+3. **Run folder.** `<runs>/<stamp>-<scenario>-<preset>/` with a copy of the frozen save (`data/`), an empty key file, an empty live-settings file, the preset's settings-menu file in the harness-owned layer home (`<cache root>/home-<profile>`, rewritten each run), and `run.json` with every input's id, version and SHA-256.
 4. **Launch** through the adapter: no console window, stdin closed (the layer then skips interactive download questions), first window shown without activation and sent to the bottom of the Z-order, game audio muted for the process. The harness records the PID; that PID is the memory scope.
 5. **Load and navigate.** Read the layer's log for the phase (menu, movie, loading, world: at least 1,000 draws a frame for 15 s). One confirm press at the first title screen, then the save loads into the world. Input goes through the key file, which the layer polls with or without focus. Timeouts: window (240 s), world (600 s).
 6. **Pin.** After `world_entry_to_pin_s`, the adapter pins the camera at the first segment's pose and pauses the game clock. This instant is **path t0**; a `t0` marker is written.
 7. **Settle and warm-up.** `settle_s` then `warmup_s` at the first pose, unmeasured (streaming, shader and pipeline caches).
 8. **Segments.** Each segment starts at its planned time from t0 (`segment-start` marker), holds its pose or plays its keyframes, and ends at its planned end. No switch may change inside a measured segment.
 9. **Close.** Restore the camera and clock, post a window close request to the game's own window (no input, no focus change), wait up to `close_graceful_s` for the process to exit (the layer saves its pipeline cache on a graceful exit), then stop it forcibly and record `graceful: false`. Unmute.
-10. **Report.** `report-from-run` on the run folder; the report is validated before it is written.
+10. **Report.** Write the harness stamp into the cache folder; `report-from-run` on the run folder; the report is validated before it is written, then the Markdown summary is written beside it.
 
-## The layer adapter boundary
+## Layer profiles, detection and capabilities
 
-The harness talks to a compatibility layer only through `LayerAdapter` (`gtavi_bench/adapter.py`):
+Each layer family is described by **data**: `adapters/<family>.toml` (schema
+`gtavi-bench/layer-profile/1.0.0`). Profiles describe interfaces only (executable names, switch
+names, file formats) and never contain code from other projects; most of these layers are
+GPL-3.0, and a profile copies nothing from them. Every profile names its evidence (repository and
+commit) and a status:
 
-| Capability | What the harness needs | kilo-nvidia today |
+| Status | Meaning |
+|---|---|
+| `reference` | checked against the layer the earlier in-house runs used |
+| `unverified` | taken from the layer's documented interface (an interface survey of 68 public layer repositories); never run by this project |
+| `partial` | drivable, with gaps (typically: only 5 s average frame times, or settings left uncontrolled) |
+| `stub` | recognised; cannot launch yet (a TODO names what is missing) |
+| `unsupported` | recognised; cannot reach gameplay for this title |
+| `generic` | chosen by hand for any other layer; never picked by detection |
+| `fallback` | `unknown`: nothing matched |
+
+A family file can hold several forks as `[[variant]]` tables with a switch **prefix parameter**:
+`{P}` (for example `VICTORY`, `DARNER`) and `{p}` (lower case) are replaced in every string, and a
+variant's tables are merged over the family's (`map`, `constraint` and `evidence` lists add up).
+
+- `[detect]`: `exe_names` (+3 when found in the folder, `exe_dirs` or a `target/*/` build folder),
+  `cargo_crates` (+1 each, `crates/<name>/Cargo.toml`), `files` (+1 each when present),
+  `absent_files` (-2 each when present: the mark of another lineage), `lacks` (+1 each when a
+  source tree does not have it), `text_markers` (+1 when a named file contains the text). The
+  highest score of at least 3 wins, ties by `priority`; equally scored profiles are listed as
+  alternatives so the user can pick by hand. Detection only reads files; it never runs anything.
+- `[launch]`: argv template, how settings are passed (`set_flag`), the settings file, the
+  environment, files to clear before a run, with `{layer_exe}`, `{game_exe}`, `{run}`, `{cache}`,
+  `{save}`, `{home}` placeholders. `{home}` is the layer's home owned by the harness
+  (`<cache root>/home-<profile>`): kept between runs, so the layer's own warm-up marks survive,
+  and never the user's own home, so the user's saved menu choices never reach a run.
+- `[capabilities]`: the capability matrix. A non-empty string describes how the layer offers the
+  capability; empty means absent.
+- `[frame_log]`: which reader turns the layer's per-frame file into frame times (below).
+- `[shader_cache]`: where the layer keeps compiled shaders and pipelines (see "Shader cache").
+- `[[map]]`: rules from abstract settings to channels (`menu` settings file, `set` switch, `env`,
+  `cli`, or `none`), with `when` conditions; `[[constraint]]` (`when`/`require`, or `forbid`):
+  combinations the layer refuses.
+
+| Profile | Family | Status | Launch | Settings | Frame times | Evidence |
+|---|---|---|---|---|---|---|
+| `victory` | VIctory with `play`, F1 menu and per-frame log | reference | `victory.exe play <game>` + menu file + `--set` | all | `VICTORY_BENCH_CSV` (per frame; `VICTORY_PRESENT_TRACE` as an alternative) | VIctory-NVIDIA |
+| `victory-menu` | VIctory with `play`, no per-frame log | partial | as above | all | 5 s line | Victory-Nvidia-optimized |
+| `victory-env` | VIctory env-only forks | partial | `victory.exe run <game> --console .. --execute` | console, output, ray tracing; the rest uncontrolled | 5 s line | ReVIctory |
+| `victory-base` | VIctory base-like forks | partial | as above | console, ray tracing | 5 s line | VIctory (root project) |
+| `darner` | renamed fork | unverified | `darner.exe play` + `--res/--dlss/--framegen/--fg-type/--fps` | all (Series X) | `DARNER_BENCH_CSV` with `unix_us` (exact host clock) | Darner |
+| `sixmoon` | renamed fork | unverified | `sixmoon.exe play` + flags | all (Series X) | 5 s line | sixmoon |
+| `longroad`, `blackbebe` | renamed forks | partial | `<name>.exe play` + flags | all but DLSS ultra performance (Series X) | 5 s line | longroad, blackbebec |
+| `leonida`, `jaxe` | Leonida/jaxe lineage | unverified | `<name>.exe run <game> --execute` + `LEONIDA_*`/`JAXE_*` env | all but frame-generation type, DLAA, DLSS off | `LEONIDA_FRAME_TIMES`: `<frame> <epoch us>` (exact) | mandy, kuma, jaxe |
+| `generic` | any | generic | `[layer] generic_args` (default `run <game> --execute`) | none (all uncontrolled) | 5 s line if present | - |
+| `vesper`, `leila`, `victory-bogdy`, `nova` | own bench runner / wrappers / renderer plugin | stub | - | - | - | each repo |
+| `openscarlett`, `fitgirl` | independent layers | unsupported | - | - | - | each repo |
+| `unknown` | none matched | fallback | - | - | - | - |
+
+Extra capabilities named by the survey and recorded in the matrix: `teleport` (Leonida:
+`LEONIDA_TELEPORT=<delay s>,<x>,<y>,<z>[,<hold ms>]`, a one-shot player move, not a camera pin) and
+`time_of_day` (jaxe: `JAXE_TIME_OF_DAY=<0-23>`, an hour at start, not a clock pause). Neither is
+used by the planner yet. **TODO:** vesper's bench runner and frame CSV, the wrappers' engine
+executables, Nova's host switches, and the Series S scene-size switch of the renamed forks.
+
+Missing capabilities degrade instead of failing:
+
+| Missing | Effect |
+|---|---|
+| launch | the run is blocked (`unknown`, stub and unsupported profiles) |
+| a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
+| a value of a setting the layer does set | blocked: listed as unsupported in the plan (for example DLSS ultra performance on longroad) |
+| `camera_pin` | the run may proceed but is flagged `CAMERA_UNCONTROLLED` (warn) |
+| `camera_path_player` | paths with moving segments are blocked |
+| `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
+| `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
+| `key_file_input` | the save cannot be loaded automatically (degradation in the plan) |
+| `shader_compile_log` | compiles during the run are `not_measured` |
+| `effective_settings_readback` | settings cannot be checked (`CAPABILITY_MISSING`) |
+
+### Per-frame log readers (`gtavi_bench/framelogs.py`)
+
+| Kind | Format | Clock |
+|---|---|---|
+| `csv-header` | CSV with a header; `frame_ms` column; time from an epoch-microseconds column (`unix_us`) or `elapsed_ms` | exact with an epoch column; otherwise `elapsed_ms` plus `clock.frames_epoch_origin_s` (estimated) |
+| `frame-epoch-us` | lines `<frame> <microseconds since 1970>`; frame time = difference of consecutive stamps | exact |
+| `present-trace` | integer columns per present, microseconds since the first; the Present-call column is differenced | origin estimated |
+| `stats-line-5s` | the play log's `<fps> fps, <ms> ms/frame (...), <n> draws/frame` line, about every 5 s | averages only |
+
+### The reference layer's interfaces
+
+| Capability | What the harness needs | VIctory family |
 |---|---|---|
 | Launch | command line, environment, settings file for a preset | `victory.exe play <game> --set NAME=VALUE ...`; the preset becomes a settings-menu file in a per-run `VICTORY_HOME` (the layer applies that file over its command line, so a private home keeps the user's own menu choices out of the run); `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` point at the run's cache and save copy |
 | Input without focus | a file the layer polls | `VICTORY_KEYS_FILE`: lines `<key> [<hold s> [<after s>]]`, read every 50 ms, delivered as keyboard keys and as the first pad's buttons |
@@ -92,6 +230,90 @@ Memory, CPU and recording do not depend on the layer: they read Windows counters
 - Settings come only from the preset's settings file and the adapter's switches; the effective settings are read back and compared (`PRESET_MISMATCH`).
 - Caches: one cache folder per scenario on an SSD, either warm (reused) or restored from a snapshot; the report records which (planned field in `run.json`).
 - Settle and warm-up before any measured segment; two identical holds in the indoor path expose drift within one run.
+
+## Shader cache: warm, cold, stale or unknown
+
+Compiling shaders and pipelines during a measured segment produces hitches that measure the
+compiler, not the steady state. The harness therefore checks the cache **before** a run, warns
+on screen, offers a warm-up pass, and counts compiles **during** the run.
+
+**Before the run** (`gtavi_bench/shadercache.py`, read-only), per scenario cache folder:
+
+| State | When |
+|---|---|
+| `warm` | the layer's compiled pipelines are there, above the profile's minimum size, and nothing says they belong to another build or other settings |
+| `cold` | no cache folder, an empty one, or one under the minimum size |
+| `stale` | the cache was made by another layer executable (the harness stamp names a different SHA-256, or the layer's own warm-up mark for this executable is missing), for other settings (the stamp's settings key differs), or the pipeline book is there with no compiled pipelines (the reference layer's own sign of a cache made for an earlier version) |
+| `unknown` | the profile does not describe the layer's cache, or no cache folder is configured. **Unknown is never shown as warm.** |
+
+Evidence recorded with the state: the path relative to the configured cache root (`<cache>/<scenario>`),
+file count, bytes, the layer-specific files (reference family: `pipelines/known-pipelines.bin`, the
+title's pipeline book; `pipelines/**/host-pipelines.bin*`, compiled host pipelines; the count of
+warm-up marks in `<home>/warmed/`), `build_match` and `settings_match` (`match`, `mismatch`,
+`unknown`) and notes. The reference layer keys its warm-up marks by BLAKE3 of its executable, which
+Python's standard library lacks: the mark is checked only when the `blake3` package is installed,
+otherwise `build_match` stays `unknown` until the harness's own stamp exists.
+
+The **harness stamp** `.gtavi-bench-cache.json` is written into the cache folder after a run that
+used it (not before: an aborted run warms nothing): layer executable SHA-256, profile, settings
+and a settings key. It makes the build check work for every layer family.
+
+**On screen.** The launcher shows a red banner whenever any selected scenario's cache is not warm,
+and **Run** asks: *Yes* runs a warm-up pass first (the same scenario, its folder suffixed
+`-warmup`, its report flagged `WARMUP_PASS` (invalid) so it can never be compared), *No* proceeds
+anyway (the report is flagged `SHADER_CACHE_NOT_WARM`), *Cancel* stops. The command line prints
+the same warning to the console and refuses `--run` until `--warmup` or `--no-warmup` is given.
+"On screen" means the launcher window, the console and the summary: an in-game overlay would need
+support inside each layer and is out of scope.
+
+**During the run.** Where the profile names a compile source (reference family: the 5 s stats
+line's `(<n> being made)`, the number of pipelines compiling at that moment; assumed but
+unverified for the other VIctory-derived families), the report counts, per segment, the stats lines
+ending inside it, how many showed compiles, and the largest number at once. Any compile in a
+measured segment raises `SHADERS_COMPILED_DURING_MEASUREMENT` (warn) for that segment and a
+prominent warning at the top of the summary. Without a source the count is `not_measured`.
+
+The report's `shader_cache` section holds `before_run` (state and evidence, recorded by the
+harness at launch), `warmup_pass_before`, `this_run_is_warmup`, and `compiles.per_segment`.
+
+## System specs, host state before the test, collectors
+
+**System specs** (`gtavi_bench/sysinfo.py`, `python -m gtavi_bench sysinfo`), recorded once per run
+as `system.json` and copied into the report's `system` section: OS name, version and build; CPU
+model, cores, threads, base and maximum clock; RAM total, module count and speeds (rated and
+configured; no part or serial numbers); GPUs (model, video memory, driver version); the primary display (resolution, refresh); storage
+of the game and cache folders (volume free space, disk model, SSD/HDD, bus type); power plan;
+hardware-accelerated GPU scheduling, Game Mode, virtualisation-based security and memory
+integrity, page file. Resizable BAR is recorded as unknown (no stdlib source found). No user
+names, host names, serial numbers or absolute paths are recorded. Sources are Windows registry
+reads, `GlobalMemoryStatusEx`, `EnumDisplaySettings`, `powercfg` and read-only CIM queries; each
+missing item is listed under `unavailable`.
+
+**Host state before the test** (`python -m gtavi_bench pretest`), sampled for `pretest_seconds`
+(default 12 s) at 1 s right before launch: available physical memory and commit headroom
+(median and lowest), whole-machine CPU and busiest core, GPU 3D use and dedicated video memory in
+use, each disk's read/write rate and queue length, and the top other processes by name only
+(CPU and private working set). It goes into `host_context.before_test`, labelled secondary and
+"before test", separate from the game process's metrics.
+
+**Collectors** are optional plugins with a source and an interval; each one's status is in the
+report's `collectors` list, and an enabled collector that delivered nothing raises
+`COLLECTOR_DROPPED` (warn). Standard library and Windows APIs first; external tools are pointed
+at by the user in `config.toml` and never bundled.
+
+| Collector | Status | Measures |
+|---|---|---|
+| `host_state` | implemented | available memory, commit headroom, CPU (total, per core), GPU engine use, disk rates and queues (PDH counters) |
+| `process_memory` | implemented | game PID: working set, private working set, private commit, shared commit, page faults, hard faults (system process list), I/O bytes |
+| `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
+| `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
+| `nvidia_smi` | implemented, off by default | GPU utilisation, clocks, temperature, power, memory (needs the user's own nvidia-smi) |
+| `presentmon` | stub | present/display intervals, CPU/GPU busy per frame (needs the user's own PresentMon) |
+| `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
+| `video` | stub | Windows Graphics Capture of the game window only |
+
+Loading times (`run.timeline_s`: launch to window, menu, world, t0) and per-segment process disk
+I/O are reported where the run recorded them.
 
 ## Frame-time metrics (definitions `gtavi-bench/stats/1`)
 
@@ -141,6 +363,13 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |
 | `VIDEO_MISSING` | warn | no recording |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
+| `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
+| `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
+| `SHADER_CACHE_NOT_WARM` | warn | the cache was cold, stale or unknown before the run and no warm-up pass ran |
+| `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
+| `CAMERA_UNCONTROLLED` | warn | the profile cannot pin the camera; segments ran with the game's own camera |
+| `LAYER_UNKNOWN`, `CAPABILITY_MISSING`, `COLLECTOR_DROPPED` | warn | no profile matched / the path needs a capability the profile lacks / an enabled collector delivered nothing |
+| `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |
 
 A report is `valid` when no flag is `invalid`.
@@ -164,3 +393,33 @@ Described, not copied; the earlier tooling stays where it is.
 - Report schema: `gtavi-bench/report/<major.minor.patch>`; a field removal or meaning change is a major bump.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
+
+## Updates (GitHub Releases)
+
+`python -m gtavi_bench update` (and the launcher's **Check for updates**) query
+`https://api.github.com/repos/<owner>/<name>/releases/latest` (or the release list for the
+`prerelease` channel) for the repository named in `[update] repo`. It is **off** until that key
+is set, and `check_on_startup` is off by default. Unauthenticated, standard library only, no
+telemetry: the only requests are the release query and two asset downloads.
+
+Release format:
+
+- tag `v<semver>` (for example `v0.2.0`, `v0.3.0-rc.1`); versions compare by semantic-versioning
+  rules (a release sorts after its prereleases);
+- asset `gtavi-bench-<semver>.zip` containing one top folder `gtavi-bench-<semver>/` with the tool
+  (it must contain `gtavi_bench/__init__.py`);
+- asset `SHA256SUMS`, lines `<sha256 hex>  <asset name>` (the `sha256sum` format).
+
+Nothing is installed silently: the version and release notes are shown and the user must answer
+yes (`--yes` on the command line). The archive is downloaded to a temporary folder and must match
+its `SHA256SUMS` line; a missing asset, a missing line or a mismatch refuses the update. Entries
+with absolute paths, `..`, or outside the top folder are refused. Files are replaced in place:
+`gtavi_bench/` and `schema/` as a whole (modules the release no longer ships are removed); other
+folders are merged, so user-added presets, paths, scenarios and adapter profiles stay;
+`config.toml`, `benchmark-output/`, `.git` and `.venv` are never written. Every replaced or
+removed file is first copied to `.update-backup/<stamp>-<old version>/` with an `update.json`
+record; `update --rollback` restores the newest backup. A Git checkout refuses to self-update
+(use Git) unless `--force`. Every report records the tool version (`generator.version`).
+
+Fetching compatibility-layer releases (to benchmark a layer's published builds) is a possible
+future option and out of scope here.
