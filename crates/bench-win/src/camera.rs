@@ -876,6 +876,165 @@ impl CameraPin {
     }
 }
 
+// ------------------------------------------------------------------ the path player
+
+/// camera-hold.csv's header when the path player owns the frame: [`HOLD_HEADER`] plus the
+/// segment, its kind, the planned position, the deviation of the readback from the plan at the
+/// moment of the read (`plan_dev`, floats the plan sets) and the player's write count so far.
+/// `max_abs_dev` / `identical` compare with the bytes the player wrote last (a hold: its pose).
+pub const PATH_HOLD_HEADER: &str = "t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz,segment,kind,px,py,pz,plan_dev,writes";
+
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerOptions {
+    /// Frame writes per second during a move (no suspension: see docs/DESIGN.md, "Path player").
+    pub write_hz: f64,
+    /// Readback samples per second in holds and in moves.
+    pub sample_hz_hold: f64,
+    pub sample_hz_move: f64,
+}
+
+impl Default for PlayerOptions {
+    fn default() -> Self {
+        PlayerOptions { write_hz: 500.0, sample_hz_hold: 4.0, sample_hz_move: 10.0 }
+    }
+}
+
+/// Play `plan` into the pinned frame from `t0` (seconds on `clock`) until `stop`, writing
+/// camera-hold.csv rows ([`PATH_HOLD_HEADER`]) to `csv`. A hold writes its pose's 64 bytes once
+/// at the segment's start (a pose without bytes: nothing, the frame keeps what it holds); a move
+/// writes its planned frame's first 60 bytes every 1/`write_hz` s, never the sector words. The
+/// caller pins the camera first and joins this before restoring the sites. Returns a summary.
+pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64, clock: &dyn Fn() -> f64, stop: &std::sync::atomic::AtomicBool,
+                 csv: &mut dyn std::io::Write, opts: PlayerOptions) -> serde_json::Value {
+    use bench_core::campath::{deviation, SegPlan, TICK_BYTES};
+    use std::sync::atomic::Ordering;
+    let _ = writeln!(csv, "{PATH_HOLD_HEADER}");
+    let write_dt = 1.0 / opts.write_hz.max(1.0);
+    let (mut samples, mut changed, mut max_dev, mut max_plan_dev, mut writes, mut write_errors) = (0u64, 0u64, 0f32, 0f64, 0u64, 0u64);
+    let (mut max_gap, mut move_ticks) = (0f64, 0u64);
+    let mut cur: Option<usize> = None;
+    // the bytes the frame should hold: what we wrote last, or the frame at a pose-less hold's start
+    let mut reference: Option<Vec<u8>> = None;
+    let mut last_move_write: Option<f64> = None;
+    let mut next_write = 0f64;
+    let mut next_sample = 0f64;
+    let mut per_seg: Vec<serde_json::Value> = vec![];
+    let mut seg_stats = (0u64, 0u64, 0f64); // samples, changed, max plan dev in the current segment
+    let flush_seg = |i: Option<usize>, st: (u64, u64, f64), per: &mut Vec<serde_json::Value>| {
+        if let Some(i) = i {
+            let s = &plan.segs[i];
+            per.push(serde_json::json!({"segment": s.id, "mode": match &s.plan { SegPlan::Hold(Some(_)) => "hold", SegPlan::Hold(None) => "hold-unmapped",
+                SegPlan::Move(_) => "path", SegPlan::Unavailable(_) => "unavailable" }, "samples": st.0, "changed": st.1,
+                "max_plan_dev": if st.2.is_finite() { serde_json::json!(st.2) } else { serde_json::Value::Null }}));
+        }
+    };
+    let start = clock();
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let now = clock();
+        let t = now - t0;
+        let at = plan.at(t);
+        let idx = at.as_ref().map(|a| a.0);
+        if idx != cur && idx.is_some() {
+            flush_seg(cur, seg_stats, &mut per_seg);
+            seg_stats = (0, 0, 0.0);
+            cur = idx;
+            last_move_write = None;
+            let (i, planned) = at.unwrap();
+            match (planned, &plan.segs[i].plan) {
+                (Some(f), _) => {
+                    // the segment's first frame: all 64 bytes (a hold's pose, a move's first keyframe
+                    // with its sector words), in one write
+                    if rp.mem.write(rp.frame_addr, &f, false).is_ok() {
+                        writes += 1;
+                    } else {
+                        write_errors += 1;
+                    }
+                    reference = Some(f.to_vec());
+                }
+                (None, _) => reference = rp.mem.read(rp.frame_addr, rp.frame_size).ok(),
+            }
+            next_sample = now;
+            next_write = now + write_dt;
+        }
+        let moving = cur.map(|i| matches!(plan.segs[i].plan, SegPlan::Move(_))).unwrap_or(false);
+        if moving && now >= next_write {
+            if let Some((_, Some(f))) = &at {
+                if rp.mem.write(rp.frame_addr, &f[..TICK_BYTES], false).is_ok() {
+                    writes += 1;
+                    move_ticks += 1;
+                    if let Some(l) = last_move_write {
+                        max_gap = max_gap.max(now - l);
+                    }
+                    last_move_write = Some(now);
+                    if let Some(r) = reference.as_mut() {
+                        r[..TICK_BYTES].copy_from_slice(&f[..TICK_BYTES]);
+                    }
+                } else {
+                    write_errors += 1;
+                }
+            }
+            next_write += write_dt;
+            if next_write < now {
+                next_write = now + write_dt; // late (scheduling): no burst of catch-up writes
+            }
+        }
+        if now >= next_sample {
+            let Ok(raw) = rp.mem.read(rp.frame_addr, rp.frame_size) else { break };
+            let tr = clock();
+            let r = reference.get_or_insert_with(|| raw.clone()).clone();
+            let (row, dev) = rp.hold_row(&raw, &r);
+            let planned = cur.and_then(|i| match &plan.segs[i].plan {
+                SegPlan::Hold(f) => *f,
+                SegPlan::Move(m) => Some(m.at(tr - t0 - plan.segs[i].start)),
+                SegPlan::Unavailable(_) => None,
+            });
+            let plan_dev = planned.map(|p| deviation(&raw, &p));
+            if raw != r {
+                changed += 1;
+                seg_stats.1 += 1;
+            }
+            seg_stats.0 += 1;
+            if let Some(d) = plan_dev {
+                max_plan_dev = max_plan_dev.max(d);
+                seg_stats.2 = seg_stats.2.max(d);
+            }
+            max_dev = max_dev.max(dev);
+            let (seg, kind) = cur.map(|i| (plan.segs[i].id.as_str(), match &plan.segs[i].plan {
+                SegPlan::Hold(_) => "hold", SegPlan::Move(_) => "move", SegPlan::Unavailable(_) => "unavailable" })).unwrap_or(("", ""));
+            let pp = planned.map(|p| {
+                let g = |i: usize| f32::from_le_bytes([p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]]);
+                format!("{:.4},{:.4},{:.4}", g(12), g(13), g(14))
+            }).unwrap_or_else(|| ",,".into());
+            let _ = writeln!(csv, "{tr:.3},{:.3},{row},{seg},{kind},{pp},{},{writes}", tr - start, plan_dev.map(|d| format!("{d:.6}")).unwrap_or_default());
+            let _ = csv.flush();
+            samples += 1;
+            next_sample += 1.0 / if moving { opts.sample_hz_move } else { opts.sample_hz_hold };
+            if next_sample < tr {
+                next_sample = tr;
+            }
+        }
+        // sleep to the next due tick (a write in a move, else the next sample or segment start),
+        // in at most 50 ms steps so a stop is seen quickly
+        let seg_end = cur.map(|i| plan.segs[i].end + t0).unwrap_or(f64::MAX);
+        let next_start = plan.segs.iter().map(|s| s.start + t0).filter(|&s| s > now).fold(f64::MAX, f64::min);
+        let mut due = next_sample.min(seg_end).min(next_start);
+        if moving {
+            due = due.min(next_write);
+        }
+        let wait = (due - clock()).clamp(0.0, 0.05);
+        if wait > 0.0002 {
+            std::thread::sleep(std::time::Duration::from_secs_f64(wait));
+        }
+    }
+    flush_seg(cur, seg_stats, &mut per_seg);
+    serde_json::json!({"samples": samples, "changed_samples": changed, "max_abs_dev": max_dev, "max_plan_dev": max_plan_dev,
+                       "writes": writes, "write_errors": write_errors, "move_writes": move_ticks, "max_move_write_gap_ms": max_gap * 1e3,
+                       "write_hz": opts.write_hz, "segments": per_seg})
+}
+
 impl Drop for CameraPin {
     /// Every exit path (errors, early returns, a panic unwinding the run thread) puts the clock and
     /// the sites back while the process still exists.

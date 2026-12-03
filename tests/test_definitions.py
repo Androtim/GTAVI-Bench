@@ -96,7 +96,10 @@ def test_standard_is_four_fixed_shots():
     assert [x["role"] for x in t] == ["settle", "measure", "settle", "measure", "transition", "settle", "measure", "settle", "measure"]
     assert all(x["shot"] for x in t if x["role"] != "transition")
     assert {s["id"]: s["status"] for s in shots}["indoor-static"] == "scouted"
-    assert {s["status"] for s in shots[1:]} == {"unscouted"}          # until a game run scouts them
+    st = {s["id"]: s["status"] for s in shots}
+    assert st["indoor-moving"] == "scouted"                           # derived from the kitchen pose (yaw -30..+30)
+    assert p["poses"]["indoor-pan-a"]["derive"] == {"from": "kitchen", "yaw_deg": -30}
+    assert {st["outdoor-static"], st["outdoor-moving"]} == {"unscouted"}   # until a scouting run picks them
     assert load_scenario("standard").data["path"] == "standard"
 
 

@@ -134,7 +134,7 @@ def check_path_semantics(d: dict) -> list[str]:
                 out.append(f"segment {seg['id']}: keyframes must run from 0 to duration_s in order")
     if d.get("status") == "scouted":
         for name, p in poses.items():
-            if p.get("position_m") is None or p.get("forward") is None:
+            if (p.get("position_m") is None or p.get("forward") is None) and not p.get("derive"):
                 out.append(f"scouted path with an empty pose {name!r}")
     if any(s["kind"] == "move" for s in d.get("segments", [])) and "camera_path_player" not in d.get("requires", []):
         out.append("move segments need 'camera_path_player' in requires")
@@ -183,7 +183,7 @@ def check_shots(d: dict) -> list[str]:
             for s in mine:
                 for n in segment_poses(s):
                     p = poses.get(n, {})
-                    if p.get("position_m") is None or p.get("forward") is None:
+                    if (p.get("position_m") is None or p.get("forward") is None) and not p.get("derive"):
                         out.append(f"scouted shot {shot['id']} uses the empty pose {n!r}")
     for s in segs:
         role = s.get("role")

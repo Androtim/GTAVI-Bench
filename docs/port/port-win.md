@@ -95,7 +95,10 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 - `CameraPin::resolve(&map, pid, base: Option<u64>)` (a signature must match exactly once),
   `site_states()`, `pin(pose: Option<&[u8]>)` (refuses on any unexpected site bytes; suspended only
   for the writes), `read_back() -> (bytes, max_abs_dev)`, `restore()`.
-  The 4 Hz `camera-hold.csv` loop is left to the caller (bench-core/app) on top of `read_back`;
+  `play_path(&pin, &plan, t0, clock, stop, csv, PlayerOptions)`: the path player (holds written
+  once, moves at `write_hz` 500 without suspension, first 60 bytes only; readback rows of
+  `PATH_HOLD_HEADER`; returns a summary). See DESIGN.md, "Path player".
+  The plain 4 Hz `camera-hold.csv` loop (no plan) is left to the caller on top of `read_back`;
   `hold_row(raw, reference)` formats one row of `HOLD_HEADER`
   (`t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz`). The frame
   is rows right/forward/up plus position: `frame.position_floats` (default 12..14),
@@ -197,7 +200,9 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 `fake_game --frame-log <csv> --ready-file <path> --exit-after <s> [--camera]`: hidden window,
 VIctory-format `frame_ms,elapsed_ms,draws` rows about 60 per second, exit code 0 on WM_CLOSE;
 `--camera` adds an executable region with a marker (`camera::FAKE_MARKER_*`), 8 site bytes and a
-64-byte frame the "game" rewrites until the site is patched. Play mode (`fake_game play <game exe>
+64-byte frame the "game" rewrites until the site is patched; `--camera-log <csv>` adds a renderer
+thread that reads the frame (four 16-byte row loads) every 100 us while patched and logs each read
+(`tests/e2e_fake_game.rs` checks the path player for torn reads, smoothness and sector words). Play mode (`fake_game play <game exe>
 --set ...`) reads optional boot modes from `fake-game.txt` next to the game exe: `title_after_s`
 (boot screen at 1 draw, Enter lost there), `ignore_presses` (the title ignores that many Enters),
 `world_low_every` (every Nth world frame draws 95). `app/src-tauri/tests/e2e_title.rs` uses them:

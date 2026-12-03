@@ -6,7 +6,8 @@
 //! Arguments: `--frame-log <path>` (optional), `--exit-after <s>` (optional safety timeout, default
 //! 120), `--camera` (allocate a fake camera site and frame in executable memory; see below),
 //! `--ready-file <path>` (written once the window exists), `--visible` (show the window: honoured
-//! only on a private test desktop, see `bench_win::desktop`).
+//! only on a private test desktop, see `bench_win::desktop`), `--camera-log <path>` (a renderer
+//! thread logs every read of the frame while pinned, see `renderer`).
 //!
 //! The fake camera: an executable region holding the marker bytes (built at run time so they are
 //! not in this file's image), then 8 "original" instruction bytes, then a 64-byte frame of floats.
@@ -91,6 +92,35 @@ fn fake_tools(argv: &[String]) {
     }
 }
 
+/// `--camera-log <path>`: a "renderer" thread reads the 64-byte frame the way a title's renderer
+/// does (four 16-byte row loads, no lock) every 100 us while the site is patched, and logs every
+/// read: `elapsed_us,site_patched,f0..f14,w15_hex`. The path-player tests check these reads for
+/// torn frames, smoothness and untouched sector words.
+fn renderer(site: usize, log: PathBuf) {
+    std::thread::spawn(move || {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(log).expect("camera log"));
+        let t0 = Instant::now();
+        let mut last_flush = Instant::now();
+        loop {
+            let patched = unsafe { std::ptr::read_volatile(site as *const u8) } != 0x0f;
+            let frame = site + 8;
+            let mut rows = [[0u32; 4]; 4];
+            for (i, r) in rows.iter_mut().enumerate() {
+                *r = unsafe { std::ptr::read_volatile((frame + 16 * i) as *const [u32; 4]) };
+            }
+            if patched {
+                let fl: Vec<String> = rows.iter().flatten().take(15).map(|b| format!("{}", f32::from_bits(*b))).collect();
+                let _ = writeln!(f, "{},{},{},{:08x}", t0.elapsed().as_micros(), u8::from(patched), fl.join(","), rows[3][3]);
+            }
+            if last_flush.elapsed() > Duration::from_millis(20) {
+                let _ = f.flush();
+                last_flush = Instant::now();
+            }
+            std::thread::sleep(Duration::from_micros(100));
+        }
+    });
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
     fake_tools(&argv);
@@ -111,6 +141,9 @@ fn main() {
         std::ptr::copy_nonoverlapping([0x0fu8, 0x11, 0x41, 0x30, 0x0f, 0x11, 0x49, 0x40].as_ptr(), site, 8);
         p
     });
+    if let (Some(p), Some(log)) = (camera, arg("--camera-log")) {
+        renderer(p as usize + MARKER_XORED.len(), PathBuf::from(log));
+    }
     unsafe {
         let inst = GetModuleHandleW(PCWSTR::null()).unwrap();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: w!("FakeGameWindow"), ..Default::default() };

@@ -371,6 +371,12 @@ fn g(x: f64) -> String {
     }
 }
 
+/// A pose with neither captured values (position and forward) nor a `derive` (1.2.0).
+fn pose_empty(p: &Value) -> bool {
+    let null = |k: &str| p.get(k).map(|v| v.is_null()).unwrap_or(true);
+    (null("position_m") || null("forward")) && null("derive")
+}
+
 pub fn check_path_semantics(d: &Value) -> Vec<String> {
     let mut out = vec![];
     let empty = json!({});
@@ -397,7 +403,7 @@ pub fn check_path_semantics(d: &Value) -> Vec<String> {
     if s_of(d, "status") == Some("scouted") {
         if let Some(m) = poses.as_object() {
             for (name, p) in m {
-                if p.get("position_m").map(|v| v.is_null()).unwrap_or(true) || p.get("forward").map(|v| v.is_null()).unwrap_or(true) {
+                if pose_empty(p) {
                     out.push(format!("scouted path with an empty pose '{name}'"));
                 }
             }
@@ -460,7 +466,7 @@ pub fn check_shots(d: &Value) -> Vec<String> {
             for s in &mine {
                 for n in segment_poses(s) {
                     let p = poses.get(&n).unwrap_or(&empty);
-                    if p.get("position_m").map(|v| v.is_null()).unwrap_or(true) || p.get("forward").map(|v| v.is_null()).unwrap_or(true) {
+                    if pose_empty(p) {
                         out.push(format!("scouted shot {sid} uses the empty pose '{n}'"));
                     }
                 }

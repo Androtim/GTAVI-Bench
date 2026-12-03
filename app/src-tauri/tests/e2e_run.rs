@@ -29,7 +29,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     let home = d.join("home");
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"{tool}\"\npresentmon_path = \"{tool}\"\n",
+        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[scout]\nenabled = true\ndirections = 2\ndistances_m = [15]\nlooks = [\"back\"]\nhold_s = 1\nmove_s = 2\n\n[collectors]\nnvidia_smi_path = \"{tool}\"\npresentmon_path = \"{tool}\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap), tool = fwd(&fake_game_exe())));
     let svc = RealService::with(home, TestOptions {
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
@@ -102,6 +102,28 @@ fn start_run_end_to_end_against_the_fake_game() {
     }
     assert!(!rep["validity"]["flags"].to_string().contains("TIME_OF_DAY_NOT_SET"), "{}", rep["validity"]["flags"]);
     assert!(clocks.iter().all(|c| c.1 == "12:0:0"), "{:?}", &clocks[..3]);
+    // the path player: both moves played (keyframes from the map), the readback follows the plan
+    for m in ["indoor-moving", "outdoor-moving"] {
+        assert!(events.contains(&format!("\"event\":\"camera-path\",\"segment\":\"{m}\",\"played\":true")), "{m}: {events}");
+    }
+    assert!(!rep["validity"]["flags"].to_string().contains("CAMERA_PATH_UNAVAILABLE"), "{}", rep["validity"]["flags"]);
+    let head: Vec<&str> = hold.lines().next().unwrap().split(',').collect();
+    assert_eq!(head.join(","), bench_win::camera::PATH_HOLD_HEADER);
+    let col = |l: &str, c: &str| l.split(',').nth(head.iter().position(|h| *h == c).unwrap()).unwrap_or("").to_string();
+    let moving: Vec<&str> = hold.lines().skip(1).filter(|l| col(l, "segment") == "indoor-moving").collect();
+    assert!(moving.len() >= 5, "{hold}");
+    let xs: Vec<f64> = moving.iter().map(|l| col(l, "x").parse().unwrap()).collect();
+    assert!(xs.first() != xs.last(), "the camera moved: {xs:?}");
+    assert!(moving.iter().all(|l| col(l, "identical") == "1" && col(l, "plan_dev").parse::<f64>().unwrap() < 0.05), "{hold}");
+    // the opt-in scouting survey after the fixed timeline: 2 holds + 4 moves, scout.json
+    let scout: Value = serde_json::from_str(&std::fs::read_to_string(report_path.parent().unwrap().join("scout.json")).unwrap()).unwrap();
+    let cands = scout["candidates"].as_array().unwrap();
+    assert_eq!(cands.len(), 6, "{scout}");
+    assert_eq!(cands[0]["id"], "scout-d15-az000-back");
+    assert!(cands[0]["derive"]["look_at_offset_m"].is_array() && cands[0]["frame"]["position"].is_array(), "{scout}");
+    let markers = std::fs::read_to_string(report_path.parent().unwrap().join("markers.jsonl")).unwrap();
+    assert_eq!(markers.lines().filter(|l| l.contains("\"event\":\"segment-start\"") && l.contains("\"role\":\"scout\"")).count(), 6, "{markers}");
+    assert!(hold.lines().any(|l| col(l, "segment") == "scout-move-outdoor-orbit-b"), "the player ran through the survey");
     // the user's own PresentMon and nvidia-smi (stand-ins here): displayed frames and GPU telemetry
     let flags = rep["validity"]["flags"].to_string();
     assert!(!flags.contains("FG_DISPLAYED_NOT_MEASURED") && !flags.contains("GPU_TELEMETRY_NOT_MEASURED"), "{flags}");

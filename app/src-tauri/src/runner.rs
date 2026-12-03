@@ -23,7 +23,7 @@ use crate::dto::*;
 use crate::real::{vstr, RealService, RunCtl};
 use crate::service::RunSink;
 use bench_core::defs::{self, Loaded};
-use bench_core::{layers, report, runfolder, shadercache, summarize};
+use bench_core::{campath, layers, report, runfolder, shadercache, summarize};
 use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
@@ -882,6 +882,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     // put the game's memory back, unmute, ask the game to close and keep what the run has. The
     // kill-on-close Job stays the last resort. run.json is written now and again at the end.
     let undo = Arc::new(Mutex::new(bench_win::camera::UndoPlan::default()));
+    // stops the camera path player (and the readback); the fatal-error handler sets it before
+    // putting the sites back, so no frame write follows the restore
+    let readback_stop = Arc::new(AtomicBool::new(false));
     let provisional = json!({
         "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
         "harness": {"version": crate::real::VERSION},
@@ -894,12 +897,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&provisional).unwrap_or_default());
     bench_win::emergency::install();
     {
-        let (ev, undo, mute_stop, dir) = (ev.clone(), undo.clone(), mute_stop.clone(), run_dir.clone());
+        let (ev, undo, mute_stop, dir, player_stop) = (ev.clone(), undo.clone(), mute_stop.clone(), run_dir.clone(), readback_stop.clone());
         let grace = Duration::from_secs_f64(f(&tmo, "close_graceful_s"));
         let mut meta = provisional.clone();
         bench_win::emergency::arm(move |reason| {
             ev.ev(json!({"event": "tool-fatal", "reason": reason}));
             mute_stop.store(true, Ordering::SeqCst);
+            player_stop.store(true, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(20)); // the player's tick is 2 ms
             let plan = undo.lock().map(|g| g.clone()).unwrap_or_else(|e| e.into_inner().clone());
             if !plan.is_empty() {
                 let r = plan.apply();
@@ -931,7 +936,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
     let mut pin: Option<bench_win::camera::CameraPin> = None;
-    let readback_stop = Arc::new(AtomicBool::new(false));
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
     let mut ext_tools: Option<ExtTools> = None;
     let mut failure: Option<String> = None;
@@ -1226,8 +1230,28 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         // ---- the path: the fixed timeline
         let t_pin = ready_t.unwrap() + ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0);
         sleep_until(t_pin, &proc, &cancelled).map_err(|_| "the process exited before the path started".to_string())?;
-        let timeline = defs::plan(&ctx.path.data);
-        let poses = |name: &str| cmap.as_ref().and_then(|m| m.poses.get(name)).and_then(|h| bench_win::camera::parse_hex_bytes(h).ok());
+        let mut timeline = defs::plan(&ctx.path.data);
+        // ---- the camera plan: the map's pose bytes, the path's derived poses, and (opt-in,
+        // `[scout] enabled = true`, never in a warm-up pass) the scouting survey after the fixed timeline
+        let fixed_len = timeline.last().map(|s| s.end).unwrap_or(0.0);
+        let scout_on = ctx.cfg["scout"]["enabled"].as_bool().unwrap_or(false) && cmap.is_some() && !warmup_pass;
+        let (scout_entries, scout_poses, scout_interp) = if scout_on {
+            campath::scout_survey(&campath::ScoutParams::from_config(&ctx.cfg["scout"]), fixed_len)
+        } else {
+            (vec![], vec![], Default::default())
+        };
+        timeline.extend(scout_entries.iter().cloned());
+        let map_poses: std::collections::BTreeMap<String, Vec<u8>> = cmap.as_ref().map(|m| m.poses.iter()
+            .filter_map(|(k, h)| bench_win::camera::parse_hex_bytes(h).ok().map(|b| (k.clone(), b))).collect()).unwrap_or_default();
+        let (frames, pose_problems) = campath::resolve_poses(&ctx.path.data["poses"], &map_poses, &scout_poses);
+        if !pose_problems.is_empty() {
+            ev.ev(json!({"event": "camera-poses", "problems": pose_problems}));
+        }
+        let path_segs = ctx.path.data["segments"].as_array().cloned().unwrap_or_default();
+        let cam_plan = campath::CameraPlan::build(&timeline, |id| scout_interp.get(id).cloned()
+            .or_else(|| path_segs.iter().find(|s| s["id"] == json!(id)).and_then(|s| s["interpolation"].as_str()).map(String::from))
+            .unwrap_or_else(|| "linear".into()), &frames);
+        let poses = |name: &str| frames.get(name).map(|f| f.to_vec());
         if let Some(m) = &cmap {
             let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
             let base = (0..50).find_map(|_| {
@@ -1313,45 +1337,36 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         t0 = Some(tz);
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
         if pin.is_some() {
-            // 4 Hz camera hold read-back on its own process handle
+            // the path player on its own process handle: holds written at their segment's start,
+            // moves at write_hz, the readback sampled into camera-hold.csv (4 Hz holds, 10 Hz moves)
             let m = cmap.clone().unwrap();
             let base = play_log.as_ref().and_then(|p| base_from_log(p, prof.data["camera"]["base_log_regex"].as_str().unwrap_or("")));
             let stop = readback_stop.clone();
             let csv = run_dir.join("camera-hold.csv");
-            readback = std::thread::Builder::new().name("camera-hold".into()).spawn(move || {
+            let plan = cam_plan.clone();
+            let opts = bench_win::camera::PlayerOptions { write_hz: ctx.cfg["camera"]["path_write_hz"].as_f64().unwrap_or(500.0).clamp(50.0, 2000.0),
+                ..Default::default() };
+            readback = std::thread::Builder::new().name("camera-path".into()).spawn(move || {
                 let Ok(rp) = bench_win::camera::CameraPin::resolve(&m, pid, base) else { return json!({"samples": 0, "error": "resolve failed"}) };
-                let Ok(mut f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
-                let _ = writeln!(f, "{}", bench_win::camera::HOLD_HEADER);
-                let (mut samples, mut changed, mut max_dev) = (0u64, 0u64, 0f32);
-                let start = now();
-                let mut reference: Option<Vec<u8>> = None;
-                while !stop.load(Ordering::SeqCst) {
-                    let Ok(raw) = rp.mem.read(rp.frame_addr, rp.frame_size) else { break };
-                    let r = reference.get_or_insert_with(|| raw.clone()).clone();
-                    let (row, dev) = rp.hold_row(&raw, &r);
-                    if raw != r {
-                        changed += 1;
-                    }
-                    max_dev = max_dev.max(dev);
-                    let t = now();
-                    let _ = writeln!(f, "{t:.3},{:.3},{row}", t - start);
-                    let _ = f.flush();
-                    samples += 1;
-                    for _ in 0..5 {
-                        if stop.load(Ordering::SeqCst) {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                    // a new pose (segment change) becomes the reference
-                    if let Ok(cur) = rp.read_back() {
-                        if cur.1 == 0.0 && cur.0 != *r {
-                            reference = Some(cur.0);
-                        }
-                    }
-                }
-                json!({"samples": samples, "changed_samples": changed, "max_abs_dev": max_dev})
+                let Ok(f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
+                let mut f = std::io::BufWriter::new(f);
+                bench_win::camera::play_path(&rp, &plan, tz, &now, &stop, &mut f, opts)
             }).ok();
+            if scout_on {
+                let cands: Vec<Value> = scout_entries.iter().map(|e| {
+                    let derive = |n: &str| scout_poses.iter().find(|p| p.0 == n).map(|p| p.1["derive"].clone()).unwrap_or(Value::Null);
+                    json!({"id": e.id, "kind": e.kind, "planned_start": tz + e.start, "planned_end": tz + e.end,
+                           "derive": if e.kind == "hold" { derive(&e.pose) } else { Value::Null },
+                           "keyframes": e.keyframes.as_ref().and_then(|k| k.as_array()).map(|ks| ks.iter().map(|k| json!({"t_s": k["t_s"],
+                               "derive": derive(k["pose"].as_str().unwrap_or(""))})).collect::<Vec<_>>()),
+                           "frame": frames.get(&e.pose).map(campath::describe)})
+                }).collect();
+                let doc = json!({"schema": "gtavi-bench/scout/1", "base_pose": ctx.cfg["scout"]["base_pose"].as_str().unwrap_or("kitchen"),
+                                 "note": "candidate poses held after the fixed timeline; pick stills from the run's video at planned_start + 2 s",
+                                 "t0": tz, "candidates": cands});
+                let _ = std::fs::write(run_dir.join("scout.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
+                ev.ev(json!({"event": "scout", "candidates": scout_entries.len(), "seconds": scout_entries.last().map(|e| e.end - fixed_len)}));
+            }
         }
         let n_measured = shots.len().max(1) as f64;
         let _ = n_measured;
@@ -1368,14 +1383,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             if wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, warmup_pass).is_err() {
                 return Err(if cancelled() { "cancelled".into() } else { format!("the process exited before segment {}", seg.id) });
             }
-            if let Some(p) = pin.as_mut() {
-                match poses(&seg.pose) {
-                    Some(bytes) => {
-                        let ok = p.mem.write(p.frame_addr, &bytes, false).is_ok();
-                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": ok}));
+            if pin.is_some() {
+                // the path player writes the frame; this records what it does in this segment
+                match cam_plan.segs.iter().find(|p| p.id == seg.id && p.start == seg.start).map(|p| &p.plan) {
+                    Some(campath::SegPlan::Move(_)) => {
+                        ev.ev(json!({"event": "camera-path", "segment": seg.id, "played": true, "by": "tool path player"}));
                     }
-                    None => {
-                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": false, "note": "no bytes for this pose in the camera map"}));
+                    Some(campath::SegPlan::Unavailable(r)) => {
+                        ev.ev(json!({"event": "camera-path", "segment": seg.id, "played": false, "reason": r}));
+                    }
+                    Some(campath::SegPlan::Hold(Some(_))) => {
+                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": true}));
+                    }
+                    _ => {
+                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": false, "note": "no bytes for this pose in the camera map, and no derive"}));
                     }
                 }
             }
@@ -1426,7 +1447,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     readback_stop.store(true, Ordering::SeqCst);
     if let Some(t) = readback.take() {
         let r = t.join().unwrap_or(json!({}));
-        ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"]}));
+        ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"],
+                     "player": r}));
     }
     *undo.lock().unwrap_or_else(|e| e.into_inner()) = bench_win::camera::UndoPlan::default();
     if let Some(mut p) = pin.take() {

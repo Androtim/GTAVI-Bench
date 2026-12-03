@@ -26,6 +26,19 @@ root = ""                     # <root>/<save name>/ is copied into each run (fro
 map = ""                      # local camera/clock map for your game build, JSON "gtavi-bench/camera-map/1" (format in
                               # docs/DESIGN.md, "Camera map"); not distributed with this repository
 
+# path_write_hz = 500         # the path player's frame writes a second during a moving shot (docs/DESIGN.md, "Path player")
+
+[scout]                       # scouting survey for path authors (docs/DESIGN.md, "Scouting survey"); leave off for benchmarks
+enabled = false               # true: after the four shots, hold candidate poses around the spawn (about 3 min) and write scout.json
+# base_pose = "kitchen"
+# directions = 8
+# distances_m = [15, 35]
+# height_m = 3
+# looks = ["back", "out"]
+# hold_s = 4.5
+# moves = true
+# move_s = 8
+
 [recording]
 video = true
 fps = 10

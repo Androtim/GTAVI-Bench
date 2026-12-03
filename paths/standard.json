@@ -1,7 +1,7 @@
 {
-  "schema": "gtavi-bench/camera-path/1.1.0",
+  "schema": "gtavi-bench/camera-path/1.2.0",
   "id": "standard",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "status": "partial",
   "title": "Standard run: four shots (indoor static, indoor moving, outdoor static, outdoor moving), fixed 235 s",
   "description": "The one benchmark scenario. Four shots from one frozen save, each an unmeasured settle followed by a measured window, with one fixed unmeasured transition between the indoor and the outdoor halves. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the save's spawn interior is fully streamed, static before moving in each area so the moving shot starts from a resident view, one transition only, and the outdoor moving shot last so its streaming cannot disturb a later shot.",
@@ -41,9 +41,9 @@
       "title": "Indoor, moving camera: slow pan through the ground floor",
       "area": "indoor",
       "camera": "moving",
-      "status": "unscouted",
-      "description": "A deterministic keyframed pan inside the same house.",
-      "scouting": "Capture three poses inside the house (start, middle, end) with the camera readback; needs the layer's path player to be measured."
+      "status": "scouted",
+      "description": "A deterministic 60 degree pan inside the house: the kitchen camera turned from 30 degrees right to 30 degrees left of the kitchen view (yaw -30 to +30 about world Z), position held, played by the tool's path player.",
+      "scouting": "Derived from the scouted kitchen pose (poses indoor-pan-a/b/c, derive). The pan's range lies between views already seen in the 2026-12-01 yaw survey (kitchen at yaw 300, the spawn view at 0 and yaw 240): interior views of the spawn house. Confirm the framing in the next launch's video; a wider or moving pan can replace it after scouting."
     },
     {
       "id": "outdoor-static",
@@ -52,7 +52,7 @@
       "camera": "static",
       "status": "unscouted",
       "description": "A street view right outside the save's house, close to where the player stays (the player is never moved), so the streamed area around the player covers the view.",
-      "scouting": "Capture a pose just outside the front of the house, inside the player's streaming radius. The player is not moved: if the street is not fully streamed with the player indoors, choose a closer view; a shot whose scene is not ready is flagged SHOT_NOT_READY."
+      "scouting": "Run once with [scout] enabled = true in config.toml: the tool holds 32 candidate poses around the spawn (8 directions x 15 m and 35 m, 3 m up, looking back at the house and outward) after the four shots and lists them in the run's scout.json. Copy the chosen candidate's derive into the 'street' pose. Streaming follows the player, who stays in the house: the nearer ring is the safer choice."
     },
     {
       "id": "outdoor-moving",
@@ -61,7 +61,7 @@
       "camera": "moving",
       "status": "unscouted",
       "description": "A deterministic keyframed dolly along the street in front of the house, staying within the player's streaming radius (the player stays indoors).",
-      "scouting": "Capture start and end poses on the street; needs the layer's path player."
+      "scouting": "From the same scouting run: the scout-move-outdoor-orbit candidates (an orbit at the near ring, looking at the house) or two neighbouring static candidates as start and end; copy their derive into street-dolly-a and street-dolly-b."
     }
   ],
   "poses": {
@@ -99,7 +99,11 @@
       "yaw_deg": null,
       "pitch_deg": null,
       "fov_deg": null,
-      "source": "not scouted: indoor-moving start"
+      "derive": {
+        "from": "kitchen",
+        "yaw_deg": -30
+      },
+      "source": "derived (1.2.0): indoor-moving start: the kitchen view turned 30 degrees right; the tool computes it from the kitchen pose's bytes in the local camera map"
     },
     "indoor-pan-b": {
       "position_m": null,
@@ -109,7 +113,11 @@
       "yaw_deg": null,
       "pitch_deg": null,
       "fov_deg": null,
-      "source": "not scouted: indoor-moving middle"
+      "derive": {
+        "from": "kitchen",
+        "yaw_deg": 0
+      },
+      "source": "derived (1.2.0): indoor-moving middle: the kitchen view; the tool computes it from the kitchen pose's bytes in the local camera map"
     },
     "indoor-pan-c": {
       "position_m": null,
@@ -119,7 +127,11 @@
       "yaw_deg": null,
       "pitch_deg": null,
       "fov_deg": null,
-      "source": "not scouted: indoor-moving end"
+      "derive": {
+        "from": "kitchen",
+        "yaw_deg": 30
+      },
+      "source": "derived (1.2.0): indoor-moving end: the kitchen view turned 30 degrees left; the tool computes it from the kitchen pose's bytes in the local camera map"
     },
     "street": {
       "position_m": null,
@@ -205,7 +217,7 @@
         }
       ],
       "interpolation": "catmull_rom",
-      "description": "Measured: the pan, played by the layer's path player at present time."
+      "description": "Measured: the pan, played by the tool's path player (written into the pinned frame, 500 Hz)."
     },
     {
       "id": "transition-outdoor",
@@ -264,7 +276,7 @@
         }
       ],
       "interpolation": "linear",
-      "description": "Measured: the dolly, played by the layer's path player."
+      "description": "Measured: the dolly, played by the tool's path player (written into the pinned frame, 500 Hz)."
     }
   ]
 }

@@ -129,3 +129,112 @@ fn camera_pin_by_signature_on_fake_game() {
     assert!(r.graceful);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A frame looking along heading `yaw` (degrees from +Y, counter-clockwise) at `pos`, with the
+/// position's w bytes (the title's sector words) set to a marker the player must never change.
+fn test_frame(yaw: f64, pos: [f32; 3]) -> [u8; 64] {
+    let (s, c) = yaw.to_radians().sin_cos();
+    let rows = [c as f32, s as f32, 0.0, 0.0, -s as f32, c as f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, pos[0], pos[1], pos[2]];
+    let mut f = [0u8; 64];
+    for (i, v) in rows.iter().enumerate() {
+        f[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    f[60..64].copy_from_slice(&[0xb7, 0xff, 0x54, 0xff]);
+    f
+}
+
+#[test]
+fn path_player_on_fake_game_smooth_untorn_and_restored() {
+    use bench_core::campath::{CameraPlan, Interp, Move, PlanSeg, SegPlan};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tmp("path");
+    let log = dir.join("renderer.csv");
+    let p = start(&dir, &["--camera", "--camera-log", log.to_str().unwrap()]);
+    let marker: Vec<u8> = FAKE_MARKER_XORED.iter().map(|b| b ^ FAKE_MARKER_KEY).collect();
+    let sig = marker.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    let map: CameraMap = serde_json::from_value(serde_json::json!({
+        "schema": MAP_SCHEMA, "frame": {"site_relative": 8, "size": 64},
+        "sites": [{"name": "camera-write", "signature": sig, "signature_offset": marker.len(),
+                   "original": "0f1141300f114940", "patch": "9090909090909090"}]
+    })).unwrap();
+    // a move whose yaw and x are tied: yaw -30 -> +30 while x goes 0 -> 6 (both linear in time), so
+    // any read can be checked for consistency: x == (yaw + 30) / 10
+    let (a, b) = (test_frame(-30.0, [0.0, 0.0, 2.0]), test_frame(30.0, [6.0, 0.0, 2.0]));
+    let mv = Move::new(&[(0.0, a), (3.0, b)], Interp::Linear).unwrap();
+    let plan = CameraPlan { segs: vec![
+        PlanSeg { id: "settle".into(), start: 0.0, end: 0.5, pose: "a".into(), plan: SegPlan::Hold(Some(a)) },
+        PlanSeg { id: "pan".into(), start: 0.5, end: 3.5, pose: "a".into(), plan: SegPlan::Move(mv) },
+        PlanSeg { id: "end".into(), start: 3.5, end: 4.0, pose: "b".into(), plan: SegPlan::Hold(Some(b)) },
+    ] };
+    let mut pin = CameraPin::resolve(&map, p.pid, None).unwrap();
+    pin.pin(Some(&a)).unwrap();
+    let player = CameraPin::resolve(&map, p.pid, None).unwrap();
+    let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let stop = AtomicBool::new(false);
+    let t0 = clock() + 0.2;
+    let mut csv: Vec<u8> = vec![];
+    let summary = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_secs_f64(4.4));
+            stop.store(true, Ordering::SeqCst);
+        });
+        bench_win::camera::play_path(&player, &plan, t0, &clock, &stop, &mut csv, Default::default())
+    });
+    // the emergency path: the fatal-error handler's plan puts the sites back
+    let undo = pin.undo_plan();
+    assert!(undo.apply().unwrap() >= 1);
+    assert_eq!(pin.site_states()[0].1, SiteState::Original);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_ne!(pin.read_back().unwrap().0, b.to_vec(), "after restore the fake game moves its camera again");
+    drop(pin);
+    let r = close_gracefully(&p, Duration::from_secs(10));
+    assert!(r.graceful);
+
+    // the player's summary and camera-hold rows
+    assert_eq!(summary["write_errors"], 0, "{summary}");
+    assert!(summary["move_writes"].as_u64().unwrap() > 600, "about 500 writes a second for 3 s: {summary}");
+    assert!(summary["max_move_write_gap_ms"].as_f64().unwrap() < 30.0, "{summary}");
+    assert!(summary["max_plan_dev"].as_f64().unwrap() < 0.05, "{summary}");
+    let csv = String::from_utf8(csv).unwrap();
+    let head: Vec<&str> = csv.lines().next().unwrap().split(',').collect();
+    assert_eq!(head.join(","), bench_win::camera::PATH_HOLD_HEADER);
+    let col = |l: &str, c: &str| l.split(',').nth(head.iter().position(|h| *h == c).unwrap()).unwrap().to_string();
+    let rows: Vec<&str> = csv.lines().skip(1).collect();
+    let pan: Vec<&&str> = rows.iter().filter(|l| col(l, "segment") == "pan").collect();
+    assert!(pan.len() >= 25, "10 Hz samples in the move: {}", pan.len());
+    assert!(pan.iter().all(|l| col(l, "identical") == "1" && col(l, "plan_dev").parse::<f64>().unwrap() < 0.05), "{csv}");
+    let xs: Vec<f64> = pan.iter().map(|l| col(l, "x").parse().unwrap()).collect();
+    assert!(xs.windows(2).all(|w| w[1] >= w[0]) && xs[0] < 0.5 && *xs.last().unwrap() > 5.5, "{xs:?}");
+    assert!(rows.iter().filter(|l| col(l, "segment") == "settle" || col(l, "segment") == "end").all(|l| col(l, "identical") == "1" && col(l, "plan_dev") == "0.000000"));
+
+    // the renderer's reads: sector words never touched, axes always unit, no read off the path by
+    // more than one write step (a read racing a write mixes two frames 2 ms apart), and smooth
+    let text = std::fs::read_to_string(&log).unwrap();
+    let reads: Vec<Vec<f64>> = text.lines().filter_map(|l| {
+        let c: Vec<&str> = l.split(',').collect();
+        (c.len() == 18).then(|| { assert_eq!(c[17], "ff54ffb7", "sector words changed: {l}"); c[..17].iter().map(|x| x.parse().unwrap()).collect() })
+    }).collect();
+    assert!(reads.len() > 1000, "renderer reads: {}", reads.len());
+    let step = 6.0 / 3.0 * 0.002; // metres of motion per write at 500 Hz
+    let (mut worst, mut torn) = (0f64, 0usize);
+    let mut moving_x: Vec<f64> = vec![];
+    for r in &reads {
+        let (rx, ry, fx, fy, x) = (r[2], r[3], r[6], r[7], r[14]);
+        assert!(((rx * rx + ry * ry).sqrt() - 1.0).abs() < 1e-3 && ((fx * fx + fy * fy).sqrt() - 1.0).abs() < 1e-3, "{r:?}");
+        let yaw = (-fx).atan2(fy).to_degrees();
+        let err = (x - (yaw + 30.0) / 10.0).abs();
+        if err > 1e-4 {
+            torn += 1;
+        }
+        worst = worst.max(err);
+        if x > 0.0 && x < 6.0 {
+            moving_x.push(x);
+        }
+    }
+    eprintln!("renderer reads {}, off-path {torn}, worst {worst:.5} m (one write step {step} m)", reads.len());
+    assert!(worst <= 2.0 * step + 1e-4, "a read off the path by {worst} m");
+    let max_jump = moving_x.windows(2).map(|w| w[1] - w[0]).fold(0f64, f64::max);
+    assert!(moving_x.windows(2).all(|w| w[1] >= w[0] - 1e-6), "the renderer saw the camera go back");
+    assert!(max_jump < 0.06, "a jump of {max_jump} m between reads (30 ms of motion)");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -493,8 +493,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     sf.push("SHOT_UNSCOUTED");
                 }
             }
-            if seg.kind == "move" && !profile.has("camera_path_player") {
-                flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", "no path player in the layer: the moving shot held its first keyframe instead of moving", Some(id));
+            // the tool's own path player (a pinned camera) records a played camera-path event;
+            // without one, only a layer's own path player moves the camera
+            let played = run.events.iter().any(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path")
+                && e["segment"] == json!(id) && e["played"] == json!(true));
+            if seg.kind == "move" && !played && !profile.has("camera_path_player") {
+                let why = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path") && e["segment"] == json!(id))
+                    .and_then(|e| e["reason"].as_str()).map(|r| format!("the path player could not play it ({r}): the camera held still"))
+                    .unwrap_or_else(|| "no path player in the layer: the moving shot held its first keyframe instead of moving".into());
+                flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", why, Some(id));
                 sf.push("CAMERA_PATH_UNAVAILABLE");
             }
             if !draws.is_empty() {

@@ -5,6 +5,7 @@
 //! classifier, report building/validation, Markdown summaries and comparisons.
 //! See `docs/port/port-core.md` for the API overview.
 
+pub mod campath;
 pub mod defs;
 pub mod detect;
 pub mod framelogs;

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gtavi-bench.invalid/schema/camera-path/1.1.0",
+  "$id": "https://gtavi-bench.invalid/schema/camera-path/1.2.0",
   "title": "gtavi-bench camera path",
   "description": "A deterministic, time-exact camera path: named poses, then segments played back to back. Times are seconds on the harness's monotonic clock from the moment the camera is first pinned (t = 0). Positions are game world coordinates in metres, z up. Version 1.1.0 adds shots: a path is a fixed timeline of shots (an unmeasured settle and a measured window each) and fixed unmeasured transitions; 1.0.0 files (no shots) still load.",
   "type": "object",
@@ -22,7 +22,8 @@
     "schema": {
       "enum": [
         "gtavi-bench/camera-path/1.0.0",
-        "gtavi-bench/camera-path/1.1.0"
+        "gtavi-bench/camera-path/1.1.0",
+        "gtavi-bench/camera-path/1.2.0"
       ]
     },
     "id": {
@@ -251,6 +252,40 @@
         },
         "source": {
           "type": "string"
+        },
+        "derive": {
+          "type": "object",
+          "required": [
+            "from"
+          ],
+          "additionalProperties": false,
+          "description": "1.2.0: this pose is computed from another (whose bytes come from the local camera map or its own derive) by a generic shape, so the repository holds no build-specific bytes. Position: offset_m (world, or offset_frame camera: right/forward/up of the base). Orientation, first that applies: look_at_offset_m (look at that point relative to the base position, world Z up, no roll), heading_deg (+ pitch_deg; absolute, from world +X counter-clockwise), else yaw_deg about world Z then pitch_deg about the turned right axis. The base's sector words are kept, so a derived pose stays in its base's sector.",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "offset_m": {
+              "$ref": "#/$defs/vec3"
+            },
+            "offset_frame": {
+              "enum": [
+                "world",
+                "camera"
+              ]
+            },
+            "yaw_deg": {
+              "type": "number"
+            },
+            "pitch_deg": {
+              "type": "number"
+            },
+            "heading_deg": {
+              "type": "number"
+            },
+            "look_at_offset_m": {
+              "$ref": "#/$defs/vec3"
+            }
+          }
         }
       }
     },

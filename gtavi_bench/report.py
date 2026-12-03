@@ -351,7 +351,9 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("SHOT_UNSCOUTED", "invalid", "the shot's poses are placeholders: it ran its time slot unmeasurable",
                           seg["id"])
                 sflags.append("SHOT_UNSCOUTED")
-            if seg["kind"] == "move" and not profile.has("camera_path_player"):
+            played = any(e.get("event") == "camera-path" and e.get("segment") == seg["id"] and e.get("played") is True
+                         for e in run.events)
+            if seg["kind"] == "move" and not played and not profile.has("camera_path_player"):
                 flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", "no path player in the layer: the moving shot held its "
                           "first keyframe instead of moving", seg["id"])
                 sflags.append("CAMERA_PATH_UNAVAILABLE")

@@ -169,14 +169,76 @@ and invalid, not waited for. An unscouted shot runs its slot and is flagged `SHO
 
 **Streaming (known limit).** In RAGE titles the streamed area follows the player (the focus), not
 a detached camera. The player stays in the house, so the outdoor shots must be chosen right outside
-it, inside the streaming radius. The only readiness signal the reference layer exposes is draws per
+it, inside the streaming radius, and every moving shot must stay near the spawn: a path that
+carries the camera away from the player shows whatever was streamed around the player, not what a
+player standing there would see. Derived poses keep their base pose's sector words, so they are
+also meant for short distances (tens of metres) from their base. The only readiness signal the reference layer exposes is draws per
 frame (`SHOT_NOT_READY`); there is no streaming or texture-wait counter. A partly streamed view
 with enough draws is not detected; the recorded video is the check.
 
-**Moving shots** need a path player: something that writes the camera pose once per presented
-frame. A harness-side writer is not synchronised with frames (jitter against the frame clock), so
-the planned design is a small player inside the layer (see `docs/LAYER-WISHLIST.md`). Until one
-exists the moving shots are flagged as above.
+**Moving shots** are played by the tool's path player (below). A layer with its own frame-synchronous
+player (`camera_path_player`, see `docs/LAYER-WISHLIST.md`) would remove the remaining jitter; when
+neither is available (no camera map, a keyframe without bytes) the moving shot holds still and is
+flagged as above.
+
+### Path player
+
+With the camera pinned (the title's two per-frame publish calls patched out), the title renders
+whatever the 64-byte camera frame holds, every frame. The tool's path player owns that frame for
+the whole timeline, on its own thread and process handle (`bench_win::camera::play_path`, plan in
+`bench_core::campath`):
+
+- **Poses.** A pose's bytes come from the local camera map (captured, one game build), or from the
+  path's `derive` (camera-path 1.2.0): a generic shape relative to another pose, so the repository
+  holds no build-specific bytes. `offset_m` (world, or `offset_frame: "camera"`), then the
+  orientation: `look_at_offset_m`, `heading_deg`/`pitch_deg`, or `yaw_deg`/`pitch_deg` turning the
+  base's own axes (as the 2026-12-01 yaw survey did). Axes follow the title's convention
+  (right = forward x Z, up = right x forward, no roll for look-at and heading). The rows' w floats
+  and the position's w (the title's sector words) are copied from the base, never computed.
+- **Holds** write their pose's 64 bytes once at the segment's start; a pose without bytes writes
+  nothing (the frame keeps what it holds, as before).
+- **Moves** interpolate keyframes: position linear or uniform Catmull-Rom (through every
+  keyframe), orientation spherical-linear between keyframes (constant turn rate). All keyframes
+  must share the sector words, or the move is refused (`camera-path` event with `played: false`
+  and the reason; the shot is flagged `CAMERA_PATH_UNAVAILABLE`). The first frame of a move is
+  written whole; then, every 2 ms (`[camera] path_write_hz`, default 500), the planned frame's
+  first 60 bytes, never the sector words.
+- **Why a writer thread and not a code patch.** The alternative was a small code cave at the
+  publish site copying from a tool-owned double buffer: it removes torn reads, but needs executable
+  memory allocated in the game, a 5-byte call redirected into it (within 2 GiB), and a cave that
+  must outlive any tool crash. The writer thread needs none of that: no new code in the game, no
+  suspension (suspending 500 times a second would cost the game frames), nothing extra to restore
+  (putting the two call sites back makes the title publish its own camera on the next frame).
+  Its one cost is that a renderer read racing a write can mix two frames written 2 ms apart. The
+  fake game's renderer thread (four 16-byte row loads every 100 us) measured this: 2 of 7,465
+  reads in a 3 s pan were a mix, off the path by at most 3.6 mm, under one write step (4 mm), and
+  the sector words never changed. At the standard pan's turn rate (60 degrees in 45 s) a mix is
+  under 0.003 degrees. The writes are not frame-synchronous: each presented frame shows the pose
+  planned for the moment the renderer read it (within 2 ms), so motion follows the harness clock,
+  not the frame count. That is the same for every layer and build, which is what a comparison needs.
+- **Readback.** `camera-hold.csv` gains `segment,kind,px,py,pz,plan_dev,writes`: sampled at 4 Hz
+  in holds and 10 Hz in moves, `max_abs_dev`/`identical` compare with the bytes the player wrote
+  last (a hold: its pose; so a pinned move is `identical` too), `plan_dev` with the planned frame
+  at the moment of the read (floats the plan sets), `px..pz` the planned position. The run's
+  `camera-readback` event carries the player's summary: writes, move writes, the longest gap
+  between move writes, the largest `plan_dev`, per segment.
+- **Stopping.** The player stops before the sites are restored on every exit path: the normal close
+  joins it first; the fatal-error handler sets its stop flag, waits 20 ms, then applies the undo
+  plan. A write after a restore would anyway only last until the title's next publish.
+
+### Scouting survey (opt-in)
+
+`[scout] enabled = true` in `config.toml` (never in a warm-up pass; normal users never set it)
+appends a survey after the fixed timeline: candidate poses derived from `[scout] base_pose`
+(default `kitchen`, the spawn view), held `hold_s` (4.5 s) each, every one with its own
+`segment-start`/`segment-end` markers (role `scout`). Defaults: 8 directions x 2 distances (15 m
+and 35 m) at 3 m above the base position, each looking back at the house (`-back`) and outward
+along its direction, 5 degrees down (`-out`): 32 holds; then 4 moves of 8 s (a 120 degree indoor
+pan, a 2 m indoor dolly, two quarter orbits at the near ring looking at the house). 176 s in all.
+The run folder's `scout.json` lists every candidate with its planned start and end, its `derive`
+(copy it into the path's pose when chosen) and its frame (position, forward). The stills come
+from the run's game-window video at each candidate's planned start plus 2 s. Keys: `directions`,
+`distances_m`, `height_m`, `looks`, `out_pitch_deg`, `hold_s`, `moves`, `move_s`, `base_pose`.
 
 **Report.** Each shot has its own section (`shots[]`: planned start, settle, measured window and
 end; validity and flags; frame-time, memory, CPU, GPU and camera-hold statistics of its measured
@@ -202,8 +264,8 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher; the video hook (a stub: `VIDEO_MISSING` until Windows Graphics Capture lands).
 8. **Into the world: the title gate.** The game waits on its title screen for one A (Enter), sent through the layer's key file (no desktop input; the layer reads the file without focus). A press during the boot screens is lost (run 2, 2026-12-03: the press went 3.7 s after the first frame, the title first drew 10.2 s after it under load), so the press waits for the title: the draws (per-frame log, else the stats line; judged by their median and maximum over `title_draws_window_s`, 1 s) must look like the title, a median of `title_draws_min` (9) or more, or a maximum of `title_peak_min` (20) or more with a median of `title_peak_median_min` (6) or more, for `title_settle_s` (3 s). Recorded on landing11 (runs val2 and val3, 2026-12-03): boot screens 0-2 a frame; the title's frames cycle 11, 22, 0 (1 s median 11, max 22; stats line 11.0); the loading screen after the press 4 or 8 (median 4); run 3's gate (median >= 20) never fired. Then one press; when the title has not been left (the same test failing, or the median moving off the title's level by more than `title_change_frac` 25 %, at least `title_change_min_draws` 3, for `title_change_s` 0.5 s) `title_retry_s` (10 s) later, another, at most `title_max_presses` (3); after that the tool waits without pressing. No title within `title_timeout_s` (240 s) of the first frame ends the run with `TITLE_NOT_REACHED` and the game closed on request. A world-level draw count before any title passes the gate without a press. Events `title_detected`, `key` (with seconds from the first frame and from detection), `title-passed`, `title-presses-exhausted`; `run.json` `navigation.title` and the report's `run.title_gate` (first drawn, detected, title draws, presses and their times, when the draws changed, `passed_by`: `tool press`, `not after a tool press` or `world first`). A layer with no draw counts gets one press `boot_press_after_s` after its first frame. All thresholds are the scenario's `[navigation]` data. The detectors live in bench-core's `nav` module, shared by the runner and `crates/bench-core/tests/replay.rs`, which replays the recorded val2 and val3 frame logs and stats lines (trimmed fixtures in `tests/replay/`) on a 100 ms poll clock and checks every detector against the phases seen in the stills. The player is not driven anywhere.
 9. **In the world, then ready** (`gtavi_bench/ready.py`; "When the test starts" below).
-10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv` (position, forward row, FOV from the map's `fov_va` when mapped, clock, deviation, then the up row).
-11. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); at each start the camera is set to the segment's pose (moves: first keyframe without a path player). Nothing waits for the game.
+10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). The path player (see "Path player") then owns the frame and writes `camera-hold.csv` (position, forward row, FOV from the map's `fov_va` when mapped, clock, deviation, the up row, then segment, kind, planned position, `plan_dev`, writes).
+11. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); the player sets a hold's pose at its start and plays a move through its keyframes (events `camera-pose`, `camera-path`). Nothing waits for the game. With `[scout] enabled`, the scouting survey follows the last segment.
 12. **Close.** Restore the camera code and the clock; post `WM_CLOSE` to the started process's own window (no input, no focus), wait `close_graceful_s`, then stop that PID (and its children) forcibly and record `graceful: false`. Unmute.
 13. **Report.** Copy the play log; write `run.json`; stamp the cache after a graceful run; build, validate and write `report.json` and `summary.md`.
 
@@ -341,7 +403,7 @@ Missing capabilities degrade instead of failing:
 | a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
 | a value of a setting the layer does set | blocked: listed as unsupported in the plan (for example DLSS ultra performance on longroad) |
 | `camera_pin` | the run may proceed but is flagged `CAMERA_UNCONTROLLED` (warn) |
-| `camera_path_player` | moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
+| `camera_path_player` | none while the camera is pinned (the tool's path player moves it); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
 | `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
 | `key_file_input` | used only for the menu confirm press that loads the save; without it, a layer that does not reach the world by itself stops at its menu (world entry times out) |
@@ -367,7 +429,7 @@ Missing capabilities degrade instead of failing:
 | Camera pin | hold the rendered camera at a pose | external: the title's per-frame camera publish is patched out in memory (process suspended for each write) and the pose written into the camera frame; build-specific addresses come from a local map file, not from this repository |
 | Clock pin | pause time of day | external: the title's clock-pause flag, set while pinned |
 | Weather pin | fixed weather | not available |
-| Camera path player | frame-synchronous keyframed moves | **not available**: an external writer cannot update the pose once per frame; needs a small player inside the layer that reads the path and writes the pose at present time |
+| Camera path player | frame-synchronous keyframed moves | not in the layer: the tool's own path player writes the pinned frame at 500 Hz (not frame-synchronous; see "Path player"); a player inside the layer remains on the wishlist |
 | Per-frame log | one line per present | `VICTORY_BENCH_CSV=<file>`: `frame,elapsed_ms,frame_ms,draws` |
 | Effective settings | what actually ran | the play log's first line lists every switch; the menu file; the presented window size |
 
@@ -516,7 +578,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 |---|---|---|
 | `PATH_UNSCOUTED` | invalid | the whole path is unscouted (a `partial` path flags its shots instead) |
 | `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
-| `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot ran without a path player (held its first keyframe) |
+| `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot was not played (no pin and no layer player, or the tool's player refused it: a keyframe without bytes, keyframes in different sectors) |
 | `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
 | `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
@@ -559,7 +621,7 @@ Described, not copied; the earlier tooling stays where it is.
 - **Frozen saves:** a read-only snapshot of a save copied into each run and passed as the layer's data folder.
 - **Input:** the layer's key file; key names limited to what the layer accepts.
 - **Navigation:** phase from the layer's 5-second stats lines (draws per frame), one menu confirm press after the title first renders. No player movement.
-- **Camera and clock pin:** the in-memory patch of the camera publish with readback at 4 Hz into a CSV, restored at the end.
+- **Camera and clock pin:** the in-memory patch of the camera publish with readback at 4 Hz into a CSV, restored at the end; presets yawed from a captured pose (now the path's `derive`).
 - **Live switches:** a settings file the layer re-reads; one-switch A/B screens in one launch (used here only between runs, never inside a measured segment).
 - **Memory sampling:** a 1 Hz sampler with `GetProcessMemoryInfo` (working set, private working set, private commit, shared commit), the process's hard-fault count from the system process list, and host counters; GPU process memory from the "GPU Process Memory" performance counters.
 - **Closing:** a window close request to the process's own top-level window, up to 90 s, then a forced stop.

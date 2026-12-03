@@ -77,8 +77,8 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "0.3.0",
-    "sha256": "791719cbe139ecd182a1979ca5011090d45fe4134b7314dcb7322f8b74219e4d",
+    "version": "0.4.0",
+    "sha256": "217911b32732172c5612e526d5d931698c4461cf29cf67822704cd7bfad647b1",
     "status": "partial"
    },
    "plan": [
@@ -218,9 +218,9 @@
      "title": "Indoor, moving camera: slow pan through the ground floor",
      "area": "indoor",
      "camera": "moving",
-     "status": "unscouted",
-     "description": "A deterministic keyframed pan inside the same house.",
-     "scouting": "Capture three poses inside the house (start, middle, end) with the camera readback; needs the layer's path player to be measured."
+     "status": "scouted",
+     "description": "A deterministic 60 degree pan inside the house: the kitchen camera turned from 30 degrees right to 30 degrees left of the kitchen view (yaw -30 to +30 about world Z), position held, played by the tool's path player.",
+     "scouting": "Derived from the scouted kitchen pose (poses indoor-pan-a/b/c, derive). The pan's range lies between views already seen in the 2026-12-01 yaw survey (kitchen at yaw 300, the spawn view at 0 and yaw 240): interior views of the spawn house. Confirm the framing in the next launch's video; a wider or moving pan can replace it after scouting."
     },
     {
      "id": "outdoor-static",
@@ -229,7 +229,7 @@
      "camera": "static",
      "status": "unscouted",
      "description": "A street view right outside the save's house, close to where the player stays (the player is never moved), so the streamed area around the player covers the view.",
-     "scouting": "Capture a pose just outside the front of the house, inside the player's streaming radius. The player is not moved: if the street is not fully streamed with the player indoors, choose a closer view; a shot whose scene is not ready is flagged SHOT_NOT_READY."
+     "scouting": "Run once with [scout] enabled = true in config.toml: the tool holds 32 candidate poses around the spawn (8 directions x 15 m and 35 m, 3 m up, looking back at the house and outward) after the four shots and lists them in the run's scout.json. Copy the chosen candidate's derive into the 'street' pose. Streaming follows the player, who stays in the house: the nearer ring is the safer choice."
     },
     {
      "id": "outdoor-moving",
@@ -238,7 +238,7 @@
      "camera": "moving",
      "status": "unscouted",
      "description": "A deterministic keyframed dolly along the street in front of the house, staying within the player's streaming radius (the player stays indoors).",
-     "scouting": "Capture start and end poses on the street; needs the layer's path player."
+     "scouting": "From the same scouting run: the scout-move-outdoor-orbit candidates (an orbit at the near ring, looking at the house) or two neighbouring static candidates as start and end; copy their derive into street-dolly-a and street-dolly-b."
     }
    ],
    "check": []

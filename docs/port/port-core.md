@@ -46,6 +46,7 @@ All types are `serde` (de)serialisable.
 | `runfolder` | `load(folder, hash_video) -> RunData` (native `gtavi-bench/run/1` and legacy layouts), `scrub`, `parse_switch_line`, `sha256_file` |
 | `report` | `Report` (= `serde_json::Value`; the schema is the contract), `BuildOptions` (layer, t0, game_build, overrides, output, git_commit, generated_at), `build(&RunData, &scenario, &path, &preset, &Source, &BuildOptions)`, `validate` (schema + semantic checks), `semantic_errors`, `report_from_run(dir, scenario, &Source, preset, hash_video, &opt) -> (Report, errors)`, `COLLECTORS` |
 | `summarize` | `summarize(&report) -> String` (Markdown), `compare(&a, &b) -> String`, `caveats` |
+| `campath` | Rust only (no Python counterpart): the path player's plan. `Pose`, `derive(base, spec)` (camera-path 1.2.0 `derive`), `resolve_poses(path_poses, map_bytes, extra)`, `Interp`, `Move` (Catmull-Rom/linear position, slerp orientation, one sector), `CameraPlan::build(timeline, interp_of, poses)` / `at(t)`, `deviation`, `describe`, `ScoutParams` / `scout_survey` (DESIGN.md, "Path player", "Scouting survey") |
 | `pyfmt` | Python-compatible `round`, `repr_f64`, `py_str`, `py_eq`, `pysum`, `median` |
 
 ## Notes for the integrator
