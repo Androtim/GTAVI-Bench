@@ -1,0 +1,618 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The real [`Service`]: bench-core (definitions, detection scoring, settings, shader-cache verdicts,
+//! reports) over bench-win (detection clues, processes, collectors, updater). The run pipeline is in
+//! [`crate::runner`].
+
+use crate::dto::*;
+use crate::platform;
+use crate::service::{RunSink, Service};
+use bench_core::defs::{self, Source};
+use bench_core::{detect, layers, report, shadercache, summarize};
+use indexmap::IndexMap;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const GAME_EXE: &str = "game_scarlett_master.exe";
+pub const SCENARIO: &str = "standard";
+/// Programs closed before a run (normal close, then forced), unless `[run] close_apps` says otherwise.
+pub const DEFAULT_CLOSE_APPS: [&str; 6] = ["firefox.exe", "chrome.exe", "Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe", "Spotify.exe"];
+
+/// Test seams (never set by the app or the CLI): the end-to-end tests run bench-win's `fake_game`
+/// in place of the layer executable, with test definitions and gates.
+#[derive(Clone, Debug, Default)]
+pub struct TestOptions {
+    /// Replaces the layer executable (argv[0]) in the launch command.
+    pub spawn_prefix: Option<Vec<String>>,
+    /// The fake's window is never shown.
+    pub allow_hidden_window: bool,
+    /// Definitions folder (scenarios/, paths/, presets/, adapters/), else the embedded ones.
+    pub definitions: Option<PathBuf>,
+    pub scenario: Option<String>,
+    pub skip_system: bool,
+    pub pretest_seconds: Option<f64>,
+}
+
+pub struct RealService {
+    pub(crate) src: Source,
+    pub(crate) home: PathBuf,
+    pub(crate) opts: TestOptions,
+    pub(crate) current: Arc<Mutex<Option<Arc<RunCtl>>>>,
+}
+
+pub struct RunCtl {
+    pub id: String,
+    pub run_dir: PathBuf,
+    pub cancel: AtomicBool,
+    pub start_now: AtomicBool,
+}
+
+fn err(code: &str, msg: impl Into<String>) -> ServiceError {
+    ServiceError::new(code, msg)
+}
+
+fn io_err(p: &Path, e: impl std::fmt::Display) -> ServiceError {
+    err("io", format!("{} could not be read: {e}", p.display()))
+}
+
+impl Default for RealService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RealService {
+    pub fn new() -> Self {
+        Self::with(platform::user_dir(), TestOptions::default())
+    }
+
+    pub fn with(home: PathBuf, opts: TestOptions) -> Self {
+        let src = match &opts.definitions {
+            Some(d) => Source::dir(d.clone()),
+            None => Source::embedded(),
+        };
+        Self { src, home, opts, current: Arc::new(Mutex::new(None)) }
+    }
+
+    pub fn config_path(&self) -> PathBuf {
+        self.home.join("app-config.json")
+    }
+
+    /// The tool configuration (`config.toml` beside the remembered choices; Python sections).
+    pub fn tool_config(&self) -> Value {
+        let mut cfg = json!({
+            "game": {"exe_name": GAME_EXE, "exe_sha256": ""},
+            "cache": {"root": ""}, "saves": {"root": ""}, "camera": {"map": ""},
+            "recording": {"video": true, "fps": 10},
+            "run": {"allow_launch": false, "close_apps": DEFAULT_CLOSE_APPS},
+            "collectors": {"host_state": true, "process_memory": true, "gpu_process_memory": true, "layer_frame_log": true,
+                           "nvidia_smi": false, "nvidia_smi_path": "", "presentmon": false, "presentmon_path": "",
+                           "pretest_seconds": 12, "sample_interval_s": 1.0},
+            "update": {"repo": "", "channel": "stable"},
+        });
+        let p = self.home.join("config.toml");
+        if let Ok(text) = std::fs::read_to_string(&p) {
+            if let Ok(user) = defs::parse_toml(&text) {
+                for (sec, vals) in user.as_object().into_iter().flatten() {
+                    match (cfg.get_mut(sec), vals) {
+                        (Some(Value::Object(base)), Value::Object(over)) => {
+                            for (k, v) in over {
+                                base.insert(k.clone(), v.clone());
+                            }
+                        }
+                        _ => {
+                            cfg[sec] = vals.clone();
+                        }
+                    }
+                }
+            }
+        }
+        cfg
+    }
+
+    pub fn scenario_id(&self) -> String {
+        self.opts.scenario.clone().unwrap_or_else(|| SCENARIO.into())
+    }
+
+    pub fn default_output(&self) -> PathBuf {
+        platform::documents_dir().join("GTAVI-Bench")
+    }
+
+    pub(crate) fn load_preset(&self, id: &str) -> ServiceResult<defs::Loaded> {
+        defs::load_preset(id, &self.src).map_err(|e| err("unknown-preset", format!("There is no preset called \"{id}\" ({e}).")))
+    }
+
+    pub(crate) fn check_overrides(&self, overrides: &Overrides) -> ServiceResult<IndexMap<String, Value>> {
+        let items: Vec<String> = overrides.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        layers::parse_overrides(&items).map_err(|e| err("bad-setting", e))
+    }
+
+    /// Detection of a layer path: bench-core's verdict and support indicator.
+    pub(crate) fn detection(&self, path: &Path) -> ServiceResult<(detect::Detection, detect::Support, detect::Clues)> {
+        let clues = crate::clues::extract(path, &self.src);
+        let det = detect::detect(&clues, &self.src).map_err(|e| err("io", format!("detection failed: {e}")))?;
+        let folder = if path.is_file() { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
+        let sup = detect::support(&det, &host(), &folder.to_string_lossy().replace('\\', "/"), None);
+        Ok((det, sup, clues))
+    }
+
+    /// The layer executable: the picked file, or the detected one under the picked folder.
+    pub(crate) fn layer_exe(path: &Path, det: &detect::Detection) -> Option<PathBuf> {
+        if path.is_file() {
+            return Some(path.to_path_buf());
+        }
+        det.exe.as_ref().map(|e| path.join(e)).filter(|p| p.is_file())
+    }
+
+    pub(crate) fn find_game_exe(&self, game: &Path) -> Option<PathBuf> {
+        let name = self.tool_config()["game"]["exe_name"].as_str().unwrap_or(GAME_EXE).to_string();
+        if game.is_file() {
+            return Some(game.to_path_buf());
+        }
+        let p = game.join(&name);
+        p.is_file().then_some(p)
+    }
+
+    pub(crate) fn out_root(&self, output_dir: &str) -> (PathBuf, String) {
+        if output_dir.trim().is_empty() {
+            (self.default_output(), "benchmark-output".into())
+        } else {
+            let p = PathBuf::from(output_dir);
+            let label = if p == self.default_output() { "benchmark-output" } else { "custom" };
+            (p, label.into())
+        }
+    }
+
+    pub(crate) fn cache_root(&self, out_root: &Path) -> PathBuf {
+        match self.tool_config()["cache"]["root"].as_str().filter(|s| !s.is_empty()) {
+            Some(r) => PathBuf::from(r),
+            None => out_root.join("cache"),
+        }
+    }
+
+    /// The shader-cache verdict for a layer build, settings and cache folder (bench-core classify).
+    pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path)
+        -> Value {
+        cache_state_for(profile, layer_exe, settings, cache_dir, home, &format!("<cache>/{}", self.scenario_id()))
+    }
+}
+
+/// bench-win's cache listing, stamp and warm-up mark into bench-core's `classify`.
+pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
+    -> Value {
+    let spec = profile.data.get("shader_cache").cloned().unwrap_or(json!({}));
+    let layer_sha = layer_exe.and_then(bench_win::clues::sha256_file);
+    let mut listing = shadercache::CacheListing { configured: true, exists: cache_dir.is_dir(), ..Default::default() };
+    if listing.exists {
+        list_dir(cache_dir, cache_dir, &mut listing.entries);
+        let stamp_file = cache_dir.join(shadercache::STAMP);
+        if stamp_file.is_file() {
+            match bench_win::shadercache::read_stamp(cache_dir) {
+                Some(s) => listing.stamp = Some(s),
+                None => listing.stamp_unreadable = true,
+            }
+        }
+    }
+    if let (Some(marks), Some(exe)) = (spec.get("warm_marks").and_then(|v| v.as_str()), layer_exe) {
+        let mut vals = IndexMap::new();
+        vals.insert("home".to_string(), home.to_string_lossy().into_owned());
+        let dir = PathBuf::from(layers::expand(marks, &vals));
+        let n = std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count() as u64).unwrap_or(0);
+        listing.warm_marks = Some((n, bench_win::shadercache::victory_mark(&dir, exe).to_string()));
+    }
+    shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label)
+}
+
+fn list_dir(root: &Path, dir: &Path, out: &mut Vec<shadercache::CacheEntry>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut items: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+    items.sort_by_key(|e| e.path());
+    for e in items {
+        let p = e.path();
+        let rel = p.strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let md = e.metadata().ok();
+        let is_dir = md.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        out.push(shadercache::CacheEntry { path: rel, dir: is_dir, bytes: if is_dir { 0 } else { md.map(|m| m.len()).unwrap_or(0) } });
+        if is_dir {
+            list_dir(root, &p, out);
+        }
+    }
+}
+
+/// Host facts for the support indicator (platform, GPU vendors), read once.
+pub(crate) fn host() -> detect::Host {
+    static H: OnceLock<detect::Host> = OnceLock::new();
+    H.get_or_init(|| {
+        let mut vendors: Vec<String> = bench_win::sysinfo::gpus().iter().filter_map(|g| {
+            let n = g.model.to_lowercase();
+            ["nvidia", "amd", "intel"].iter().find(|v| n.contains(*v) || (**v == "amd" && n.contains("radeon"))).map(|v| v.to_string())
+        }).collect();
+        vendors.sort();
+        vendors.dedup();
+        detect::Host { platform: "windows".into(), gpu_vendors: vendors }
+    }).clone()
+}
+
+const LABELS: [(&str, &str); 9] = [
+    ("console_profile", "Console profile"), ("output_resolution", "Output resolution"), ("upscaler", "Upscaler"),
+    ("upscaler_mode", "Upscaler mode"), ("frame_generation", "Frame generation"), ("frame_generation_type", "Frame generation type"),
+    ("ray_tracing", "Ray tracing"), ("frame_cap_fps", "Frame cap (fps)"), ("window_mode", "Window mode"),
+];
+
+fn label(key: &str) -> String {
+    LABELS.iter().find(|l| l.0 == key).map(|l| l.1.to_string()).unwrap_or_else(|| key.to_string())
+}
+
+fn pretty(key: &str, v: &str) -> String {
+    match (key, v) {
+        ("console_profile", "series-x") => "Series X".into(),
+        ("console_profile", "series-s") => "Series S".into(),
+        ("upscaler", "dlss") => "DLSS".into(),
+        ("upscaler", "title") => "the game's upscaler".into(),
+        ("upscaler", "none") => "no upscaler".into(),
+        ("frame_generation", "off") => "no frame generation".into(),
+        ("frame_generation", x) => format!("frame generation {x}"),
+        ("frame_cap_fps", "0") => "uncapped".into(),
+        ("frame_cap_fps", x) => format!("capped at {x} fps"),
+        ("ray_tracing", "off") => "no ray tracing".into(),
+        ("ray_tracing", x) => format!("{x} ray tracing"),
+        (_, x) => x.into(),
+    }
+}
+
+pub(crate) fn vstr(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+fn cap_state(v: Option<&Value>) -> CapabilityState {
+    match v {
+        Some(Value::String(s)) if s.is_empty() => CapabilityState::Missing,
+        Some(Value::Null) | None | Some(Value::Bool(false)) => CapabilityState::Missing,
+        Some(Value::String(s)) if s.starts_with("external") => CapabilityState::Degraded,
+        _ => CapabilityState::Works,
+    }
+}
+
+fn capabilities(p: &layers::Profile) -> Vec<Capability> {
+    let caps = p.capabilities();
+    let row = |name: &str, key: &str, missing: &str| {
+        let v = caps.get(key);
+        let state = cap_state(v);
+        let note = match state {
+            CapabilityState::Missing => missing.to_string(),
+            _ => v.map(vstr).unwrap_or_default(),
+        };
+        Capability { name: name.into(), state, note }
+    };
+    let mut out = vec![Capability {
+        name: "Launch with settings".into(),
+        state: if p.launchable() { CapabilityState::Works } else { CapabilityState::Missing },
+        note: format!("{} of the nine benchmark settings applied", caps.get("settings").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0)),
+    }];
+    out.push(row("Key-file input (no focus)", "key_file_input", "no key file: press A on the title screen yourself or use Start test now"));
+    let mut fl = row("Frame log", "frame_log", "no per-frame log: frame times come from the layer's 5 s averages (approximate)");
+    if fl.state == CapabilityState::Missing && caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false) {
+        fl.state = CapabilityState::Degraded;
+    }
+    out.push(fl);
+    out.push(row("Shader-compile count", "shader_compile_log", "pipelines compiled during the run are not counted"));
+    out.push(row("Camera pinning", "camera_pin", "no camera control: shots run with the game's own camera (flagged)"));
+    out.push(row("Clock pinning", "clock_pin", "the game clock is not pinned (flagged when it moves)"));
+    out.push(row("Live settings", "live_settings", "settings are applied at launch only"));
+    out
+}
+
+impl Service for RealService {
+    fn app_info(&self) -> AppInfo {
+        AppInfo {
+            version: VERSION.into(),
+            default_output_dir: self.default_output().to_string_lossy().into_owned(),
+            config_path: self.config_path().to_string_lossy().into_owned(),
+            service: "real".into(),
+        }
+    }
+
+    fn detect_layer(&self, path: &Path) -> ServiceResult<LayerDetection> {
+        let shown = path.to_string_lossy().into_owned();
+        if shown.trim().is_empty() || !path.exists() {
+            return Ok(LayerDetection {
+                path: shown.clone(), kind: LayerKind::Missing, exe: None, profile_id: "unknown".into(),
+                profile_title: "Not a known compat layer".into(), family: "Unknown".into(), confidence: Confidence::Low, score: 0,
+                profile_status: "unsupported".into(),
+                support: Support { level: SupportLevel::Unsupported,
+                    reasons: vec![if shown.trim().is_empty() { "No compat layer picked.".into() } else { "The path does not exist.".into() }],
+                    suggestion: None },
+                capabilities: vec![], facts: vec![], evidence: vec![],
+            });
+        }
+        let (det, sup, clues) = self.detection(path)?;
+        let folder = if path.is_file() { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
+        let kind = match det.kind.as_str() {
+            "missing" => LayerKind::Missing,
+            "source" | "helper" | "no-exe" | "incomplete" => LayerKind::Source,
+            _ => LayerKind::Build,
+        };
+        let level = match sup.level.as_str() {
+            "ok" => SupportLevel::Supported,
+            "partial" => SupportLevel::Partial,
+            _ => SupportLevel::Unsupported,
+        };
+        let exe = Self::layer_exe(path, &det).map(|p| p.to_string_lossy().into_owned());
+        let mut facts = vec![];
+        if let Some(e) = &exe {
+            facts.push(format!("Executable: {}", Path::new(e).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        }
+        for (k, v) in &det.version {
+            if !v.is_null() {
+                facts.push(format!("{k}: {}", vstr(v)));
+            }
+        }
+        if let Some(pv) = &clues.package_version {
+            facts.push(format!("Package version: {pv}"));
+        }
+        facts.extend(sup.details.iter().cloned());
+        let family = det.profile.title.split([',', ' ', '(']).next().unwrap_or("").to_string();
+        Ok(LayerDetection {
+            path: shown,
+            kind,
+            exe,
+            profile_id: det.profile.id.clone(),
+            profile_title: det.profile.title.clone(),
+            family,
+            confidence: match det.confidence.as_str() {
+                "high" => Confidence::High,
+                "medium" => Confidence::Medium,
+                _ => Confidence::Low,
+            },
+            score: det.score as i32,
+            profile_status: det.profile.status.clone(),
+            support: Support {
+                level,
+                reasons: sup.reasons.clone(),
+                suggestion: det.suggestion.as_ref().map(|s| folder.join(s).to_string_lossy().into_owned()),
+            },
+            capabilities: capabilities(&det.profile),
+            facts,
+            evidence: det.evidence.clone(),
+        })
+    }
+
+    fn validate_game_folder(&self, path: &Path) -> ServiceResult<GameFolderCheck> {
+        let shown = path.to_string_lossy().into_owned();
+        if shown.trim().is_empty() {
+            return Ok(GameFolderCheck { path: shown, ok: false, exe: None, message: "No game folder picked.".into() });
+        }
+        let cfg = self.tool_config();
+        let name = cfg["game"]["exe_name"].as_str().unwrap_or(GAME_EXE).to_string();
+        match self.find_game_exe(path) {
+            None => Ok(GameFolderCheck { path: shown, ok: false, exe: None, message: format!("No {name} in this folder.") }),
+            Some(exe) => {
+                let mut msg = format!("{} found.", exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+                let want = cfg["game"]["exe_sha256"].as_str().unwrap_or("").to_lowercase();
+                if !want.is_empty() {
+                    let have = bench_win::clues::sha256_file(&exe).unwrap_or_default();
+                    if have != want {
+                        return Ok(GameFolderCheck { path: shown, ok: false, exe: Some(exe.to_string_lossy().into_owned()),
+                            message: "This is not the game build set in config.toml ([game] exe_sha256).".into() });
+                    }
+                    msg = format!("{msg} Build matches config.toml.");
+                }
+                Ok(GameFolderCheck { path: shown, ok: true, exe: Some(exe.to_string_lossy().into_owned()), message: msg })
+            }
+        }
+    }
+
+    fn list_presets(&self) -> ServiceResult<Vec<PresetInfo>> {
+        let default = defs::load_scenario(&self.scenario_id(), &self.src).ok()
+            .and_then(|s| s.data.get("preset").and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "series-x-default".into());
+        let mut ids = self.src.list("presets", ".toml");
+        ids.sort_by_key(|i| (i != &default, i.clone()));
+        let mut out = vec![];
+        for id in ids {
+            let p = self.load_preset(&id)?;
+            out.push(PresetInfo {
+                id: p.id.clone(),
+                version: p.version.clone(),
+                title: p.data.get("title").map(vstr).unwrap_or_else(|| p.id.clone()),
+                description: p.data.get("description").map(vstr).unwrap_or_default(),
+                default: p.id == default,
+            });
+        }
+        Ok(out)
+    }
+
+    fn list_settings(&self) -> ServiceResult<Vec<SettingSpec>> {
+        Ok(layers::SETTINGS.iter().map(|(k, choices, help)| SettingSpec {
+            key: k.to_string(),
+            label: label(k),
+            help: help.to_string(),
+            kind: if choices.is_some() { SettingKind::Choice } else { SettingKind::Integer },
+            choices: choices.map(|c| c.iter().map(|s| s.to_string()).collect()).unwrap_or_default(),
+        }).collect())
+    }
+
+    fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>) -> ServiceResult<EffectiveSettings> {
+        let preset = self.load_preset(preset_id)?;
+        let ov = self.check_overrides(overrides)?;
+        let resolved = layers::resolve(&preset, &ov);
+        let base = layers::from_preset(&preset.data);
+        let profile = layer.filter(|l| l.exists()).and_then(|l| self.detection(l).ok()).map(|d| d.0.profile);
+        let settings: Vec<EffectiveSetting> = resolved.settings.iter().map(|(k, v)| {
+            let pv = base.get(k).map(vstr).unwrap_or_default();
+            let value = vstr(v);
+            EffectiveSetting {
+                key: k.clone(), label: label(k), overridden: value != pv, preset_value: pv, value,
+                supported_by_layer: profile.as_ref().map(|p| p.supports_setting(k)).unwrap_or(true),
+            }
+        }).collect();
+        let changed: Vec<String> = settings.iter().filter(|s| s.overridden)
+            .map(|s| format!("{} {} (preset {})", s.label, pretty(&s.key, &s.value), pretty(&s.key, &s.preset_value))).collect();
+        let summary = if changed.is_empty() {
+            let v = |k: &str| settings.iter().find(|s| s.key == k).map(|s| pretty(k, &s.value)).unwrap_or_default();
+            format!("{}, {}, {} {}, {}", v("console_profile"), v("output_resolution"), v("upscaler"), v("upscaler_mode"), v("frame_generation"))
+        } else {
+            changed.join("; ")
+        };
+        Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: resolved.custom(), settings, summary })
+    }
+
+    fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
+        if !layer.exists() {
+            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the compat layer first.".into(), notes: vec![] });
+        }
+        let (det, _, _) = self.detection(layer)?;
+        let preset = self.load_preset(preset_id)?;
+        let resolved = layers::resolve(&preset, &self.check_overrides(overrides)?);
+        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let (out_root, _) = self.out_root(&cfg_out);
+        let croot = self.cache_root(&out_root);
+        let exe = Self::layer_exe(layer, &det);
+        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &croot.join(self.scenario_id()),
+            &croot.join(format!("home-{}", det.profile.id)));
+        Ok(cache_check(&state))
+    }
+
+    fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
+        crate::runner::start(self, req, sink)
+    }
+
+    fn shots(&self) -> ServiceResult<Vec<ShotInfo>> {
+        let sc = defs::load_scenario(&self.scenario_id(), &self.src).map_err(|e| err("io", e.to_string()))?;
+        let path = defs::load_path(sc.data["path"].as_str().unwrap_or("standard"), &self.src).map_err(|e| err("io", e.to_string()))?;
+        Ok(defs::path_shots(&path.data).iter().map(|s| ShotInfo {
+            id: s.get("id").map(vstr).unwrap_or_default(),
+            area: s.get("area").map(vstr).unwrap_or_default(),
+            camera: s.get("camera").map(vstr).unwrap_or_default(),
+        }).collect())
+    }
+
+    fn cancel_run(&self, run_id: &str) -> ServiceResult<()> {
+        self.with_run(run_id, |c| c.cancel.store(true, Ordering::SeqCst))
+    }
+
+    fn start_now(&self, run_id: &str) -> ServiceResult<()> {
+        self.with_run(run_id, |c| {
+            c.start_now.store(true, Ordering::SeqCst);
+            let _ = std::fs::write(c.run_dir.join(crate::runner::START_NOW), "manual start\n");
+        })
+    }
+
+    fn open_folder(&self, path: &Path) -> ServiceResult<()> {
+        if !path.is_dir() {
+            return Err(err("io", format!("{} is not a folder.", path.display())));
+        }
+        std::process::Command::new("explorer.exe").arg(path).spawn().map_err(|e| err("io", format!("Explorer could not be started: {e}")))?;
+        Ok(())
+    }
+
+    fn check_updates(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInfo> {
+        use bench_win::updater::{check_for_update, http_fetch, Check, UpdateConfig};
+        let cfg = UpdateConfig { repo: repo.trim().to_string(), channel: match channel {
+            UpdateChannel::Stable => "stable".into(),
+            UpdateChannel::Prerelease => "prerelease".into(),
+        } };
+        let fetch = |u: &str| http_fetch(u);
+        Ok(match check_for_update(&cfg, VERSION, &fetch) {
+            Check::Disabled { .. } => UpdateInfo { status: UpdateStatus::Disabled, current: VERSION.into(), latest: None,
+                message: "Updates are off: set the update source in Settings, Advanced.".into(), url: None },
+            Check::Current { .. } => UpdateInfo { status: UpdateStatus::Current, current: VERSION.into(), latest: Some(VERSION.into()),
+                message: format!("GTAVI-Bench {VERSION} is up to date."), url: None },
+            Check::Available { version, release, .. } => UpdateInfo { status: UpdateStatus::Available, current: VERSION.into(),
+                latest: Some(version.clone()), message: format!("GTAVI-Bench {version} is available (you have {VERSION})."),
+                url: Some(format!("https://github.com/{}/releases/tag/{}", cfg.repo, release.tag_name)) },
+            Check::Error { message } => UpdateInfo { status: UpdateStatus::Error, current: VERSION.into(), latest: None,
+                message: format!("The update check failed: {message}"), url: None },
+        })
+    }
+
+    fn load_config(&self) -> ServiceResult<UserConfig> {
+        let p = self.config_path();
+        match std::fs::read_to_string(&p) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| err("bad-config", format!("{} could not be read: {e}", p.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(UserConfig::default()),
+            Err(e) => Err(io_err(&p, e)),
+        }
+    }
+
+    fn save_config(&self, cfg: &UserConfig) -> ServiceResult<()> {
+        let io = |e: std::io::Error| err("io", format!("The settings could not be saved: {e}"));
+        std::fs::create_dir_all(&self.home).map_err(io)?;
+        let tmp = self.home.join("app-config.json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(cfg).expect("config serializes") + "\n").map_err(io)?;
+        std::fs::rename(&tmp, self.config_path()).map_err(io)
+    }
+
+    fn selftest(&self) -> ServiceResult<SelftestResult> {
+        crate::selftest::run(self)
+    }
+
+    fn validate_reports(&self, paths: &[&Path]) -> ServiceResult<Vec<ValidationResult>> {
+        Ok(paths.iter().map(|p| {
+            let errors = match read_json(p) {
+                Err(e) => vec![e.message],
+                Ok(v) => report::validate(&v),
+            };
+            ValidationResult { path: p.to_string_lossy().into_owned(), errors }
+        }).collect())
+    }
+
+    fn summarize(&self, report: &Path) -> ServiceResult<String> {
+        Ok(summarize::summarize(&read_json(report)?))
+    }
+
+    fn compare(&self, a: &Path, b: &Path) -> ServiceResult<String> {
+        Ok(summarize::compare(&read_json(a)?, &read_json(b)?))
+    }
+
+    fn report_from_run(&self, req: &ReportFromRunRequest) -> ServiceResult<BuiltReport> {
+        let src = match &req.definitions {
+            Some(d) => Source::dir(d),
+            None => self.src.clone(),
+        };
+        let overrides = match &req.overrides {
+            Some(o) => Some(self.check_overrides(o)?),
+            None => None,
+        };
+        let opt = report::BuildOptions { layer: req.layer.clone(), overrides, git_commit: Some(format!("gtavi-bench {VERSION}")), ..Default::default() };
+        let _ = req.t0;
+        let (rep, errors) = report::report_from_run(Path::new(&req.run_dir), &req.scenario, &src, req.preset.as_deref(), req.hash_video, &opt)
+            .map_err(|e| err("bad-report", e))?;
+        Ok(BuiltReport { json: serde_json::to_string_pretty(&rep).unwrap_or_default(), errors })
+    }
+}
+
+impl RealService {
+    fn with_run(&self, run_id: &str, f: impl FnOnce(&RunCtl)) -> ServiceResult<()> {
+        match &*self.current.lock().unwrap() {
+            Some(c) if c.id == run_id => {
+                f(c);
+                Ok(())
+            }
+            _ => Err(err("no-such-run", format!("No run {run_id} is going."))),
+        }
+    }
+}
+
+pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
+    let st = state["state"].as_str().unwrap_or("unknown");
+    let notes: Vec<String> = state["evidence"]["notes"].as_array().into_iter().flatten().map(vstr).collect();
+    let (s, message) = match st {
+        "warm" => (CacheState::Warm, "The shader cache is warm for this layer build and these settings."),
+        "cold" => (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made."),
+        "stale" => (CacheState::Stale, "The shader cache was made by another layer build or with other settings."),
+        _ => (CacheState::Unknown, "The shader cache state is unknown."),
+    };
+    ShaderCacheCheck { state: s, message: message.into(), notes }
+}
+
+pub(crate) fn read_json(p: &Path) -> ServiceResult<Value> {
+    let t = std::fs::read_to_string(p).map_err(|e| io_err(p, e))?;
+    serde_json::from_str(&t).map_err(|e| err("bad-report", format!("{} is not JSON: {e}", p.display())))
+}

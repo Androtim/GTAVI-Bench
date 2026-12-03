@@ -1,0 +1,1325 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The launch sequence (port of the Python `run.launch` + `engine.run_once`): one benchmark run,
+//! from preflight to report.
+//!
+//!   preflight  refuse a cold cache without a decision; `[run] allow_launch`; close the listed apps
+//!              (Firefox, Chrome, Discord, Discord PTB, Discord Canary, Spotify by default); gates (RAM
+//!              and commit headroom, no other layer process, quiet disks and CPU); host state before
+//!              the test; system specs
+//!   start      the layer with the profile's command line, environment and settings file, in the
+//!              background (no console, first window not activated, a kill-on-close Job), muted;
+//!              the bundled save copied into the run folder
+//!   world      exactly one A press on the title screen through the layer's key file (no focus, no
+//!              desktop input); world entry and readiness from the per-frame log or the 5 s stats
+//!              line (>= 1000 draws/frame for 15 s, then quiet); Start now / `start.now` fallback
+//!   path       camera pinned through the local camera map (4 Hz hold read-back), then the fixed
+//!              shot timeline (<= 240 s) on the harness clock with markers; collectors throughout
+//!   close      unmute, close request to the game's own window, wait, then stop that process only
+//!   report     run.json, the report (validated) and its Markdown summary in the run folder
+//!
+//! A warm-up pass (results discarded) runs first when the cache is not warm and the user chose it.
+
+use crate::dto::*;
+use crate::real::{vstr, RealService, RunCtl};
+use crate::service::RunSink;
+use bench_core::defs::{self, Loaded};
+use bench_core::{layers, ready, report, runfolder, shadercache, summarize};
+use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
+use indexmap::IndexMap;
+use serde_json::{json, Value};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const START_NOW: &str = "start.now";
+pub const LAUNCH_OFF: &str = "Launching is off: set [run] allow_launch = true in config.toml (beside the remembered settings) to let Run start the game.";
+const GIB: f64 = (1u64 << 30) as f64;
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+fn err(code: &str, msg: impl Into<String>) -> ServiceError {
+    ServiceError::new(code, msg)
+}
+
+fn utc(t: f64) -> String {
+    report::utc(Some(t)).as_str().unwrap_or_default().to_string()
+}
+
+fn local_stamp() -> String {
+    // yyyymmdd-hhmmss in UTC (no time-zone database needed); unique per second
+    let u = utc(now());
+    u.get(0..19).unwrap_or("").replace(['-', ':'], "").replace('T', "-")
+}
+
+/// Everything a run needs, resolved before the thread starts.
+#[derive(Clone)]
+pub(crate) struct Ctx {
+    profile: layers::Profile,
+    detection: Value,
+    layer_exe: PathBuf,
+    game_exe: PathBuf,
+    scenario: Loaded,
+    path: Loaded,
+    preset: Loaded,
+    overrides: IndexMap<String, Value>,
+    settings: IndexMap<String, Value>,
+    out_root: PathBuf,
+    out_label: String,
+    cache_dir: PathBuf,
+    home: PathBuf,
+    cfg: Value,
+    camera_map: Option<PathBuf>,
+    saves_root: Option<PathBuf>,
+    overlay: bool,
+    overlay_hide: bool,
+    ready_timeout_s: Option<f64>,
+    spawn_prefix: Option<Vec<String>>,
+    require_visible: bool,
+    skip_system: bool,
+    pretest_s: f64,
+}
+
+pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
+    let layer = PathBuf::from(&req.layer_path);
+    if !layer.exists() {
+        return Err(err("unsupported-layer", "No compat layer picked (or the path does not exist)."));
+    }
+    let (det, sup, _) = svc.detection(&layer)?;
+    if sup.level == "unsupported" {
+        return Err(err("unsupported-layer", sup.reasons.first().cloned().unwrap_or_else(|| "This compat layer is not supported.".into())));
+    }
+    let profile = det.profile.clone();
+    let layer_exe = RealService::layer_exe(&layer, &det).ok_or_else(|| err("unsupported-layer", "No layer executable found: point the layer field at the executable."))?;
+    if !profile.launchable() {
+        return Err(err("unsupported-layer", format!("The {} profile cannot launch yet.", profile.id)));
+    }
+    let game_exe = svc.find_game_exe(Path::new(&req.game_path)).ok_or_else(|| err("bad-game-folder", "The game folder does not hold the game executable."))?;
+    let preset = svc.load_preset(&req.preset_id)?;
+    let overrides = svc.check_overrides(&req.overrides)?;
+    let resolved = layers::resolve(&preset, &overrides);
+    let sid = svc.scenario_id();
+    let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;
+    let path = defs::load_path(scenario.data["path"].as_str().unwrap_or("standard"), &svc.src).map_err(|e| err("io", e.to_string()))?;
+    if scenario.data["status"] == "unscouted" || path.data["status"] == "unscouted" || path.data["status"] == "retired" {
+        return Err(err("bad-config", format!("Scenario {sid} is not scouted yet.")));
+    }
+    let cfg = svc.tool_config();
+    let (out_root, out_label) = svc.out_root(&req.output_dir);
+    let croot = svc.cache_root(&out_root);
+    let cache_dir = croot.join(&sid);
+    let home = croot.join(format!("home-{}", profile.id));
+    let state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+    let cold = state["state"] != "warm";
+    if cold && req.warmup == WarmupMode::Ask {
+        return Err(err("cache-not-warm", "The shader cache is not warm: choose Warm up first or Run anyway."));
+    }
+    let mapping = layers::map_settings(&profile, &resolved.settings);
+    if !mapping.unsupported.is_empty() {
+        return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
+    }
+    let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
+    let needs_pin = path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "camera_pin")).unwrap_or(false) && profile.has("camera_pin");
+    if needs_pin && !camera_map.as_ref().map(|m| m.is_file()).unwrap_or(false) {
+        return Err(err("bad-config", "This layer pins the camera, and no camera map is set: set [camera] map in config.toml to the camera map for this game build."));
+    }
+    if !cfg["run"]["allow_launch"].as_bool().unwrap_or(false) {
+        return Err(err("launch-off", LAUNCH_OFF));
+    }
+    let mut slot = svc.current.lock().unwrap();
+    if slot.is_some() {
+        return Err(err("busy", "A run is already going."));
+    }
+    let custom = resolved.custom();
+    let folder = format!("{}-{}-{}{}", local_stamp(), sid, preset.id, if custom { "-custom" } else { "" });
+    let run_id = folder.clone();
+    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
+    *slot = Some(ctl.clone());
+    drop(slot);
+    let ctx = Ctx {
+        detection: det.record(),
+        profile, layer_exe, game_exe, scenario, path, preset, overrides, settings: resolved.settings.clone(),
+        out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
+        saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
+        overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
+        ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
+        spawn_prefix: svc.opts.spawn_prefix.clone(), require_visible: !svc.opts.allow_hidden_window,
+        skip_system: svc.opts.skip_system,
+        pretest_s: svc.opts.pretest_seconds.unwrap_or_else(|| cfg["collectors"]["pretest_seconds"].as_f64().unwrap_or(12.0)),
+    };
+    let warm_first = cold && req.warmup == WarmupMode::Warm;
+    let slot_owner = svc.current.clone();
+    let run_dir = ctl.run_dir.to_string_lossy().into_owned();
+    std::thread::Builder::new().name("run".into()).spawn(move || {
+        let result = execute(&ctx, &ctl, &sink, &folder, warm_first, cold);
+        *slot_owner.lock().unwrap() = None;
+        sink.finished(&result);
+    }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
+    Ok(RunHandle { run_id, run_folder: run_dir })
+}
+
+fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
+    let mut warmed = None;
+    if warm_first {
+        let w = run_once(ctx, ctl, sink, &format!("{folder}-warmup"), true, None);
+        if !w.graceful || w.failure.is_some() {
+            return finish(ctl, w, "The warm-up pass failed; the measured run was skipped.");
+        }
+        warmed = Some(true);
+    } else if cold {
+        warmed = Some(false);
+    }
+    if ctl.cancel.load(Ordering::SeqCst) {
+        return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
+            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()] };
+    }
+    let r = run_once(ctx, ctl, sink, folder, false, warmed);
+    finish(ctl, r, "")
+}
+
+fn finish(ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
+    let cancelled = ctl.cancel.load(Ordering::SeqCst);
+    let status = if cancelled { RunStatus::Cancelled } else if o.ok { RunStatus::Completed } else { RunStatus::Failed };
+    let mut message = if o.ok {
+        format!("Done: {}/{} shots valid.", o.shots_valid, o.shots_total)
+    } else if cancelled {
+        "The test was cancelled; the game was closed.".into()
+    } else {
+        format!("The test failed: {}", o.reason.clone().unwrap_or_else(|| "unknown reason".into()))
+    };
+    if !prefix.is_empty() {
+        message = format!("{prefix} {message}");
+    }
+    RunResult {
+        run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
+        report_path: o.report.map(|p| p.to_string_lossy().into_owned()), shots: o.shots,
+        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
+    }
+}
+
+#[derive(Default)]
+struct Outcome {
+    ok: bool,
+    run_dir: PathBuf,
+    report: Option<PathBuf>,
+    reason: Option<String>,
+    failure: Option<String>,
+    graceful: bool,
+    shots: Vec<ShotResult>,
+    shots_valid: u64,
+    shots_total: u64,
+    flags: Vec<String>,
+    commit_peak: Option<f64>,
+    ws_peak: Option<f64>,
+}
+
+/// events.jsonl / markers.jsonl
+#[derive(Clone)]
+struct EventLog {
+    dir: PathBuf,
+    lock: Arc<Mutex<()>>,
+}
+
+impl EventLog {
+    fn write(&self, file: &str, mut rec: Value) -> Value {
+        if rec.get("t").is_none() {
+            let mut m = serde_json::Map::new();
+            m.insert("t".into(), json!(now()));
+            for (k, v) in rec.as_object().cloned().unwrap_or_default() {
+                m.insert(k, v);
+            }
+            rec = Value::Object(m);
+        }
+        let _g = self.lock.lock().unwrap();
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join(file)) {
+            let _ = writeln!(f, "{}", rec);
+        }
+        rec
+    }
+    fn ev(&self, rec: Value) -> Value {
+        self.write("events.jsonl", rec)
+    }
+    fn marker(&self, rec: Value) -> Value {
+        self.write("markers.jsonl", rec)
+    }
+}
+
+/// Replace machine paths in recorded command lines with labels (<run>, <cache>, <layer>, <game>).
+struct Relabel(Vec<(String, String)>);
+
+impl Relabel {
+    fn new(pairs: &[(&str, &Path)]) -> Self {
+        let mut v: Vec<(String, String)> = pairs.iter().map(|(l, p)| (p.to_string_lossy().into_owned(), l.to_string())).collect();
+        v.sort_by_key(|x| std::cmp::Reverse(x.0.len()));
+        Relabel(v)
+    }
+    fn apply(&self, s: &str) -> String {
+        let mut s = s.to_string();
+        for (p, l) in &self.0 {
+            s = s.replace(p.as_str(), &format!("<{l}>")).replace(&p.replace('\\', "/"), &format!("<{l}>"));
+        }
+        runfolder::scrub(&s)
+    }
+}
+
+/// Live values shared between the sampler, the watchers and the progress reporter.
+#[derive(Default)]
+struct Live {
+    frame_ms: Option<f64>,
+    commit_gib: Option<f64>,
+    ws_gib: Option<f64>,
+    commit_peak: Option<f64>,
+    ws_peak: Option<f64>,
+}
+
+/// Per-second collectors of the run (exact PID scope): procmem.csv, gpumem.csv, host.csv.
+struct Sampler {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<Value>>,
+}
+
+impl Sampler {
+    fn start(run_dir: &Path, pid: u32, coll: &Value, live: Arc<Mutex<Live>>) -> Sampler {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (dir, st) = (run_dir.to_path_buf(), stop.clone());
+        let interval = coll["sample_interval_s"].as_f64().unwrap_or(1.0).max(0.2);
+        let (pm_on, gpu_on, host_on) = (coll["process_memory"].as_bool().unwrap_or(true), coll["gpu_process_memory"].as_bool().unwrap_or(true),
+                                        coll["host_state"].as_bool().unwrap_or(true));
+        let thread = std::thread::Builder::new().name("sampler".into()).spawn(move || {
+            let mut samples = 0u64;
+            let probe = if pm_on { collectors::ProcessProbe::open(pid).ok() } else { None };
+            let gpu = if gpu_on { collectors::GpuProcessMemory::new(pid).ok() } else { None };
+            let host = if host_on { bench_win::pdh::Pdh::new(&[r"\Processor(_Total)\% Processor Time", r"\Processor(*)\% Processor Time",
+                                                               r"\PhysicalDisk(*)\% Disk Time"]).ok() } else { None };
+            let open = |name: &str, header: &str| {
+                let mut f = std::fs::File::create(dir.join(name)).ok()?;
+                writeln!(f, "{header}").ok()?;
+                Some(f)
+            };
+            let mut pm = probe.as_ref().and_then(|_| open("procmem.csv", collectors::PROCMEM_HEADER));
+            let mut gm = gpu.as_ref().and_then(|_| open("gpumem.csv", "epoch,dedicated_bytes,shared_bytes"));
+            let mut hm = host.as_ref().and_then(|_| open("host.csv", "epoch,host_cpu_pct,busiest_core_pct,disk_busy_pct,process_cpu_pct"));
+            let ncores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
+            let mut last_cpu: Option<(f64, f64)> = None;
+            while !st.load(Ordering::SeqCst) {
+                let t = now();
+                let mut proc_cpu = None;
+                if let (Some(p), Some(f)) = (probe.as_ref(), pm.as_mut()) {
+                    if let Some(s) = p.sample() {
+                        let _ = writeln!(f, "{}", s.csv_row());
+                        let _ = f.flush();
+                        let mut l = live.lock().unwrap();
+                        let (c, w) = (s.private_bytes as f64 / GIB, s.working_set as f64 / GIB);
+                        l.commit_gib = Some(c);
+                        l.ws_gib = Some(w);
+                        l.commit_peak = Some(l.commit_peak.map_or(c, |p| p.max(c)));
+                        l.ws_peak = Some(l.ws_peak.map_or(w, |p| p.max(w)));
+                        if let Some(ct) = s.cpu_time_s {
+                            if let Some((t0, c0)) = last_cpu {
+                                if t > t0 {
+                                    proc_cpu = Some(((ct - c0) / (t - t0) / ncores * 100.0).clamp(0.0, 100.0));
+                                }
+                            }
+                            last_cpu = Some((t, ct));
+                        }
+                        samples += 1;
+                    }
+                }
+                if let (Some(g), Some(f)) = (gpu.as_ref(), gm.as_mut()) {
+                    let s = g.sample();
+                    let o = |v: Option<f64>| v.map(|x| format!("{x:.0}")).unwrap_or_default();
+                    let _ = writeln!(f, "{:.3},{},{}", t, o(s.dedicated_bytes), o(s.shared_bytes));
+                    let _ = f.flush();
+                }
+                if let (Some(h), Some(f)) = (host.as_ref(), hm.as_mut()) {
+                    let r = h.read();
+                    let total = r.get(r"\Processor(_Total)\% Processor Time").and_then(|x| x.single());
+                    let cores = r.get(r"\Processor(*)\% Processor Time").map(|x| x.instances()).unwrap_or_default();
+                    let busiest = cores.iter().filter(|(k, _)| *k != "_Total").map(|(_, v)| *v).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))));
+                    let disks = r.get(r"\PhysicalDisk(*)\% Disk Time").map(|x| x.instances()).unwrap_or_default();
+                    let disk = disks.iter().filter(|(k, _)| *k != "_Total").map(|(_, v)| v.min(100.0)).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))));
+                    let o = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or_default();
+                    let _ = writeln!(f, "{:.3},{},{},{},{}", t, o(total), o(busiest), o(disk), o(proc_cpu));
+                    let _ = f.flush();
+                }
+                let end = Instant::now() + Duration::from_secs_f64(interval);
+                while Instant::now() < end && !st.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            json!({"samples": samples, "interval_s": interval})
+        }).ok();
+        Sampler { stop, thread }
+    }
+
+    fn stop(&mut self) -> Value {
+        self.stop.store(true, Ordering::SeqCst);
+        self.thread.take().and_then(|t| t.join().ok()).unwrap_or(json!({}))
+    }
+}
+
+/// World entry and readiness from the layer's per-frame log (layer clock) or its 5 s stats line
+/// (UTC-stamped play log), both through bench-core's ready detector.
+struct Watch {
+    frames: Option<framewatch::FrameTail>,
+    frames_det: ready::ReadyDetector,
+    frames_has_draws: bool,
+    play: Option<framewatch::Tail>,
+    play_det: ready::ReadyDetector,
+    pending_compiles: Vec<(f64, Option<i64>)>,
+}
+
+fn log_ts(line: &str) -> Option<f64> {
+    let s = line.get(0..26)?;
+    if line.as_bytes().get(26) != Some(&b'Z') {
+        return None;
+    }
+    let (date, time) = s.split_once('T')?;
+    let d: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
+    let (hms, frac) = time.split_once('.')?;
+    let t: Vec<i64> = hms.split(':').filter_map(|x| x.parse().ok()).collect();
+    if d.len() != 3 || t.len() != 3 {
+        return None;
+    }
+    let (y, m, dd) = (d[0], d[1], d[2]);
+    // days from civil (proleptic Gregorian)
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + dd - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let frac: f64 = format!("0.{frac}").parse().ok()?;
+    Some((days * 86_400 + t[0] * 3600 + t[1] * 60 + t[2]) as f64 + frac)
+}
+
+impl Watch {
+    fn poll(&mut self, live: &Mutex<Live>) {
+        if let Some(ft) = self.frames.as_mut() {
+            let rows = ft.poll();
+            if !self.frames_has_draws && ft.has_column(&ft.cols.draws.clone()) {
+                self.frames_has_draws = true;
+            }
+            if let Some(o) = ft.origin {
+                for (te, n) in self.pending_compiles.drain(..) {
+                    self.frames_det.compiling(te - o, n);
+                }
+            }
+            for r in &rows {
+                if let (true, Some(d)) = (self.frames_has_draws, r.draws) {
+                    self.frames_det.feed(r.elapsed_ms / 1000.0, d, r.frame_ms);
+                }
+            }
+            if let Some(ms) = rows.last().and_then(|r| r.frame_ms) {
+                live.lock().unwrap().frame_ms = Some(ms);
+            }
+        }
+        if let Some(t) = self.play.as_mut() {
+            for line in t.lines() {
+                if !line.contains("draws/frame") {
+                    continue;
+                }
+                let Some(h) = bench_core::framelogs::parse_stats_line(&line) else { continue };
+                let te = log_ts(&line).unwrap_or_else(now);
+                self.play_det.compiling(te, h.making);
+                self.play_det.feed(te, h.draws, Some(h.ms));
+                if self.frames.is_some() {
+                    self.pending_compiles.push((te, h.making));
+                } else {
+                    live.lock().unwrap().frame_ms = Some(h.ms);
+                }
+            }
+        }
+    }
+
+    fn origin(&self) -> Option<f64> {
+        self.frames.as_ref().and_then(|f| f.origin)
+    }
+
+    /// (world epoch, ready epoch, source name, detector) of the best available source.
+    fn source(&self) -> Option<(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)> {
+        if self.frames.is_some() && self.frames_has_draws {
+            let o = self.origin()?;
+            return Some((self.frames_det.world_t.map(|t| o + t), self.frames_det.ready_t.map(|t| o + t), "frame log", &self.frames_det));
+        }
+        if self.play.is_some() {
+            return Some((self.play_det.world_t, self.play_det.ready_t, "stats line", &self.play_det));
+        }
+        None
+    }
+
+    fn first_seen(&self) -> Option<f64> {
+        self.frames.as_ref().and_then(|f| f.first_seen)
+    }
+}
+
+struct Progress<'a> {
+    sink: &'a Arc<dyn RunSink>,
+    run_id: String,
+    t_start: Instant,
+    shot_count: u32,
+    live: Arc<Mutex<Live>>,
+    warnings: Vec<String>,
+    overlay: Option<bench_win::overlay::Overlay>,
+}
+
+impl Progress<'_> {
+    #[allow(clippy::too_many_arguments)]
+    fn send(&self, phase: RunPhase, label: &str, detail: Option<String>, shot: Option<u32>, progress: Option<f64>, ends_in: Option<f64>, wait_left: Option<f64>) {
+        let l = self.live.lock().unwrap();
+        self.sink.progress(&RunProgress {
+            run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
+            progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
+            frame_time_ms: l.frame_ms, private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
+            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(),
+        });
+        if let Some(o) = &self.overlay {
+            o.set_text(bench_win::overlay::OverlayText {
+                phase: format!("GTAVI-Bench: {label}"),
+                shot: shot.map(|s| (s + 1, self.shot_count)),
+                countdown_s: ends_in.or(wait_left).map(|v| v.max(0.0).round()),
+            });
+        }
+    }
+}
+
+fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>) -> Outcome {
+    let prof = &ctx.profile;
+    let caps = prof.capabilities().clone();
+    let shots = defs::path_shots(&ctx.path.data);
+    let live = Arc::new(Mutex::new(Live::default()));
+    let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None };
+    let warm_label = if warmup_pass { " (warm-up pass, not measured)" } else { "" };
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("the run folder and the save".into()), None, None, None, None);
+
+    let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
+                         "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0});
+    let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0});
+    let merged = |base: &Value, over: Option<&Value>| {
+        let mut b = base.as_object().cloned().unwrap_or_default();
+        for (k, v) in over.and_then(|o| o.as_object()).into_iter().flatten() {
+            b.insert(k.clone(), v.clone());
+        }
+        Value::Object(b)
+    };
+    let nav = merged(&nav_def, ctx.scenario.data.get("navigation"));
+    let mut tmo = merged(&tmo_def, ctx.scenario.data.get("timeouts"));
+    if let Some(r) = ctx.ready_timeout_s {
+        tmo["ready_s"] = json!(r);
+    }
+    let f = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
+    let coll = ctx.cfg["collectors"].clone();
+
+    let mut run_dir = ctx.out_root.join(folder);
+    let mut n = 1;
+    while run_dir.exists() {
+        n += 1;
+        run_dir = ctx.out_root.join(format!("{folder}-{n}"));
+    }
+    let mut out = Outcome { run_dir: run_dir.clone(), ..Default::default() };
+    if let Err(e) = std::fs::create_dir_all(&run_dir).and(std::fs::create_dir_all(&ctx.home)).and(std::fs::create_dir_all(&ctx.cache_dir)) {
+        out.reason = Some(format!("the run folder could not be made: {e}"));
+        return out;
+    }
+    let ev = EventLog { dir: run_dir.clone(), lock: Arc::new(Mutex::new(())) };
+    let rel = Relabel::new(&[("run", &run_dir), ("cache", &ctx.cache_dir), ("home", &ctx.home),
+        ("layer", ctx.layer_exe.parent().unwrap_or(Path::new(""))), ("game", ctx.game_exe.parent().unwrap_or(Path::new(""))), ("output", &ctx.out_root)]);
+    let save_dir = run_dir.join("data");
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    let (le, ge, rd, cd, sd, hd) = (s(&ctx.layer_exe), s(&ctx.game_exe), s(&run_dir), s(&ctx.cache_dir), s(&save_dir), s(&ctx.home));
+    let lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
+        save_dir: Some(&sd), home_dir: Some(&hd) }, None);
+    let mut vals = IndexMap::new();
+    vals.insert("home".to_string(), hd.clone());
+    vals.insert("run".to_string(), rd.clone());
+    vals.insert("cache".to_string(), cd.clone());
+    let launch_spec = prof.data.get("launch").cloned().unwrap_or(json!({}));
+
+    // ---- shader cache before the run (a warm-up pass may have changed it)
+    let layer_sha = bench_win::clues::sha256_file(&ctx.layer_exe).unwrap_or_default();
+    let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
+        &format!("<cache>/{}", ctx.scenario.id));
+    ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
+                 "scenario": ctx.scenario.id, "warmup_pass": warmup_pass, "shader_cache": svc_state["state"], "harness": crate::real::VERSION}));
+
+    // ---- files the layer reads
+    for fl in launch_spec["clear_files"].as_array().into_iter().flatten() {
+        let p = PathBuf::from(layers::expand(&vstr(fl), &vals));
+        if p.is_file() && std::fs::remove_file(&p).is_ok() {
+            ev.ev(json!({"event": "cleared", "file": rel.apply(&s(&p))}));
+        }
+    }
+    if let Some(sf) = lp.settings_file.as_object().filter(|o| o.get("path").is_some()) {
+        let p = PathBuf::from(vstr(&sf["path"]));
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let text: String = sf.get("entries").and_then(|e| e.as_object()).into_iter().flatten().map(|(k, v)| format!("{k}={}\n", vstr(v))).collect();
+        let _ = std::fs::write(&p, text);
+    }
+    let keys_path = lp.files.iter().find(|(k, _)| k.ends_with("_keys_file")).map(|(_, v)| PathBuf::from(v));
+    for (k, v) in &lp.files {
+        if k.ends_with("_keys_file") || k.ends_with("_live_file") {
+            let p = PathBuf::from(v);
+            if let Some(parent) = p.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&p, "");
+        }
+    }
+    let uses_save = ["env", "set"].iter().any(|ch| launch_spec[*ch].as_object().map(|o| o.values().any(|v| vstr(v).contains("{save}"))).unwrap_or(false));
+    let mut save_info = Value::Null;
+    if let (true, Some(name)) = (uses_save, ctx.scenario.data.get("save").and_then(|v| v.as_str())) {
+        let copied = match &ctx.saves_root {
+            Some(root) => copy_tree(&root.join(name), &save_dir).map(|_| 0).map_err(|e| format!("frozen save {name:?} not found under the configured saves folder ({e})")),
+            None => crate::saves::write_bundled(name, &save_dir).map_err(|e| format!("bundled save {name:?}: {e}")),
+        };
+        if let Err(r) = copied {
+            ev.ev(json!({"event": "refused", "reason": r}));
+            out.reason = Some(r);
+            return out;
+        }
+        save_info = save_manifest(&save_dir, name, ctx.saves_root.is_none());
+        ev.ev(json!({"event": "save-copied", "save": name, "sha256": save_info["sha256"], "files": save_info["files"].as_array().map(|a| a.len())}));
+    }
+
+    // ---- camera map (before launch: a run that needs it and lacks it is refused, not wasted)
+    let needs_pin = ctx.path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "camera_pin")).unwrap_or(false) && prof.has("camera_pin");
+    let cmap = if needs_pin {
+        match ctx.camera_map.as_ref().map(|p| bench_win::camera::CameraMap::load(p)) {
+            Some(Ok(m)) => Some(m),
+            Some(Err(e)) => {
+                out.reason = Some(format!("camera map unusable: {e}"));
+                ev.ev(json!({"event": "refused", "reason": out.reason}));
+                return out;
+            }
+            None => {
+                out.reason = Some("the path needs a pinned camera and no camera map is configured ([camera] map)".into());
+                ev.ev(json!({"event": "refused", "reason": out.reason}));
+                return out;
+            }
+        }
+    } else {
+        None
+    };
+
+    // ---- preflight: the owner's apps, gates, host state before the test, system specs
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None);
+    let close: Vec<String> = ctx.cfg["run"]["close_apps"].as_array().into_iter().flatten().map(vstr).filter(|s| !s.is_empty()).collect();
+    let closed = if close.is_empty() { vec![] } else { winproc::close_apps(&close, Duration::from_secs(5)) };
+    ev.ev(json!({"event": "apps-closed", "names": closed}));
+    let mut g = gates::Gates::default();
+    let mut gv = serde_json::to_value(&g).unwrap_or(json!({}));
+    for src in [ctx.scenario.data.get("gates"), ctx.cfg.get("gates")] {
+        for (k, v) in src.and_then(|x| x.as_object()).into_iter().flatten() {
+            if gv.get(k).is_some() {
+                gv[k] = v.clone();
+            }
+        }
+    }
+    for k in ["disk_quiet_s", "min_available_physical_gib", "min_commit_headroom_gib", "quiet_timeout_s"] {
+        if let Some(v) = gv.get(k).and_then(|v| v.as_i64()) {
+            gv[k] = json!(v as f64);
+        }
+    }
+    if let Ok(parsed) = serde_json::from_value::<gates::Gates>(gv.clone()) {
+        g = parsed;
+    }
+    let image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect())
+        .filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| vec![ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
+    let mut checks = vec![gates::memory_gate(&g), gates::process_gate(&g, &image_names)];
+    let want_sha = ctx.cfg["game"]["exe_sha256"].as_str().unwrap_or("").to_lowercase();
+    let mut game_sha = None;
+    if !want_sha.is_empty() {
+        let got = bench_win::clues::sha256_file(&ctx.game_exe).unwrap_or_default();
+        game_sha = Some(got.clone());
+        checks.push(gates::Check { gate: "game_build".into(), ok: got == want_sha, checked: true, values: Default::default(),
+            note: (got != want_sha).then(|| "the game executable is not the configured build".into()) });
+    }
+    if checks.iter().all(|c| c.ok) {
+        let vols = gates::volumes(&[&run_dir, &ctx.cache_dir]);
+        checks.push(gates::quiet_gate(&g, &vols));
+    }
+    let gate_ok = checks.iter().all(|c| c.ok);
+    let _ = std::fs::write(run_dir.join("gate.json"), serde_json::to_string_pretty(&json!({"ok": gate_ok, "gates": g, "checks": checks})).unwrap_or_default());
+    if !gate_ok {
+        let failed: Vec<String> = checks.iter().filter(|c| !c.ok).map(|c| c.note.clone().unwrap_or_else(|| c.gate.clone())).collect();
+        out.reason = Some(format!("preflight gate failed: {}", failed.join("; ")));
+        ev.ev(json!({"event": "refused", "reason": out.reason}));
+        return out;
+    }
+    if ctl.cancel.load(Ordering::SeqCst) {
+        out.reason = Some("cancelled before launch".into());
+        return out;
+    }
+    let pretest = pretest_summary(ctx.pretest_s);
+    let _ = std::fs::write(run_dir.join("pretest.json"), serde_json::to_string_pretty(&pretest).unwrap_or_default());
+    if !ctx.skip_system {
+        let spec = bench_win::sysinfo::collect(ctx.game_exe.parent(), Some(&ctx.cache_dir), true);
+        let _ = std::fs::write(run_dir.join("system.json"), serde_json::to_string_pretty(&spec).unwrap_or_default());
+    }
+
+    // ---- start
+    pr.send(RunPhase::Launching, &format!("Starting the game{warm_label}"), Some("in the background, muted".into()), None, None, None, Some(f(&tmo, "window_s")));
+    let mut argv = lp.argv.clone();
+    if let Some(prefix) = &ctx.spawn_prefix {
+        argv = prefix.iter().cloned().chain(argv.into_iter().skip(1)).collect();
+    }
+    let spec = winproc::LaunchSpec {
+        exe: PathBuf::from(&argv[0]), args: argv[1..].to_vec(), cwd: ctx.layer_exe.parent().map(Path::to_path_buf),
+        env: lp.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), env_clear: false, stdout_path: Some(run_dir.join("stdout.txt")),
+    };
+    let proc = match winproc::launch(&spec) {
+        Ok(p) => p,
+        Err(e) => {
+            out.reason = Some(format!("the layer could not be started: {e}"));
+            ev.ev(json!({"event": "failed", "reason": out.reason}));
+            return out;
+        }
+    };
+    let pid = proc.pid;
+    let t_launch = now();
+    let settings_entries = lp.settings_file.get("entries").cloned().unwrap_or(json!({}));
+    ev.ev(json!({"event": "launch", "t": t_launch, "pid": pid, "argv": lp.argv.iter().map(|a| rel.apply(a)).collect::<Vec<_>>(),
+                 "env": lp.env.iter().map(|(k, v)| (k.clone(), json!(rel.apply(v)))).collect::<serde_json::Map<_, _>>(),
+                 "settings_file": settings_entries}));
+
+    let mute_stop = Arc::new(AtomicBool::new(false));
+    let mute_state = Arc::new(Mutex::new((0usize, 0u64, None::<String>)));
+    let muter = {
+        let (stop, state) = (mute_stop.clone(), mute_state.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                let r = audio::set_process_mute(pid, true);
+                {
+                    let mut s = state.lock().unwrap();
+                    s.0 = s.0.max(r.sessions as usize);
+                    s.1 += 1;
+                    s.2 = r.error.clone();
+                }
+                for _ in 0..20 {
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        })
+    };
+
+    let mut sampler: Option<Sampler> = None;
+    let mut watch: Option<Watch> = None;
+    let mut pin: Option<bench_win::camera::CameraPin> = None;
+    let readback_stop = Arc::new(AtomicBool::new(false));
+    let mut readback: Option<std::thread::JoinHandle<Value>> = None;
+    let mut failure: Option<String> = None;
+    let (mut t0, mut world_t, mut ready_t): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
+    let mut ready_info = json!({});
+    let mut play_log: Option<PathBuf> = None;
+    let mut frames_file: Option<String> = None;
+    let manual_file = run_dir.join(START_NOW);
+    let manual = || ctl.start_now.load(Ordering::SeqCst) || manual_file.exists();
+    let cancelled = || ctl.cancel.load(Ordering::SeqCst);
+    let mut window_visible = false;
+
+    let body = (|| -> Result<(), String> {
+        // window
+        let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
+        let win = loop {
+            if let Some(w) = winproc::game_window(pid, ctx.require_visible) {
+                break w;
+            }
+            if !proc.running() {
+                return Err("the process exited before its window appeared".into());
+            }
+            if cancelled() {
+                return Err("cancelled".into());
+            }
+            if Instant::now() > deadline {
+                return Err(format!("no window within {} s", f(&tmo, "window_s")));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        };
+        window_visible = win.visible;
+        ev.ev(json!({"event": "window", "after_s": ((now() - t_launch) * 1000.0).round() / 1000.0, "info": win}));
+        let hwnd = winproc::hwnd_of(&win);
+        if win.visible {
+            winproc::send_to_back(hwnd);
+        }
+        ev.ev(json!({"event": "recorder", "status": "not_implemented", "note": "video recording is a stub in this version"}));
+        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone()));
+        // the progress overlay on the game window (never on a hidden window)
+        if ctx.overlay && win.visible {
+            if let Ok(o) = bench_win::overlay::Overlay::start() {
+                o.follow(hwnd, 360, 64);
+                o.show(true);
+                pr.overlay = Some(o);
+            }
+        }
+
+        if let Some(prefix) = launch_spec["play_log_stdout"].as_str().filter(|p| !p.is_empty()) {
+            let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "play_log_s"));
+            while Instant::now() < deadline && proc.running() {
+                let text = std::fs::read(run_dir.join("stdout.txt")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                if let Some(l) = text.lines().find(|l| l.starts_with(prefix)) {
+                    play_log = Some(PathBuf::from(l[prefix.len()..].trim()));
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            ev.ev(json!({"event": "play-log", "found": play_log.is_some()}));
+        }
+        let fl_spec = prof.data.get("frame_log").cloned().unwrap_or(json!({}));
+        let crit = ready::Criteria { draws_min: f(&nav, "world_draws_min"), stable_s: f(&nav, "world_stable_s"), quiet_s: f(&nav, "ready_quiet_s"),
+            ft_tolerance: f(&nav, "ready_frame_time_tolerance") };
+        let mut frames_path = None;
+        if caps["frame_log"] == "csv-header" {
+            if let Some(sw) = fl_spec["switch"].as_str() {
+                frames_path = lp.files.get(&sw.to_lowercase()).cloned();
+            }
+        }
+        let cols = &fl_spec["columns"];
+        let fcols = framewatch::FrameColumns {
+            frame_ms: cols["frame_ms"].as_str().unwrap_or("frame_ms").into(), elapsed_ms: cols["elapsed_ms"].as_str().unwrap_or("elapsed_ms").into(),
+            epoch_us: cols["epoch_us"].as_str().map(String::from), draws: cols["draws"].as_str().unwrap_or("draws").into(),
+        };
+        let summary_kind = vstr(&caps["frame_log_summary"]);
+        let use_play = play_log.is_some() && (summary_kind == "stats-line-5s" || summary_kind == "victory-play-log");
+        frames_file = frames_path.as_ref().map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        watch = Some(Watch {
+            frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
+            frames_det: ready::ReadyDetector::new(crit.clone()), frames_has_draws: false,
+            play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
+            play_det: ready::ReadyDetector::new(crit.clone()), pending_compiles: vec![],
+        });
+        let w = watch.as_mut().unwrap();
+        let detectable = w.frames.is_some() || w.play.is_some();
+        pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
+            Some(f(&tmo, "world_entry_s")));
+
+        // ---- into the world: exactly one A press on the title screen through the key file
+        let keys = match (&keys_path, caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false)) {
+            (Some(p), true) => keyfile::KeyFile::new(p).ok(),
+            _ => None,
+        };
+        let boot: Vec<String> = nav["boot_press"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
+        if let (Some(k), false) = (&keys, boot.is_empty()) {
+            let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
+            loop {
+                w.poll(&live);
+                let first = if w.frames.is_some() { w.first_seen().is_some() } else { true };
+                if first {
+                    break;
+                }
+                if !proc.running() || cancelled() || Instant::now() > deadline {
+                    return Err("no frame from the layer before the world-entry timeout".into());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
+            match k.press_a() {
+                Ok(line) => {
+                    ev.ev(json!({"event": "key", "key": "Enter", "line": line.trim(), "why": "boot press (one A on the title screen)"}));
+                }
+                Err(e) => {
+                    ev.ev(json!({"event": "key-failed", "error": e.to_string()}));
+                }
+            }
+        }
+
+        // ---- in the world, then ready (quiet); Start now / start.now starts at once
+        ready_info = json!({"criteria": crit.describe()});
+        if detectable {
+            ev.ev(json!({"event": "waiting", "note": format!("waiting for the world (create {START_NOW} in the run folder to start now)")}));
+            let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
+            let hit = loop {
+                w.poll(&live);
+                if manual() {
+                    break Some((now(), true));
+                }
+                if let Some((Some(wt), _, _, _)) = w.source() {
+                    break Some((wt, false));
+                }
+                if !proc.running() {
+                    return Err("the world was not reached (the process exited)".into());
+                }
+                if cancelled() {
+                    return Err("cancelled".into());
+                }
+                if Instant::now() > deadline {
+                    return Err(format!("the world was not reached within {} s", f(&tmo, "world_entry_s")));
+                }
+                let left = (deadline - Instant::now()).as_secs_f64();
+                pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None, Some(left));
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            match hit {
+                Some((t, true)) => {
+                    world_t = Some(t);
+                    ready_t = Some(t);
+                    ready_info["method"] = json!("manual");
+                    ready_info["source"] = Value::Null;
+                    ev.ev(json!({"event": "ready", "t": t, "method": "manual", "note": format!("{START_NOW} found before world entry was detected")}));
+                }
+                Some((wt, false)) => {
+                    world_t = Some(wt);
+                    let src_name = w.source().map(|s| s.2).unwrap_or("");
+                    ev.ev(json!({"event": "world", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
+                    let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
+                    let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
+                    let rt = loop {
+                        w.poll(&live);
+                        if let Some((_, Some(rt), _, _)) = w.source() {
+                            break (rt, false);
+                        }
+                        if manual() {
+                            break (now(), true);
+                        }
+                        if !proc.running() {
+                            return Err("the scene did not settle (the process exited)".into());
+                        }
+                        if cancelled() {
+                            return Err("cancelled".into());
+                        }
+                        if Instant::now() > deadline {
+                            let lw = w.source().and_then(|s| s.3.last_wait.clone()).map(|l| format!(" ({l})")).unwrap_or_default();
+                            return Err(format!("the scene did not settle within {} s after world entry{lw}", f(&tmo, "ready_s")));
+                        }
+                        let left = (deadline - Instant::now()).as_secs_f64();
+                        pr.send(phase, if warmup_pass { "Warming up shaders" } else { "Waiting for the scene to settle" },
+                            Some("no pipelines being made, frame time stable".into()), None, None, None, Some(left));
+                        std::thread::sleep(Duration::from_millis(100));
+                    };
+                    ready_t = Some(rt.0);
+                    let det = w.source().map(|s| s.3).unwrap();
+                    let method = if rt.1 { "manual" } else { "automatic" };
+                    ready_info["method"] = json!(method);
+                    ready_info["source"] = json!(src_name);
+                    ready_info["checks"] = det.checks();
+                    ready_info["resets"] = json!(det.resets);
+                    ev.ev(json!({"event": "ready", "t": rt.0, "method": method, "source": src_name, "checks": det.checks(), "criteria": crit.describe()}));
+                }
+                None => unreachable!(),
+            }
+        } else {
+            let wait = f(&nav, "no_detection_wait_s");
+            ev.ev(json!({"event": "waiting", "note": format!("no ready signal from this layer: fixed wait of {wait} s or {START_NOW}")}));
+            let deadline = Instant::now() + Duration::from_secs_f64(wait);
+            while Instant::now() < deadline && !manual() && proc.running() && !cancelled() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            if !proc.running() {
+                return Err("the process exited while waiting for the world".into());
+            }
+            let t = now();
+            world_t = Some(t);
+            ready_t = Some(t);
+            let method = if manual() { "manual" } else { "fixed-wait" };
+            ready_info["method"] = json!(method);
+            ready_info["source"] = Value::Null;
+            ev.ev(json!({"event": "world-assumed", "t": t, "after_s": t - t_launch}));
+            ev.ev(json!({"event": "ready", "t": t, "method": method}));
+        }
+
+        // ---- the path: the fixed timeline
+        let t_pin = ready_t.unwrap() + ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0);
+        sleep_until(t_pin, &proc, &cancelled).map_err(|_| "the process exited before the path started".to_string())?;
+        let timeline = defs::plan(&ctx.path.data);
+        let poses = |name: &str| cmap.as_ref().and_then(|m| m.poses.get(name)).and_then(|h| bench_win::camera::parse_hex_bytes(h).ok());
+        if let Some(m) = &cmap {
+            let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
+            let base = (0..50).find_map(|_| {
+                let b = play_log.as_ref().and_then(|p| base_from_log(p, &regex));
+                if b.is_none() {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                b
+            }).ok_or("the image base is not in the layer's log: cannot pin the camera")?;
+            let mut p = bench_win::camera::CameraPin::resolve(m, pid, Some(base)).map_err(|e| format!("camera map does not match: {e}"))?;
+            let first = timeline.first().map(|s| s.pose.clone()).unwrap_or_default();
+            let states = p.pin(poses(&first).as_deref()).map_err(|e| format!("camera pin refused: {e}"))?;
+            ev.ev(json!({"event": "camera-pin", "pose": first, "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
+            pin = Some(p);
+        }
+        let tz = now();
+        t0 = Some(tz);
+        ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
+        if pin.is_some() {
+            // 4 Hz camera hold read-back on its own process handle
+            let m = cmap.clone().unwrap();
+            let base = play_log.as_ref().and_then(|p| base_from_log(p, prof.data["camera"]["base_log_regex"].as_str().unwrap_or("")));
+            let stop = readback_stop.clone();
+            let csv = run_dir.join("camera-hold.csv");
+            readback = std::thread::Builder::new().name("camera-hold".into()).spawn(move || {
+                let Ok(rp) = bench_win::camera::CameraPin::resolve(&m, pid, base) else { return json!({"samples": 0, "error": "resolve failed"}) };
+                let Ok(mut f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
+                let _ = writeln!(f, "t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical");
+                let (mut samples, mut changed, mut max_dev) = (0u64, 0u64, 0f32);
+                let start = now();
+                let mut reference: Option<Vec<u8>> = None;
+                while !stop.load(Ordering::SeqCst) {
+                    let Ok(raw) = rp.mem.read(rp.frame_addr, rp.frame_size) else { break };
+                    let fl: Vec<f32> = raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                    let r = reference.get_or_insert_with(|| raw.clone());
+                    let rf: Vec<f32> = r.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                    let dev = fl.iter().zip(rf.iter()).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+                    let identical = raw == *r;
+                    if !identical {
+                        changed += 1;
+                    }
+                    max_dev = max_dev.max(dev);
+                    let g = |i: usize| fl.get(i).copied().unwrap_or(0.0);
+                    let t = now();
+                    let _ = writeln!(f, "{t:.3},{:.3},{},{},{},{},{},{},{},,,{dev},{}", t - start, g(12), g(13), g(14), g(8), g(9), g(10), g(15), u8::from(identical));
+                    let _ = f.flush();
+                    samples += 1;
+                    for _ in 0..5 {
+                        if stop.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    // a new pose (segment change) becomes the reference
+                    if let Ok(cur) = rp.read_back() {
+                        if cur.1 == 0.0 && cur.0 != *r {
+                            reference = Some(cur.0);
+                        }
+                    }
+                }
+                json!({"samples": samples, "changed_samples": changed, "max_abs_dev": max_dev})
+            }).ok();
+        }
+        let n_measured = shots.len().max(1) as f64;
+        let _ = n_measured;
+        let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
+        let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
+        if let Some(o) = &pr.overlay {
+            o.show(!ctx.overlay_hide || !window_visible);
+        }
+        for seg in &timeline {
+            if wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, warmup_pass).is_err() {
+                return Err(if cancelled() { "cancelled".into() } else { format!("the process exited before segment {}", seg.id) });
+            }
+            if let Some(p) = pin.as_mut() {
+                match poses(&seg.pose) {
+                    Some(bytes) => {
+                        let ok = p.mem.write(p.frame_addr, &bytes, false).is_ok();
+                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": ok}));
+                    }
+                    None => {
+                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": false, "note": "no bytes for this pose in the camera map"}));
+                    }
+                }
+            }
+            ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
+            if wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, warmup_pass).is_err() {
+                ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
+                return Err(if cancelled() { "cancelled".into() } else { format!("the process exited during segment {}", seg.id) });
+            }
+            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
+        }
+        Ok(())
+    })();
+    if let Err(e) = body {
+        failure = Some(e.clone());
+        ev.ev(json!({"event": "failed", "reason": e}));
+        pr.warnings.push(e);
+    }
+    ev.ev(json!({"event": "measure-end", "failure": failure}));
+
+    // ---- close (always: keep the evidence)
+    pr.send(RunPhase::Closing, "Closing the game", Some("asking the game to close".into()), None, None, None, Some(f(&tmo, "close_graceful_s")));
+    if let Some(o) = pr.overlay.take() {
+        o.close();
+    }
+    readback_stop.store(true, Ordering::SeqCst);
+    if let Some(t) = readback.take() {
+        let r = t.join().unwrap_or(json!({}));
+        ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"]}));
+    }
+    if let Some(p) = pin.as_mut() {
+        if proc.running() {
+            let _ = p.restore();
+        }
+    }
+    mute_stop.store(true, Ordering::SeqCst);
+    let _ = muter.join();
+    let unmute = if proc.running() { audio::set_process_mute(pid, false) } else { audio::MuteResult { error: Some("process gone".into()), ..Default::default() } };
+    {
+        let m = mute_state.lock().unwrap();
+        ev.ev(json!({"event": "mute", "muted_sessions": m.0, "attempts": m.1, "unmuted_sessions": unmute.sessions, "error": m.2.clone().or(unmute.error.clone())}));
+    }
+    let close = winproc::close_gracefully(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")));
+    let mut kill = serde_json::to_value(&close).unwrap_or(json!({}));
+    kill["event"] = json!("kill");
+    ev.ev(kill);
+    ev.ev(json!({"event": "recorder-stopped", "status": "not_implemented"}));
+    if let Some(mut s) = sampler.take() {
+        let r = s.stop();
+        ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"]}));
+    }
+    if let Some(w) = watch.as_mut() {
+        w.poll(&live);
+    }
+
+    // ---- collect and record
+    pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None);
+    if let Some(p) = play_log.as_ref().filter(|p| p.is_file()) {
+        let _ = std::fs::copy(p, run_dir.join("play-log.log"));
+    }
+    let mut menu = serde_json::Map::new();
+    if let Some(p) = lp.settings_file.get("path").map(vstr).filter(|p| Path::new(p).is_file()) {
+        for line in std::fs::read_to_string(&p).unwrap_or_default().lines() {
+            if let (Some((k, v)), false) = (line.split_once('='), line.starts_with('#')) {
+                menu.insert(k.trim().into(), json!(runfolder::scrub(v.trim())));
+            }
+        }
+    }
+    let frames_watch = watch.as_ref().and_then(|w| w.frames.as_ref());
+    let fl = frames_watch.map(|_| json!({"kind": "csv-header", "file": frames_file.clone().unwrap_or_else(|| "frames.csv".into()),
+                                          "columns": prof.data["frame_log"]["columns"].clone()}));
+    let alignment = frames_watch.map(|f| serde_json::to_value(f.alignment()).unwrap_or(json!({}))).unwrap_or(json!({}));
+    let mut clock = alignment.as_object().cloned().unwrap_or_default();
+    clock.insert("t0_s".into(), json!(t0));
+    clock.insert("world_s".into(), json!(world_t));
+    clock.insert("ready_s".into(), json!(ready_t));
+    let has_play = watch.as_ref().map(|w| w.play.is_some()).unwrap_or(false);
+    let collectors_enabled: Vec<String> = collectors::registry().into_iter().filter(|c| {
+        let on = coll[&c.name].as_bool().unwrap_or(c.default_on);
+        c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play) && c.name != "nvidia_smi"
+    }).map(|c| c.name).collect();
+    let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
+    let meta = json!({
+        "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
+        "harness": {"version": crate::real::VERSION},
+        "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
+        "layer": {"profile": prof.id, "detection": ctx.detection, "version": {}},
+        "provenance": {"layer_exe_sha256": layer_sha, "game_exe_sha256": game_sha},
+        "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id,
+        "overrides": ctx.overrides,
+        "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
+        "menu": menu, "frame_log": fl, "clock": clock,
+        "readiness": if ready_info.as_object().map(|o| o.is_empty()).unwrap_or(true) { Value::Null } else { ready_info.clone() },
+        "overlay": {"enabled": ctx.overlay, "visible_during_measurement": ctx.overlay && !ctx.overlay_hide},
+        "save": save_info, "shader_cache": svc_state,
+        "warmup_pass": warmup_pass, "warmup_before": warmup_before,
+        "collectors_enabled": collectors_enabled,
+        "navigation": {"status": nav["status"], "boot_press": nav["boot_press"]},
+        "failure": failure,
+    });
+    let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
+    out.graceful = close.graceful;
+    out.failure = failure.clone();
+    {
+        let l = live.lock().unwrap();
+        out.commit_peak = l.commit_peak.map(|v| (v * 100.0).round() / 100.0);
+        out.ws_peak = l.ws_peak.map(|v| (v * 100.0).round() / 100.0);
+    }
+    if close.graceful && failure.is_none() {
+        let st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
+        let _ = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st);
+    }
+    if t0.is_none() {
+        out.reason = Some(failure.unwrap_or_else(|| "the path did not start".into()));
+        return out;
+    }
+    let built = (|| -> Result<(Value, Vec<String>), String> {
+        let rd = runfolder::load(&run_dir, true)?;
+        let opt = report::BuildOptions { layer: Some(prof.id.clone()), overrides: Some(ctx.overrides.clone()),
+            output: Some(json!({"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())})),
+            git_commit: Some(format!("gtavi-bench {}", crate::real::VERSION)), ..Default::default() };
+        let src = bench_core::defs::Source::embedded();
+        let rep = report::build(&rd, &ctx.scenario, &ctx.path, &ctx.preset, &src, &opt)?;
+        let problems = report::validate(&rep);
+        Ok((rep, problems))
+    })();
+    match built {
+        Err(e) => {
+            out.reason = Some(format!("report not built: {e}"));
+        }
+        Ok((rep, problems)) => {
+            let _ = std::fs::write(run_dir.join("report.json"), serde_json::to_string_pretty(&rep).unwrap_or_default());
+            let _ = std::fs::write(run_dir.join("summary.md"), summarize::summarize(&rep));
+            out.report = Some(run_dir.join("report.json"));
+            out.flags = rep["validity"]["flags"].as_array().into_iter().flatten().filter_map(|f| f["code"].as_str().map(String::from)).collect();
+            out.flags.sort();
+            out.flags.dedup();
+            out.shots_total = rep["run_summary"]["shots_total"].as_u64().unwrap_or(0);
+            out.shots_valid = rep["run_summary"]["shots_valid"].as_u64().unwrap_or(0);
+            out.shots = rep["shots"].as_array().into_iter().flatten().map(|s| {
+                let ft = &s["frame_time"];
+                ShotResult {
+                    name: vstr(&s["id"]), valid: s["valid"].as_bool().unwrap_or(false),
+                    frame_time_median_ms: ft["median_ms"].as_f64().unwrap_or(0.0), frame_time_p95_ms: ft["p95_ms"].as_f64().unwrap_or(0.0),
+                    frame_time_p99_ms: ft["p99_ms"].as_f64().unwrap_or(0.0), fps_mean: ft["mean_fps"].as_f64().unwrap_or(0.0),
+                    flags: s["flags"].as_array().into_iter().flatten().map(|f| f.as_str().map(String::from).unwrap_or_else(|| vstr(&f["code"]))).collect(),
+                }
+            }).collect();
+            out.ok = failure.is_none() && problems.is_empty() && (warmup_pass || out.shots_valid > 0);
+            out.reason = failure.or_else(|| (!problems.is_empty()).then(|| problems.join("; ")))
+                .or_else(|| (!out.ok).then(|| format!("no valid shot: {}", out.flags.join(", "))));
+            if !problems.is_empty() {
+                let _ = std::fs::write(run_dir.join("report-problems.txt"), problems.join("\n"));
+            }
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool, pr: &Progress, t0: f64, fixed_end: f64,
+                      seg: &defs::TimelineEntry, shot_ids: &[String], warmup: bool) -> Result<(), ()> {
+    let mut last = Instant::now() - Duration::from_secs(2);
+    loop {
+        let left = until - now();
+        if left <= 0.0 {
+            return Ok(());
+        }
+        if !proc.running() || cancelled() {
+            return Err(());
+        }
+        if last.elapsed() >= Duration::from_millis(500) {
+            last = Instant::now();
+            let el = now() - t0;
+            let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
+            pr.send(RunPhase::Measuring, if warmup { "Warm-up pass (not measured)" } else { "Measuring" },
+                Some(format!("{} ({})", seg.id, if seg.measured { "measured" } else { seg.role.as_str() })), shot,
+                Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)), Some((fixed_end - el).max(0.0)), None);
+        }
+        std::thread::sleep(Duration::from_secs_f64(left.min(0.05)));
+    }
+}
+
+fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -> Result<(), ()> {
+    loop {
+        let left = t - now();
+        if left <= 0.0 {
+            return Ok(());
+        }
+        if !proc.running() || cancelled() {
+            return Err(());
+        }
+        std::thread::sleep(Duration::from_secs_f64(left.min(0.05)));
+    }
+}
+
+fn base_from_log(log: &Path, regex: &str) -> Option<u64> {
+    let rx = regex::Regex::new(regex).ok()?;
+    let text = std::fs::read(log).ok()?;
+    let text = String::from_utf8_lossy(&text);
+    for line in text.lines().take(4000) {
+        if let Some(m) = rx.captures(line) {
+            return u64::from_str_radix(m.get(1)?.as_str().trim_start_matches("0x"), 16).ok();
+        }
+    }
+    None
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if !src.is_dir() {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} is not a folder", src.display())));
+    }
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)? {
+        let e = e?;
+        let p = e.path();
+        if e.file_type()?.is_dir() {
+            copy_tree(&p, &dst.join(e.file_name()))?;
+        } else {
+            std::fs::copy(&p, dst.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// SHA-256 of every file of the save copy (relative paths) and one hash over that list (as Python).
+fn save_manifest(folder: &Path, name: &str, bundled: bool) -> Value {
+    let mut files = vec![];
+    let mut stack = vec![folder.to_path_buf()];
+    let mut all = vec![];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().filter_map(|e| e.ok()) {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                all.push(p);
+            }
+        }
+    }
+    all.sort();
+    let mut whole = String::new();
+    let mut settings = Value::Null;
+    for p in all {
+        let rel = p.strip_prefix(folder).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let data = std::fs::read(&p).unwrap_or_default();
+        let sha = bench_win::clues::sha256_hex(&data);
+        whole.push_str(&format!("{sha}  {rel}\n"));
+        if rel.ends_with("storage/settings/settings.xml") {
+            settings = json!(sha);
+        }
+        files.push(json!({"path": rel, "bytes": data.len(), "sha256": sha}));
+    }
+    json!({"name": name, "source": if bundled { "bundled" } else { "configured" }, "sha256": bench_win::clues::sha256_hex(whole.as_bytes()),
+           "settings_xml_sha256": settings, "files": files})
+}
+
+fn stat(vals: &[f64], nd: usize, lowest: bool) -> Value {
+    if vals.is_empty() {
+        return if lowest { json!({"status": "not_measured", "median": null, "lowest": null, "samples": 0}) }
+               else { json!({"status": "not_measured", "median": null, "peak": null, "samples": 0}) };
+    }
+    let r = |v: f64| bench_core::pyfmt::round(v, nd);
+    let med = bench_core::pyfmt::median(vals);
+    if lowest {
+        json!({"status": "measured", "median": r(med), "lowest": r(vals.iter().cloned().fold(f64::INFINITY, f64::min)), "samples": vals.len()})
+    } else {
+        json!({"status": "measured", "median": r(med), "peak": r(vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max)), "samples": vals.len()})
+    }
+}
+
+/// Host state before the test (secondary, machine-wide): `collectors.summarize_pretest` of the Python tool.
+fn pretest_summary(seconds: f64) -> Value {
+    let samples = collectors::pretest_samples(seconds, 1.0).unwrap_or_default();
+    let col = |f: &dyn Fn(&collectors::HostSample) -> Option<f64>| samples.iter().filter_map(f).collect::<Vec<f64>>();
+    let mib = (1u64 << 20) as f64;
+    let mut disks: Vec<String> = samples.iter().flat_map(|s| s.disk_read_bytes_per_s.keys().cloned()).collect();
+    disks.sort();
+    disks.dedup();
+    let mut d = serde_json::Map::new();
+    for k in &disks {
+        d.insert(k.clone(), json!({
+            "read_mib_per_s": stat(&col(&|s| Some(s.disk_read_bytes_per_s.get(k).copied().unwrap_or(0.0) / mib)), 2, false),
+            "write_mib_per_s": stat(&col(&|s| Some(s.disk_write_bytes_per_s.get(k).copied().unwrap_or(0.0) / mib)), 2, false),
+            "queue": stat(&col(&|s| Some(s.disk_queue.get(k).copied().unwrap_or(0.0))), 1, false),
+        }));
+    }
+    let top = |get: &dyn Fn(&collectors::HostSample) -> &Vec<(String, f64)>, nd: usize| {
+        let mut m: IndexMap<String, Vec<f64>> = IndexMap::new();
+        for s in &samples {
+            for (n, v) in get(s) {
+                m.entry(n.split('#').next().unwrap_or("").to_string()).or_default().push(*v);
+            }
+        }
+        let mut v: Vec<(String, f64)> = m.into_iter().map(|(k, v)| (k, bench_core::pyfmt::median(&v))).collect();
+        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        v.into_iter().take(5).map(|(k, m)| json!({"name": k, "median": bench_core::pyfmt::round(m, nd)})).collect::<Vec<_>>()
+    };
+    json!({
+        "label": "before test (secondary: machine-wide, not the game)",
+        "window_s": seconds, "samples": samples.len(),
+        "available_physical_mib": stat(&col(&|s| s.available_physical_mib), 0, true),
+        "commit_headroom_mib": stat(&col(&|s| s.commit_headroom_mib), 0, true),
+        "cpu_total_pct": stat(&col(&|s| s.cpu_total_pct), 1, false),
+        "cpu_busiest_core_pct": stat(&col(&|s| s.cpu_core_pct.values().cloned().fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))))), 1, false),
+        "gpu_3d_utilisation_pct": stat(&col(&|s| s.gpu_3d_utilisation_pct), 1, false),
+        "gpu_dedicated_in_use_mib": stat(&col(&|s| s.gpu_dedicated_in_use_mib), 0, false),
+        "disks": d,
+        "top_processes_cpu_pct": top(&|s| &s.top_cpu, 1),
+        "top_processes_private_ws_mib": top(&|s| &s.top_private_ws_mib, 0),
+    })
+}

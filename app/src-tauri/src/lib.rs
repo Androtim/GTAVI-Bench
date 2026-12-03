@@ -3,19 +3,24 @@
 //! executable as a command line when started with arguments.
 
 pub mod cli;
+pub mod clues;
 pub mod commands;
 pub mod dto;
 pub mod mock;
 pub mod platform;
+pub mod real;
+pub mod runner;
+pub mod saves;
+pub mod selftest;
 pub mod service;
 
 use std::sync::Arc;
 
 pub const TITLE: &str = concat!("GTAVI-Bench ", env!("CARGO_PKG_VERSION"));
 
-/// The service the app uses. The integrator replaces the mock here.
+/// The service the app uses: bench-core + bench-win. (The mock stays for the UI tests.)
 pub fn default_service() -> Arc<dyn service::Service> {
-    Arc::new(mock::MockService::new())
+    Arc::new(real::RealService::new())
 }
 
 /// The Tauri builder with plugins, state and commands, but no window (tests use it too).

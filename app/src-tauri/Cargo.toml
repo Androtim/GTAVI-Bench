@@ -21,6 +21,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 bench-core = { path = "../../crates/bench-core" }
 bench-win = { path = "../../crates/bench-win" }
+indexmap = { version = "2", features = ["serde"] }
+include_dir = "0.7"
+regex = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
