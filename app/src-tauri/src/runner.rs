@@ -75,6 +75,9 @@ pub(crate) struct Ctx {
     saves_root: Option<PathBuf>,
     overlay: bool,
     overlay_hide: bool,
+    /// Record the game window (`[video] enabled` and the launcher's checkbox).
+    video: bool,
+    video_opt: bench_win::video::VideoOptions,
     /// The window's PresentMon path (Settings, Advanced); empty: config.toml, then PATH.
     presentmon_path: String,
     ready_timeout_s: Option<f64>,
@@ -147,6 +150,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
+        video: req.video && cfg["video"]["enabled"].as_bool().or_else(|| cfg["recording"]["video"].as_bool()).unwrap_or(true),
+        video_opt: video_options(&cfg),
         presentmon_path: req.advanced.presentmon_path.clone(),
         ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
         spawn_prefix: svc.opts.spawn_prefix.clone(), require_visible: !svc.opts.allow_hidden_window,
@@ -977,6 +982,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let _disarm = Disarm;
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
+    let mut recorder: Option<bench_win::video::Recorder> = None;
+    let mut video_status = if ctx.video { "not started" } else { "off" }.to_string();
+    let mut video_error: Option<String> = None;
 
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
@@ -1019,7 +1027,27 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         if win.visible {
             winproc::send_to_back(hwnd);
         }
-        ev.ev(json!({"event": "recorder", "status": "not_implemented", "note": "video recording is a stub in this version"}));
+        // the game window's video: Windows Graphics Capture of this window only, in the background
+        if ctx.video && win.visible {
+            match bench_win::video::Recorder::start(win.hwnd, &run_dir, "video.mp4", ctx.video_opt.clone()) {
+                Ok(r) => {
+                    video_status = "recording".into();
+                    ev.ev(json!({"event": "recorder", "status": "recording", "start_epoch": r.start_epoch(), "fps": ctx.video_opt.fps,
+                                 "max_width": ctx.video_opt.max_width}));
+                    recorder = Some(r);
+                }
+                Err(e) => {
+                    video_status = "failed".into();
+                    video_error = Some(e.to_string());
+                    ev.ev(json!({"event": "recorder", "status": "failed", "error": e.to_string(), "note": "the run goes on without a video"}));
+                    pr.warnings.push(format!("the video recorder could not start, the run goes on without it: {e}"));
+                }
+            }
+        } else if ctx.video {
+            video_status = "not started".into();
+            video_error = Some("the game window is hidden: Windows Graphics Capture needs a shown window".into());
+            ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
+        }
         sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone()));
         // the progress overlay on the game window (never on a hidden window)
         if ctx.overlay && win.visible {
@@ -1430,6 +1458,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let _ = n_measured;
         let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
         let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
+        if let Some(r) = recorder.as_ref() {
+            // one still per shot, in the middle of its measured segment
+            for sh in &shots {
+                let id = vstr(&sh["id"]);
+                if let Some(seg) = timeline.iter().find(|e| e.measured && e.shot.as_deref() == Some(id.as_str())) {
+                    let title = sh["title"].as_str().map(String::from).unwrap_or_else(|| id.clone());
+                    r.still_at(&id, &title, tz + (seg.start + seg.end) / 2.0);
+                }
+            }
+        }
         if let Some(p) = pin.as_ref() {
             // the clock, time of day and weather are set by now: the fatal-error handler's copy
             *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
@@ -1540,7 +1578,29 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     kill["event"] = json!("kill");
     ev.ev(kill);
     bench_win::emergency::disarm();
-    ev.ev(json!({"event": "recorder-stopped", "status": "not_implemented"}));
+    let mut video_result = Value::Null;
+    if let Some(r) = recorder.take() {
+        let res = r.stop();
+        video_status = res.status.clone();
+        if res.status != "recorded" {
+            video_error = res.error.clone().or(Some("recording failed".into()));
+            pr.warnings.push(format!("the video recording failed: {}", video_error.clone().unwrap_or_default()));
+        } else if res.cost_high {
+            pr.warnings.push(format!("the video recorder cost {:.0} % of a core and dropped {} of {} frames (report flag VIDEO_COST_HIGH)",
+                                     res.cpu_core_share * 100.0, res.frames_dropped, res.ticks));
+        }
+        if let Some(t) = res.start_epoch {
+            let marks: Vec<Value> = std::fs::read_to_string(run_dir.join("markers.jsonl")).unwrap_or_default().lines()
+                .filter_map(|l| serde_json::from_str(l).ok()).collect();
+            let shot_names: Vec<(String, String)> = defs::path_shots(&ctx.path.data).iter()
+                .map(|s| (vstr(&s["id"]), s["title"].as_str().map(String::from).unwrap_or_else(|| vstr(&s["id"])))).collect();
+            let vm = bench_win::video::video_markers(&marks, t, res.duration_s, &shot_names);
+            let _ = std::fs::write(run_dir.join("video-markers.json"), serde_json::to_string_pretty(&vm).unwrap_or_default());
+        }
+        video_result = serde_json::to_value(&res).unwrap_or(Value::Null);
+        ev.ev(json!({"event": "recorder-stopped", "status": res.status, "error": res.error, "frames_written": res.frames_written,
+                     "frames_dropped": res.frames_dropped, "cpu_core_share": res.cpu_core_share, "stills": res.stills.len()}));
+    }
     if let Some(mut s) = sampler.take() {
         let r = s.stop();
         ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"], "collectors": r["collectors"]}));
@@ -1576,6 +1636,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let ext_measured = |k: &str| external_tools[k]["status"] == "measured";
         c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play)
             && (c.name != "nvidia_smi" || ext_measured("nvidia_smi")) && (c.name != "presentmon" || ext_measured("presentmon"))
+            && (c.name != "video" || video_status == "recorded")
     }).map(|c| c.name).collect();
     let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
     let meta = json!({
@@ -1592,6 +1653,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         "overlay": {"enabled": ctx.overlay, "visible_during_measurement": ctx.overlay && !ctx.overlay_hide && overlay_status == "shown"},
         // outside "overlay", whose report copy has a closed schema; read by the OVERLAY_FAILED flag
         "overlay_status": {"status": overlay_status, "error": overlay_error},
+        // the recorder (read by the VIDEO_MISSING and VIDEO_COST_HIGH flags)
+        "video": {"enabled": ctx.video, "status": video_status, "error": video_error, "recorder": video_result},
         "save": save_info, "shader_cache": svc_state,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
         "collectors_enabled": collectors_enabled,
@@ -1661,6 +1724,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         }
     }
     out
+}
+
+/// `[video]` (`[recording] fps` is still read when `[video] fps` is not set).
+pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
+    let v = &cfg["video"];
+    let d = bench_win::video::VideoOptions::default();
+    bench_win::video::VideoOptions {
+        fps: v["fps"].as_u64().or_else(|| cfg["recording"]["fps"].as_u64()).map(|f| f.clamp(1, 30) as u32).unwrap_or(d.fps),
+        max_width: v["max_width"].as_u64().map(|w| w.clamp(160, 3840) as u32).unwrap_or(d.max_width),
+        cost_high_core_share: v["cost_high_core_share"].as_f64().filter(|f| *f > 0.0).unwrap_or(d.cost_high_core_share),
+        ..d
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -48,7 +48,7 @@ fn start_run_end_to_end_against_the_fake_game() {
 
     let mut req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
-        overlay: true, warmup: WarmupMode::Ask, advanced: AdvancedSettings::default() };
+        overlay: true, video: true, warmup: WarmupMode::Ask, advanced: AdvancedSettings::default() };
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
     // a cold cache with no decision is refused
@@ -109,6 +109,11 @@ fn start_run_end_to_end_against_the_fake_game() {
     let run_json: Value = serde_json::from_str(&std::fs::read_to_string(report_path.parent().unwrap().join("run.json")).unwrap()).unwrap();
     assert_eq!(run_json["overlay_status"]["status"], "not started: the game window is hidden", "{}", run_json["overlay_status"]);
     assert!(run_json.get("partial").is_none(), "the final run.json replaces the provisional one");
+    // the video: asked for, but Windows Graphics Capture needs a shown window; VIDEO_MISSING says why
+    assert_eq!(run_json["video"]["status"], "not started", "{}", run_json["video"]);
+    let vm = rep["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "VIDEO_MISSING").cloned().expect("VIDEO_MISSING");
+    assert!(vm["detail"].as_str().unwrap().contains("hidden"), "{vm}");
+    assert!(!rep["validity"]["flags"].to_string().contains("COLLECTOR_DROPPED"), "{}", rep["validity"]["flags"]);
     assert!(!events.contains("tool-fatal") && !bench_win::emergency::is_armed(), "the fatal-error handler is disarmed after the run");
     assert!(events.contains("\"collectors\":{"), "per-collector sampler stats: {events}");
     let keys = events.lines().filter(|l| l.contains("\"event\":\"key\"")).count();
@@ -171,6 +176,7 @@ fn start_run_end_to_end_against_the_fake_game() {
 
     // --no-overlay (the CLI's flag is RunRequest.overlay = false): the cache is warm now, one run
     req.overlay = false;
+    req.video = false;
     let (tx2, rx2) = mpsc::channel();
     let sink2 = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx2)) });
     svc.start_run(req, sink2).unwrap();
@@ -182,6 +188,9 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(rj2["overlay_status"]["status"], "off", "{}", rj2["overlay_status"]);
     let ev2 = std::fs::read_to_string(dir2.join("events.jsonl")).unwrap();
     assert!(!ev2.contains("\"event\":\"overlay\""), "no overlay events with --no-overlay");
+    assert_eq!(rj2["video"]["status"], "off", "{}", rj2["video"]);
+    let rep2: Value = serde_json::from_str(&std::fs::read_to_string(dir2.join("report.json")).unwrap()).unwrap();
+    assert!(rep2["validity"]["flags"].to_string().contains("turned off"), "{}", rep2["validity"]["flags"]);
     println!("report: {}\nshots valid {}/{}; flags {:?}", report_path.display(), rep["run_summary"]["shots_valid"], rep["run_summary"]["shots_total"], r.flags);
 
     // presets: the base preset run is recorded as base, with its settings hash

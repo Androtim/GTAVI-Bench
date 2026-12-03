@@ -7,7 +7,9 @@
 //! 120), `--camera` (allocate a fake camera site and frame in executable memory; see below),
 //! `--ready-file <path>` (written once the window exists), `--visible` (show the window: honoured
 //! only on a private test desktop, see `bench_win::desktop`), `--camera-log <path>` (a renderer
-//! thread logs every read of the frame while pinned, see `renderer`).
+//! thread logs every read of the frame while pinned, see `renderer`), `--paint` (a visible window
+//! paints a changing picture for the video recorder's test), `--size WxH` (window size, default
+//! 640x360).
 //!
 //! The fake camera: an executable region holding the marker bytes (built at run time so they are
 //! not in this file's image), then 8 "original" instruction bytes, then a 64-byte frame of floats.
@@ -152,14 +154,18 @@ fn main() {
         // hidden. `--visible` shows it, but only on a private test desktop (never the user's).
         let visible = std::env::args().any(|a| a == "--visible") && bench_win::desktop::on_test_desktop();
         let (x, y) = if visible { (40, 30) } else { (-32000, -32000) };
+        // `--size WxH`: the window size (default 640x360)
+        let (ww, wh) = arg("--size").and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse::<i32>().ok()?, b.parse::<i32>().ok()?))))
+            .unwrap_or((640, 360));
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0), w!("FakeGameWindow"), w!("fake game"), WS_OVERLAPPEDWINDOW,
-            x, y, 640, 360, None, None, Some(inst.into()), None,
+            x, y, ww, wh, None, None, Some(inst.into()), None,
         )
         .expect("window");
         if visible {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
+        let paint = visible && std::env::args().any(|a| a == "--paint");
         SetTimer(Some(hwnd), 1, 16, None);
         if let Some(p) = arg("--ready-file") {
             let _ = std::fs::write(p, format!("{}", std::process::id()));
@@ -187,6 +193,9 @@ fn main() {
                         }
                     }
                 }
+                if paint {
+                    paint_frame(hwnd, frame);
+                }
                 if t0.elapsed() > Duration::from_secs_f64(exit_after) {
                     std::process::exit(3);
                 }
@@ -194,6 +203,27 @@ fn main() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+    }
+}
+
+/// `--paint` (visible windows only): a changing picture for the video recorder's tests, a
+/// background colour that cycles once a second and a white bar crossing the client area.
+fn paint_frame(hwnd: HWND, frame: u64) {
+    use windows::Win32::Foundation::{COLORREF, RECT};
+    use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, GetDC, ReleaseDC};
+    unsafe {
+        let mut rc = RECT::default();
+        let _ = GetClientRect(hwnd, &mut rc);
+        let dc = GetDC(Some(hwnd));
+        let phase = (frame % 60) as u32 * 4;
+        let bg = CreateSolidBrush(COLORREF(phase | (255 - phase) << 8 | 0x60 << 16));
+        FillRect(dc, &rc, bg);
+        let _ = DeleteObject(bg.into());
+        let x = (frame as i32 * 4) % rc.right.max(1);
+        let bar = CreateSolidBrush(COLORREF(0x00FF_FFFF));
+        FillRect(dc, &RECT { left: x, top: 0, right: x + 24, bottom: rc.bottom }, bar);
+        let _ = DeleteObject(bar.into());
+        ReleaseDC(Some(hwnd), dc);
     }
 }
 

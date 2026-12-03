@@ -22,6 +22,7 @@ pub mod shadercache;
 pub mod sysinfo;
 pub mod toast;
 pub mod updater;
+pub mod video;
 pub mod winproc;
 
 pub(crate) mod util;

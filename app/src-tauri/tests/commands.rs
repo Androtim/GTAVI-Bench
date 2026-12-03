@@ -126,7 +126,7 @@ impl RunSink for Collect {
 
 fn request(layer: &str, warmup: WarmupMode) -> RunRequest {
     RunRequest { layer_path: layer.into(), game_path: "D:\\Games\\GTAVI".into(), preset_id: "series-x-default".into(),
-        overrides: Overrides::new(), output_dir: "D:\\out".into(), overlay: true, warmup, advanced: AdvancedSettings::default() }
+        overrides: Overrides::new(), output_dir: "D:\\out".into(), overlay: true, video: true, warmup, advanced: AdvancedSettings::default() }
 }
 
 #[test]

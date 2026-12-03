@@ -23,6 +23,23 @@
 
 Approximate: percentiles and lows are reconstructed from per-second summaries; '>=50' and '>=100' count frames strictly over the threshold; '>=' marks a lower bound.
 
+## Categories (measured shots, frames pooled per category)
+
+| category | shots | valid | measured s | frames | median ms | p95 | p99 | fps | 1% low | >=50 | >=100 | traffic shots |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| indoor static | 2 | 2 | 90.0 | 1837 | 47.88 | 77.63 | 96.83 | 20.75 | 9.62 | 543 | 14 | - |
+| indoor moving | 0 | 0 | 0.0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | - |
+| outdoor static | 0 | 0 | 0.0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | - |
+| outdoor moving | 0 | 0 | 0.0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | - |
+| **run** | 2 | 2 | 90.0 | 1837 | 47.88 | 77.63 | 96.83 | 20.75 | 9.62 | 543 | 14 | - |
+
+## Shots
+
+| # | shot | category | valid | median ms | p95 | p99 | fps | 1% low | flags | note |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | kitchen-hold-a (`kitchen-hold-a`) | indoor static | yes | 48.47 | 76.96 | 96.51 | 20.77 | 9.76 | - |  |
+| 2 | kitchen-hold-b (`kitchen-hold-b`) | indoor static | yes | 47.40 | 78.09 | 98.04 | 20.72 | 9.55 | - |  |
+
 ## Process memory: pid 17384 victory.exe, combined game+layer (the title runs inside the layer's process)
 
 median / peak over each window, GiB
@@ -54,6 +71,6 @@ Process CPU (% of all logical processors, median / peak): 62.1 / 74.3
 - nvidia_smi: not_measured (implemented; nvidia-smi --query-gpu)
 - presentmon: not_measured (implemented; PresentMon CSV (displayed presents, for framegen))
 - shader_compiles: not_measured (stub; layer log pattern)
-- video: not_measured (stub; Windows Graphics Capture of the game window)
+- video: not_measured (implemented; Windows Graphics Capture of the game window, Media Foundation H.264)
 
 Recording: video.mp4 (sha256 b19f439a12ce, 52912877 bytes) - recording kept with the source run, not in this folder

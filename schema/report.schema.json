@@ -1175,6 +1175,25 @@
             },
             "note": {
               "type": "string"
+            },
+            "recorder": {
+              "type": "object",
+              "description": "1.5.0 (additive): the tool's own recorder (Windows Graphics Capture of the game window, Media Foundation H.264): picture size, fps, frames written/dropped/captured, its threads' CPU and share of one core, cost_high (VIDEO_COST_HIGH)."
+            },
+            "markers": {
+              "type": "string",
+              "description": "1.5.0 (additive): video-markers.json, the run's markers and each shot's start/middle/end in video time."
+            },
+            "stills": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "1.5.0 (additive): one still per shot (stills/<shot-id>.jpg, middle of its measured segment)."
+            },
+            "contact_sheet": {
+              "type": "string",
+              "description": "1.5.0 (additive): stills/contact.jpg, every still with its shot name."
             }
           }
         }
@@ -2042,6 +2061,7 @@
             "WINDOW_FOREGROUND",
             "UNGRACEFUL_EXIT",
             "VIDEO_MISSING",
+            "VIDEO_COST_HIGH",
             "T0_FALLBACK",
             "CUSTOM_SETTINGS",
             "LAYER_UNKNOWN",

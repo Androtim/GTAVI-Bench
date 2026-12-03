@@ -214,7 +214,11 @@ late title, ignored first press, no title (`TITLE_NOT_REACHED`, graceful close),
 low-draw world frames.
 
 ## Not implemented / limits
-- Video capture (Windows Graphics Capture): not ported (stub in the Python tool too).
+- Video capture: `video.rs` (Rust only; the Python tool keeps its stub). Windows Graphics Capture of
+  the game HWND, D3D11 video processor (crop, scale, NV12), Media Foundation H.264 sink writer, WIC
+  JPEG stills and contact sheet; see DESIGN.md "Video". The capture call itself cannot be tested:
+  WGC refuses windows on a desktop that is not shown, so `tests/video_desktop.rs` uses the
+  test-only window-DC source on a private desktop (fake_game `--visible --paint`).
 - Shader-compile log counting: pure parsing, bench-core.
 - `toast` and `overlay.show(true)` were never exercised visibly (desktop rule); only their
   construction, styles and off-screen placement are tested.

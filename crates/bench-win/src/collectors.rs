@@ -48,7 +48,7 @@ pub fn registry() -> Vec<CollectorInfo> {
         c("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi"), false),
         c("presentmon", "implemented", "PresentMon CSV (runner only; the CSV is read by bench-core)", None, Some("PresentMon"), false),
         c("shader_compiles", "stub", "layer log pattern", None, None, true),
-        c("video", "stub", "Windows Graphics Capture of the game window", None, None, true),
+        c("video", "implemented", "Windows Graphics Capture of the game window, Media Foundation H.264", None, None, true),
     ]
 }
 

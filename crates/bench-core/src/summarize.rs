@@ -127,6 +127,7 @@ pub fn summarize(r: &Value) -> String {
         out.push(String::new());
         out.push("Approximate: percentiles and lows are reconstructed from per-second summaries; '>=50' and '>=100' count frames strictly over the threshold; '>=' marks a lower bound.".into());
     }
+    shot_tables(r, &mut out);
     let ps = &r["process_scope"];
     out.extend(["".into(), format!("## Process memory: pid {} {}, {}", py_str(&ps["pid"]), py_str(&ps["process_name"]), py_str(&ps["label"])), "".into(),
         "median / peak over each window, GiB".into(), "".into(),
@@ -177,7 +178,84 @@ pub fn summarize(r: &Value) -> String {
     }
     out.push(String::new());
     out.push(line);
+    let rec = &vid["recorder"];
+    if rec.is_object() {
+        out.push(format!("Video: {}x{} at {} fps, {} s, {} frames ({} dropped); recorder CPU {} % of one core{}",
+            py_str(&rec["width"]), py_str(&rec["height"]), py_str(&rec["fps"]), f(&rec["duration_s"], 1), py_str(&rec["frames_written"]),
+            py_str(&rec["frames_dropped"]), f(&json_mul(&rec["cpu_core_share"], 100.0), 1),
+            if truthy(&rec["cost_high"]) { " (VIDEO_COST_HIGH)" } else { "" }));
+    }
+    let mut extra = vec![];
+    if let Some(m) = vid.get("markers").filter(|m| truthy(m)) {
+        extra.push(format!("markers {}", py_str(m)));
+    }
+    if let Some(st) = vid.get("stills").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+        extra.push(format!("{} stills in stills/", st.len()));
+    }
+    if let Some(c) = vid.get("contact_sheet").filter(|m| truthy(m)) {
+        extra.push(format!("contact sheet {}", py_str(c)));
+    }
+    if !extra.is_empty() {
+        out.push(format!("Video files: {}", extra.join(", ")));
+    }
     out.join("\n") + "\n"
+}
+
+fn json_mul(v: &Value, k: f64) -> Value {
+    v.as_f64().map(|x| serde_json::json!(x * k)).unwrap_or(Value::Null)
+}
+
+/// "indoor-static" -> "indoor static".
+fn category_name(c: &str) -> String {
+    c.replace('-', " ")
+}
+
+/// The category table (indoor/outdoor x static/moving, then the run) and one row per shot with its
+/// name and traffic note, when the report has them (1.5.0 and later).
+fn shot_tables(r: &Value, out: &mut Vec<String>) {
+    let cats = &r["run_summary"]["categories"];
+    if let Some(cm) = cats.as_object().filter(|m| !m.is_empty()) {
+        out.extend(["".into(), "## Categories (measured shots, frames pooled per category)".into(), "".into(),
+            "| category | shots | valid | measured s | frames | median ms | p95 | p99 | fps | 1% low | >=50 | >=100 | traffic shots |".into(),
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|".into()]);
+        let row = |name: String, shots: String, valid: String, secs: String, ft: &Value, traffic: String| {
+            let h = &ft["hitches"];
+            format!("| {name} | {shots} | {valid} | {secs} | {} | {} | {} | {} | {} | {} | {} | {} | {traffic} |", py_str(&ft["frames"]), f(&ft["median_ms"], 2),
+                f(&ft["p95_ms"], 2), f(&ft["p99_ms"], 2), f(&ft["mean_fps"], 2), f(&ft["low_1pct_fps"], 2), hitch(&h["ge_50ms"]), hitch(&h["ge_100ms"]))
+        };
+        let n_traffic = |c: &Value| c["dynamic_content_shots"].as_array().map(|a| a.len()).unwrap_or(0);
+        let shown = |n: usize| if n == 0 { "-".to_string() } else { n.to_string() };
+        for (k, c) in cm {
+            out.push(row(category_name(k), py_str(&c["shots_total"]), py_str(&c["shots_valid"]), f(&c["measured_s"], 1), &c["frame_time"], shown(n_traffic(c))));
+        }
+        let rs = &r["run_summary"];
+        let all: usize = cm.values().map(n_traffic).sum();
+        out.push(row("**run**".into(), py_str(&rs["shots_total"]), py_str(&rs["shots_valid"]), f(&rs["window_s"], 1), &rs["frame_time"], shown(all)));
+    }
+    let shots: Vec<&Value> = r["shots"].as_array().into_iter().flatten().filter(|s| s.get("category").is_some()).collect();
+    if shots.is_empty() {
+        return;
+    }
+    out.extend(["".into(), "## Shots".into(), "".into(),
+        "| # | shot | category | valid | median ms | p95 | p99 | fps | 1% low | flags | note |".into(),
+        "|---|---|---|---|---|---|---|---|---|---|---|".into()]);
+    for (i, s) in shots.iter().enumerate() {
+        let ft = &s["frame_time"];
+        let title = s.get("title").filter(|t| truthy(t)).map(py_str).unwrap_or_else(|| py_str(&s["id"]));
+        let flags = strs(&s["flags"]);
+        let note = match s["dynamic_content"].as_str() {
+            Some("traffic") => "traffic: passing vehicles, higher run-to-run variance".to_string(),
+            Some(d) => format!("{d}: higher run-to-run variance"),
+            None => String::new(),
+        };
+        out.push(format!("| {} | {title} (`{}`) | {} | {} | {} | {} | {} | {} | {} | {} | {note} |", i + 1, py_str(&s["id"]),
+            category_name(&py_str(&s["category"])), if truthy(&s["valid"]) { "yes" } else { "NO" }, f(&ft["median_ms"], 2), f(&ft["p95_ms"], 2),
+            f(&ft["p99_ms"], 2), f(&ft["mean_fps"], 2), f(&ft["low_1pct_fps"], 2), if flags.is_empty() { "-".into() } else { flags.join(", ") }));
+    }
+    if shots.iter().any(|s| s["dynamic_content"].as_str() == Some("traffic")) {
+        out.push(String::new());
+        out.push("Traffic: shots marked traffic film the road, where vehicles pass at random; their frame times vary more from run to run than the other shots'.".into());
+    }
 }
 
 // ---------------------------------------------------------------- compare

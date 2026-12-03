@@ -4,7 +4,7 @@
 
 use crate::defs::{self, Loaded, Source};
 use crate::layers::{self, Profile};
-use crate::pyfmt::{median, num, opt_num, py_str, pysum, round, truthy};
+use crate::pyfmt::{fixed, median, num, opt_num, py_str, pysum, round, truthy};
 use crate::runfolder::RunData;
 use crate::shadercache::compiles_in;
 use crate::stats::{empty_stats, framegen_stats, frame_stats, series_stat, summary_stats, FrameStats, SeriesStat, STATS_DEFINITIONS};
@@ -36,7 +36,7 @@ pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 8] = [
     ("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi")),
     ("presentmon", "implemented", "PresentMon CSV (displayed presents, for framegen)", None, Some("PresentMon")),
     ("shader_compiles", "stub", "layer log pattern", None, None),
-    ("video", "stub", "Windows Graphics Capture of the game window", None, None),
+    ("video", "implemented", "Windows Graphics Capture of the game window, Media Foundation H.264", None, None),
 ];
 
 /// `datetime.fromtimestamp(t, utc)` formatted `%Y-%m-%dT%H:%M:%S.mmmZ` (milliseconds, truncated).
@@ -287,6 +287,7 @@ fn collectors_report(run: &RunData) -> Vec<Value> {
         "layer_frame_log" => run.frames.is_some() || run.summary_lines.as_ref().map(|l| !l.is_empty()).unwrap_or(false),
         "nvidia_smi" => !run.gpu_telemetry.is_empty(),
         "presentmon" => run.meta.pointer("/external_tools/presentmon/status").and_then(|v| v.as_str()) == Some("measured") && run.presents.is_some(),
+        "video" => run.video.get("present").map(truthy).unwrap_or(false),
         _ => false,
     };
     COLLECTORS.iter().map(|(n, imp, src, iv, tool)| json!({"name": n, "implementation": imp,
@@ -764,8 +765,21 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     } else {
         flags.add("UNGRACEFUL_EXIT", "warn", "no record of how the game was closed", None);
     }
+    let vmeta = meta.get("video").cloned().unwrap_or(Value::Null);
     if !run.video.get("sha256").map(truthy).unwrap_or(false) && !run.video.get("present").map(truthy).unwrap_or(false) {
-        flags.add("VIDEO_MISSING", "warn", "no recording of the run", None);
+        // the recorder's own reason when it recorded one (off, window hidden, capture refused, ...)
+        let why = match (vmeta.get("status").and_then(|v| v.as_str()), vmeta.get("error").and_then(|v| v.as_str())) {
+            (Some("off"), _) => " (video recording was turned off for this run)".to_string(),
+            (_, Some(e)) => format!(" ({e})"),
+            (Some(s), None) => format!(" (recorder: {s})"),
+            _ => String::new(),
+        };
+        flags.add("VIDEO_MISSING", "warn", format!("no recording of the run{why}"), None);
+    }
+    let rec = vmeta.get("recorder").cloned().unwrap_or(Value::Null);
+    if rec.get("cost_high").map(truthy).unwrap_or(false) {
+        flags.add("VIDEO_COST_HIGH", "warn", format!("the video recorder used {} % of one core and dropped {} of {} frames; its cost may have affected the measurement",
+            fixed(rec["cpu_core_share"].as_f64().unwrap_or(0.0) * 100.0, 1), py_str(&rec["frames_dropped"]), py_str(&rec["ticks"])), None);
     }
     let collectors = collectors_report(run);
     let enabled: Vec<String> = meta.get("collectors_enabled").and_then(|v| v.as_array()).into_iter().flatten().map(py_str).collect();

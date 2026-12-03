@@ -23,7 +23,8 @@ scenarios/*.toml ─┤          │  layer folder ──► detect ──► ad
 adapters/*.toml ──┘          │  preset + per-setting changes ──► resolved settings ──► layer channels
                              ▼
        <output>/<stamp>-<scenario>-<preset>[-custom]/ : run.json, system.json, pretest.json, frames.csv,
-       markers.jsonl, procmem.csv, gpumem.csv, host.csv, gpu.csv, events.jsonl, video.mp4, report.json, summary.md
+       markers.jsonl, procmem.csv, gpumem.csv, host.csv, gpu.csv, events.jsonl, video.mp4, video-markers.json,
+       stills/<shot-id>.jpg, stills/contact.jpg, report.json, summary.md
                              ▼
                report-from-run ──► report.json (schema/report.schema.json) ──► validate / summarize / compare
 ```
@@ -73,6 +74,7 @@ same choices as flags. Fields:
   changed per run: `--set` is refused with a hint to create a custom preset (see "Presets").
 - **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
+- **Record a video of the game window** (on by default; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
   needed, asks for confirmation, then runs (only with `[run] allow_launch = true`); **Check for updates** queries
@@ -297,7 +299,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
    - the layer and game executables hashed (SHA-256, memoised by size and time) into `run.json`.
 5. **Host context.** `system.json` and `pretest.json` (the host before the test).
 6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
-7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher; the video hook (a stub: `VIDEO_MISSING` until Windows Graphics Capture lands).
+7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher, and the video recorder (see "Video" below).
 8. **Into the world: the title gate.** The game waits on its title screen for one A (Enter), sent through the layer's key file (no desktop input; the layer reads the file without focus). A press during the boot screens is lost (run 2, 2026-12-03: the press went 3.7 s after the first frame, the title first drew 10.2 s after it under load), so the press waits for the title: the draws (per-frame log, else the stats line; judged by their median and maximum over `title_draws_window_s`, 1 s) must look like the title, a median of `title_draws_min` (9) or more, or a maximum of `title_peak_min` (20) or more with a median of `title_peak_median_min` (6) or more, for `title_settle_s` (3 s). Recorded on landing11 (runs val2 and val3, 2026-12-03): boot screens 0-2 a frame; the title's frames cycle 11, 22, 0 (1 s median 11, max 22; stats line 11.0); the loading screen after the press 4 or 8 (median 4); run 3's gate (median >= 20) never fired. Then one press; when the title has not been left (the same test failing, or the median moving off the title's level by more than `title_change_frac` 25 %, at least `title_change_min_draws` 3, for `title_change_s` 0.5 s) `title_retry_s` (10 s) later, another, at most `title_max_presses` (3); after that the tool waits without pressing. No title within `title_timeout_s` (240 s) of the first frame ends the run with `TITLE_NOT_REACHED` and the game closed on request. A world-level draw count before any title passes the gate without a press. Events `title_detected`, `key` (with seconds from the first frame and from detection), `title-passed`, `title-presses-exhausted`; `run.json` `navigation.title` and the report's `run.title_gate` (first drawn, detected, title draws, presses and their times, when the draws changed, `passed_by`: `tool press`, `not after a tool press` or `world first`). A layer with no draw counts gets one press `boot_press_after_s` after its first frame. All thresholds are the scenario's `[navigation]` data. The detectors live in bench-core's `nav` module, shared by the runner and `crates/bench-core/tests/replay.rs`, which replays the recorded val2 and val3 frame logs and stats lines (trimmed fixtures in `tests/replay/`) on a 100 ms poll clock and checks every detector against the phases seen in the stills. The player is not driven anywhere.
 9. **In the world, then ready** (`gtavi_bench/ready.py`; "When the test starts" below).
 10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). The path player (see "Path player") then owns the frame and writes `camera-hold.csv` (position, forward row, FOV from the map's `fov_va` when mapped, clock, deviation, the up row, then segment, kind, planned position, `plan_dev`, writes).
@@ -551,6 +553,45 @@ prominent warning at the top of the summary. Without a source the count is `not_
 The report's `shader_cache` section holds `before_run` (state and evidence, recorded by the
 harness at launch), `warmup_pass_before`, `this_run_is_warmup`, and `compiles.per_segment`.
 
+## Video
+
+`crates/bench-win/src/video.rs`. The run records the game's own window, found by its HWND at
+launch, with Windows Graphics Capture (never the desktop; no focus change, no input; the cursor is
+left out and the yellow capture border is turned off where Windows allows it). It is on by default:
+`[video] enabled`, and the launcher's "Record a video of the game window" checkbox (CLI `--no-video`)
+turns it off for a run. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
+
+- **Capture thread:** at each tick of a fixed clock (`[video] fps`, default 10) it takes the newest
+  compositor frame, copies the client area, and the D3D11 video processor scales it (aspect kept,
+  at most `[video] max_width` wide, default 1280) and converts it to NV12 on the GPU; about 1.4 MB a
+  frame is read back. A window that did not change sends no frame: the last one is repeated, so the
+  video has one frame per tick and video time = harness time - `start_epoch`.
+- **Encoder thread:** Windows' own Media Foundation H.264 encoder (software, so no GPU encoder session
+  is taken from the game) into `video.mp4` through the sink writer; no bundled ffmpeg or other binary.
+  Frames wait in a queue of 4; when it is full the frame is dropped and counted, never waited for.
+- **Cost:** run.json `video.recorder` records the capture and encoder threads' CPU, the encoder's
+  worker threads and the graphics driver's threads started for it (by thread start module; shared
+  thread-pool threads are not counted), their share of one core over the recording, the frames
+  written, dropped and captured. Above `[video] cost_high_core_share` (default 0.25) or over 5 %
+  dropped frames: `VIDEO_COST_HIGH`. Measured on the private-desktop test (window-DC source, which
+  costs more than Windows Graphics Capture's GPU copy; encoder at its fastest setting): 624x320
+  at 10 fps about 8 % of one core, 1280x728 at 10 fps about 19 % (of which the encoder's workers
+  14 %), no dropped frames.
+- **Markers and stills:** `video-markers.json` lists every marker of `markers.jsonl` with its video
+  time, and per shot the start, middle and end of its measured segment. One still per shot is kept
+  at the middle of its measured segment (`stills/<shot-id>.jpg`, WIC JPEG) and `stills/contact.jpg`
+  shows them all with the shot names; both are written after the game has closed.
+- **Not in the video:** the progress overlay is a separate window, so it is not captured; its
+  lines are not burned into the frames either (not implemented, to keep the per-frame cost at a
+  copy).
+- **Tests:** Windows Graphics Capture refuses a window on a desktop that is not shown, and no test
+  window may appear on the user's desktop, so the test (`crates/bench-win/tests/video_desktop.rs`)
+  records a painting fake game on a private desktop through the recorder's test-only window-DC
+  source (GDI BitBlt of the client area) and checks everything after the capture: the GPU scale and
+  conversion, the encoder, the frame count (+-10 %), decoding with Media Foundation's source reader,
+  the stills, the contact sheet and the cost accounting. The capture call itself is checked on the
+  first real run (its `recorder` event and run.json `video`).
+
 ## System specs, host state before the test, collectors
 
 **System specs** (`gtavi_bench/sysinfo.py`, `python -m gtavi_bench sysinfo`), recorded once per run
@@ -587,7 +628,7 @@ at by the user in `config.toml` and never bundled.
 | `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
 | `presentmon` | implemented, used when installed | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
-| `video` | stub | Windows Graphics Capture of the game window only |
+| `video` | implemented | Windows Graphics Capture of the game window only, Media Foundation H.264 MP4 (see "Video") |
 
 Loading times (`run.timeline_s`: launch to window, menu, world, t0) and per-segment process disk
 I/O are reported where the run recorded them.
@@ -648,7 +689,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `HOST_LOAD`, `DISK_ACTIVITY` | warn | host CPU median over 90 %, or a volume's busy median over 50 % in a segment |
 | `LAYER_MEMORY_PRESSURE` | warn | the layer reported host memory pressure (it then limits streaming) |
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |
-| `VIDEO_MISSING` | warn | no recording |
+| `VIDEO_MISSING` | warn | no recording, with the recorder's reason (turned off, window hidden, capture or encoder refused) |
+| `VIDEO_COST_HIGH` | warn | the recorder's own CPU was above `[video] cost_high_core_share` of one core (default 0.25), or it dropped over 5 % of its frames |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
@@ -715,7 +757,11 @@ Described, not copied; the earlier tooling stays where it is.
   Also in 1.5.0 (still unpublished): `run.timeline_s` names `launch_to_first_3d_frame_s`,
   `first_3d_frame_to_ready_s` and `first_3d_frame_to_t0_s` replace the `world` names (the event fires at the first
   3D frame, not when the player has control), and the run-level path `status` may be `partial`.
-  Also in 1.5.0 (additive, optional): shot `category` and `dynamic_content`, `run_summary.categories`.
+  Also in 1.5.0 (additive, optional): shot `category` and `dynamic_content`, `run_summary.categories`;
+  `recording.video.recorder` (the tool's own recorder: size, fps, frames written/dropped/captured,
+  thread CPU, `cost_high`), `markers`, `stills` and `contact_sheet`, and the flag `VIDEO_COST_HIGH`.
+  summary.md gains a category table (indoor/outdoor x static/moving and the run) and one row per shot
+  with its name, category and the traffic note.
   Camera paths `1.3.0` add a shot's `category` (must match area and camera) and `dynamic_content`
   (`traffic`); the standard path 0.5.0 is the first to use them.
   1.1.0 to 1.4.0 reports still validate against `schema/report-1.4.schema.json` (the validators

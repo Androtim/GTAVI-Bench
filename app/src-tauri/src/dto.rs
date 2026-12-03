@@ -260,6 +260,9 @@ pub struct RunRequest {
     pub output_dir: String,
     #[serde(default = "yes")]
     pub overlay: bool,
+    /// Record the game window's video (Windows Graphics Capture; `[video] enabled`).
+    #[serde(default = "yes")]
+    pub video: bool,
     /// The decision for this run: `Warm` = warm up first, `Proceed` = run anyway.
     #[serde(default)]
     pub warmup: WarmupMode,
@@ -451,6 +454,7 @@ pub struct UserConfig {
     /// Empty: the default (Documents\GTAVI-Bench).
     pub output_dir: String,
     pub overlay: bool,
+    pub video: bool,
     pub advanced: AdvancedSettings,
 }
 
@@ -463,6 +467,7 @@ impl Default for UserConfig {
             overrides: Overrides::new(),
             output_dir: String::new(),
             overlay: true,
+            video: true,
             advanced: AdvancedSettings::default(),
         }
     }

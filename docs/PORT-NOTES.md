@@ -352,7 +352,8 @@ desktop; preview with headless Edge screenshots against a mock API instead.
 Per-family preparation (save placement self-test per family, isolated home and `LOCALAPPDATA`, headless
 warm-up steps); overlay window and `--overlay-check`; menu retry presses and `MENU_RETRY_PRESSES`;
 framegen series; renamed save; layer-independent camera pin; `FRAME_LOG_MISSING` /
-`SETTINGS_UNCONFIRMED` after launch; reports from 5 s-average-only layers; video recorder; path player
+`SETTINGS_UNCONFIRMED` after launch; reports from 5 s-average-only layers; video recorder (done
+2026-12-03, Rust only, see DESIGN.md "Video"); path player
 for moving shots; scouting the four shots in game; the first real game run (docs/GAME-RUN-PLAN.md).
 
 - Release build: `scripts\build-release.ps1` builds with `--remap-path-prefix` for the user profile,

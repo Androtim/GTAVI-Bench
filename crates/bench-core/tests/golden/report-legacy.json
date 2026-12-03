@@ -366,9 +366,9 @@
   },
   {
    "name": "video",
-   "implementation": "stub",
+   "implementation": "implemented",
    "status": "not_measured",
-   "source": "Windows Graphics Capture of the game window",
+   "source": "Windows Graphics Capture of the game window, Media Foundation H.264",
    "interval_s": null,
    "external_tool": null
   }

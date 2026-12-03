@@ -196,6 +196,7 @@ pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
     }
     run.files = file_list(folder);
     run.video = video(folder, hash_video);
+    video_details(folder, &run.meta, &mut run.video);
     Ok(run)
 }
 
@@ -249,6 +250,34 @@ fn video(folder: &Path, hash: bool) -> Value {
                       "note": "recording kept with the source run, not in this folder"});
     }
     json!({"path": null, "present": false, "bytes": null, "sha256": null, "note": "no recording found"})
+}
+
+/// What the tool's own recorder wrote beside the video (run.json `video.recorder`, the markers
+/// file, the stills and their contact sheet), added to `recording.video` when present.
+fn video_details(folder: &Path, meta: &Value, v: &mut Value) {
+    let rec = meta.pointer("/video/recorder").filter(|r| r.is_object());
+    if let Some(r) = rec {
+        let keep = ["width", "height", "fps", "encoder", "duration_s", "frames_written", "frames_dropped", "frames_captured",
+                    "capture_cpu_s", "encoder_cpu_s", "worker_cpu_s", "cpu_core_share", "cost_high", "border_disabled"];
+        let mut m = serde_json::Map::new();
+        for k in keep {
+            if let Some(x) = r.get(k) {
+                m.insert(k.into(), x.clone());
+            }
+        }
+        v["recorder"] = Value::Object(m);
+    }
+    if folder.join("video-markers.json").is_file() {
+        v["markers"] = json!("video-markers.json");
+    }
+    let stills: Vec<String> = rec.and_then(|r| r["stills"].as_array()).into_iter().flatten()
+        .filter_map(|s| s["file"].as_str()).filter(|f| folder.join(f).is_file()).map(String::from).collect();
+    if !stills.is_empty() {
+        v["stills"] = json!(stills);
+    }
+    if folder.join("stills").join("contact.jpg").is_file() {
+        v["contact_sheet"] = json!("stills/contact.jpg");
+    }
 }
 
 fn read_events(p: &Path) -> Vec<Value> {

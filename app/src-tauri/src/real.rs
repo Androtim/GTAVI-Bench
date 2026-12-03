@@ -85,7 +85,7 @@ impl RealService {
         let mut cfg = json!({
             "game": {"exe_name": GAME_EXE, "exe_sha256": ""},
             "cache": {"root": ""}, "saves": {"root": ""}, "camera": {"map": ""},
-            "recording": {"video": true, "fps": 10},
+            "video": {"enabled": true, "fps": 10, "max_width": 1280, "cost_high_core_share": 0.25},
             "run": {"allow_launch": false, "close_apps": DEFAULT_CLOSE_APPS},
             "collectors": {"host_state": true, "process_memory": true, "gpu_process_memory": true, "layer_frame_log": true,
                            "nvidia_smi": true, "nvidia_smi_path": "", "presentmon": true, "presentmon_path": "",

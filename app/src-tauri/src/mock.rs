@@ -359,6 +359,7 @@ impl Service for MockService {
             (cache.state != CacheState::Warm && !warm_up, "SHADER_CACHE_NOT_WARM"),
             (warm_up, "WARMUP_PASS"),
             (!req.overlay, "NO_OVERLAY"),
+            (!req.video, "VIDEO_MISSING"),
         ].iter().filter(|(on, _)| *on).map(|(_, f)| f.to_string()).collect();
         let scale = self.time_scale;
         let me = RunThread { run_id: run_id.clone(), run_folder: run_folder.clone(), ctl, sink, warm_up, flags, scale,

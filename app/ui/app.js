@@ -341,7 +341,7 @@
     }
     $("missing").hidden = true;
     const req = { layerPath: cfg.layerPath, gamePath: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides,
-      outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, warmup: d.warmup, advanced: cfg.advanced };
+      outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, video: cfg.video, warmup: d.warmup, advanced: cfg.advanced };
     finished = false;
     enterRun();
     const r = await call("start_run", { req });
@@ -430,7 +430,8 @@
     specs = (await call("list_settings")).ok || [];
     shots = (await call("shots")).ok || [];
     cfg = (await call("load_config")).ok;
-    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, advanced: {} };
+    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: true, advanced: {} };
+    if (cfg.video === undefined) cfg.video = true;
     cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;
     document.title = `GTAVI-Bench ${info.version}`;
@@ -438,11 +439,13 @@
     $("layer").value = cfg.layerPath; $("game").value = cfg.gamePath;
     $("output").value = cfg.outputDir || info.defaultOutputDir; $("output").placeholder = info.defaultOutputDir;
     $("overlay").checked = cfg.overlay;
+    $("video").checked = cfg.video;
     fillPresetSelect();
 
     bindInput("layer", "layerPath"); bindInput("game", "gamePath"); bindInput("output", "outputDir");
     $("preset").addEventListener("change", () => setField("presetId", $("preset").value));
     $("overlay").addEventListener("change", () => setField("overlay", $("overlay").checked));
+    $("video").addEventListener("change", () => setField("video", $("video").checked));
     $("browse-layer").addEventListener("click", () => browse("layer-file", "layerPath", cfg.layerPath));
     $("browse-layer-more").addEventListener("click", (e) => { e.stopPropagation(); $("browse-layer-menu").hidden = !$("browse-layer-menu").hidden; });
     document.querySelectorAll("#browse-layer-menu button").forEach((b) => b.addEventListener("click", () => {

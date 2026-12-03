@@ -1,0 +1,1159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The run's video: Windows Graphics Capture of the started game's own window (by its HWND, never
+//! the desktop), scaled on the GPU and encoded to H.264 in an MP4 by Windows' own Media Foundation
+//! encoder. No focus change, no input, no third-party binaries.
+//!
+//! Threads: the capture thread takes the newest compositor frame at each tick of a fixed clock
+//! (`fps`), crops it to the client area, scales and converts it to NV12 with the D3D11 video
+//! processor and reads that back (about 1.4 MB a frame at 1280x720). A static window sends no new
+//! frames, so the last one is repeated: the video has one frame per tick and its time is the
+//! harness clock minus `start_epoch`. Frames go to the encoder thread through a queue of
+//! [`QUEUE`] frames; when it is full the frame is dropped (counted), never waited for. Stills are
+//! kept in memory at their requested time and written as JPEG (WIC) with a contact sheet when the
+//! recorder stops, after the game has closed.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use windows::core::{Interface, PCWSTR};
+use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
+use windows::Win32::Foundation::{FILETIME, HMODULE, HWND, POINT, RECT};
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindow};
+
+use crate::util::wide;
+use crate::Result;
+
+/// Frames waiting for the encoder before new ones are dropped.
+pub const QUEUE: usize = 4;
+/// The default: the recorder's own CPU (capture, encoder and its worker threads) above this share
+/// of one core flags `VIDEO_COST_HIGH` (`[video] cost_high_core_share`).
+pub const COST_HIGH_CORE_SHARE: f64 = 0.25;
+/// Dropped frames above this share of the ticks also flag `VIDEO_COST_HIGH`.
+pub const COST_HIGH_DROP_SHARE: f64 = 0.05;
+
+#[derive(Debug, Clone)]
+pub struct VideoOptions {
+    pub fps: u32,
+    pub max_width: u32,
+    /// H.264 bits a second; `None`: about 0.12 bit a pixel a frame, 400 kbit/s to 4 Mbit/s.
+    pub bitrate: Option<u32>,
+    pub source: Source,
+    pub cost_high_core_share: f64,
+}
+
+/// Where the pictures come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Windows Graphics Capture of the window: the only source a run uses.
+    Wgc,
+    /// The window's own device context (GDI BitBlt of the client area), for tests on a private
+    /// desktop, where Windows Graphics Capture refuses windows (the compositor does not draw a
+    /// desktop that is not shown). It reads what the window painted; a busy window stalls it.
+    WindowDc,
+}
+
+impl Default for VideoOptions {
+    fn default() -> Self {
+        VideoOptions { fps: 10, max_width: 1280, bitrate: None, source: Source::Wgc, cost_high_core_share: COST_HIGH_CORE_SHARE }
+    }
+}
+
+struct WgcGrab {
+    rt_device: IDirect3DDevice,
+    _item: GraphicsCaptureItem,
+    pool: Direct3D11CaptureFramePool,
+    session: GraphicsCaptureSession,
+    pool_size: SizeInt32,
+    border_disabled: bool,
+}
+
+impl WgcGrab {
+    unsafe fn new(hwnd: HWND, device: &ID3D11Device) -> Result<WgcGrab> {
+        unsafe {
+            if !GraphicsCaptureSession::IsSupported()? {
+                return Err("Windows Graphics Capture is not supported on this system".into());
+            }
+            let dxgi: IDXGIDevice = device.cast()?;
+            let rt_device: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
+            let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+            let item: GraphicsCaptureItem = interop.CreateForWindow(hwnd).map_err(|e| crate::Error(format!("capture item for the window: {}", crate::Error::from(e))))?;
+            let mut size = item.Size()?;
+            if size.Width <= 0 || size.Height <= 0 {
+                // no compositor size yet: the window rectangle; the pool follows ContentSize later
+                let mut r = RECT::default();
+                let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut r);
+                size = SizeInt32 { Width: (r.right - r.left).max(1), Height: (r.bottom - r.top).max(1) };
+            }
+            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&rt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size)
+                .map_err(|e| crate::Error(format!("frame pool {}x{}: {}", size.Width, size.Height, crate::Error::from(e))))?;
+            let session = pool.CreateCaptureSession(&item).map_err(|e| crate::Error(format!("capture session (a window on a desktop that is not shown cannot be captured): {}", crate::Error::from(e))))?;
+            let _ = session.SetIsCursorCaptureEnabled(false);
+            // no yellow capture border where Windows allows it
+            let border_disabled = session.SetIsBorderRequired(false).is_ok() && !session.IsBorderRequired().unwrap_or(true);
+            Ok(WgcGrab { rt_device, _item: item, pool, session, pool_size: size, border_disabled })
+        }
+    }
+}
+
+struct DcGrab {
+    tex: Option<(ID3D11Texture2D, u32, u32)>,
+}
+
+enum Grab {
+    Wgc(WgcGrab),
+    Dc(DcGrab),
+}
+
+impl Grab {
+    /// The newest picture as NV12, or None when the window sent nothing new.
+    fn next(&mut self, hwnd: HWND, gpu: &mut Gpu) -> Result<Option<Vec<u8>>> {
+        match self {
+            Grab::Wgc(w) => {
+                let mut newest = None;
+                while let Ok(f) = w.pool.TryGetNextFrame() {
+                    newest = Some(f);
+                }
+                let Some(f) = newest else { return Ok(None) };
+                let cs = f.ContentSize()?;
+                if cs.Width != w.pool_size.Width || cs.Height != w.pool_size.Height {
+                    w.pool_size = SizeInt32 { Width: cs.Width.max(1), Height: cs.Height.max(1) };
+                    w.pool.Recreate(&w.rt_device, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, w.pool_size)?;
+                }
+                let tex: ID3D11Texture2D = unsafe { f.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()? };
+                let crop = client_crop(hwnd).unwrap_or((0, 0, cs.Width, cs.Height));
+                gpu.convert(&tex, crop).map(Some)
+            }
+            Grab::Dc(d) => unsafe {
+                let mut cr = RECT::default();
+                GetClientRect(hwnd, &mut cr)?;
+                let (w, h) = (cr.right.max(1) as u32, cr.bottom.max(1) as u32);
+                let px = window_dc_bgra(hwnd, w, h)?;
+                if d.tex.as_ref().map(|t| (t.1, t.2) != (w, h)).unwrap_or(true) {
+                    let td = D3D11_TEXTURE2D_DESC {
+                        Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, CPUAccessFlags: 0, MiscFlags: 0,
+                    };
+                    let mut t = None;
+                    gpu.device.CreateTexture2D(&td, None, Some(&mut t))?;
+                    d.tex = Some((t.ok_or("no texture")?, w, h));
+                }
+                let (t, _, _) = d.tex.as_ref().unwrap();
+                gpu.ctx.UpdateSubresource(t, 0, None, px.as_ptr() as *const _, w * 4, w * h * 4);
+                gpu.convert(t, (0, 0, w as i32, h as i32)).map(Some)
+            },
+        }
+    }
+}
+
+/// The client area of `hwnd` read from its device context, top-down BGRA.
+unsafe fn window_dc_bgra(hwnd: HWND, w: u32, h: u32) -> Result<Vec<u8>> {
+    unsafe {
+        let wdc = GetDC(Some(hwnd));
+        if wdc.is_invalid() {
+            return Err("GetDC failed".into());
+        }
+        let mdc = CreateCompatibleDC(Some(wdc));
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(h as i32),
+                biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let r = CreateDIBSection(Some(mdc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0);
+        let out = match r {
+            Ok(bmp) => {
+                let old = SelectObject(mdc, bmp.into());
+                let ok = BitBlt(mdc, 0, 0, w as i32, h as i32, Some(wdc), 0, 0, SRCCOPY).is_ok();
+                let _ = GdiFlush();
+                let v = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
+                SelectObject(mdc, old);
+                let _ = DeleteObject(bmp.into());
+                if ok { Ok(v) } else { Err(crate::Error("BitBlt from the window failed".into())) }
+            }
+            Err(e) => Err(e.into()),
+        };
+        let _ = DeleteDC(mdc);
+        ReleaseDC(Some(hwnd), wdc);
+        out
+    }
+}
+
+/// What the recorder did, for run.json's `video`.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct VideoResult {
+    /// "recorded" or "failed".
+    pub status: String,
+    pub error: Option<String>,
+    pub path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub encoder: String,
+    /// Harness clock (epoch seconds) of the video's time 0.
+    pub start_epoch: Option<f64>,
+    pub duration_s: f64,
+    pub ticks: u64,
+    pub frames_written: u64,
+    pub frames_dropped: u64,
+    /// New frames the compositor delivered (a static window delivers none; the last is repeated).
+    pub frames_captured: u64,
+    pub window_closed: bool,
+    pub border_disabled: bool,
+    pub capture_cpu_s: f64,
+    pub encoder_cpu_s: f64,
+    /// The encoder's worker threads and the graphics driver's threads started for the recorder
+    /// (by thread start module; shared thread-pool threads are not counted).
+    pub worker_cpu_s: f64,
+    /// Capture, encoder and worker thread CPU over the recording, as a share of one core.
+    pub cpu_core_share: f64,
+    pub cost_high: bool,
+    pub stills: Vec<StillFile>,
+    pub contact: Option<String>,
+    pub still_errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StillFile {
+    pub id: String,
+    pub label: String,
+    pub file: String,
+    pub video_s: f64,
+}
+
+struct StillReq {
+    id: String,
+    label: String,
+    t: f64,
+    taken: Option<(Arc<Vec<u8>>, f64)>,
+}
+
+struct Shared {
+    stills: Mutex<Vec<StillReq>>,
+    start_epoch: Mutex<Option<f64>>,
+}
+
+struct CaptureEnd {
+    res: VideoResult,
+    size: (u32, u32),
+}
+
+pub struct Recorder {
+    stop: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+    thread: Option<std::thread::JoinHandle<CaptureEnd>>,
+    dir: PathBuf,
+    file: String,
+}
+
+fn epoch() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+fn thread_cpu_s() -> f64 {
+    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe {
+        if GetThreadTimes(GetCurrentThread(), &mut c, &mut e, &mut k, &mut u).is_err() {
+            return 0.0;
+        }
+    }
+    let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7;
+    t(k) + t(u)
+}
+
+/// The output size for a client area: at most `max_width` wide, aspect kept, both even.
+pub fn output_size(client: (u32, u32), max_width: u32) -> (u32, u32) {
+    let (w, h) = (client.0.max(2), client.1.max(2));
+    let (ow, oh) = if w > max_width.max(16) {
+        let ow = max_width.max(16);
+        (ow, ((h as f64) * ow as f64 / w as f64).round() as u32)
+    } else {
+        (w, h)
+    };
+    (ow.max(2) & !1, oh.max(2) & !1)
+}
+
+/// The client area of `hwnd` inside its captured (DWM frame bounds) image: x, y, w, h.
+fn client_crop(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let mut r = RECT::default();
+        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, std::mem::size_of::<RECT>() as u32).ok()?;
+        let mut pt = POINT { x: 0, y: 0 };
+        let _ = windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt);
+        let mut cr = RECT::default();
+        GetClientRect(hwnd, &mut cr).ok()?;
+        Some((pt.x - r.left, pt.y - r.top, cr.right, cr.bottom))
+    }
+}
+
+impl Recorder {
+    /// Start recording `hwnd` into `dir/file`. Fails (with the reason) when capture or the encoder
+    /// cannot start; never touches focus or input. The capture thread joins the calling thread's
+    /// desktop (a private test desktop in tests).
+    pub fn start(hwnd: isize, dir: &Path, file: &str, opt: VideoOptions) -> Result<Recorder> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new(Shared { stills: Mutex::new(vec![]), start_epoch: Mutex::new(None) });
+        let (ready_tx, ready_rx) = sync_channel::<std::result::Result<(), String>>(1);
+        let path = dir.join(file);
+        let desk = crate::desktop::current_thread_desktop();
+        let before = thread_cpu_map();
+        let (s2, sh2) = (stop.clone(), shared.clone());
+        let thread = std::thread::Builder::new()
+            .name("video-capture".into())
+            .spawn(move || {
+                if let Some(d) = desk {
+                    if crate::desktop::current_thread_desktop() != Some(d) {
+                        let _ = crate::desktop::attach_thread(d);
+                    }
+                }
+                capture_thread(HWND(hwnd as *mut _), path, opt, s2, sh2, ready_tx, before)
+            })
+            .map_err(|e| crate::Error(format!("video thread: {e}")))?;
+        match ready_rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(Ok(())) => Ok(Recorder { stop, shared, thread: Some(thread), dir: dir.to_path_buf(), file: file.into() }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(crate::Error(e))
+            }
+            Err(_) => {
+                stop.store(true, Ordering::SeqCst);
+                Err(crate::Error("the video recorder did not start within 15 s".into()))
+            }
+        }
+    }
+
+    /// Keep a still named `id` (file `stills/<id>.jpg`, `label` on the contact sheet) from the
+    /// first tick at or after harness time `t` (epoch seconds).
+    pub fn still_at(&self, id: &str, label: &str, t: f64) {
+        let mut s = self.shared.stills.lock().unwrap_or_else(|e| e.into_inner());
+        if !s.iter().any(|r| r.id == id) {
+            s.push(StillReq { id: id.into(), label: label.into(), t, taken: None });
+        }
+    }
+
+    /// The harness time of the video's first frame (once recording).
+    pub fn start_epoch(&self) -> Option<f64> {
+        *self.shared.start_epoch.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Stop, finish the MP4 and write the stills and the contact sheet.
+    pub fn stop(mut self) -> VideoResult {
+        self.stop.store(true, Ordering::SeqCst);
+        let Some(t) = self.thread.take() else { return VideoResult { status: "failed".into(), error: Some("already stopped".into()), ..Default::default() } };
+        let end = match t.join() {
+            Ok(e) => e,
+            Err(_) => return VideoResult { status: "failed".into(), error: Some("the video thread panicked".into()), ..Default::default() },
+        };
+        let mut res = end.res;
+        res.path = Some(self.file.clone());
+        let reqs: Vec<StillReq> = std::mem::take(&mut *self.shared.stills.lock().unwrap_or_else(|e| e.into_inner()));
+        let taken: Vec<(String, String, Arc<Vec<u8>>, f64)> = reqs.into_iter().filter_map(|r| r.taken.map(|(b, v)| (r.id, r.label, b, v))).collect();
+        if !taken.is_empty() {
+            let (w, h) = end.size;
+            let sdir = self.dir.join("stills");
+            let _ = std::fs::create_dir_all(&sdir);
+            let _com = ComGuard::init();
+            let mut thumbs = vec![];
+            for (id, label, nv12, vs) in &taken {
+                let bgr = nv12_to_bgr(nv12, w as usize, h as usize);
+                let name = format!("{}.jpg", safe_name(id));
+                match write_jpeg(&sdir.join(&name), &bgr, w, h, 3) {
+                    Ok(()) => res.stills.push(StillFile { id: id.clone(), label: label.clone(), file: format!("stills/{name}"), video_s: (vs * 1000.0).round() / 1000.0 }),
+                    Err(e) => res.still_errors.push(format!("{id}: {e}")),
+                }
+                thumbs.push((label.clone(), bgr));
+            }
+            match contact_sheet(&sdir.join("contact.jpg"), &thumbs, w, h) {
+                Ok(()) => res.contact = Some("stills/contact.jpg".into()),
+                Err(e) => res.still_errors.push(format!("contact sheet: {e}")),
+            }
+        }
+        res
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn safe_name(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' }).collect()
+}
+
+struct ComGuard(bool);
+impl ComGuard {
+    fn init() -> ComGuard {
+        ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
+    }
+}
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+struct MfGuard;
+impl MfGuard {
+    fn start() -> Result<MfGuard> {
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL)? };
+        Ok(MfGuard)
+    }
+}
+impl Drop for MfGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = MFShutdown();
+        }
+    }
+}
+
+struct Gpu {
+    device: ID3D11Device,
+    ctx: ID3D11DeviceContext,
+    vdev: ID3D11VideoDevice,
+    vctx: ID3D11VideoContext,
+    vp: ID3D11VideoProcessor,
+    venum: ID3D11VideoProcessorEnumerator,
+    out_view: ID3D11VideoProcessorOutputView,
+    out_tex: ID3D11Texture2D,
+    staging: ID3D11Texture2D,
+    /// Our copy of the client area, the video processor's input; rebuilt when the client resizes.
+    src: Option<(ID3D11Texture2D, ID3D11VideoProcessorInputView, u32, u32)>,
+    out: (u32, u32),
+}
+
+impl Gpu {
+    fn new(device: ID3D11Device, ctx: ID3D11DeviceContext, in_size: (u32, u32), out: (u32, u32)) -> Result<Gpu> {
+        unsafe {
+            let vdev: ID3D11VideoDevice = device.cast()?;
+            let vctx: ID3D11VideoContext = ctx.cast()?;
+            // the processor's nominal input size; any input size is scaled at Blt time
+            let desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                InputFrameRate: DXGI_RATIONAL { Numerator: 60, Denominator: 1 },
+                InputWidth: in_size.0.max(2),
+                InputHeight: in_size.1.max(2),
+                OutputFrameRate: DXGI_RATIONAL { Numerator: 60, Denominator: 1 },
+                OutputWidth: out.0,
+                OutputHeight: out.1,
+                Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+            };
+            let venum = vdev.CreateVideoProcessorEnumerator(&desc)?;
+            let vp = vdev.CreateVideoProcessor(&venum, 0)?;
+            let td = D3D11_TEXTURE2D_DESC {
+                Width: out.0, Height: out.1, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_NV12,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32, CPUAccessFlags: 0, MiscFlags: 0,
+            };
+            let mut out_tex = None;
+            device.CreateTexture2D(&td, None, Some(&mut out_tex))?;
+            let out_tex = out_tex.ok_or("no output texture")?;
+            let sd = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..td };
+            let mut staging = None;
+            device.CreateTexture2D(&sd, None, Some(&mut staging))?;
+            let staging = staging.ok_or("no staging texture")?;
+            let ovd = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC { ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D, ..Default::default() };
+            let mut out_view = None;
+            vdev.CreateVideoProcessorOutputView(&out_tex, &venum, &ovd, Some(&mut out_view))?;
+            let out_view = out_view.ok_or("no output view")?;
+            if let Ok(v1) = vctx.cast::<ID3D11VideoContext1>() {
+                v1.VideoProcessorSetOutputColorSpace1(&vp, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+                v1.VideoProcessorSetStreamColorSpace1(&vp, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+            }
+            let black = D3D11_VIDEO_COLOR { Anonymous: D3D11_VIDEO_COLOR_0 { RGBA: D3D11_VIDEO_COLOR_RGBA { R: 0.0, G: 0.0, B: 0.0, A: 1.0 } } };
+            vctx.VideoProcessorSetOutputBackgroundColor(&vp, false, &black);
+            vctx.VideoProcessorSetStreamFrameFormat(&vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+            vctx.VideoProcessorSetStreamAutoProcessingMode(&vp, 0, false);
+            Ok(Gpu { device, ctx, vdev, vctx, vp, venum, out_view, out_tex, staging, src: None, out })
+        }
+    }
+
+    /// Crop `frame` (the captured window image) to `crop`, scale it into the output (aspect kept,
+    /// black bars) and read the NV12 picture back.
+    fn convert(&mut self, frame: &ID3D11Texture2D, crop: (i32, i32, i32, i32)) -> Result<Vec<u8>> {
+        unsafe {
+            let mut fd = D3D11_TEXTURE2D_DESC::default();
+            frame.GetDesc(&mut fd);
+            let x0 = crop.0.clamp(0, fd.Width as i32 - 1) as u32;
+            let y0 = crop.1.clamp(0, fd.Height as i32 - 1) as u32;
+            let w = (crop.2.max(1) as u32).min(fd.Width - x0).max(1);
+            let h = (crop.3.max(1) as u32).min(fd.Height - y0).max(1);
+            if self.src.as_ref().map(|s| (s.2, s.3) != (w, h)).unwrap_or(true) {
+                let td = D3D11_TEXTURE2D_DESC {
+                    Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32, CPUAccessFlags: 0, MiscFlags: 0,
+                };
+                let mut t = None;
+                self.device.CreateTexture2D(&td, None, Some(&mut t))?;
+                let t = t.ok_or("no source texture")?;
+                let ivd = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+                    FourCC: 0, ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+                    Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 } },
+                };
+                let mut v = None;
+                self.vdev.CreateVideoProcessorInputView(&t, &self.venum, &ivd, Some(&mut v))?;
+                self.src = Some((t, v.ok_or("no input view")?, w, h));
+                // aspect kept: the picture centred, the rest black
+                let (ow, oh) = (self.out.0 as f64, self.out.1 as f64);
+                let s = (ow / w as f64).min(oh / h as f64);
+                let (dw, dh) = ((w as f64 * s).round() as i32, (h as f64 * s).round() as i32);
+                let (dx, dy) = ((self.out.0 as i32 - dw) / 2, (self.out.1 as i32 - dh) / 2);
+                let src_rc = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+                let dst_rc = RECT { left: dx, top: dy, right: dx + dw, bottom: dy + dh };
+                self.vctx.VideoProcessorSetStreamSourceRect(&self.vp, 0, true, Some(&src_rc));
+                self.vctx.VideoProcessorSetStreamDestRect(&self.vp, 0, true, Some(&dst_rc));
+            }
+            let (src_tex, src_view, _, _) = self.src.as_ref().unwrap();
+            let bx = D3D11_BOX { left: x0, top: y0, front: 0, right: x0 + w, bottom: y0 + h, back: 1 };
+            self.ctx.CopySubresourceRegion(src_tex, 0, 0, 0, 0, frame, 0, Some(&bx));
+            let stream = D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                pInputSurface: std::mem::ManuallyDrop::new(Some(src_view.clone())),
+                ..Default::default()
+            };
+            let streams = [stream];
+            let r = self.vctx.VideoProcessorBlt(&self.vp, &self.out_view, 0, &streams);
+            let [mut s] = streams;
+            std::mem::ManuallyDrop::drop(&mut s.pInputSurface);
+            r?;
+            self.ctx.CopyResource(&self.staging, &self.out_tex);
+            self.read_nv12()
+        }
+    }
+
+    fn read_nv12(&self) -> Result<Vec<u8>> {
+        let (w, h) = (self.out.0 as usize, self.out.1 as usize);
+        let mut buf = vec![0u8; w * h * 3 / 2];
+        unsafe {
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            self.ctx.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            let pitch = m.RowPitch as usize;
+            let base = m.pData as *const u8;
+            for y in 0..h {
+                std::ptr::copy_nonoverlapping(base.add(y * pitch), buf.as_mut_ptr().add(y * w), w);
+            }
+            let uv = base.add(pitch * h);
+            for y in 0..h / 2 {
+                std::ptr::copy_nonoverlapping(uv.add(y * pitch), buf.as_mut_ptr().add(w * h + y * w), w);
+            }
+            self.ctx.Unmap(&self.staging, 0);
+        }
+        Ok(buf)
+    }
+}
+
+/// A black NV12 frame (studio range).
+fn black_nv12(w: u32, h: u32) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let mut b = vec![16u8; w * h * 3 / 2];
+    b[w * h..].fill(128);
+    b
+}
+
+struct Frame {
+    idx: u64,
+    data: Arc<Vec<u8>>,
+}
+
+struct EncodeEnd {
+    written: u64,
+    error: Option<String>,
+    cpu_s: f64,
+    worker_cpu_s: f64,
+}
+
+fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<AtomicBool>, shared: Arc<Shared>,
+                  ready: SyncSender<std::result::Result<(), String>>, before: std::collections::HashMap<u32, f64>) -> CaptureEnd {
+    let my_tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+    let failed = |e: String| CaptureEnd { res: VideoResult { status: "failed".into(), error: Some(e), fps: opt.fps, ..Default::default() }, size: (0, 0) };
+    let _com = ComGuard::init();
+    // ---- setup: any failure here is the start error
+    let setup = (|| -> Result<(Grab, Gpu)> {
+        unsafe {
+            if !IsWindow(Some(hwnd)).as_bool() {
+                return Err("the game window is gone".into());
+            }
+            if IsIconic(hwnd).as_bool() {
+                return Err("the game window is minimized".into());
+            }
+            let mut device = None;
+            let mut ctx = None;
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(),
+                              D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION,
+                              Some(&mut device), None, Some(&mut ctx))?;
+            let (device, ctx) = (device.ok_or("no D3D11 device")?, ctx.ok_or("no D3D11 context")?);
+            let mut cr = RECT::default();
+            GetClientRect(hwnd, &mut cr)?;
+            let grab = match opt.source {
+                Source::Wgc => Grab::Wgc(WgcGrab::new(hwnd, &device)?),
+                Source::WindowDc => Grab::Dc(DcGrab { tex: None }),
+            };
+            let client = ((cr.right.max(2)) as u32, (cr.bottom.max(2)) as u32);
+            let out = output_size(client, opt.max_width);
+            let gpu = Gpu::new(device, ctx, client, out).map_err(|e| crate::Error(format!("video processor {client:?} -> {out:?}: {e}")))?;
+            if let Grab::Wgc(w) = &grab {
+                w.session.StartCapture().map_err(|e| crate::Error(format!("start capture: {}", crate::Error::from(e))))?;
+            }
+            Ok((grab, gpu))
+        }
+    })();
+    let (mut grab, mut gpu) = match setup {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = ready.send(Err(format!("video capture could not start: {e}")));
+            return failed(e.to_string());
+        }
+    };
+    let border_disabled = match &grab {
+        Grab::Wgc(w) => w.border_disabled,
+        Grab::Dc(_) => true,
+    };
+    let out = gpu.out;
+    let fps = opt.fps.clamp(1, 60);
+    let bitrate = opt.bitrate.unwrap_or_else(|| ((out.0 as f64 * out.1 as f64 * fps as f64 * 0.12) as u32).clamp(400_000, 4_000_000));
+    let (tx, rx) = sync_channel::<Frame>(QUEUE);
+    let (enc_ready_tx, enc_ready_rx) = sync_channel::<std::result::Result<String, String>>(1);
+    let enc = {
+        let path = path.clone();
+        std::thread::Builder::new().name("video-encode".into()).spawn(move || encode_thread(path, out, fps, bitrate, rx, enc_ready_tx, before, my_tid))
+    };
+    let enc = match enc {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = ready.send(Err(format!("video encoder thread: {e}")));
+            return failed(e.to_string());
+        }
+    };
+    let encoder_name = match enc_ready_rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(Ok(n)) => n,
+        Ok(Err(e)) => {
+            drop(tx);
+            let _ = enc.join();
+            let _ = ready.send(Err(format!("video encoder could not start: {e}")));
+            return failed(e);
+        }
+        Err(_) => {
+            drop(tx);
+            let _ = ready.send(Err("the video encoder did not start within 15 s".into()));
+            return failed("encoder start timeout".into());
+        }
+    };
+    let cpu0 = thread_cpu_s();
+    let period = Duration::from_secs_f64(1.0 / fps as f64);
+    let t_start = Instant::now();
+    let start_epoch = epoch();
+    *shared.start_epoch.lock().unwrap_or_else(|e| e.into_inner()) = Some(start_epoch);
+    let _ = ready.send(Ok(()));
+    let mut current: Arc<Vec<u8>> = Arc::new(black_nv12(out.0, out.1));
+    let (mut k, mut dropped, mut captured, mut window_closed) = (0u64, 0u64, 0u64, false);
+    let mut error: Option<String> = None;
+    let mut convert_errors = 0u32;
+    'run: loop {
+        let due = t_start + period * k as u32;
+        loop {
+            if stop.load(Ordering::SeqCst) {
+                break 'run;
+            }
+            let now = Instant::now();
+            if now >= due {
+                break;
+            }
+            std::thread::sleep((due - now).min(Duration::from_millis(50)));
+        }
+        // late by more than a tick (the machine stalled): those ticks are dropped frames
+        let behind = ((Instant::now() - t_start).as_secs_f64() / period.as_secs_f64()).floor() as u64;
+        if behind > k {
+            dropped += behind - k;
+            k = behind;
+        }
+        if !unsafe { IsWindow(Some(hwnd)).as_bool() } {
+            window_closed = true;
+            break;
+        }
+        match grab.next(hwnd, &mut gpu) {
+            Ok(Some(b)) => {
+                captured += 1;
+                current = Arc::new(b);
+            }
+            Ok(None) => {}
+            Err(e) => {
+                convert_errors += 1;
+                if convert_errors > 50 {
+                    error = Some(format!("frames could not be captured: {e}"));
+                    break;
+                }
+            }
+        }
+        let tick_epoch = start_epoch + k as f64 / fps as f64;
+        {
+            let mut s = shared.stills.lock().unwrap_or_else(|e| e.into_inner());
+            for r in s.iter_mut().filter(|r| r.taken.is_none() && tick_epoch >= r.t) {
+                r.taken = Some((current.clone(), k as f64 / fps as f64));
+            }
+        }
+        match tx.try_send(Frame { idx: k, data: current.clone() }) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => dropped += 1,
+            Err(TrySendError::Disconnected(_)) => {
+                error = Some("the encoder stopped".into());
+                break;
+            }
+        }
+        k += 1;
+    }
+    let ticks = k;
+    let capture_cpu = thread_cpu_s() - cpu0;
+    let wall = t_start.elapsed().as_secs_f64();
+    if let Grab::Wgc(w) = &grab {
+        let _ = w.session.Close();
+        let _ = w.pool.Close();
+    }
+    drop(tx);
+    let e = enc.join().unwrap_or(EncodeEnd { written: 0, error: Some("the encoder thread panicked".into()), cpu_s: 0.0, worker_cpu_s: 0.0 });
+    let error = error.or(e.error);
+    let cpu = capture_cpu + e.cpu_s + e.worker_cpu_s;
+    let share = if wall > 0.0 { cpu / wall } else { 0.0 };
+    let drop_share = if ticks > 0 { dropped as f64 / ticks as f64 } else { 0.0 };
+    let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
+    let res = VideoResult {
+        status: if error.is_none() && e.written > 0 { "recorded" } else { "failed" }.into(),
+        error: error.or_else(|| (e.written == 0).then(|| "no frame was written".into())),
+        path: None, width: out.0, height: out.1, fps, encoder: encoder_name,
+        start_epoch: Some(start_epoch), duration_s: r3(ticks as f64 / fps as f64), ticks, frames_written: e.written, frames_dropped: dropped,
+        frames_captured: captured, window_closed, border_disabled,
+        capture_cpu_s: r3(capture_cpu), encoder_cpu_s: r3(e.cpu_s), worker_cpu_s: r3(e.worker_cpu_s), cpu_core_share: r3(share),
+        cost_high: share > opt.cost_high_core_share || drop_share > COST_HIGH_DROP_SHARE,
+        stills: vec![], contact: None, still_errors: vec![],
+    };
+    CaptureEnd { res, size: out }
+}
+
+fn set_ratio(t: &IMFMediaType, key: &windows::core::GUID, a: u32, b: u32) -> Result<()> {
+    unsafe { t.SetUINT64(key, ((a as u64) << 32) | b as u64)? };
+    Ok(())
+}
+
+fn encode_thread(path: PathBuf, out: (u32, u32), fps: u32, bitrate: u32, rx: Receiver<Frame>,
+                 ready: SyncSender<std::result::Result<String, String>>, before: std::collections::HashMap<u32, f64>, capture_tid: u32) -> EncodeEnd {
+    let own = [capture_tid, unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }];
+    let _com = ComGuard::init();
+    let cpu0 = thread_cpu_s();
+    let setup = (|| -> Result<(MfGuard, IMFSinkWriter, u32)> {
+        let mf = MfGuard::start()?;
+        unsafe {
+            let mut attrs = None;
+            MFCreateAttributes(&mut attrs, 2)?;
+            let attrs = attrs.ok_or("no attributes")?;
+            // the software encoder: predictable, and no GPU encoder session taken from the game
+            attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 0)?;
+            attrs.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
+            let _ = std::fs::remove_file(&path);
+            let w = wide(&path.to_string_lossy());
+            let writer = MFCreateSinkWriterFromURL(PCWSTR(w.as_ptr()), None, &attrs)?;
+            let ot = MFCreateMediaType()?;
+            ot.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+            ot.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
+            ot.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
+            ot.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+            set_ratio(&ot, &MF_MT_FRAME_SIZE, out.0, out.1)?;
+            set_ratio(&ot, &MF_MT_FRAME_RATE, fps, 1)?;
+            set_ratio(&ot, &MF_MT_PIXEL_ASPECT_RATIO, 1, 1)?;
+            let idx = writer.AddStream(&ot)?;
+            let it = MFCreateMediaType()?;
+            it.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+            it.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
+            it.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+            it.SetUINT32(&MF_MT_DEFAULT_STRIDE, out.0)?;
+            set_ratio(&it, &MF_MT_FRAME_SIZE, out.0, out.1)?;
+            set_ratio(&it, &MF_MT_FRAME_RATE, fps, 1)?;
+            set_ratio(&it, &MF_MT_PIXEL_ASPECT_RATIO, 1, 1)?;
+            // the encoder's fastest setting: a benchmark video needs to show the picture, not archive it
+            let mut enc = None;
+            MFCreateAttributes(&mut enc, 1)?;
+            let enc = enc.ok_or("no attributes")?;
+            enc.SetUINT32(&CODECAPI_AVEncCommonQualityVsSpeed, 0)?;
+            writer.SetInputMediaType(idx, &it, &enc)?;
+            writer.BeginWriting()?;
+            Ok((mf, writer, idx))
+        }
+    })();
+    let (_mf, writer, idx) = match setup {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = ready.send(Err(e.to_string()));
+            return EncodeEnd { written: 0, error: Some(e.to_string()), cpu_s: 0.0, worker_cpu_s: 0.0 };
+        }
+    };
+    let _ = ready.send(Ok(format!("Media Foundation H.264 (software), {} kbit/s", bitrate / 1000)));
+    let dur = 10_000_000i64 / fps as i64;
+    let (mut written, mut error) = (0u64, None);
+    for f in rx {
+        let r = (|| -> Result<()> {
+            unsafe {
+                let n = f.data.len() as u32;
+                let buf = MFCreateMemoryBuffer(n)?;
+                let mut p = std::ptr::null_mut();
+                buf.Lock(&mut p, None, None)?;
+                std::ptr::copy_nonoverlapping(f.data.as_ptr(), p, f.data.len());
+                buf.Unlock()?;
+                buf.SetCurrentLength(n)?;
+                let s = MFCreateSample()?;
+                s.AddBuffer(&buf)?;
+                s.SetSampleTime(f.idx as i64 * dur)?;
+                s.SetSampleDuration(dur)?;
+                writer.WriteSample(idx, &s)?;
+            }
+            Ok(())
+        })();
+        match r {
+            Ok(()) => written += 1,
+            Err(e) => {
+                error = Some(format!("encoder: {e}"));
+                break;
+            }
+        }
+    }
+    // before Finalize, while the encoder's worker threads still exist
+    let worker_cpu_s = worker_cpu_since(&before, &own);
+    if written > 0 {
+        if let Err(e) = unsafe { writer.Finalize() } {
+            error = error.or(Some(format!("finishing the MP4: {e}")));
+        }
+    }
+    EncodeEnd { written, error, cpu_s: thread_cpu_s() - cpu0, worker_cpu_s }
+}
+
+/// NV12 (BT.709, studio range) to packed BGR, top-down.
+pub fn nv12_to_bgr(nv12: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![0u8; w * h * 3];
+    let (yp, uvp) = nv12.split_at(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let yy = (yp[y * w + x] as f32 - 16.0) * 1.164_383;
+            let i = (y / 2) * w + (x & !1);
+            let (u, v) = (uvp[i] as f32 - 128.0, uvp[i + 1] as f32 - 128.0);
+            let r = yy + 1.792_741 * v;
+            let g = yy - 0.213_249 * u - 0.532_909 * v;
+            let b = yy + 2.112_402 * u;
+            let o = (y * w + x) * 3;
+            out[o] = b.clamp(0.0, 255.0) as u8;
+            out[o + 1] = g.clamp(0.0, 255.0) as u8;
+            out[o + 2] = r.clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
+fn wic() -> Result<IWICImagingFactory> {
+    Ok(unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)? })
+}
+
+/// A JPEG of `px` (BGR when `bpp` is 3, BGRA ignored alpha when 4), top-down.
+fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Result<()> {
+    unsafe {
+        let f = wic()?;
+        let stream = f.CreateStream()?;
+        let wp = wide(&path.to_string_lossy());
+        stream.InitializeFromFilename(PCWSTR(wp.as_ptr()), 0x4000_0000 /* GENERIC_WRITE */)?;
+        let enc = f.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
+        enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
+        let mut frame = None;
+        let mut props = None;
+        enc.CreateNewFrame(&mut frame, &mut props)?;
+        let frame = frame.ok_or("no JPEG frame")?;
+        frame.Initialize(props.as_ref())?;
+        frame.SetSize(w, h)?;
+        let mut fmt = if bpp == 3 { GUID_WICPixelFormat24bppBGR } else { GUID_WICPixelFormat32bppBGR };
+        frame.SetPixelFormat(&mut fmt)?;
+        frame.WritePixels(h, w * bpp, px)?;
+        frame.Commit()?;
+        enc.Commit()?;
+    }
+    Ok(())
+}
+
+/// The contact sheet: every still as a thumbnail (4 across, 320 px wide) with its label under it.
+fn contact_sheet(path: &Path, stills: &[(String, Vec<u8>)], w: u32, h: u32) -> Result<()> {
+    const COLS: usize = 4;
+    const TW: usize = 320;
+    const LABEL: usize = 22;
+    const PAD: usize = 6;
+    let th = ((TW as f64) * h as f64 / w as f64).round().max(1.0) as usize;
+    let cols = COLS.min(stills.len()).max(1);
+    let rows = stills.len().div_ceil(cols);
+    let (sw, sh) = (PAD + cols * (TW + PAD), PAD + rows * (th + LABEL + PAD));
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw as i32, biHeight: -(sh as i32),
+                biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let bmp = match CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = DeleteDC(dc);
+                return Err(e.into());
+            }
+        };
+        let px = std::slice::from_raw_parts_mut(bits as *mut u8, sw * sh * 4);
+        for c in px.chunks_exact_mut(4) {
+            c.copy_from_slice(&[24, 24, 24, 255]);
+        }
+        let (w, h) = (w as usize, h as usize);
+        for (i, (_, bgr)) in stills.iter().enumerate() {
+            let (ox, oy) = (PAD + (i % cols) * (TW + PAD), PAD + (i / cols) * (th + LABEL + PAD));
+            for ty in 0..th {
+                let sy = (ty * h / th).min(h - 1);
+                for tx in 0..TW {
+                    let sx = (tx * w / TW).min(w - 1);
+                    let s = (sy * w + sx) * 3;
+                    let d = ((oy + ty) * sw + ox + tx) * 4;
+                    px[d..d + 3].copy_from_slice(&bgr[s..s + 3]);
+                }
+            }
+        }
+        let old = SelectObject(dc, bmp.into());
+        let face = wide("Segoe UI");
+        let font = CreateFontW(-15, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, PCWSTR(face.as_ptr()));
+        let oldf = SelectObject(dc, font.into());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, windows::Win32::Foundation::COLORREF(0x00F0_F0F0));
+        for (i, (label, _)) in stills.iter().enumerate() {
+            let (ox, oy) = (PAD + (i % cols) * (TW + PAD), PAD + (i / cols) * (th + LABEL + PAD) + th + 3);
+            let mut t: Vec<u16> = label.encode_utf16().collect();
+            t.truncate(44);
+            let _ = TextOutW(dc, ox as i32 + 2, oy as i32, &t);
+        }
+        let _ = GdiFlush();
+        let copy = px.to_vec();
+        SelectObject(dc, oldf);
+        SelectObject(dc, old);
+        let _ = DeleteObject(font.into());
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(dc);
+        write_jpeg(path, &copy, sw as u32, sh as u32, 4)
+    }
+}
+
+/// What an MP4 holds, read back with Media Foundation's source reader (every frame decoded).
+#[derive(Debug, Clone, Serialize)]
+pub struct Probe {
+    pub frames: u64,
+    pub width: u32,
+    pub height: u32,
+    pub duration_s: f64,
+}
+
+pub fn probe_mp4(path: &Path) -> Result<Probe> {
+    let _com = ComGuard::init();
+    let _mf = MfGuard::start()?;
+    unsafe {
+        let w = wide(&path.to_string_lossy());
+        let reader = MFCreateSourceReaderFromURL(PCWSTR(w.as_ptr()), None)?;
+        let first = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
+        reader.SetStreamSelection(first, true)?;
+        let t = MFCreateMediaType()?;
+        t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
+        reader.SetCurrentMediaType(first, None, &t)?;
+        let cur = reader.GetCurrentMediaType(first)?;
+        let fs = cur.GetUINT64(&MF_MT_FRAME_SIZE)?;
+        let (mut frames, mut last_t) = (0u64, 0i64);
+        loop {
+            let mut flags = 0u32;
+            let mut ts = 0i64;
+            let mut sample = None;
+            reader.ReadSample(first, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
+            if sample.is_some() {
+                frames += 1;
+                last_t = ts;
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || frames > 1_000_000 {
+                break;
+            }
+        }
+        Ok(Probe { frames, width: (fs >> 32) as u32, height: fs as u32, duration_s: last_t as f64 / 1e7 })
+    }
+}
+
+/// `video-markers.json`: the run's markers (markers.jsonl records with a harness time `t` or
+/// `planned`) with their time in the video, and per measured shot its start, middle and end.
+pub fn video_markers(markers: &[Value], start_epoch: f64, duration_s: f64, shots: &[(String, String)]) -> Value {
+    let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
+    let at = |t: f64| {
+        let v = t - start_epoch;
+        json!({"video_s": r3(v), "in_video": v >= 0.0 && v <= duration_s})
+    };
+    let mut list = vec![];
+    for m in markers {
+        let Some(t) = m.get("t").and_then(Value::as_f64).or_else(|| m.get("planned").and_then(Value::as_f64)) else { continue };
+        let mut e = json!({"event": m.get("event").cloned().unwrap_or(Value::Null), "t": t});
+        for k in ["id", "shot", "role", "measured", "complete"] {
+            if let Some(v) = m.get(k) {
+                e[k] = v.clone();
+            }
+        }
+        let a = at(t);
+        e["video_s"] = a["video_s"].clone();
+        e["in_video"] = a["in_video"].clone();
+        list.push(e);
+    }
+    let mut per_shot = vec![];
+    for (id, name) in shots {
+        // the shot's measured segment (its settle segment is not part of the shot's numbers)
+        let seg = markers.iter().find(|m| m["event"] == "segment-start" && m["shot"].as_str() == Some(id) && m["measured"] == json!(true))
+            .or_else(|| markers.iter().find(|m| m["event"] == "segment-start" && m["shot"].as_str() == Some(id)));
+        if let Some(sm) = seg {
+            let seg_id = sm["id"].clone();
+            let Some(s) = sm["planned"].as_f64() else { continue };
+            let end = markers.iter().find(|m| m["event"] == "segment-end" && m["id"] == seg_id);
+            let e = end.and_then(|m| m["planned"].as_f64()).unwrap_or(s);
+            per_shot.push(json!({"id": id, "name": name, "segment": seg_id, "start_s": r3(s - start_epoch), "middle_s": r3((s + e) / 2.0 - start_epoch),
+                                 "end_s": r3(e - start_epoch), "complete": end.map(|m| m["complete"].clone()).unwrap_or(json!(false)),
+                                 "still": format!("stills/{}.jpg", safe_name(id))}));
+        }
+    }
+    json!({"schema": "gtavi-bench/video-markers/1", "video": "video.mp4", "start_epoch": start_epoch, "duration_s": duration_s,
+           "markers": list, "shots": per_shot})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_size_caps_width_keeps_aspect_and_is_even() {
+        assert_eq!(output_size((1920, 1080), 1280), (1280, 720));
+        assert_eq!(output_size((640, 361), 1280), (640, 360));
+        assert_eq!(output_size((2560, 1440), 1280), (1280, 720));
+        assert_eq!(output_size((1281, 721), 1280), (1280, 720));
+    }
+
+    #[test]
+    fn nv12_grey_and_black_convert() {
+        let b = black_nv12(4, 2);
+        let bgr = nv12_to_bgr(&b, 4, 2);
+        assert!(bgr.iter().all(|&v| v == 0));
+        let mut g = vec![235u8; 4 * 2 * 3 / 2];
+        g[8..].fill(128);
+        assert!(nv12_to_bgr(&g, 4, 2).iter().all(|&v| v >= 254));
+    }
+
+    #[test]
+    fn markers_map_to_video_time() {
+        let m = vec![
+            json!({"event": "t0", "t": 1010.0}),
+            json!({"event": "segment-start", "id": "a-settle", "planned": 1011.0, "shot": "a", "measured": false}),
+            json!({"event": "segment-end", "id": "a-settle", "planned": 1012.0, "complete": true}),
+            json!({"event": "segment-start", "id": "a-measure", "planned": 1012.0, "shot": "a", "measured": true}),
+            json!({"event": "segment-end", "id": "a-measure", "planned": 1020.0, "complete": true}),
+        ];
+        let v = video_markers(&m, 1000.0, 30.0, &[("a".into(), "Kitchen".into()), ("b".into(), "B".into())]);
+        assert_eq!(v["markers"][0]["video_s"], json!(10.0));
+        assert_eq!(v["markers"][3]["video_s"], json!(12.0));
+        assert_eq!(v["shots"][0]["segment"], json!("a-measure"));
+        assert_eq!(v["shots"].as_array().unwrap().len(), 1);
+        assert_eq!(v["shots"][0]["middle_s"], json!(16.0));
+        assert_eq!(v["shots"][0]["still"], json!("stills/a.jpg"));
+    }
+}
+
+/// This process's threads: id, the module their start address is in (lower case), CPU seconds.
+fn thread_snapshot() -> Vec<(u32, String, f64)> {
+    use windows::Wdk::System::Threading::{NtQueryInformationThread, ThreadQuerySetWin32StartAddress};
+    use windows::Win32::Foundation::{CloseHandle, HMODULE};
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
+    use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT};
+    use windows::Win32::System::Threading::{OpenThread, GetThreadTimes, THREAD_QUERY_INFORMATION};
+    let pid = std::process::id();
+    let mut out = vec![];
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return out };
+        let mut te = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut ok = Thread32First(snap, &mut te).is_ok();
+        while ok {
+            if te.th32OwnerProcessID == pid {
+                if let Ok(h) = OpenThread(THREAD_QUERY_INFORMATION, false, te.th32ThreadID) {
+                    let mut addr: usize = 0;
+                    let _ = NtQueryInformationThread(h, ThreadQuerySetWin32StartAddress, &mut addr as *mut _ as *mut _, std::mem::size_of::<usize>() as u32, std::ptr::null_mut());
+                    let mut m = HMODULE::default();
+                    let mut name = String::from("?");
+                    if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PCWSTR(addr as *const u16), &mut m).is_ok() {
+                        let mut buf = [0u16; 260];
+                        let n = GetModuleFileNameW(Some(m), &mut buf) as usize;
+                        name = String::from_utf16_lossy(&buf[..n]).rsplit(['\\', '/']).next().unwrap_or("?").to_lowercase();
+                    }
+                    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+                    let _ = GetThreadTimes(h, &mut c, &mut e, &mut k, &mut u);
+                    let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7;
+                    out.push((te.th32ThreadID, name, t(k) + t(u)));
+                    let _ = CloseHandle(h);
+                }
+            }
+            ok = Thread32Next(snap, &mut te).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    out
+}
+
+/// Modules whose threads are the encoder's own workers (always counted, as a delta).
+const ENCODER_MODULES: [&str; 6] = ["mfh264enc.dll", "msmpeg2venc.dll", "mfplat.dll", "rtworkq.dll", "mfreadwrite.dll", "mf.dll"];
+/// Start modules of threads that are not attributed when new (the harness's own threads start in
+/// its exe; shared thread-pool threads start in ntdll).
+const HOST_MODULES: [&str; 8] = ["ntdll.dll", "kernel32.dll", "kernelbase.dll", "combase.dll", "ucrtbase.dll", "msvcrt.dll", "rpcrt4.dll", "?"];
+
+/// CPU seconds since `before` of the threads Media Foundation's encoder and the graphics driver
+/// started for the recorder: threads starting in an encoder module, and threads that did not exist
+/// in `before` whose start module is neither the program itself nor a shared host module.
+fn worker_cpu_since(before: &std::collections::HashMap<u32, f64>, own: &[u32]) -> f64 {
+    let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase())).unwrap_or_default();
+    thread_snapshot().into_iter().filter(|(tid, _, _)| !own.contains(tid)).map(|(tid, m, cpu)| {
+        if ENCODER_MODULES.contains(&m.as_str()) {
+            cpu - before.get(&tid).copied().unwrap_or(0.0)
+        } else if !before.contains_key(&tid) && m != exe && !HOST_MODULES.contains(&m.as_str()) {
+            cpu
+        } else {
+            0.0
+        }
+    }).map(|v| v.max(0.0)).sum()
+}
+
+fn thread_cpu_map() -> std::collections::HashMap<u32, f64> {
+    thread_snapshot().into_iter().map(|(t, _, c)| (t, c)).collect()
+}
