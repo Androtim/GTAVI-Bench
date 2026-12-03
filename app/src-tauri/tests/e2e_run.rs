@@ -256,7 +256,6 @@ fn start_run_end_to_end_against_the_fake_game() {
     let ev2 = std::fs::read_to_string(dir2.join("events.jsonl")).unwrap();
     assert!(!ev2.contains("\"event\":\"overlay\""), "no overlay events with --no-overlay");
     println!("report: {}\nshots valid {}/{}; flags {:?}", report_path.display(), rep["run_summary"]["shots_valid"], rep["run_summary"]["shots_total"], r.flags);
-    drop(progress);
 
     // presets: the base preset run is recorded as base, with its settings hash
     let base = &rep["run"]["preset"];
