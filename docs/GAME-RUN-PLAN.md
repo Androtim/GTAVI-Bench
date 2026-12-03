@@ -3,7 +3,7 @@
 Nothing in this repository has run the real game yet: the launch sequence is tested against a fake
 game process only. This plan lists the fewest launches that turn it into a validated benchmark,
 in order, each with the decision it settles. Every launch uses the reference layer profile
-(`victory`), the default preset (Series X, 2560x1440, DLSS quality, no frame generation), the
+(`victory`), the default preset (Series X, 2560x1440, DLSS quality, no framegen), the
 bundled save, a recorded video and a graceful close. The player is never moved: the save spawns
 the player in the house and every shot is a camera placed by the harness.
 

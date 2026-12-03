@@ -18,7 +18,7 @@ Product:
   the title first renders. Optional bounded fallbacks (from the old in-house navigator): movie stuck
   60 s, then A every 10 s, at most 3; menu stuck 120 s, then A every 10 s, at most 6. Using them flags
   `MENU_RETRY_PRESSES` with the count (flag not implemented yet).
-- Precise reports following a structured, versioned schema (`schema/report.schema.json`, 1.2.0 since the Rust port).
+- Precise reports following a structured, versioned schema (`schema/report.schema.json`, 1.5.0: locked base and custom presets in `run.preset`, `framegen` names).
 - Licence GPL-3.0-or-later. Unsigned exe: the README explains Get-FileHash and SmartScreen ("More
   info", "Run anyway"); the release workflow only has a commented signing placeholder.
 - One self-contained exe, nothing next to it. User data in `%LOCALAPPDATA%\GTAVI-Bench` (config,
@@ -41,8 +41,11 @@ Window (owner verdict on the tkinter version: "god ugly and also blurry"; on the
 - **No layer-profile dropdown anywhere.** The profile is always the detected one, shown read-only in
   the pill and Details. Developers only: hidden CLI flag `--force-profile` (not in the README's user
   section), report flag `PROFILE_FORCED`.
-- Settings in a secondary view (sheet or tab): per-setting overrides shown as "Preset (value)" with a
-  Reset; Advanced: warm-up behaviour (ask / warm up first / run anyway), readiness timeout, overlay
+- Settings in a secondary view (sheet or tab). Presets tab (owner, 2026-12-03: "presets should be
+  locked in not changeable, maybe creating a custom preset should be possible but dont allow
+  changing base presets"): the preset list with a lock on base presets; a base preset's settings
+  are read-only with "Create custom preset from ..."; a custom preset's settings, name and
+  existence can be changed (see DESIGN.md, "Presets"). Advanced: warm-up behaviour (ask / warm up first / run anyway), readiness timeout, overlay
   hidden during measurement, sound at the end, PresentMon path, update channel and source.
 - State-aware messages: nothing about a field until it is set. Empty form: "Pick your compat layer to
   start". Shader-cache banner only after a usable layer and a valid game folder, and only once the
@@ -85,7 +88,7 @@ Layers:
 - Bundled save: the tool ships the benchmark save and the layer loads it (otherwise players land in
   the intro). Per-run copy into the run folder; hashes in the report (`provenance.save`). A family
   whose save switch is unknown is amber "can't place the benchmark save".
-- Frame generation first-class (owner: "fg frame count should defo be stored"): separate rendered and
+- Framegen first-class (owner: "fg frame count should defo be stored"): separate rendered and
   displayed series, each with full stats; counts rendered, generated, displayed; effective FG ratio;
   configured mode; per-frame type when known; the summary leads with rendered stats when FG is on;
   comparisons warn on FG on vs off; flags `FG_DISPLAYED_NOT_MEASURED`, `FG_RENDERED_NOT_MEASURED`,
@@ -146,6 +149,9 @@ Python test fixture driven from Rust integration tests.
   `resolve(preset, overrides)`: overrides equal to the preset value are dropped; the rest are recorded as
   `{key, preset_value, value}` and make the run "custom" (flag `CUSTOM_SETTINGS`, folder suffix
   `-custom`). Presets store `output_width/height`; settings use `output_resolution` `WxH`.
+  Since the locked presets (2026-12-03) new runs never carry overrides: the launcher and CLI refuse
+  `--set` and custom presets replace them; `settings.preset_block` and `settings_hash` give the
+  report's `run.preset` kind and hash (the Rust app adds the custom-preset store, `bench_core::presets`).
 
 ### 3.2 Layer profiles (`layers.py`, `adapters/*.toml`)
 - Data-only TOML profiles, schema `gtavi-bench/layer-profile/1.0.0`. A family file can list
@@ -337,7 +343,7 @@ desktop; preview with headless Edge screenshots against a mock API instead.
 ## 4. Not done (open queue, in the coordinator's order)
 Per-family preparation (save placement self-test per family, isolated home and `LOCALAPPDATA`, headless
 warm-up steps); overlay window and `--overlay-check`; menu retry presses and `MENU_RETRY_PRESSES`;
-frame-generation series; renamed save; layer-independent camera pin; `FRAME_LOG_MISSING` /
+framegen series; renamed save; layer-independent camera pin; `FRAME_LOG_MISSING` /
 `SETTINGS_UNCONFIRMED` after launch; reports from 5 s-average-only layers; video recorder; path player
 for moving shots; scouting the four shots in game; the first real game run (docs/GAME-RUN-PLAN.md).
 

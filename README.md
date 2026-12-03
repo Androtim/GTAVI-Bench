@@ -1,7 +1,7 @@
 # gtavi-bench
 
 An offline, automated benchmark harness for a console game running on Windows under a
-compatibility layer. It starts the game with a settings preset (plus any individual changes),
+compatibility layer. It starts the game with a settings preset (a locked base preset, or a custom preset made from one),
 runs one fixed benchmark of four camera shots (indoor and outdoor, each with a static and a
 moving camera; 235 s in all), samples frame times, process memory, CPU, GPU and disk, and writes a
 report that follows a versioned JSON schema, per shot and for the run, with a Markdown summary and
@@ -21,6 +21,10 @@ Offline use only. This tool has nothing to do with online play.
    else is needed beside it.
 2. Double-click it. The launcher opens.
 3. Pick your compatibility layer's folder, your game folder and a preset, then **Run**.
+   Base presets are locked so runs stay comparable; to change settings, open **Settings... >
+   Presets** and **Create custom preset from ...** (or `GTAVI-Bench.exe preset create <name> --from
+   series-x-default --set framegen=2x`). Custom presets are kept in
+   `%LOCALAPPDATA%\GTAVI-Bench\presets\` and the report names the base preset they came from.
    (Running is off until you set `allow_launch = true` under `[run]` in your
    `%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`; the launcher tells you when it is needed.)
 4. Results go to `Documents\GTAVI-Bench\` (changeable in the launcher): one folder per run with
@@ -60,7 +64,7 @@ python -m gtavi_bench launcher                 # the launcher window
 python -m gtavi_bench launch --layer <layer folder> --game <game folder> --preset series-x-default \
     --set frame_cap_fps=60 --output <folder>          # the same from the command line
 python -m gtavi_bench detect <layer folder>    # which layer family, version, capability matrix
-python -m gtavi_bench settings                 # the settings --set accepts
+python -m gtavi_bench settings                 # the settings a custom preset can change
 python -m gtavi_bench sysinfo                  # system specs (no names, hostnames or serials)
 python -m gtavi_bench pretest --seconds 12     # host state before a test
 python -m gtavi_bench report-from-run <run folder> --scenario standard -o report.json
@@ -86,11 +90,11 @@ folder per run.
 
 | Path | What |
 |---|---|
-| `presets/` | settings presets; the default is the Series X profile, 2560x1440, DLSS quality, no frame generation |
+| `presets/` | settings presets; the default is the Series X profile, 2560x1440, DLSS quality, no framegen |
 | `paths/standard.json` | the four shots' camera path and fixed timeline (JSON, `schema/camera-path.schema.json`) |
 | `scenarios/standard.toml` | the one scenario: path + preset + save + navigation + gates |
 | `adapters/` | layer profiles: detection, launch, settings mapping, capability matrix, per family (data only) |
-| `schema/report.schema.json` | the report schema, `gtavi-bench/report/1.2.0` |
+| `schema/report.schema.json` | the report schema, `gtavi-bench/report/1.5.0` (`report-1.4.schema.json` checks 1.1.0 to 1.4.0 reports) |
 | `gtavi_bench/` | the tool |
 | `tests/` | tests, a fake game process for the launch tests, a sanitised fixture from an earlier recorded run |
 

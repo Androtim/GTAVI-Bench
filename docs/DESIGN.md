@@ -69,8 +69,8 @@ same choices as flags. Fields:
 - **Layer profile:** `auto` (detected) or a profile chosen by hand, for example `generic` for a
   layer no profile describes.
 - **Game folder** (or executable; the executable name comes from `[game] exe_name`).
-- **Preset** (dropdown) and **per-setting changes**: each setting shows "preset" or a value.
-  Flags: `--preset ID`, `--set key=value` (repeatable), `--clear-settings`. `python -m gtavi_bench settings` lists them.
+- **Preset** (dropdown): base presets (locked) first, then custom presets. Settings are never
+  changed per run: `--set` is refused with a hint to create a custom preset (see "Presets").
 - **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
@@ -82,14 +82,41 @@ The last choices are saved in `launcher.json` in the user's config folder (`%APP
 on Windows, `$XDG_CONFIG_HOME/gtavi-bench` elsewhere, or `$GTAVI_BENCH_CONFIG_DIR`), never in the
 repository. Empty fields fall back to `config.toml` (`[layer] path`, `[game] path`, `[output] root`).
 
-### Presets and per-setting changes
+### Presets
 
-A run's settings are a preset plus zero or more changes. `settings.resolve` checks each change
-against the allowed values, drops changes equal to the preset's value, and returns the resolved
-set. The report records `run.settings`: the base preset (id, version, SHA-256), each change
-(`key`, `preset_value`, `value`), `custom` and the resolved settings. A run with changes gets the
-`CUSTOM_SETTINGS` flag (info) and a `-custom` suffix on its folder, so it is never mistaken for a
-preset run when comparing.
+Owner rule: "presets should be locked in not changeable, maybe creating a custom preset should be
+possible but dont allow changing base presets".
+
+- **Base presets** are the files in `presets/`, built into the exe, each with a `version`. They are
+  read-only: the app shows them with a lock, the service, the run pipeline and the CLI refuse
+  per-setting changes on them (`code: "preset-locked"`; the message says how to make a custom
+  preset). A preset in a definitions folder whose name matches a base preset, ignoring case, is
+  rejected (`check-definitions` reports it with the reason) and never used: the base name always
+  loads the built-in file.
+- **Custom presets** are made by duplicating a base preset ("Create custom preset from ..." in the
+  settings view, or `GTAVI-Bench preset create <name> --from <base> [--set KEY=VALUE ...]`). The
+  name is 1 to 40 letters, digits, `-` or `_`, starting with a letter or digit, unique ignoring
+  case and never a base preset's name. They live apart from the base presets in
+  `%LOCALAPPDATA%\GTAVI-Bench\presets\<name>.toml` (the preset TOML format, plus
+  `[based_on] name, version, settings_hash` recorded at creation), and can be edited (each change
+  bumps the integer `version`, the revision), renamed and deleted (`preset edit|rename|delete`,
+  `preset list`, `preset show`). A run names a custom preset like a base one (`--preset <name>`).
+- **Settings hash:** SHA-256 (lower-case hex) of the canonical form of the effective abstract
+  settings the run applies: a JSON object of every setting (`output_resolution` as `WIDTHxHEIGHT`,
+  `framegen`, ...), keys sorted, no whitespace, integers in decimal, strings as JSON strings,
+  ASCII only (Python `json.dumps(s, sort_keys=True, separators=(",", ":"), ensure_ascii=True)`;
+  Rust `bench_core::presets::canonical_settings`). Equal hashes mean equal settings, whatever the
+  preset's name or file bytes.
+- **The report** records `run.preset`: `id`, `version`, `sha256` (file bytes), `kind`
+  (`base`|`custom`), `name`, `settings_hash`, and for a custom preset `based_on {name, version,
+  settings_hash}` (null for a definitions-folder preset). `run.settings` keeps the base reference,
+  the resolved settings and `overrides`, which only older run folders made with per-setting
+  changes fill; such a run is reported as `custom`, based on that base preset, with the
+  `CUSTOM_SETTINGS` flag.
+- **Summaries and compare** show the kind and hash. Two base-preset runs with equal hashes are
+  directly comparable; different presets or hashes are warned about ("different preset settings
+  ... not like for like"); a report before 1.5.0 has no kind or hash and is compared by preset id,
+  version and file as before.
 
 ### Output folder
 
@@ -271,7 +298,7 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
 | `darner` | renamed fork | unverified | `darner.exe play` + `--res/--dlss/--framegen/--fg-type/--fps` | all (Series X) | `DARNER_BENCH_CSV` with `unix_us` (exact host clock) | Darner |
 | `sixmoon` | renamed fork | unverified | `sixmoon.exe play` + flags | all (Series X) | 5 s line | sixmoon |
 | `longroad`, `blackbebe` | renamed forks | partial | `<name>.exe play` + flags | all but DLSS ultra performance (Series X) | 5 s line | longroad, blackbebec |
-| `leonida`, `jaxe` | Leonida/jaxe lineage | unverified | `<name>.exe run <game> --execute` + `LEONIDA_*`/`JAXE_*` env | all but frame-generation type, DLAA, DLSS off | `LEONIDA_FRAME_TIMES`: `<frame> <epoch us>` (exact) | mandy, kuma, jaxe |
+| `leonida`, `jaxe` | Leonida/jaxe lineage | unverified | `<name>.exe run <game> --execute` + `LEONIDA_*`/`JAXE_*` env | all but framegen type, DLAA, DLSS off | `LEONIDA_FRAME_TIMES`: `<frame> <epoch us>` (exact) | mandy, kuma, jaxe |
 | `generic` | any | generic | `[layer] generic_args` (default `run <game> --execute`) | none (all uncontrolled) | 5 s line if present | - |
 | `vesper`, `leila`, `victory-bogdy`, `nova` | own bench runner / wrappers / renderer plugin | stub | - | - | - | each repo |
 | `openscarlett`, `fitgirl` | independent layers | unsupported | - | - | - | each repo |
@@ -416,7 +443,7 @@ at by the user in `config.toml` and never bundled.
 | `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
 | `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
-| `presentmon` | implemented, used when installed | displayed presents for frame generation (the user's own PresentMon; admin or Performance Log Users) |
+| `presentmon` | implemented, used when installed | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
 | `video` | stub | Windows Graphics Capture of the game window only |
 
@@ -511,14 +538,14 @@ Described, not copied; the earlier tooling stays where it is.
   `shots_valid`, `fixed_length_s`, `timeline_s`, the shot flags, more profile statuses. Camera paths
   `1.1.0` add `fixed_length_s`, `shots[]` and segment `shot`/`role`; 1.0.0 paths still load (one
   implicit shot per measured segment).
-  **1.2.0** (minor, additive): `frame_generation` in every segment, shot and `run_summary`:
+  **1.2.0** (minor, additive): `frame_generation` (`framegen` since 1.5.0) in every segment, shot and `run_summary`:
   `rendered_frames` (layer per-frame log), `displayed_frames` (present trace), `generated_frames`,
   `ratio`, `source`, and `reason` when a count is null; 1.1.0 reports still validate.
   **1.3.0** (minor, additive): the user's own PresentMon and nvidia-smi run in the measured window
   when installed (config path, else PATH; nvidia-smi also from the driver's folders; never bundled
   or downloaded; `[collectors] presentmon/nvidia_smi = false` turns them off). PresentMon's CSV
   (`--qpc_time`, exact alignment) becomes `present-trace.csv`, the displayed series of
-  `frame_generation`; nvidia-smi writes `gpu.csv` (new optional `gpu.memory_used_mib`). run.json
+  `framegen`; nvidia-smi writes `gpu.csv` (new optional `gpu.memory_used_mib`). run.json
   `external_tools` records found/ran/why not; info flags `FG_DISPLAYED_NOT_MEASURED` and
   `GPU_TELEMETRY_NOT_MEASURED` carry the reason; the `presentmon` collector is implemented.
   **1.4.0** (minor, additive): the time of day is set, not only held. A path names
@@ -530,12 +557,18 @@ Described, not copied; the earlier tooling stays where it is.
   no map, write failed, readback mismatch, drifted) replaces `CLOCK_NOT_PINNED` when the path names
   a time. Everything written is restored on every exit. The Python engine reports these fields but
   does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
-  Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS frame generation,
+  Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS framegen,
   else info). The harness gives the layer its own home, which has no NVIDIA runtime; a profile's
   `[launch.runtime]` names the switch (`VICTORY_STREAMLINE_DIR`), the file (`sl.interposer.dll`) and
   where to look: a folder already named in the harness's environment, the user's usual layer home
   (`%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64`), beside the layer exe. The run records
   a `layer-runtime` event; nothing is copied.
+  **1.5.0** (minor; field names changed, nothing was published): the `framegen` fields replace
+  `frame_generation` (segments, shots, `run_summary`) and the settings `framegen`/`framegen_type`
+  replace `frame_generation`/`frame_generation_type` (owner: "frame generation should be shortened
+  to framegen"); `run.preset` gains `kind`, `name`, `settings_hash` and `based_on` (see "Presets").
+  1.1.0 to 1.4.0 reports still validate against `schema/report-1.4.schema.json` (the validators
+  pick the file by `schema`), and summarize/compare read both names.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 

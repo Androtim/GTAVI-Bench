@@ -35,7 +35,7 @@ node --test ../tests/logic.test.js   # 7 tests
 
 The release exe imports only Windows system DLLs (the WebView2 loader is built in; the VC runtime is
 static). Assets in `app/ui` are embedded at compile time (`custom-protocol` feature, on by default).
-Off-screen preview: open `app/ui/index.html?preview=<empty|cold|source|partial|settings|details|run|result>`
+Off-screen preview: open `app/ui/index.html?preview=<empty|cold|source|partial|settings|custom|create|details|run|result>`
 in headless Edge (`--headless=new --screenshot`); `preview.js` answers the commands with canned data and
 does nothing inside the app.
 
@@ -54,9 +54,13 @@ does nothing inside the app.
 | `app_info` | | `AppInfo {version, defaultOutputDir, configPath, service}` |
 | `detect_layer` | `path` | `LayerDetection` |
 | `validate_game_folder` | `path` | `GameFolderCheck {path, ok, exe, message}` |
-| `list_presets` | | `PresetInfo[] {id, version, title, description, default}` |
+| `list_presets` | | `PresetInfo[] {id, version, title, description, default, kind: base/custom/local, locked, settingsHash, basedOn?}` (base presets first) |
+| `create_custom_preset` | `name, from` | `PresetInfo` (duplicates the base preset `from`; `bad-preset-name` when invalid or taken) |
+| `edit_custom_preset` | `name, changes` | `PresetInfo` (new revision; `preset-locked` for a base preset) |
+| `rename_custom_preset` | `name, newName` | `PresetInfo` |
+| `delete_custom_preset` | `name` | `null` |
 | `list_settings` | | `SettingSpec[] {key, label, help, kind: choice/integer, choices}` |
-| `effective_settings` | `presetId, overrides, layer?` | `EffectiveSettings {presetId, presetVersion, settings[{key,label,presetValue,value,overridden,supportedByLayer}], custom, summary}` |
+| `effective_settings` | `presetId, overrides, layer?` | `EffectiveSettings {presetId, presetVersion, kind, settingsHash, basedOn?, settings[{key,label,presetValue,value,overridden,supportedByLayer}], custom, summary}`; non-empty `overrides` are refused (`preset-locked`); for a custom preset `presetValue`/`overridden` compare with its base preset |
 | `check_shader_cache` | `layer, game, presetId, overrides` | `ShaderCacheCheck {state: warm/cold/stale/unknown, message, notes}` |
 | `shots` | | `ShotInfo[] {id, area, camera}` |
 | `start_run` | `req: RunRequest` | `RunHandle {runId, runFolder}`; then events |
