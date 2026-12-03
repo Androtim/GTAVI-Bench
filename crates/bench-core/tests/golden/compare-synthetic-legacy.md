@@ -2,7 +2,8 @@
 
 ## Caveats
 
-- effective settings differ: frame_generation_type None vs 'auto'
+- same base preset series-x-default (settings 7ce6b8d3c38e): directly comparable
+- effective settings differ: framegen_type None vs 'auto'
 - at least one side has approximate frame times (per-second summaries): compare medians and means only
 - one run per side: a 'candidate' difference needs repeated alternating runs (A B B A) before it is established
 

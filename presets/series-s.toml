@@ -1,7 +1,7 @@
 schema = "gtavi-bench/preset/1.0.0"
 id = "series-s"
-version = "1.0.0"
-title = "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no frame generation"
+version = "1.1.0"
+title = "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no framegen"
 description = """
 The lighter console profile. The title's Series S picture is 1920x1080; the scene is 1280x720
 (DLSS quality's share of the picture). Not the check setting: use it for low-end comparisons.
@@ -14,8 +14,8 @@ output_width = 1920
 output_height = 1080
 upscaler = "dlss"
 upscaler_mode = "quality"
-frame_generation = "off"
-frame_generation_type = "auto"
+framegen = "off"
+framegen_type = "auto"
 ray_tracing = "off"
 frame_cap_fps = 0
 window_mode = "windowed"

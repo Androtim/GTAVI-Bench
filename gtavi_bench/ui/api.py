@@ -24,7 +24,7 @@ from ..settings import SETTINGS, from_preset, parse_value
 
 LABELS = {
     "console_profile": "Console profile", "output_resolution": "Resolution", "upscaler": "Upscaler",
-    "upscaler_mode": "Upscaler mode", "frame_generation": "Frame generation", "frame_generation_type": "Frame generation type",
+    "upscaler_mode": "Upscaler mode", "framegen": "Framegen", "framegen_type": "Framegen type",
     "ray_tracing": "Ray tracing", "frame_cap_fps": "Frame cap (fps)", "window_mode": "Window mode",
 }
 VALUE_LABELS = {"series-x": "Series X", "series-s": "Series S", "dlss": "DLSS", "title": "Game's own", "none": "None",
@@ -39,7 +39,7 @@ PILL = {"ok": ("green", "Supported"), "partial": ("amber", "Partial"), "unsuppor
 def value_label(key: str, v) -> str:
     if key == "frame_cap_fps":
         return "Uncapped" if str(v) == "0" else f"{v} fps"
-    if key == "frame_generation" and str(v).endswith("x"):
+    if key == "framegen" and str(v).endswith("x"):
         return f"On ({v})"
     return VALUE_LABELS.get(str(v), str(v).replace("x", " x ") if key == "output_resolution" else str(v).capitalize())
 

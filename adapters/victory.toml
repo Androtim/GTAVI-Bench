@@ -62,8 +62,8 @@ wanted_when = [{ upscaler = "dlss" }, { frame_generation = ["2x", "3x", "4x", "5
 base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+\.dll'   # the title image's base, from the play log
 
 [capabilities]
-settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",
-            "frame_generation_type", "ray_tracing", "frame_cap_fps", "window_mode"]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen",
+            "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed"
 live_settings = "{P}_LIVE_FILE: NAME=value lines re-read every 100 ms"
 camera_pin = ""
@@ -146,13 +146,13 @@ key = "{P}_MENU_DLSS"
 value = "off"
 
 [[map]]
-setting = "frame_generation"
+setting = "framegen"
 channel = "menu"
 key = "{P}_MENU_FRAMEGEN"
 values = { off = "0", "2x" = "2", "3x" = "3", "4x" = "4", "5x" = "5", "6x" = "6" }
 
 [[map]]
-setting = "frame_generation_type"
+setting = "framegen_type"
 channel = "menu"
 key = "{P}_MENU_FG_TYPE"
 values = { auto = "auto", dlss = "dlss", fsr = "fsr", fsr4 = "fsr4" }

@@ -191,8 +191,8 @@ pub const SETTINGS: [(&str, Option<&[&str]>, &str); 9] = [
     ("output_resolution", Some(&["1920x1080", "2560x1440", "3840x2160"]), "presented picture, WIDTHxHEIGHT"),
     ("upscaler", Some(&["dlss", "title", "none"]), "dlss, the title's own path, or none"),
     ("upscaler_mode", Some(&["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"]), "upscaler quality mode"),
-    ("frame_generation", Some(&["off", "2x", "3x", "4x", "5x", "6x"]), "presented frames per rendered frame"),
-    ("frame_generation_type", Some(&["auto", "dlss", "fsr", "fsr4"]), "frame generation implementation"),
+    ("framegen", Some(&["off", "2x", "3x", "4x", "5x", "6x"]), "presented frames per rendered frame"),
+    ("framegen_type", Some(&["auto", "dlss", "fsr", "fsr4"]), "framegen implementation"),
     ("ray_tracing", Some(&["off", "software", "hardware"]), "the title's ray tracing: off, software BVH builder, or hardware"),
     ("frame_cap_fps", None, "frame-rate cap, 0 = uncapped"),
     ("window_mode", Some(&["windowed", "borderless"]), "window mode"),
@@ -620,8 +620,8 @@ fn victory_readback(r: &ReadbackInput) -> IndexMap<String, Value> {
     out.insert("output_resolution".into(), r.output_size.map(|(w, h)| json!(format!("{w}x{h}"))).unwrap_or(Value::Null));
     out.insert("upscaler".into(), json!(if dlss_on { "dlss" } else { "title" }));
     out.insert("upscaler_mode".into(), if dlss_on { s(g("VICTORY_DLSS_MODE")) } else { Value::Null });
-    out.insert("frame_generation".into(), json!(if fg_on { format!("{}x", fg_x.unwrap()) } else { "off".into() }));
-    out.insert("frame_generation_type".into(), s(menu.get("VICTORY_MENU_FG_TYPE").map(|x| x.as_str())));
+    out.insert("framegen".into(), json!(if fg_on { format!("{}x", fg_x.unwrap()) } else { "off".into() }));
+    out.insert("framegen_type".into(), s(menu.get("VICTORY_MENU_FG_TYPE").map(|x| x.as_str())));
     out.insert("ray_tracing".into(), json!(if g("VICTORY_BVH_BUILDER") == Some("1") {
         if g("VICTORY_HW_RT") == Some("1") { "hardware" } else { "software" }
     } else { "off" }));

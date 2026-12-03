@@ -148,7 +148,7 @@ def load(folder: Path, hash_video: bool = True) -> RunData:
 
 def _load_present_trace(run: RunData, folder: Path) -> None:
     """The layer's present trace (one row per Present call, generated frames included), for the
-    frame-generation counts. run.json may name it (``present_trace``: file, column, origin_s); the
+    framegen counts. run.json may name it (``present_trace``: file, column, origin_s); the
     default is ``present-trace.csv``, column 4, placed on the clock by ``clock.frames_epoch_origin_s``."""
     spec = run.meta.get("present_trace") or {}
     name = spec.get("file", "present-trace.csv")

@@ -107,7 +107,7 @@ def gen_definitions():
                                 "capability_lines": layers.capability_lines(prof), "save_env": layers.save_env(prof),
                                 "launchable": prof.launchable, "data": prof.data}
     overrides = {"none": None, "s": ["console_profile=series-s", "output_resolution=1920x1080"],
-                 "fg": {"frame_generation": "2x", "frame_cap_fps": "60", "upscaler": "title"},
+                 "fg": {"framegen": "2x", "frame_cap_fps": "60", "upscaler": "title"},
                  "rt": ["ray_tracing=hardware", "window_mode=borderless", "upscaler_mode=dlaa"]}
     for pr in sorted(out["presets"]):
         preset = defs.load_preset(pr)
@@ -401,11 +401,19 @@ def gen_reports():
         text(f"summary-{name}.md", summarize(r))
     text("compare-legacy-synthetic.md", compare(legacy, syn))
     text("compare-synthetic-legacy.md", compare(syn, legacy))
-    syn2 = build(load(syn_dir), sc, path, preset, overrides=["frame_generation=2x", "window_mode=borderless"])
+    syn2 = build(load(syn_dir), sc, path, preset, overrides=["framegen=2x", "window_mode=borderless"])
     syn2["generated_utc"] = "2026-01-01T00:00:00.000Z"
     syn2["generator"]["git_commit"] = None
     dump("report-synthetic-custom.json", syn2)
     text("summary-synthetic-custom.md", summarize(syn2))
+    # a custom preset (the custom store's file format; based on series-x-default)
+    custom = defs.load_preset(str(OUT / "custom-preset-fg-test.toml"))
+    syn3 = build(load(syn_dir), sc, path, custom)
+    syn3["generated_utc"] = "2026-01-01T00:00:00.000Z"
+    syn3["generator"]["git_commit"] = None
+    dump("report-synthetic-custompreset.json", syn3)
+    text("summary-synthetic-custompreset.md", summarize(syn3))
+    text("compare-synthetic-custompreset.md", compare(syn, syn3))
 
 
 if __name__ == "__main__":

@@ -142,12 +142,12 @@ def test_launch_plan_is_isolated():
 
 def test_overrides_resolve_and_mark_custom():
     p = load_preset("series-x-default")
-    r = resolve(p, parse_overrides(["frame_generation=2x", "output_resolution=3840x2160", "frame_cap_fps=60"]))
-    assert r.custom and r.settings["frame_generation"] == "2x" and r.settings["frame_cap_fps"] == 60
+    r = resolve(p, parse_overrides(["framegen=2x", "output_resolution=3840x2160", "frame_cap_fps=60"]))
+    assert r.custom and r.settings["framegen"] == "2x" and r.settings["frame_cap_fps"] == 60
     assert {o["key"]: (o["preset_value"], o["value"]) for o in r.overrides} == {
-        "frame_generation": ("off", "2x"), "output_resolution": ("2560x1440", "3840x2160"), "frame_cap_fps": (0, 60)}
-    assert not resolve(p, parse_overrides(["frame_generation=off"])).custom   # same as the preset: not a change
-    for bad in (["nope=1"], ["frame_generation=9x"], ["frame_cap_fps=fast"], ["no-equals"]):
+        "framegen": ("off", "2x"), "output_resolution": ("2560x1440", "3840x2160"), "frame_cap_fps": (0, 60)}
+    assert not resolve(p, parse_overrides(["framegen=off"])).custom   # same as the preset: not a change
+    for bad in (["nope=1"], ["framegen=9x"], ["frame_cap_fps=fast"], ["no-equals"]):
         try:
             resolve(p, parse_overrides(bad))
         except ValueError:
@@ -175,12 +175,12 @@ def test_family_profiles_map_the_default_preset():
     assert lp.argv[0].endswith("darner.exe") and lp.argv[1] == "play" and lp.argv[2].endswith("g.exe")
     assert "DARNER_BENCH_CSV=" in " ".join(lp.argv) and lp.env["DARNER_HOME"] == "H"
     lr = map_settings(get_profile("leonida"), s)
-    assert lr.unsupported == [] and lr.uncontrolled == ["frame_generation_type"]
+    assert lr.unsupported == [] and lr.uncontrolled == ["framegen_type"]
     assert lr.channels["env"] == {"LEONIDA_OUTPUT": "2560x1440", "LEONIDA_DLSS_QUALITY": "quality", "LEONIDA_FPS_CAP": "0"}
     assert lr.channels["cli"] == {"--console": "series-x"}
     e = map_settings(get_profile("victory-env"), s)
     assert e.unsupported == [] and e.channels["env"] == {"VICTORY_OUTPUT": "2560x1440"}
-    assert set(e.uncontrolled) == {"upscaler", "upscaler_mode", "frame_generation", "frame_generation_type",
+    assert set(e.uncontrolled) == {"upscaler", "upscaler_mode", "framegen", "framegen_type",
                                    "frame_cap_fps", "window_mode"}
     up = resolve(load_preset("series-x-default"), {"upscaler_mode": "ultraperformance"}).settings
     assert map_settings(get_profile("longroad"), up).unsupported and not map_settings(get_profile("darner"), up).unsupported

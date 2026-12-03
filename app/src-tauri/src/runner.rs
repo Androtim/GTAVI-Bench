@@ -279,7 +279,7 @@ struct Live {
 
 /// The user's own PresentMon and nvidia-smi, when installed (never bundled or downloaded), run
 /// for the measured window: PresentMon's CSV becomes `present-trace.csv` (displayed frames for
-/// `frame_generation`), nvidia-smi writes `gpu.csv` once a second. `[collectors] presentmon` /
+/// `framegen`), nvidia-smi writes `gpu.csv` once a second. `[collectors] presentmon` /
 /// `nvidia_smi = false` turn them off; `presentmon_path` / `nvidia_smi_path` (or the window's
 /// PresentMon path) point at them, else PATH (and the NVIDIA driver's folders) are searched.
 struct ExtTools {

@@ -90,8 +90,8 @@ fn stats_match_python() {
 }
 
 #[test]
-fn frame_gen_counts() {
-    let fg = stats::frame_gen_stats(&[33.0; 30], &[16.5; 60]);
+fn framegen_counts() {
+    let fg = stats::framegen_stats(&[33.0; 30], &[16.5; 60]);
     assert_eq!((fg.rendered_frames, fg.displayed_frames, fg.generated_frames, fg.ratio), (30, 60, Some(30), Some(2.0)));
     assert_eq!(fg.displayed.median_ms, Some(16.5));
 }
@@ -245,6 +245,16 @@ fn detection_matches_python() {
     }
 }
 
+fn report_case_with(run_dir: &Path, preset_file: &str) -> Value {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(preset_file, &fixture).unwrap();
+    let run = runfolder::load(run_dir, true).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap()
+}
+
 fn report_case(run_dir: &Path, overrides: Option<IndexMap<String, Value>>) -> Value {
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
     let sc = defs::load_scenario("indoor", &fixture).unwrap();
@@ -260,10 +270,11 @@ fn reports_summaries_and_compare_match_python() {
     let legacy = report_case(&repo().join("tests/fixtures/legacy-indoor-run"), None);
     let synthetic = report_case(&golden("synthetic-run"), None);
     let mut ov = IndexMap::new();
-    ov.insert("frame_generation".to_string(), json!("2x"));
+    ov.insert("framegen".to_string(), json!("2x"));
     ov.insert("window_mode".to_string(), json!("borderless"));
     let custom = report_case(&golden("synthetic-run"), Some(ov));
-    for (name, r) in [("legacy", &legacy), ("synthetic", &synthetic), ("synthetic-custom", &custom)] {
+    let custom_preset = report_case_with(&golden("synthetic-run"), &golden("custom-preset-fg-test.toml").to_string_lossy());
+    for (name, r) in [("legacy", &legacy), ("synthetic", &synthetic), ("synthetic-custom", &custom), ("synthetic-custompreset", &custom_preset)] {
         let want = load(&format!("report-{name}.json"));
         assert_same(r, &want, &format!("report {name}"));
         assert_eq!(report::validate(r), Vec::<String>::new(), "{name} validates");
@@ -271,21 +282,49 @@ fn reports_summaries_and_compare_match_python() {
     }
     assert_eq!(summarize::compare(&legacy, &synthetic), text("compare-legacy-synthetic.md"));
     assert_eq!(summarize::compare(&synthetic, &legacy), text("compare-synthetic-legacy.md"));
+    assert_eq!(summarize::compare(&synthetic, &custom_preset), text("compare-synthetic-custompreset.md"));
+    // preset blocks: a base preset run, a base preset with per-setting changes (older run folders), a custom preset
+    assert_eq!(synthetic["run"]["preset"]["kind"], "base");
+    assert!(synthetic["run"]["preset"].get("based_on").is_none());
+    assert_eq!(custom["run"]["preset"]["kind"], "custom");
+    assert_eq!(custom["run"]["preset"]["based_on"]["settings_hash"], synthetic["run"]["preset"]["settings_hash"]);
+    assert_eq!(custom_preset["run"]["preset"]["kind"], "custom");
+    assert_eq!(custom_preset["run"]["preset"]["name"], "fg-test");
+    assert_eq!(custom_preset["run"]["preset"]["based_on"]["settings_hash"], synthetic["run"]["preset"]["settings_hash"]);
+    assert_eq!(custom_preset["run"]["preset"]["settings_hash"], custom["run"]["preset"]["settings_hash"]);
+    // the custom store writes exactly the fixture's format
+    let store_dir = std::env::temp_dir().join(format!("gtavi-bench-golden-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_dir);
+    let store = bench_core::presets::CustomStore::new(&store_dir);
+    store.create("fg-test", "series-x-default", &Source::embedded()).unwrap();
+    let mut ch = IndexMap::new();
+    ch.insert("framegen".to_string(), json!("2x"));
+    ch.insert("window_mode".to_string(), json!("borderless"));
+    store.edit("fg-test", &ch).unwrap();
+    assert_eq!(std::fs::read_to_string(store_dir.join("fg-test.toml")).unwrap(), text("custom-preset-fg-test.toml"));
+    let _ = std::fs::remove_dir_all(&store_dir);
+    // a 1.4.0 report (frame_generation names, no preset kind) still validates, summarizes and compares
+    let v13: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("tests/fixtures/report-legacy-indoor-1.4.0.json")).unwrap()).unwrap();
+    assert_eq!(report::validate(&v13), Vec::<String>::new());
+    assert!(summarize::summarize(&v13).contains("Framegen") || v13["run_summary"]["frame_generation"]["displayed_frames"].is_null());
+    let c = summarize::compare(&v13, &synthetic);
+    assert!(c.contains("predates preset kinds"), "{c}");
+    assert!(!c.contains("frame_generation"), "old setting names are read as framegen: {c}");
     // the committed Python example report validates too
     let ex: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("tests/fixtures/report-legacy-indoor.json")).unwrap()).unwrap();
     assert_eq!(report::validate(&ex), Vec::<String>::new());
     let mut bad = ex.clone();
     bad["validity"]["valid"] = json!(false);
     assert!(!report::validate(&bad).is_empty());
-    // frame generation: counts in the synthetic run (2x presents), null + reason in the legacy one
-    let fg = &synthetic["run_summary"]["frame_generation"];
+    // framegen: counts in the synthetic run (2x presents), null + reason in the legacy one
+    let fg = &synthetic["run_summary"]["framegen"];
     assert_eq!((fg["rendered_frames"].as_u64(), fg["displayed_frames"].as_u64(), fg["ratio"].as_f64()), (Some(5530), Some(11061), Some(2.0)));
-    assert!(legacy["run_summary"]["frame_generation"]["displayed_frames"].is_null() && legacy["run_summary"]["frame_generation"]["reason"].is_string());
+    assert!(legacy["run_summary"]["framegen"]["displayed_frames"].is_null() && legacy["run_summary"]["framegen"]["reason"].is_string());
     let mut bad = ex.clone();
-    bad["run_summary"]["frame_generation"]["reason"] = Value::Null;
+    bad["run_summary"]["framegen"]["reason"] = Value::Null;
     assert!(!report::validate(&bad).is_empty(), "a missing count needs a reason");
-    // 1.2.0 requires frame_generation; a 1.1.0 report without it still validates
-    let mut old = ex.clone();
+    // 1.2.0 to 1.4.0 require frame_generation; a 1.1.0 report without it still validates
+    let mut old = v13.clone();
     for k in ["segments", "shots"] {
         for s in old[k].as_array_mut().unwrap() {
             s.as_object_mut().unwrap().remove("frame_generation");

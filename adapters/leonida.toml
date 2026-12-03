@@ -38,7 +38,7 @@ argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]
 "{P}_FRAME_TIMES" = "{run}/frame-times.txt"
 
 [capabilities]
-settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen",
             "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE (same line format as the VIctory family)"
 live_settings = ""
@@ -85,14 +85,14 @@ channel = "none"                # carried by {P}_DLSS_QUALITY
 value = ""
 
 [[map]]
-setting = "frame_generation"
-when = { frame_generation = "off" }
+setting = "framegen"
+when = { framegen = "off" }
 channel = "none"
 value = ""
 
 [[map]]
-setting = "frame_generation"
-when = { frame_generation = ["2x", "3x", "4x", "5x", "6x"] }
+setting = "framegen"
+when = { framegen = ["2x", "3x", "4x", "5x", "6x"] }
 channel = "env"
 key = "{P}_FRAME_GEN"
 values = { "2x" = "2", "3x" = "3", "4x" = "4", "5x" = "5", "6x" = "6" }

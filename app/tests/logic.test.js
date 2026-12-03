@@ -91,7 +91,7 @@ test("settings line and custom badge", () => {
   assert.equal(L.settingsLine({ ...eff(false), kind: "custom", basedOn: c.basedOn }).line, "Custom, from series-x-default 1.0.0: same settings");
   assert.deepEqual(L.settingsLine(null), { custom: false, locked: false, line: "" });
   assert.equal(L.valueLabel("frame_cap_fps", "0"), "Uncapped");
-  assert.equal(L.valueLabel("frame_generation", "2x"), "On (2x)");
+  assert.equal(L.valueLabel("framegen", "2x"), "On (2x)");
   assert.equal(L.valueLabel("output_resolution", "2560x1440"), "2560 x 1440");
 });
 

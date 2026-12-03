@@ -1,11 +1,11 @@
 schema = "gtavi-bench/preset/1.0.0"
 id = "series-x-fg2x"
-version = "1.0.0"
-title = "Series X profile, 2560x1440, DLSS quality, DLSS frame generation 2x"
+version = "1.1.0"
+title = "Series X profile, 2560x1440, DLSS quality, DLSS framegen 2x"
 description = """
-Frame generation on: one generated frame per rendered frame. Presented frame times then
+Framegen on: one generated frame per rendered frame. Presented frame times then
 include generated frames, so its numbers are not comparable with presets that have frame
-generation off. Needs a card with DLSS frame generation. Not the check setting.
+generation off. Needs a card with DLSS framegen. Not the check setting.
 """
 check_settings = false
 
@@ -15,8 +15,8 @@ output_width = 2560
 output_height = 1440
 upscaler = "dlss"
 upscaler_mode = "quality"
-frame_generation = "2x"
-frame_generation_type = "dlss"
+framegen = "2x"
+framegen_type = "dlss"
 ray_tracing = "off"
 frame_cap_fps = 0
 window_mode = "windowed"

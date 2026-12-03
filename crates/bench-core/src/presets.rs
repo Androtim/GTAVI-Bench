@@ -66,7 +66,7 @@ pub fn is_base(p: &Loaded) -> bool {
 /// The message for a local preset that would shadow a base preset.
 pub fn shadow_message(name: &str, base: &str) -> String {
     format!("the local preset \"{name}\" has the name of the base preset \"{base}\"; base presets are locked and \
-             cannot be replaced. Rename the file, or create a custom preset from \"{base}\" instead.")
+             cannot be replaced. Rename the file, or create a custom preset from \"{base}\" instead")
 }
 
 /// The report's `run.preset` block: kind, name, version, settings hash, and for a custom preset
@@ -270,12 +270,14 @@ impl CustomStore {
     }
 }
 
-/// Where a preset name resolves: a base preset (embedded), a custom preset, or a preset in the
-/// definitions folder (which may not shadow a base preset).
+/// Where a preset name resolves: a base preset (always the built-in file), a custom preset, or a
+/// preset in the definitions folder (one shadowing a base preset is rejected, see [`shadow_message`]).
 pub fn load_any(name: &str, src: &Source, store: Option<&CustomStore>) -> Result<Loaded, String> {
     if let Some(b) = base_match(name) {
         if b == name {
-            return defs::load_preset(&b, src).map_err(|e| e.0);
+            // Always the built-in file: a definitions-folder file of that name is rejected, never used.
+            let _ = src;
+            return defs::load_preset(&b, &Source::embedded()).map_err(|e| e.0);
         }
         return Err(format!("there is no preset called \"{name}\" (did you mean the base preset \"{b}\"?)"));
     }

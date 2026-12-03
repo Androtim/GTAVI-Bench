@@ -200,7 +200,7 @@ pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
 }
 
 /// The layer's present trace (one row per Present call, generated frames included), for the
-/// frame-generation counts. run.json may name it (`present_trace`: file, column, origin_s); the
+/// framegen counts. run.json may name it (`present_trace`: file, column, origin_s); the
 /// default is `present-trace.csv`, column 4, placed on the clock by `clock.frames_epoch_origin_s`.
 fn load_present_trace(run: &mut RunData, folder: &Path) {
     let spec = run.meta.get("present_trace").filter(|v| truthy(v)).cloned().unwrap_or(json!({}));

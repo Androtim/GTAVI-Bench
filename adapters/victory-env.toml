@@ -102,7 +102,7 @@ values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "
 [[variant.evidence]]
 repo = "github.com/ReTerryDavis/ReVIctory"
 commit = "925ac0a32f6a05c31373a2843bc555f57afba4f7"
-note = "interface survey 2026-12-03: VICTORY_OUTPUT (WxH from a fixed list), VICTORY_RENDER_SCALE, run --console; upscaler, frame generation, cap and window mode not uniform across forks (left uncontrolled)"
+note = "interface survey 2026-12-03: VICTORY_OUTPUT (WxH from a fixed list), VICTORY_RENDER_SCALE, run --console; upscaler, framegen, cap and window mode not uniform across forks (left uncontrolled)"
 
 [[variant]]
 id = "victory-base"

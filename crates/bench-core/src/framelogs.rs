@@ -130,7 +130,7 @@ pub struct PresentMonTimes {
     /// Rows of that swap chain, and rows of every swap chain.
     pub rows: u64,
     pub rows_all: u64,
-    /// `FrameType` counts of the displayed presents (2.x: Application, a frame-generation name...).
+    /// `FrameType` counts of the displayed presents (2.x: Application, a framegen name...).
     pub frame_types: std::collections::BTreeMap<String, u64>,
 }
 

@@ -7,7 +7,7 @@
 (function (root) {
   const LABELS = {
     console_profile: "Console profile", output_resolution: "Resolution", upscaler: "Upscaler",
-    upscaler_mode: "Upscaler mode", frame_generation: "Frame generation", frame_generation_type: "Frame generation type",
+    upscaler_mode: "Upscaler mode", framegen: "Framegen", framegen_type: "Framegen type",
     ray_tracing: "Ray tracing", frame_cap_fps: "Frame cap (fps)", window_mode: "Window mode",
   };
   const VALUE_LABELS = {
@@ -19,7 +19,7 @@
   function valueLabel(key, v) {
     v = String(v);
     if (key === "frame_cap_fps") return v === "0" ? "Uncapped" : `${v} fps`;
-    if (key === "frame_generation" && v.endsWith("x")) return `On (${v})`;
+    if (key === "framegen" && v.endsWith("x")) return `On (${v})`;
     if (VALUE_LABELS[v]) return VALUE_LABELS[v];
     if (key === "output_resolution") return v.replace("x", " x ");
     return v.charAt(0).toUpperCase() + v.slice(1);

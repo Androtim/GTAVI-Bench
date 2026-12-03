@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Frame-time statistics with fixed, documented definitions (`gtavi-bench/stats/1`), ported from
 //! `gtavi_bench/stats.py`. Exact per-frame statistics, approximate statistics reconstructed from
-//! per-second summary lines, sampled-series median/peak, and frame-generation (rendered vs
+//! per-second summary lines, sampled-series median/peak, and framegen (rendered vs
 //! displayed) counts.
 
 use crate::pyfmt::{median, round};
@@ -272,25 +272,25 @@ pub fn series_stat(v: &[f64], nd: usize) -> SeriesStat {
     }
 }
 
-/// Frame generation: rendered frames (the title's own) vs displayed frames (presented, including
-/// generated ones). Not in the Python implementation (it has no frame-generation counters yet);
+/// Framegen: rendered frames (the title's own) vs displayed frames (presented, including
+/// generated ones). Not in the Python implementation (it has no framegen counters yet);
 /// added for the port per DESIGN.md's FG reporting. `None` series are "not measured".
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct FrameGenStats {
+pub struct FramegenStats {
     pub rendered: FrameStats,
     pub displayed: FrameStats,
     pub rendered_frames: u64,
     pub displayed_frames: u64,
     pub generated_frames: Option<u64>,
-    /// displayed / rendered (2.0 for "2x" frame generation working as intended)
+    /// displayed / rendered (2.0 for "2x" framegen working as intended)
     pub ratio: Option<f64>,
 }
 
-pub fn frame_gen_stats(rendered_ms: &[f64], displayed_ms: &[f64]) -> FrameGenStats {
+pub fn framegen_stats(rendered_ms: &[f64], displayed_ms: &[f64]) -> FramegenStats {
     let r = frame_stats(rendered_ms);
     let d = frame_stats(displayed_ms);
     let (rn, dn) = (rendered_ms.len() as u64, displayed_ms.len() as u64);
-    FrameGenStats {
+    FramegenStats {
         rendered: r,
         displayed: d,
         rendered_frames: rn,

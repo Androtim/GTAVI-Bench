@@ -7,6 +7,8 @@ there is at least one.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 
 # key -> (allowed values or None for "integer >= 0", help)
@@ -15,8 +17,8 @@ SETTINGS: dict[str, tuple[tuple[str, ...] | None, str]] = {
     "output_resolution": (("1920x1080", "2560x1440", "3840x2160"), "presented picture, WIDTHxHEIGHT"),
     "upscaler": (("dlss", "title", "none"), "dlss, the title's own path, or none"),
     "upscaler_mode": (("dlaa", "quality", "balanced", "performance", "ultraperformance", "native"), "upscaler quality mode"),
-    "frame_generation": (("off", "2x", "3x", "4x", "5x", "6x"), "presented frames per rendered frame"),
-    "frame_generation_type": (("auto", "dlss", "fsr", "fsr4"), "frame generation implementation"),
+    "framegen": (("off", "2x", "3x", "4x", "5x", "6x"), "presented frames per rendered frame"),
+    "framegen_type": (("auto", "dlss", "fsr", "fsr4"), "framegen implementation"),
     "ray_tracing": (("off", "software", "hardware"), "the title's ray tracing: off, software BVH builder, or hardware"),
     "frame_cap_fps": (None, "frame-rate cap, 0 = uncapped"),
     "window_mode": (("windowed", "borderless"), "window mode"),
@@ -91,3 +93,38 @@ def resolve(preset, overrides: dict | list | None = None) -> Resolved:
             rec.append({"key": k, "preset_value": base.get(k), "value": v})
         eff[k] = v
     return Resolved(preset.id, preset.version, preset.sha256, eff, rec)
+
+
+def canonical_settings(settings: dict) -> str:
+    """The canonical text of the effective settings (docs/DESIGN.md, "Presets")."""
+    return json.dumps(settings, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def settings_hash(settings: dict) -> str:
+    return hashlib.sha256(canonical_settings(settings).encode("ascii")).hexdigest()
+
+
+def is_base(preset) -> bool:
+    """A built-in base preset, byte for byte (definitions.Loaded)."""
+    from . import definitions
+    try:
+        b = definitions.load_preset(preset.id)
+    except (FileNotFoundError, ValueError):
+        return False
+    return b.sha256 == preset.sha256 and "based_on" not in preset.data
+
+
+def preset_block(preset, resolved: Resolved) -> dict:
+    """The report's run.preset additions: kind, name, settings_hash, and based_on for a custom preset.
+    A base preset run with per-setting changes (older run folders) is reported as custom, based on it."""
+    base = is_base(preset)
+    custom = not base or resolved.custom
+    out = {"kind": "custom" if custom else "base", "name": preset.id, "version": preset.version,
+           "settings_hash": settings_hash(resolved.settings)}
+    if custom:
+        if base:
+            out["based_on"] = {"name": preset.id, "version": preset.version, "settings_hash": settings_hash(from_preset(preset.data))}
+        else:
+            b = preset.data.get("based_on")
+            out["based_on"] = {"name": b.get("name"), "version": b.get("version"), "settings_hash": b.get("settings_hash")} if b else None
+    return out

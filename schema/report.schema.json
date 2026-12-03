@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gtavi-bench.invalid/schema/report/1.4.0",
+  "$id": "https://gtavi-bench.invalid/schema/report/1.5.0",
   "title": "gtavi-bench performance report",
-  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned). 1.1.0 (unpublished change): per-shot sections (`shots`), segment `shot`/`role`, run totals for the fixed timeline, flags SHOT_UNSCOUTED, CAMERA_PATH_UNAVAILABLE, SHOT_NOT_READY. 1.2.0 (additive): `frame_generation` (rendered, displayed and generated frame counts, ratio, source, and a reason when a count is missing) in each segment, each shot and the run summary. 1.1.0 reports (without it) still validate. 1.3.0 (additive): optional `gpu.memory_used_mib` (nvidia-smi), flags FG_DISPLAYED_NOT_MEASURED and GPU_TELEMETRY_NOT_MEASURED (the user's PresentMon or nvidia-smi was not found or gave no data), the `presentmon` collector implemented. 1.4.0 (additive): `run.time_of_day` and shot `time_of_day` (the path's fixed time of day and weather: requested, set, observed at pin and at the end of each shot) and flag TIME_OF_DAY_NOT_SET, which replaces CLOCK_NOT_PINNED when the path names a time.",
+  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned). 1.1.0 (unpublished change): per-shot sections (`shots`), segment `shot`/`role`, run totals for the fixed timeline, flags SHOT_UNSCOUTED, CAMERA_PATH_UNAVAILABLE, SHOT_NOT_READY. 1.2.0 (additive): `framegen` (rendered, displayed and generated frame counts, ratio, source, and a reason when a count is missing) in each segment, each shot and the run summary. 1.1.0 reports (without it) still validate. 1.3.0 (additive): optional `gpu.memory_used_mib` (nvidia-smi), flags FG_DISPLAYED_NOT_MEASURED and GPU_TELEMETRY_NOT_MEASURED (the user's PresentMon or nvidia-smi was not found or gave no data), the `presentmon` collector implemented. 1.4.0 (additive): `run.time_of_day` and shot `time_of_day` (the path's fixed time of day and weather: requested, set, observed at pin and at the end of each shot) and flag TIME_OF_DAY_NOT_SET, which replaces CLOCK_NOT_PINNED when the path names a time. 1.5.0 (unpublished change): the `framegen` fields replace 1.2.0's `frame_generation` (segments, shots, run summary) and the settings `framegen`/`framegen_type` replace `frame_generation`/`frame_generation_type`; `run.preset` gains kind (base|custom), name, settings_hash and, for a custom preset, based_on. Reports of 1.1.0 to 1.4.0 validate against report-1.4.schema.json (the validators choose the file by `schema`).",
   "type": "object",
   "required": [
     "schema",
@@ -26,13 +26,8 @@
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "enum": [
-        "gtavi-bench/report/1.1.0",
-        "gtavi-bench/report/1.2.0",
-        "gtavi-bench/report/1.3.0",
-        "gtavi-bench/report/1.4.0"
-      ],
-      "description": "1.4.0 is written; 1.3.0, 1.2.0 and 1.1.0 are still accepted (1.1.0 lacks frame_generation)."
+      "const": "gtavi-bench/report/1.5.0",
+      "description": "1.5.0 is written and validated here; 1.1.0 to 1.4.0 reports are checked against report-1.4.schema.json."
     },
     "report_id": {
       "type": "string",
@@ -152,7 +147,7 @@
           ]
         },
         "preset": {
-          "$ref": "#/$defs/definitionRef"
+          "$ref": "#/$defs/presetRef"
         },
         "t0_utc": {
           "oneOf": [
@@ -562,8 +557,8 @@
             "output_resolution",
             "upscaler",
             "upscaler_mode",
-            "frame_generation",
-            "frame_generation_type",
+            "framegen",
+            "framegen_type",
             "ray_tracing",
             "frame_cap_fps",
             "window_mode",
@@ -598,13 +593,13 @@
                 "null"
               ]
             },
-            "frame_generation": {
+            "framegen": {
               "type": [
                 "string",
                 "null"
               ]
             },
-            "frame_generation_type": {
+            "framegen_type": {
               "type": [
                 "string",
                 "null"
@@ -858,7 +853,7 @@
           "type": "number",
           "description": "Planned length of the timeline from t0 to the end of the last segment."
         },
-        "frame_generation": {
+        "framegen": {
           "$ref": "#/$defs/frameGeneration",
           "description": "All measured windows together."
         }
@@ -1272,11 +1267,7 @@
       "if": {
         "properties": {
           "schema": {
-            "enum": [
-              "gtavi-bench/report/1.2.0",
-              "gtavi-bench/report/1.3.0",
-              "gtavi-bench/report/1.4.0"
-            ]
+            "const": "gtavi-bench/report/1.5.0"
           }
         },
         "required": [
@@ -1287,20 +1278,20 @@
         "properties": {
           "run_summary": {
             "required": [
-              "frame_generation"
+              "framegen"
             ]
           },
           "segments": {
             "items": {
               "required": [
-                "frame_generation"
+                "framegen"
               ]
             }
           },
           "shots": {
             "items": {
               "required": [
-                "frame_generation"
+                "framegen"
               ]
             }
           }
@@ -1825,7 +1816,7 @@
             "transition"
           ]
         },
-        "frame_generation": {
+        "framegen": {
           "$ref": "#/$defs/frameGeneration"
         }
       }
@@ -1909,8 +1900,8 @@
         "output_resolution",
         "upscaler",
         "upscaler_mode",
-        "frame_generation",
-        "frame_generation_type",
+        "framegen",
+        "framegen_type",
         "ray_tracing",
         "frame_cap_fps",
         "window_mode"
@@ -1941,13 +1932,13 @@
             "null"
           ]
         },
-        "frame_generation": {
+        "framegen": {
           "type": [
             "string",
             "null"
           ]
         },
-        "frame_generation_type": {
+        "framegen_type": {
           "type": [
             "string",
             "null"
@@ -2134,7 +2125,7 @@
         "camera_hold": {
           "$ref": "#/$defs/camera"
         },
-        "frame_generation": {
+        "framegen": {
           "$ref": "#/$defs/frameGeneration",
           "description": "The shot's measured segment."
         },
@@ -2170,7 +2161,7 @@
         "source",
         "reason"
       ],
-      "description": "Frame generation over a window: frames the title rendered (the layer's per-frame log) against frames displayed (the layer's present trace, which includes generated frames). A frame counts in the window containing its present time. A count is null when its source was not recorded; `reason` then says why.",
+      "description": "Framegen over a window: frames the title rendered (the layer's per-frame log) against frames displayed (the layer's present trace, which includes generated frames). A frame counts in the window containing its present time. A count is null when its source was not recorded; `reason` then says why.",
       "properties": {
         "rendered_frames": {
           "type": [
@@ -2202,7 +2193,7 @@
             "null"
           ],
           "minimum": 0,
-          "description": "displayed / rendered, 3 decimals (2.0 for 2x frame generation working as intended); null unless both counts exist and rendered > 0."
+          "description": "displayed / rendered, 3 decimals (2.0 for 2x framegen working as intended); null unless both counts exist and rendered > 0."
         },
         "source": {
           "type": "string"
@@ -2213,6 +2204,93 @@
             "null"
           ],
           "description": "Why a count is null; null when every count is present."
+        }
+      }
+    },
+    "presetRef": {
+      "description": "The preset the run applied. Base presets are built in and locked; a custom preset was made from one (based_on). settings_hash is SHA-256 of the canonical effective settings (docs/DESIGN.md, Presets): base-preset runs with equal hashes are directly comparable.",
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "sha256",
+        "kind",
+        "name",
+        "settings_hash"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256",
+          "description": "SHA-256 of the preset file's bytes."
+        },
+        "status": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "base",
+            "custom"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "settings_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "based_on": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "name",
+                "version",
+                "settings_hash"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "settings_hash": {
+                  "$ref": "#/$defs/sha256"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "custom only: the base preset (name, version, settings hash) it was made from; null for a definitions-folder preset."
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "custom"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "based_on"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "based_on"
+          ]
         }
       }
     }

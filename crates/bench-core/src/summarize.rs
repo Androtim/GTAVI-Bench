@@ -68,7 +68,7 @@ pub fn summarize(r: &Value) -> String {
     }
     out.push(format!("- Report `{}` ({}), generated {} by gtavi-bench {}", py_str(&r["report_id"]), py_str(&r["schema"]), py_str(&r["generated_utc"]), py_str(&r["generator"]["version"])));
     out.push(format!("- Scenario {} v{}, path {} v{} ({}), preset {} v{}", py_str(&run["scenario"]["id"]), py_str(&run["scenario"]["version"]),
-        py_str(&run["path"]["id"]), py_str(&run["path"]["version"]), py_str(&run["path"]["status"]), py_str(&run["preset"]["id"]), py_str(&run["preset"]["version"])));
+        py_str(&run["path"]["id"]), py_str(&run["path"]["version"]), py_str(&run["path"]["status"]), py_str(&run["preset"]["id"]), py_str(&run["preset"]["version"])) + &preset_note(run));
     let st = &run["settings"];
     let custom = if truthy(&st["custom"]) {
         format!(" CUSTOM: {}", st["overrides"].as_array().into_iter().flatten()
@@ -76,8 +76,8 @@ pub fn summarize(r: &Value) -> String {
     } else { String::new() };
     let cap = if eff["frame_cap_fps"].as_f64() == Some(0.0) { "none".to_string() } else { py_str(&eff["frame_cap_fps"]) };
     let req = if truthy(&eff["matches_requested"]) { "as requested".to_string() } else { format!("DIFFERS: {}", strs(&eff["mismatches"]).join("; ")) };
-    out.push(format!("- Settings used: {}, {}, {} {}, frame generation {}, cap {}, {} ({}){}", py_str(&eff["console_profile"]), py_str(&eff["output_resolution"]),
-        py_str(&eff["upscaler"]), py_str(&eff["upscaler_mode"]), py_str(&eff["frame_generation"]), cap, py_str(&eff["window_mode"]), req, custom));
+    out.push(format!("- Settings used: {}, {}, {} {}, framegen {}, cap {}, {} ({}){}", py_str(&eff["console_profile"]), py_str(&eff["output_resolution"]),
+        py_str(&eff["upscaler"]), py_str(&eff["upscaler_mode"]), py_str(eff.get("framegen").or_else(|| eff.get("frame_generation")).unwrap_or(&Value::Null)), cap, py_str(&eff["window_mode"]), req, custom));
     let l = &prov["layer"];
     let gpu = prov["machine"].get("gpu").filter(|g| truthy(g)).map(py_str).unwrap_or_else(|| "n/a".into());
     out.push(format!("- Layer profile {} ({}), exe {}, commit {}; game build {} exe {}; GPU {}", py_str(&l["profile"]["id"]), py_str(&l["profile"]["status"]),
@@ -98,10 +98,10 @@ pub fn summarize(r: &Value) -> String {
     out.push(format!("- Launch to world {} s; exit {} ({} s)", f(&tl["launch_to_world_s"], 1), gr, f(&ex["graceful_s"], 1)));
     let src = &r["frame_time_source"];
     out.push(format!("- Frame times: {} ({})", py_str(&src["kind"]), if truthy(&src["exact"]) { "exact" } else { "approximate" }));
-    if let Some(fg) = r["run_summary"].get("frame_generation").filter(|v| truthy(v)) {
+    if let Some(fg) = r["run_summary"].get("framegen").or_else(|| r["run_summary"].get("frame_generation")).filter(|v| truthy(v)) {
         if !fg["rendered_frames"].is_null() && !fg["displayed_frames"].is_null() {
             let gen = if fg["generated_frames"].is_null() { "n/a".to_string() } else { py_str(&fg["generated_frames"]) };
-            out.push(format!("- Frame generation (measured windows): {} rendered, {} displayed, {gen} generated, ratio {}",
+            out.push(format!("- Framegen (measured windows): {} rendered, {} displayed, {gen} generated, ratio {}",
                 py_str(&fg["rendered_frames"]), py_str(&fg["displayed_frames"]), f(&fg["ratio"], 3)));
         }
     }
@@ -223,10 +223,75 @@ fn row(name: &str, a: &Value, b: &Value, verdict: &str, nd: usize) -> String {
     }
 }
 
+/// " (base, settings abcdef123456)" or " (custom from <base> <version>, settings ...)"; empty before 1.5.0.
+pub fn preset_note(run: &Value) -> String {
+    let p = &run["preset"];
+    if p.get("kind").is_none() {
+        return String::new();
+    }
+    let h: String = py_str(&p["settings_hash"]).chars().take(12).collect();
+    if p["kind"] == "base" {
+        return format!(" (base, settings {h})");
+    }
+    match p.get("based_on").filter(|b| !b.is_null()) {
+        Some(b) => format!(" (custom from {} {}, settings {h})", py_str(&b["name"]), py_str(&b["version"])),
+        None => format!(" (custom, settings {h})"),
+    }
+}
+
+/// Setting names before 1.5.0, read as today's.
+fn new_key(k: &str) -> &str {
+    match k {
+        "frame_generation" => "framegen",
+        "frame_generation_type" => "framegen_type",
+        _ => k,
+    }
+}
+
+fn preset_text(p: &Value) -> String {
+    let kind = p.get("kind").map(py_str).unwrap_or_else(|| "kind not recorded".into());
+    let hash = p.get("settings_hash").map(|h| format!(" (settings {})", py_str(h).chars().take(12).collect::<String>())).unwrap_or_default();
+    format!("{kind} {} {}{hash}", py_str(&p["id"]), py_str(&p["version"]))
+}
+
+/// Presets: equal settings hashes are directly comparable (same base preset: like for like);
+/// different presets or hashes are warned about. Reports before 1.5.0 carry no hash.
+pub fn preset_caveats(ra: &Value, rb: &Value) -> Vec<String> {
+    let (pa, pb) = (&ra["preset"], &rb["preset"]);
+    let (ha, hb) = (pa.get("settings_hash"), pb.get("settings_hash"));
+    if let (Some(ha), Some(hb)) = (ha, hb) {
+        let same_name = pa["id"] == pb["id"];
+        let h12: String = py_str(ha).chars().take(12).collect();
+        if ha == hb {
+            if same_name && pa["kind"] == "base" && pb["kind"] == "base" {
+                return vec![format!("same base preset {} (settings {h12}): directly comparable", py_str(&pa["id"]))];
+            }
+            if same_name && pa["kind"] == pb["kind"] {
+                return vec![format!("same {} preset {} and settings (settings {h12})", py_str(&pa["kind"]), py_str(&pa["id"]))];
+            }
+            return vec![format!("different presets with the same settings: A {} vs B {}", preset_text(pa), preset_text(pb))];
+        }
+        return vec![format!("different preset settings: A {} vs B {} - not like for like", preset_text(pa), preset_text(pb))];
+    }
+    let mut out = vec![];
+    if ha.is_some() || hb.is_some() {
+        out.push(format!("presets: A {} vs B {}; one report predates preset kinds and hashes (1.5.0)", preset_text(pa), preset_text(pb)));
+    }
+    let major = |v: &Value| py_str(v).split('.').next().unwrap_or("").to_string();
+    if pa["id"] != pb["id"] {
+        out.push(format!("different preset: {} vs {} - not comparable", py_str(&pa["id"]), py_str(&pb["id"])));
+    } else if major(&pa["version"]) != major(&pb["version"]) {
+        out.push(format!("preset major versions differ ({} vs {}) - not comparable", py_str(&pa["version"]), py_str(&pb["version"])));
+    } else if pa["sha256"] != pb["sha256"] {
+        out.push("preset files differ (same id and major version)".into());
+    }
+    out
+}
+
 pub fn caveats(a: &Value, b: &Value) -> Vec<String> {
     let mut out = vec![];
     let (ra, rb) = (&a["run"], &b["run"]);
-    for k in ["scenario", "path", "preset"] {
+    for k in ["scenario", "path"] {
         let major = |v: &Value| py_str(v).split('.').next().unwrap_or("").to_string();
         if ra[k]["id"] != rb[k]["id"] {
             out.push(format!("different {k}: {} vs {} - not comparable", py_str(&ra[k]["id"]), py_str(&rb[k]["id"])));
@@ -236,8 +301,12 @@ pub fn caveats(a: &Value, b: &Value) -> Vec<String> {
             out.push(format!("{k} files differ (same id and major version)"));
         }
     }
-    let (ea, eb) = (&a["provenance"]["effective_settings"], &b["provenance"]["effective_settings"]);
-    let diff: Vec<String> = ea.as_object().into_iter().flatten().filter(|(k, v)| *k != "matches_preset" && *k != "mismatches" && !crate::pyfmt::py_eq(v, eb.get(*k).unwrap_or(&Value::Null)))
+    out.extend(preset_caveats(ra, rb));
+    let norm = |v: &Value| -> serde_json::Map<String, Value> {
+        v.as_object().into_iter().flatten().map(|(k, x)| (new_key(k).to_string(), x.clone())).collect()
+    };
+    let (ea, eb) = (norm(&a["provenance"]["effective_settings"]), norm(&b["provenance"]["effective_settings"]));
+    let diff: Vec<String> = ea.iter().filter(|(k, v)| *k != "matches_preset" && *k != "mismatches" && !crate::pyfmt::py_eq(v, eb.get(*k).unwrap_or(&Value::Null)))
         .map(|(k, v)| format!("{k} {} vs {}", py_repr(v), py_repr(eb.get(k).unwrap_or(&Value::Null)))).collect();
     if !diff.is_empty() {
         out.push(format!("effective settings differ: {}", diff.join(", ")));

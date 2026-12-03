@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Build a `gtavi-bench/report/1.4.0` document from a recorded run and its definitions, validate it
+//! Build a `gtavi-bench/report/1.5.0` document from a recorded run and its definitions, validate it
 //! (JSON Schema + semantic checks), port of report.py and validate.py.
 
 use crate::defs::{self, Loaded, Source};
@@ -7,11 +7,13 @@ use crate::layers::{self, Profile};
 use crate::pyfmt::{median, num, opt_num, py_str, pysum, round, truthy};
 use crate::runfolder::RunData;
 use crate::shadercache::compiles_in;
-use crate::stats::{empty_stats, frame_gen_stats, frame_stats, series_stat, summary_stats, FrameStats, SeriesStat, STATS_DEFINITIONS};
+use crate::stats::{empty_stats, framegen_stats, frame_stats, series_stat, summary_stats, FrameStats, SeriesStat, STATS_DEFINITIONS};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_ID: &str = "gtavi-bench/report/1.4.0";
+pub const SCHEMA_ID: &str = "gtavi-bench/report/1.5.0";
+/// Earlier report versions, checked against `schema/report-1.4.schema.json`.
+pub const OLD_SCHEMA_IDS: [&str; 4] = ["gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0"];
 pub const GENERATOR_VERSION: &str = "0.1.0";
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
@@ -32,7 +34,7 @@ pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 8] = [
     ("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None),
     ("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None, None),
     ("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi")),
-    ("presentmon", "implemented", "PresentMon CSV (displayed presents, for frame generation)", None, Some("PresentMon")),
+    ("presentmon", "implemented", "PresentMon CSV (displayed presents, for framegen)", None, Some("PresentMon")),
     ("shader_compiles", "stub", "layer log pattern", None, None),
     ("video", "stub", "Windows Graphics Capture of the game window", None, None),
 ];
@@ -190,7 +192,7 @@ pub const FRAME_GEN_SOURCE: &str = "present trace (displayed) + layer per-frame 
 
 /// Rendered frames (the layer's per-frame log) against displayed frames (its present trace,
 /// generated frames included) with their present time in any of `windows`.
-fn frame_gen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
+fn framegen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
     let inside = |t: f64| windows.iter().any(|(a, b)| *a <= t && t < *b);
     let mut reasons: Vec<String> = vec![];
     let frame_log_is_trace = run.meta.get("frame_log").and_then(|v| v.get("kind")).and_then(|v| v.as_str()) == Some("present-trace");
@@ -217,7 +219,7 @@ fn frame_gen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
     }
     let (generated, ratio) = match (&rendered, &displayed) {
         (Some(r), Some(d)) => {
-            let g = frame_gen_stats(r, d);
+            let g = framegen_stats(r, d);
             (g.generated_frames, g.ratio)
         }
         _ => (None, None),
@@ -594,7 +596,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "planned_start_s": num(round(seg.start, 3)), "planned_end_s": num(round(seg.end, 3)),
             "start_s": s_start.map(|s| num(round(s - t0, 3))).unwrap_or(Value::Null),
             "end_s": s_end.map(|s| num(round(s - t0, 3))).unwrap_or(Value::Null),
-            "frame_time": ser(&ft), "frame_generation": frame_gen_block(run, &[(a, b)]), "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
+            "frame_time": ser(&ft), "framegen": framegen_block(run, &[(a, b)]), "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
             "gpu": gpu_block(run, a, b), "process_io": io_block(run, a, b),
             "context": {"draws_per_frame": ser(&draw_stat), "boundary_units_excluded": straddle},
             "flags": sfs,
@@ -643,7 +645,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "measured_segment": meas.map(|x| json!(x.id)).unwrap_or(Value::Null),
             "valid": m.is_some() && !bad && !rwi, "flags": codes,
             "frame_time": ser_or("frame_time", &|| ser(&empty_stats("exact_per_frame"))),
-            "frame_generation": ser_or("frame_generation", &|| frame_gen_block(run, &[])),
+            "framegen": ser_or("framegen", &|| framegen_block(run, &[])),
             "memory": ser_or("memory", &|| memory_block(run, t0, t0).0),
             "cpu": ser_or("cpu", &|| cpu_block(run, t0, t0)),
             "gpu": ser_or("gpu", &|| gpu_block(run, t0, t0)),
@@ -660,7 +662,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "shots_total": shot_rows.len(), "shots_valid": shot_rows.iter().filter(|s| s["valid"] == json!(true)).count(),
         "fixed_length_s": path.data.get("fixed_length_s").cloned().unwrap_or(Value::Null),
         "timeline_s": num(round(timeline.iter().map(|x| x.end).fold(0.0f64, f64::max), 3)),
-        "frame_time": ser(&run_ft), "frame_generation": frame_gen_block(run, &windows), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
+        "frame_time": ser(&run_ft), "framegen": framegen_block(run, &windows), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
         "process_io": io_block(run, wa, wb),
     });
 
@@ -766,6 +768,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         Value::Object(v.into_iter().map(|(k, x)| (k.clone(), json!(x))).collect())
     };
     let pref = preset.reference();
+    let mut preset_ref = pref.clone();
+    if let (Some(m), Value::Object(b)) = (preset_ref.as_object_mut(), crate::presets::preset_block(preset, &resolved)) {
+        m.extend(b);
+    }
     let report = json!({
         "schema": SCHEMA_ID,
         "report_id": report_id,
@@ -773,7 +779,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "generator": {"name": "gtavi-bench", "version": GENERATOR_VERSION, "git_commit": opt.git_commit, "stats_definitions": STATS_DEFINITIONS},
         "run": {
             "run_id": run.run_id, "source_layout": run.layout, "source_files": run.files,
-            "started_utc": utc(launch), "scenario": scenario.reference(), "path": path.reference(), "preset": pref,
+            "started_utc": utc(launch), "scenario": scenario.reference(), "path": path.reference(), "preset": preset_ref,
             "settings": {"base_preset": pref, "overrides": ser(&resolved.overrides), "custom": resolved.custom(), "resolved": ser(&resolved.settings)},
             "output": opt.output.clone().or_else(|| meta.get("output").filter(|v| truthy(v)).cloned()).unwrap_or(json!({"root_label": null, "run_folder": null})),
             "t0_utc": utc(Some(t0)), "t0_source": t0_source,
@@ -870,15 +876,17 @@ pub fn semantic_errors(r: &Value) -> Vec<String> {
             }
         }
     }
-    let mut fgs: Vec<(String, &Value)> = r.get("segments").and_then(|v| v.as_array()).into_iter().flatten()
-        .filter_map(|s| s.get("frame_generation").map(|fg| (format!("segment {}", py_str(&s["id"])), fg))).collect();
-    if let Some(fg) = r.pointer("/run_summary/frame_generation") {
+    // 1.5.0 `framegen`; 1.2.0 to 1.4.0 `frame_generation`
+    let fg_of = |v: &'_ Value| -> Option<Value> { v.get("framegen").or_else(|| v.get("frame_generation")).cloned() };
+    let mut fgs: Vec<(String, Value)> = r.get("segments").and_then(|v| v.as_array()).into_iter().flatten()
+        .filter_map(|s| fg_of(s).map(|fg| (format!("segment {}", py_str(&s["id"])), fg))).collect();
+    if let Some(fg) = r.get("run_summary").and_then(fg_of) {
         fgs.push(("run_summary".into(), fg));
     }
     for (place, fg) in fgs {
         let missing = ["rendered_frames", "displayed_frames", "generated_frames", "ratio"].iter().any(|k| fg[*k].is_null());
         if missing && !truthy(&fg["reason"]) {
-            out.push(format!("{place}: frame_generation has a missing count and no reason"));
+            out.push(format!("{place}: framegen has a missing count and no reason"));
         }
     }
     if r.pointer("/frame_time_source/exact") == Some(&json!(true)) && codes.iter().any(|c| c == "APPROXIMATE_FRAME_TIMES") {
@@ -890,9 +898,17 @@ pub fn semantic_errors(r: &Value) -> Vec<String> {
     out
 }
 
+/// The schema file for a report's `schema` version: 1.1.0 to 1.4.0 use `report-1.4.schema.json`.
+pub fn schema_file(r: &Value) -> &'static str {
+    match r.get("schema").and_then(|v| v.as_str()) {
+        Some(v) if OLD_SCHEMA_IDS.contains(&v) => "report-1.4.schema.json",
+        _ => "report.schema.json",
+    }
+}
+
 /// Schema errors, else semantic errors (empty: valid).
 pub fn validate(r: &Value) -> Vec<String> {
-    let e = defs::validate_against(r, "report.schema.json");
+    let e = defs::validate_against(r, schema_file(r));
     if e.is_empty() { semantic_errors(r) } else { e }
 }
 

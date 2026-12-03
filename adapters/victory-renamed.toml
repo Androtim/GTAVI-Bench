@@ -37,8 +37,8 @@ clear_files = ["{home}/{p}-settings.txt"]   # a saved menu file would override p
 "{P}_KEYS_FILE" = "{run}/keys.txt"
 
 [capabilities]
-settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",
-            "frame_generation_type", "ray_tracing", "frame_cap_fps", "window_mode"]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen",
+            "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms"
 live_settings = ""
 camera_pin = ""
@@ -90,20 +90,20 @@ channel = "none"                # carried by --dlss
 value = ""
 
 [[map]]
-setting = "frame_generation"
-when = { frame_generation = "off" }
+setting = "framegen"
+when = { framegen = "off" }
 channel = "none"
 value = ""
 
 [[map]]
-setting = "frame_generation"
-when = { frame_generation = ["2x", "3x", "4x", "5x", "6x"] }
+setting = "framegen"
+when = { framegen = ["2x", "3x", "4x", "5x", "6x"] }
 channel = "cli"
 key = "--framegen"
 values = { "2x" = "2", "3x" = "3", "4x" = "4", "5x" = "5", "6x" = "6" }
 
 [[map]]
-setting = "frame_generation_type"
+setting = "framegen_type"
 channel = "cli"
 key = "--fg-type"
 values = { auto = "auto", dlss = "dlss", fsr = "fsr", fsr4 = "fsr4" }
@@ -190,7 +190,7 @@ title = "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only"
 forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
 message = "longroad offers no DLSS ultraperformance mode"
 [[variant.constraint]]
-forbid = { frame_generation_type = "fsr4" }
+forbid = { framegen_type = "fsr4" }
 message = "longroad's --fg-type offers auto, dlss and fsr"
 [[variant.evidence]]
 repo = "github.com/Lesloo/longroad"

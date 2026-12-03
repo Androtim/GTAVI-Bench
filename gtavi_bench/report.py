@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build a gtavi-bench/report/1.4.0 document from a recorded run and its definitions."""
+"""Build a gtavi-bench/report/1.5.0 document from a recorded run and its definitions."""
 from __future__ import annotations
 
 import hashlib
@@ -14,10 +14,11 @@ from .collectors import REGISTRY as COLLECTORS
 from .definitions import ROOT, Loaded, path_shots, plan
 from .runfolder import RunData
 from .shadercache import compiles_in
-from .settings import resolve
+from .settings import preset_block, resolve
 from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
 
-SCHEMA_ID = "gtavi-bench/report/1.4.0"
+SCHEMA_ID = "gtavi-bench/report/1.5.0"
+OLD_SCHEMA_IDS = ("gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0")
 GIB = float(1 << 30)
 
 # Validity thresholds (docs/DESIGN.md, "Validity flags").
@@ -166,7 +167,7 @@ def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, f
 FRAME_GEN_SOURCE = "present trace (displayed) + layer per-frame log (rendered)"
 
 
-def frame_gen_block(run: RunData, windows: list[tuple[float, float]]) -> dict:
+def framegen_block(run: RunData, windows: list[tuple[float, float]]) -> dict:
     """Rendered frames (the layer's per-frame log) against displayed frames (its present trace,
     generated frames included) with their present time in any of `windows`."""
     def inside(t):
@@ -431,7 +432,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "planned_start_s": round(seg["start"], 3), "planned_end_s": round(seg["end"], 3),
             "start_s": None if s_start is None else round(s_start - t0, 3),
             "end_s": None if s_end is None else round(s_end - t0, 3),
-            "frame_time": ft, "frame_generation": frame_gen_block(run, [(a, b)]), "memory": mem,
+            "frame_time": ft, "framegen": framegen_block(run, [(a, b)]), "memory": mem,
             "cpu": cpu_block(run, a, b), "camera": cam,
             "gpu": gpu_block(run, a, b), "process_io": io_block(run, a, b),
             "context": {"draws_per_frame": series_stat(draws, nd=0), "boundary_units_excluded": straddle},
@@ -469,7 +470,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "measured_segment": meas["id"] if meas else None,
             "valid": bool(m) and not bad and not run_wide_invalid, "flags": codes,
             "frame_time": m["frame_time"] if m else empty_stats("exact_per_frame"),
-            "frame_generation": m["frame_generation"] if m else frame_gen_block(run, []),
+            "framegen": m["framegen"] if m else framegen_block(run, []),
             "memory": m["memory"] if m else memory_block(run, t0, t0)[0],
             "cpu": m["cpu"] if m else cpu_block(run, t0, t0), "gpu": m["gpu"] if m else gpu_block(run, t0, t0),
             "camera_hold": m["camera"] if m else camera_block(run, t0, t0, pinned_needed)})
@@ -481,7 +482,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                "shots_total": len(shot_rows), "shots_valid": sum(1 for s in shot_rows if s["valid"]),
                "fixed_length_s": path.data.get("fixed_length_s"),
                "timeline_s": round(max((x["end"] for x in timeline), default=0.0), 3),
-               "frame_time": run_ft, "frame_generation": frame_gen_block(run, measured_windows),
+               "frame_time": run_ft, "framegen": framegen_block(run, measured_windows),
                "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb)}
 
@@ -561,7 +562,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                       "stats_definitions": STATS_DEFINITIONS},
         "run": {
             "run_id": run.run_id, "source_layout": run.layout, "source_files": run.files,
-            "started_utc": utc(launch), "scenario": scenario.ref(), "path": path.ref(), "preset": preset.ref(),
+            "started_utc": utc(launch), "scenario": scenario.ref(), "path": path.ref(), "preset": {**preset.ref(), **preset_block(preset, resolved)},
             "settings": {"base_preset": preset.ref(), "overrides": resolved.overrides, "custom": resolved.custom,
                          "resolved": resolved.settings},
             "output": output or meta.get("output") or {"root_label": None, "run_folder": None},

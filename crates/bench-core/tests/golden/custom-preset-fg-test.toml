@@ -1,0 +1,23 @@
+# A custom preset made with GTAVI-Bench (edit it in the app or with `GTAVI-Bench preset`).
+schema = "gtavi-bench/preset/1.0.0"
+id = "fg-test"
+version = "2"
+title = "Custom, from series-x-default 1.1.0"
+check_settings = false
+
+[based_on]
+name = "series-x-default"
+version = "1.1.0"
+settings_hash = "7ce6b8d3c38e0842c0248155a3b2bb1a57b8f9742985fdf09ad6636264899ba5"
+
+[settings]
+console_profile = "series-x"
+output_width = 2560
+output_height = 1440
+upscaler = "dlss"
+upscaler_mode = "quality"
+framegen = "2x"
+framegen_type = "auto"
+ray_tracing = "off"
+frame_cap_fps = 0
+window_mode = "borderless"

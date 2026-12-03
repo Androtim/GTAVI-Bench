@@ -128,7 +128,7 @@ def test_plan_ready_standard_and_refusal():
         d = Path(d)
         saves, cmap = fake_saves_and_map(d)
         req = RunRequest(layer=str(fake_victory(d)), game=str(fake_game(d)), scenarios=["standard"], output=str(d / "out"),
-                         overrides={"frame_generation": "2x"}, saves=saves, camera_map=cmap)
+                         overrides={"framegen": "2x"}, saves=saves, camera_map=cmap)
         cold = plan_run(req, now=NOW)
         assert cold["ready"] and cold["warmup"]["needed"] == ["standard"] and cold["shader_cache_warning"].startswith("WARNING")
         sc = cold["scenarios"][0]
@@ -145,7 +145,7 @@ def test_plan_ready_standard_and_refusal():
         p = plan_run(req, now=NOW)
         assert p["blockers"] == [] and p["ready"] is True, p
         assert p["layer"]["profile"] == "victory" and p["layer"]["capabilities"]["camera_pin"]
-        assert p["settings"]["custom"] and p["settings"]["resolved"]["frame_generation"] == "2x"
+        assert p["settings"]["custom"] and p["settings"]["resolved"]["framegen"] == "2x"
         sc = p["scenarios"][0]
         assert sc["run_folder"].endswith("-standard-series-x-default-custom")
         assert sc["launch"]["settings_file"]["entries"]["VICTORY_MENU_FRAMEGEN"] == "2"
@@ -183,6 +183,11 @@ def test_cli_launch_remembers_and_refuses():
                                      output=str(d / "out"), no_save=False, run=True, yes=True, gui=False)
         import contextlib
         import io
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            assert launcher.cli(args) == 2                     # --set on a base preset is refused
+        assert "locked" in err.getvalue() and "custom preset" in err.getvalue()
+        launcher.save_state({**launcher.load_state(), "overrides": {"frame_cap_fps": "60"}})   # an older remembered change
+        args.set = []
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
             rc = launcher.cli(args)
         assert "WARNING: shaders may not be preloaded" in err.getvalue()

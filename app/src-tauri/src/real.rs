@@ -296,7 +296,7 @@ pub(crate) fn host() -> detect::Host {
 
 const LABELS: [(&str, &str); 9] = [
     ("console_profile", "Console profile"), ("output_resolution", "Output resolution"), ("upscaler", "Upscaler"),
-    ("upscaler_mode", "Upscaler mode"), ("frame_generation", "Frame generation"), ("frame_generation_type", "Frame generation type"),
+    ("upscaler_mode", "Upscaler mode"), ("framegen", "Framegen"), ("framegen_type", "Framegen type"),
     ("ray_tracing", "Ray tracing"), ("frame_cap_fps", "Frame cap (fps)"), ("window_mode", "Window mode"),
 ];
 
@@ -311,8 +311,8 @@ fn pretty(key: &str, v: &str) -> String {
         ("upscaler", "dlss") => "DLSS".into(),
         ("upscaler", "title") => "the game's upscaler".into(),
         ("upscaler", "none") => "no upscaler".into(),
-        ("frame_generation", "off") => "no frame generation".into(),
-        ("frame_generation", x) => format!("frame generation {x}"),
+        ("framegen", "off") => "no framegen".into(),
+        ("framegen", x) => format!("framegen {x}"),
         ("frame_cap_fps", "0") => "uncapped".into(),
         ("frame_cap_fps", x) => format!("capped at {x} fps"),
         ("ray_tracing", "off") => "no ray tracing".into(),
@@ -557,7 +557,7 @@ impl Service for RealService {
             .map(|s| format!("{} {} (base {})", s.label, pretty(&s.key, &s.value), pretty(&s.key, &s.preset_value))).collect();
         let summary = if changed.is_empty() {
             let v = |k: &str| settings.iter().find(|s| s.key == k).map(|s| pretty(k, &s.value)).unwrap_or_default();
-            format!("{}, {}, {} {}, {}", v("console_profile"), v("output_resolution"), v("upscaler"), v("upscaler_mode"), v("frame_generation"))
+            format!("{}, {}, {} {}, {}", v("console_profile"), v("output_resolution"), v("upscaler"), v("upscaler_mode"), v("framegen"))
         } else {
             changed.join("; ")
         };

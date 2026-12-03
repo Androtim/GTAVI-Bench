@@ -1,6 +1,6 @@
 {
- "schema": "gtavi-bench/report/1.4.0",
- "report_id": "synthetic-native/indoor/06aaf7876cb1",
+ "schema": "gtavi-bench/report/1.5.0",
+ "report_id": "synthetic-native/indoor/aabea2eb8677",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
   "name": "gtavi-bench",
@@ -68,14 +68,17 @@
   },
   "preset": {
    "id": "series-x-default",
-   "version": "1.0.0",
-   "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+   "version": "1.1.0",
+   "sha256": "74b18b7f2c9891f4ea80f7695c1583278554c99cc3dcb1fda4f4c4176a0f2fd5",
+   "kind": "base",
+   "name": "series-x-default",
+   "settings_hash": "7ce6b8d3c38e0842c0248155a3b2bb1a57b8f9742985fdf09ad6636264899ba5"
   },
   "settings": {
    "base_preset": {
     "id": "series-x-default",
-    "version": "1.0.0",
-    "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+    "version": "1.1.0",
+    "sha256": "74b18b7f2c9891f4ea80f7695c1583278554c99cc3dcb1fda4f4c4176a0f2fd5"
    },
    "overrides": [],
    "custom": false,
@@ -84,8 +87,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -142,8 +145,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -169,8 +172,8 @@
    "output_resolution": "2560x1440",
    "upscaler": "dlss",
    "upscaler_mode": "quality",
-   "frame_generation": "off",
-   "frame_generation_type": null,
+   "framegen": "off",
+   "framegen_type": null,
    "ray_tracing": "off",
    "frame_cap_fps": 0,
    "window_mode": "windowed",
@@ -245,7 +248,7 @@
    "name": "presentmon",
    "implementation": "implemented",
    "status": "not_measured",
-   "source": "PresentMon CSV (displayed presents, for frame generation)",
+   "source": "PresentMon CSV (displayed presents, for framegen)",
    "interval_s": null,
    "external_tool": "PresentMon"
   },
@@ -388,7 +391,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 625,
     "displayed_frames": 1250,
     "generated_frames": 625,
@@ -589,7 +592,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 1250,
     "displayed_frames": 2500,
     "generated_frames": 1250,
@@ -790,7 +793,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2718,
     "displayed_frames": 5436,
     "generated_frames": 2718,
@@ -991,7 +994,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2812,
     "displayed_frames": 5625,
     "generated_frames": 2813,
@@ -1199,7 +1202,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2718,
     "displayed_frames": 5436,
     "generated_frames": 2718,
@@ -1381,7 +1384,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2812,
     "displayed_frames": 5625,
     "generated_frames": 2813,
@@ -1556,7 +1559,7 @@
    "approximate_fields": [],
    "unavailable_fields": []
   },
-  "frame_generation": {
+  "framegen": {
    "rendered_frames": 5530,
    "displayed_frames": 11061,
    "generated_frames": 5531,

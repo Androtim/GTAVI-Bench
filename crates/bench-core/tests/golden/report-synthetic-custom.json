@@ -1,6 +1,6 @@
 {
- "schema": "gtavi-bench/report/1.4.0",
- "report_id": "synthetic-native/indoor/06aaf7876cb1",
+ "schema": "gtavi-bench/report/1.5.0",
+ "report_id": "synthetic-native/indoor/aabea2eb8677",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
   "name": "gtavi-bench",
@@ -68,18 +68,26 @@
   },
   "preset": {
    "id": "series-x-default",
-   "version": "1.0.0",
-   "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+   "version": "1.1.0",
+   "sha256": "74b18b7f2c9891f4ea80f7695c1583278554c99cc3dcb1fda4f4c4176a0f2fd5",
+   "kind": "custom",
+   "name": "series-x-default",
+   "settings_hash": "53dc42f10f9ab3439676a5c6fc291ba75ab97c496e1195547062e622c77570a8",
+   "based_on": {
+    "name": "series-x-default",
+    "version": "1.1.0",
+    "settings_hash": "7ce6b8d3c38e0842c0248155a3b2bb1a57b8f9742985fdf09ad6636264899ba5"
+   }
   },
   "settings": {
    "base_preset": {
     "id": "series-x-default",
-    "version": "1.0.0",
-    "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+    "version": "1.1.0",
+    "sha256": "74b18b7f2c9891f4ea80f7695c1583278554c99cc3dcb1fda4f4c4176a0f2fd5"
    },
    "overrides": [
     {
-     "key": "frame_generation",
+     "key": "framegen",
      "preset_value": "off",
      "value": "2x"
     },
@@ -95,8 +103,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "auto",
+    "framegen": "2x",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "borderless"
@@ -153,8 +161,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -180,14 +188,14 @@
    "output_resolution": "2560x1440",
    "upscaler": "dlss",
    "upscaler_mode": "quality",
-   "frame_generation": "off",
-   "frame_generation_type": null,
+   "framegen": "off",
+   "framegen_type": null,
    "ray_tracing": "off",
    "frame_cap_fps": 0,
    "window_mode": "windowed",
    "matches_requested": false,
    "mismatches": [
-    "frame_generation: run 'off', wanted '2x'",
+    "framegen: run 'off', wanted '2x'",
     "window_mode: run 'windowed', wanted 'borderless'"
    ]
   },
@@ -259,7 +267,7 @@
    "name": "presentmon",
    "implementation": "implemented",
    "status": "not_measured",
-   "source": "PresentMon CSV (displayed presents, for frame generation)",
+   "source": "PresentMon CSV (displayed presents, for framegen)",
    "interval_s": null,
    "external_tool": "PresentMon"
   },
@@ -402,7 +410,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 625,
     "displayed_frames": 1250,
     "generated_frames": 625,
@@ -603,7 +611,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 1250,
     "displayed_frames": 2500,
     "generated_frames": 1250,
@@ -804,7 +812,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2718,
     "displayed_frames": 5436,
     "generated_frames": 2718,
@@ -1005,7 +1013,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2812,
     "displayed_frames": 5625,
     "generated_frames": 2813,
@@ -1213,7 +1221,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2718,
     "displayed_frames": 5436,
     "generated_frames": 2718,
@@ -1395,7 +1403,7 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
-   "frame_generation": {
+   "framegen": {
     "rendered_frames": 2812,
     "displayed_frames": 5625,
     "generated_frames": 2813,
@@ -1570,7 +1578,7 @@
    "approximate_fields": [],
    "unavailable_fields": []
   },
-  "frame_generation": {
+  "framegen": {
    "rendered_frames": 5530,
    "displayed_frames": 11061,
    "generated_frames": 5531,
@@ -1736,12 +1744,12 @@
    {
     "code": "CUSTOM_SETTINGS",
     "severity": "info",
-    "detail": "settings changed from the preset: frame_generation off -> 2x, window_mode windowed -> borderless"
+    "detail": "settings changed from the preset: framegen off -> 2x, window_mode windowed -> borderless"
    },
    {
     "code": "PRESET_MISMATCH",
     "severity": "invalid",
-    "detail": "frame_generation: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'"
+    "detail": "framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'"
    }
   ]
  },

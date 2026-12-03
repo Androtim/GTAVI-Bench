@@ -23,14 +23,14 @@
   };
   const specs = [["console_profile", "Console profile", ["series-x", "series-s"], "series-x"], ["output_resolution", "Resolution", ["1920x1080", "2560x1440", "3840x2160"], "2560x1440"],
     ["upscaler", "Upscaler", ["dlss", "title", "none"], "dlss"], ["upscaler_mode", "Upscaler mode", ["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"], "quality"],
-    ["frame_generation", "Frame generation", ["off", "2x", "3x", "4x"], "off"], ["frame_generation_type", "Frame generation type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
+    ["framegen", "Framegen", ["off", "2x", "3x", "4x"], "off"], ["framegen_type", "Framegen type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
     ["ray_tracing", "Ray tracing", ["off", "software", "hardware"], "off"], ["frame_cap_fps", "Frame cap (fps)", [], "0"], ["window_mode", "Window mode", ["windowed", "borderless"], "windowed"]];
   const overrides = {};
-  const presetList = [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no frame generation", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
+  const presetList = [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no framegen", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
     { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
     { id: "fg-2x-borderless", version: "3", title: "Custom", description: "", default: false, kind: "custom", locked: false, settingsHash: "",
       basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "" } }];
-  const customValues = { frame_generation: "2x", window_mode: "borderless" };
+  const customValues = { framegen: "2x", window_mode: "borderless" };
   const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : "series-x-default";
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
     .map(([id, area, camera]) => ({ id, area, camera }));

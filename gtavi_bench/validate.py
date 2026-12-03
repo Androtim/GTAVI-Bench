@@ -32,12 +32,13 @@ def semantic_errors(r: dict) -> list[str]:
         for k in ft["unavailable_fields"]:
             if "." not in k and k in ft and ft[k] is not None and not isinstance(ft[k], dict):
                 out.append(f"segment {s['id']}: {k} listed unavailable but has a value")
-    fgs = [(f"segment {s['id']}", s.get("frame_generation")) for s in r.get("segments", [])]
-    fgs.append(("run_summary", r.get("run_summary", {}).get("frame_generation")))
+    fg_of = lambda x: x.get("framegen", x.get("frame_generation"))   # 1.5.0 framegen; 1.2.0 to 1.4.0 frame_generation
+    fgs = [(f"segment {s['id']}", fg_of(s)) for s in r.get("segments", [])]
+    fgs.append(("run_summary", fg_of(r.get("run_summary", {}))))
     for where, fg in fgs:
         counts = ("rendered_frames", "displayed_frames", "generated_frames", "ratio")
         if fg is not None and any(fg[k] is None for k in counts) and not fg["reason"]:
-            out.append(f"{where}: frame_generation has a missing count and no reason")
+            out.append(f"{where}: framegen has a missing count and no reason")
     src = r.get("frame_time_source", {})
     if src.get("exact") and "APPROXIMATE_FRAME_TIMES" in codes:
         out.append("exact frame source but APPROXIMATE_FRAME_TIMES flag")
@@ -46,8 +47,16 @@ def semantic_errors(r: dict) -> list[str]:
     return out
 
 
+OLD_SCHEMA_IDS = ("gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0")
+
+
+def schema_file(report: dict) -> str:
+    """1.1.0 to 1.4.0 reports are checked against report-1.4.schema.json, 1.5.0 against report.schema.json."""
+    return "report-1.4.schema.json" if report.get("schema") in OLD_SCHEMA_IDS else "report.schema.json"
+
+
 def validate(report: dict) -> list[str]:
-    errors = validate_against(report, "report.schema.json")
+    errors = validate_against(report, schema_file(report))
     if not errors:
         errors = semantic_errors(report)
     return errors

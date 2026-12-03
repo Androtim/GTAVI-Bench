@@ -59,9 +59,9 @@ pub fn run(svc: &RealService) -> ServiceResult<SelftestResult> {
     check("frame statistics", (|| {
         let ms: Vec<f64> = (0..600).map(|i| if i % 100 == 99 { 60.0 } else { 16.0 + (i % 5) as f64 * 0.1 }).collect();
         let s = stats::frame_stats(&ms);
-        let fg = stats::frame_gen_stats(&ms, &[ms.clone(), ms.clone()].concat());
+        let fg = stats::framegen_stats(&ms, &[ms.clone(), ms.clone()].concat());
         if fg.generated_frames != Some(600) || fg.ratio != Some(2.0) {
-            return Err(format!("frame generation counts wrong: {:?} {:?}", fg.generated_frames, fg.ratio));
+            return Err(format!("framegen counts wrong: {:?} {:?}", fg.generated_frames, fg.ratio));
         }
         Ok(format!("{} frames, median {} ms", s.frames, s.median_ms.map(|v| v.to_string()).unwrap_or_default()))
     })());

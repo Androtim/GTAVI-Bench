@@ -1,12 +1,12 @@
 # The default preset: the settings every check run uses.
 schema = "gtavi-bench/preset/1.0.0"
 id = "series-x-default"
-version = "1.0.0"
-title = "Series X profile, 2560x1440, DLSS quality, no frame generation"
+version = "1.1.0"
+title = "Series X profile, 2560x1440, DLSS quality, no framegen"
 description = """
 The check settings of the earlier in-house automation (its "B1 F1" settings: the settings-menu
 file of bench run B1). Series X console profile, 2560x1440 output, DLSS in quality mode (scene at
-2/3 of the output's lines), frame generation off, no frame-rate cap, windowed.
+2/3 of the output's lines), framegen off, no frame-rate cap, windowed.
 """
 check_settings = true
 
@@ -16,8 +16,8 @@ output_width = 2560
 output_height = 1440
 upscaler = "dlss"                # dlss | title (the game's own FidelityFX path) | none
 upscaler_mode = "quality"        # dlaa | quality | balanced | performance | ultraperformance
-frame_generation = "off"         # off | 2x .. 6x
-frame_generation_type = "auto"   # auto | dlss | fsr | fsr4 (only read when frame generation is on)
+framegen = "off"         # off | 2x .. 6x
+framegen_type = "auto"   # auto | dlss | fsr | fsr4 (only read when framegen is on)
 ray_tracing = "off"              # off only (no layer offers hardware ray tracing yet)
 frame_cap_fps = 0                # 0 = uncapped
 window_mode = "windowed"         # windowed | borderless

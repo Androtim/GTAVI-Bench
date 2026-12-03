@@ -2,14 +2,14 @@
 
 > **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
 
-- Report `synthetic-native/indoor/06aaf7876cb1` (gtavi-bench/report/1.4.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
-- Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.0.0
-- Settings used: series-x, 2560x1440, dlss quality, frame generation off, cap none, windowed (as requested)
+- Report `synthetic-native/indoor/aabea2eb8677` (gtavi-bench/report/1.5.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.1.0 (base, settings 7ce6b8d3c38e)
+- Settings used: series-x, 2560x1440, dlss quality, framegen off, cap none, windowed (as requested)
 - Layer profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
 - System specs: not recorded for this run
 - Launch to world 97.0 s; exit graceful (1.5 s)
 - Frame times: per_frame_csv (exact)
-- Frame generation (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
+- Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
 - Validity: **valid**
 
 ## Frame times (measured segments)
@@ -48,7 +48,7 @@ Process CPU (% of all logical processors, median / peak): 20.0 / 20.0
 - gpu_process_memory: measured (implemented; PDH GPU Process Memory)
 - layer_frame_log: measured (implemented; layer per-frame CSV (adapter profile frame_log))
 - nvidia_smi: not_measured (implemented; nvidia-smi --query-gpu)
-- presentmon: not_measured (implemented; PresentMon CSV (displayed presents, for frame generation))
+- presentmon: not_measured (implemented; PresentMon CSV (displayed presents, for framegen))
 - shader_compiles: not_measured (stub; layer log pattern)
 - video: not_measured (stub; Windows Graphics Capture of the game window)
 

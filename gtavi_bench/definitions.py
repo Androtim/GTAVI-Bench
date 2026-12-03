@@ -15,14 +15,14 @@ PRESET_SCHEMA = "gtavi-bench/preset/1.0.0"
 SCENARIO_SCHEMA = "gtavi-bench/scenario/1.0.0"
 PATH_SCHEMA = "gtavi-bench/camera-path/1.0.0"
 
-SETTING_FIELDS = ("console_profile", "output_width", "output_height", "upscaler", "upscaler_mode", "frame_generation",
-                  "frame_generation_type", "ray_tracing", "frame_cap_fps", "window_mode")
+SETTING_FIELDS = ("console_profile", "output_width", "output_height", "upscaler", "upscaler_mode", "framegen",
+                  "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode")
 ALLOWED = {
     "console_profile": {"series-x", "series-s"},
     "upscaler": {"dlss", "title", "none"},
     "upscaler_mode": {"dlaa", "quality", "balanced", "performance", "ultraperformance", "native"},
-    "frame_generation": {"off", "2x", "3x", "4x", "5x", "6x"},
-    "frame_generation_type": {"auto", "dlss", "fsr", "fsr4"},
+    "framegen": {"off", "2x", "3x", "4x", "5x", "6x"},
+    "framegen_type": {"auto", "dlss", "fsr", "fsr4"},
     "ray_tracing": {"off", "software", "hardware"},
     "window_mode": {"windowed", "borderless"},
 }
@@ -62,7 +62,22 @@ def _find(root: Path, folder: str, ident: str, suffix: str) -> Path:
     return p
 
 
+def base_preset_names() -> list[str]:
+    """The base presets (the repository's presets/): locked, never shadowed by another folder."""
+    return sorted(f.stem for f in (ROOT / "presets").glob("*.toml"))
+
+
+def shadow_message(name: str, base: str) -> str:
+    return (f'the local preset "{name}" has the name of the base preset "{base}"; base presets are locked and '
+            f'cannot be replaced. Rename the file, or create a custom preset from "{base}" instead')
+
+
 def load_preset(ident: str, root: Path = ROOT) -> Loaded:
+    if root != ROOT and (root / "presets").is_dir():
+        base = next((b for b in base_preset_names() if b.lower() == ident.lower()), None)
+        local = next((f.stem for f in (root / "presets").glob("*.toml") if f.stem.lower() == ident.lower()), None)
+        if base and local:
+            raise ValueError(shadow_message(local, base))
     path = _find(root, "presets", ident, ".toml")
     raw, d = _read(path)
     problems = check_preset(d)

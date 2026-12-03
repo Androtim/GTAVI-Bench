@@ -82,7 +82,7 @@
    "reasons": [],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
     "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -172,7 +172,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -545,7 +545,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -634,7 +634,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -727,7 +727,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -824,7 +824,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -915,7 +915,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -1303,7 +1303,7 @@
    ],
    "suggestion": "src/target/release/victory.exe",
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
     "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -1569,7 +1569,7 @@
    "reasons": [],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
     "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -1703,7 +1703,7 @@
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",

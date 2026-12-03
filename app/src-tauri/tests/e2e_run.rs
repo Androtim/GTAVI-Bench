@@ -181,13 +181,14 @@ fn start_run_end_to_end_against_the_fake_game() {
     let e = svc.start_run(req.clone(), sink.clone()).unwrap_err();
     assert_eq!(e.code, "cache-not-warm");
     req.warmup = WarmupMode::Warm;
+    let req2 = req.clone();
     let h = svc.start_run(req, sink.clone()).unwrap();
     let r = rx.recv_timeout(Duration::from_secs(240)).expect("run finished");
     assert_eq!(r.run_id, h.run_id);
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
     let report_path = PathBuf::from(r.report_path.clone().unwrap());
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap()).unwrap();
-    assert_eq!(rep["schema"], "gtavi-bench/report/1.4.0");
+    assert_eq!(rep["schema"], "gtavi-bench/report/1.5.0");
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");
@@ -198,9 +199,9 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(rep["run"]["exit"]["graceful"], true, "{}", rep["run"]["exit"]);
     for s in rep["shots"].as_array().unwrap() {
         assert!(s["frame_time"]["frames"].as_u64().unwrap() > 30, "{}", s["id"]);
-        assert!(s.get("frame_generation").is_some());
+        assert!(s.get("framegen").is_some());
     }
-    assert!(rep["run_summary"].get("frame_generation").is_some());
+    assert!(rep["run_summary"].get("framegen").is_some());
     let events = std::fs::read_to_string(report_path.parent().unwrap().join("events.jsonl")).unwrap();
     let keys = events.lines().filter(|l| l.contains("\"event\":\"key\"")).count();
     assert_eq!(keys, 1, "exactly one A press per launch");
@@ -223,7 +224,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     // the user's own PresentMon and nvidia-smi (stand-ins here): displayed frames and GPU telemetry
     let flags = rep["validity"]["flags"].to_string();
     assert!(!flags.contains("FG_DISPLAYED_NOT_MEASURED") && !flags.contains("GPU_TELEMETRY_NOT_MEASURED"), "{flags}");
-    let fg = &rep["run_summary"]["frame_generation"];
+    let fg = &rep["run_summary"]["framegen"];
     let (rendered, displayed) = (fg["rendered_frames"].as_u64().unwrap(), fg["displayed_frames"].as_u64().unwrap());
     assert!(displayed > rendered + rendered / 2, "{fg}");
     assert_eq!(rep["run_summary"]["gpu"]["source"], "nvidia-smi", "{}", rep["run_summary"]["gpu"]);
@@ -234,4 +235,55 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert!(progress.iter().any(|p| p.phase == RunPhase::Measuring && p.progress.is_some()));
     assert!(progress.iter().any(|p| p.private_commit_gib.is_some()));
     println!("report: {}\nshots valid {}/{}; flags {:?}", report_path.display(), rep["run_summary"]["shots_valid"], rep["run_summary"]["shots_total"], r.flags);
+    drop(progress);
+
+    // presets: the base preset run is recorded as base, with its settings hash
+    let base = &rep["run"]["preset"];
+    assert_eq!((base["kind"].as_str(), base["name"].as_str()), (Some("base"), Some("series-x-default")), "{base}");
+    assert!(base.get("based_on").is_none(), "{base}");
+    // a base preset is locked: per-setting changes are refused, before anything starts
+    let mut locked = req2.clone();
+    locked.overrides.insert("framegen".into(), "2x".into());
+    let e = svc.start_run(locked, sink.clone()).unwrap_err();
+    assert_eq!(e.code, "preset-locked", "{e:?}");
+    assert!(e.message.contains("custom preset"), "{}", e.message);
+    // a custom preset made from it, changed, then run
+    let made = svc.create_custom_preset("fg-borderless", "series-x-default").unwrap();
+    assert_eq!((made.kind.as_str(), made.locked), ("custom", false));
+    assert_eq!(svc.create_custom_preset("SERIES-X-DEFAULT", "series-x-default").unwrap_err().code, "bad-preset-name");
+    let mut ch = Overrides::new();
+    ch.insert("window_mode".into(), "borderless".into());
+    let edited = svc.edit_custom_preset("fg-borderless", &ch).unwrap();
+    assert_eq!(edited.version, "2");
+    assert_eq!(svc.edit_custom_preset("series-x-default", &ch).unwrap_err().code, "preset-locked");
+    let (tx, rx) = mpsc::channel();
+    let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
+    let mut creq = req2.clone();
+    creq.preset_id = "fg-borderless".into();
+    creq.warmup = WarmupMode::Proceed;
+    svc.start_run(creq, sink).unwrap();
+    let r2 = rx.recv_timeout(Duration::from_secs(240)).expect("custom run finished");
+    let rep2: Value = serde_json::from_str(&std::fs::read_to_string(r2.report_path.clone().unwrap()).unwrap()).unwrap();
+    assert_eq!(bench_core::report::validate(&rep2), Vec::<String>::new());
+    let p = &rep2["run"]["preset"];
+    assert_eq!((p["kind"].as_str(), p["name"].as_str(), p["version"].as_str()), (Some("custom"), Some("fg-borderless"), Some("2")), "{p}");
+    assert_eq!(p["based_on"]["name"], "series-x-default");
+    assert_eq!(p["based_on"]["settings_hash"], base["settings_hash"], "made from the base preset as it was");
+    assert_ne!(p["settings_hash"], base["settings_hash"], "the custom preset changed a setting");
+    let c = bench_core::summarize::compare(&rep, &rep2);
+    assert!(c.contains("different preset settings: A base series-x-default") && c.contains("B custom fg-borderless 2"), "{c}");
+    println!("custom preset report: {}", r2.report_path.unwrap());
+
+    // a definitions-folder preset may not shadow a base preset
+    let shadow = d.join("defs").join("presets");
+    std::fs::create_dir_all(&shadow).unwrap();
+    std::fs::write(shadow.join("Series-X-Default.toml"), std::fs::read(format!("{REPO}/presets/series-x-default.toml")).unwrap()).unwrap();
+    // the base preset stays the built-in one; the shadowing file is rejected and never used
+    let eff = svc.effective_settings("series-x-default", &Overrides::new(), None).unwrap();
+    assert_eq!(eff.settings_hash, base["settings_hash"].as_str().unwrap());
+    assert!(!svc.list_presets().unwrap().iter().any(|p| p.id == "Series-X-Default"));
+    let (ok, text) = svc.check_definitions().unwrap();
+    assert!(!ok && text.contains("Series-X-Default") && text.contains("base presets are locked"), "{text}");
+    let e = svc.effective_settings("Series-X-Default", &Overrides::new(), None).unwrap_err();
+    assert_eq!(e.code, "unknown-preset", "{e:?}");
 }

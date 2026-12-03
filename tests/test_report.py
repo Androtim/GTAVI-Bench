@@ -132,27 +132,35 @@ def test_schema_rejects_broken_reports():
     bad["segments"][2]["frame_time"]["hitches"]["ge_50ms"]["bound"] = "roughly"
     assert validate(bad)
     bad = copy.deepcopy(r)
-    bad["run_summary"]["frame_generation"]["reason"] = None    # counts missing without a reason
+    bad["run_summary"]["framegen"]["reason"] = None    # counts missing without a reason
     assert validate(bad)
 
 
-def without_frame_generation(r: dict) -> dict:
+def without_framegen(r: dict) -> dict:
     r = copy.deepcopy(r)
     for s in r["segments"] + r["shots"] + [r["run_summary"]]:
-        s.pop("frame_generation")
+        s.pop("framegen")
     return r
 
 
-def test_frame_generation_schema_versions():
+def test_framegen_schema_versions():
     r = json.loads(EXPECTED.read_text(encoding="utf-8"))
-    assert r["schema"] == "gtavi-bench/report/1.4.0"
-    old = without_frame_generation(r)
-    assert validate(old)                                      # 1.2.0 requires frame_generation
+    assert r["schema"] == "gtavi-bench/report/1.5.0"
+    assert validate(without_framegen(r))                      # 1.5.0 requires framegen
+    v13 = json.loads((HERE / "fixtures" / "report-legacy-indoor-1.4.0.json").read_text(encoding="utf-8"))
+    assert v13["schema"] == "gtavi-bench/report/1.4.0" and validate(v13) == []   # old names, old schema file
+    old = copy.deepcopy(v13)
+    for s in old["segments"] + old["shots"] + [old["run_summary"]]:
+        s.pop("frame_generation")
+    assert validate(old)                                      # 1.2.0 to 1.4.0 require frame_generation
     old["schema"] = "gtavi-bench/report/1.1.0"
     assert validate(old) == []                                # 1.1.0 reports still validate
+    assert "frame_generation" not in compare(v13, r)          # old setting names are read as framegen
+    assert "predates preset kinds" in compare(v13, r)
+    assert r["run"]["preset"]["kind"] == "base" and len(r["run"]["preset"]["settings_hash"]) == 64
     with tempfile.TemporaryDirectory() as d:
         r2 = report_for(synthetic.make(Path(d) / "run", present_trace=False))
-    fg = r2["run_summary"]["frame_generation"]
+    fg = r2["run_summary"]["framegen"]
     assert fg["rendered_frames"] > 0 and fg["displayed_frames"] is None and fg["ratio"] is None
     assert fg["reason"] == "no present trace recorded"
 

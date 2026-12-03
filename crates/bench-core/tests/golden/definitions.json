@@ -3,16 +3,16 @@
   "series-s": {
    "ref": {
     "id": "series-s",
-    "version": "1.0.0",
-    "sha256": "0965c7c48b37cb57c534c80e0404273251268c8a3ce8bace4951f7ac2f6f43e1"
+    "version": "1.1.0",
+    "sha256": "ec84f1ef983ea43a77d623261f2bd1fda90dd955c2bb5f3ea4ba3a993fd971e3"
    },
    "resolved": {
     "console_profile": "series-s",
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -21,16 +21,16 @@
   "series-x-4k-dlaa": {
    "ref": {
     "id": "series-x-4k-dlaa",
-    "version": "1.0.0",
-    "sha256": "c2fcc7c8f3dd42a7634313383c9a632fa9359f10795dc498403ce6fb5f9851d1"
+    "version": "1.1.0",
+    "sha256": "7cbbbecc106e2d8a99ed725ea7bc5ebbc7df3f0aa7ff663eb626fc0f96611a95"
    },
    "resolved": {
     "console_profile": "series-x",
     "output_resolution": "3840x2160",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -39,16 +39,16 @@
   "series-x-default": {
    "ref": {
     "id": "series-x-default",
-    "version": "1.0.0",
-    "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+    "version": "1.1.0",
+    "sha256": "74b18b7f2c9891f4ea80f7695c1583278554c99cc3dcb1fda4f4c4176a0f2fd5"
    },
    "resolved": {
     "console_profile": "series-x",
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -57,16 +57,16 @@
   "series-x-fg2x": {
    "ref": {
     "id": "series-x-fg2x",
-    "version": "1.0.0",
-    "sha256": "6306e5ad33ad0398b13cba5e1752e73f7ca8bfd2275a92621a3482d764e4e43b"
+    "version": "1.1.0",
+    "sha256": "45a6b82dc6d0d5bd3390ac8e67c23d23370f44b849cfcc238d9d10886bef94e4"
    },
    "resolved": {
     "console_profile": "series-x",
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "dlss",
+    "framegen": "2x",
+    "framegen_type": "dlss",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -398,7 +398,7 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
+     "framegen",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -419,7 +419,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: frame-epoch-us",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -495,7 +495,7 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
+      "framegen",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -560,17 +560,17 @@
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": "off"
+       "framegen": "off"
       },
       "channel": "none",
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": [
+       "framegen": [
         "2x",
         "3x",
         "4x",
@@ -693,7 +693,7 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
+     "framegen",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -714,7 +714,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: frame-epoch-us",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -790,7 +790,7 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
+      "framegen",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -855,17 +855,17 @@
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": "off"
+       "framegen": "off"
       },
       "channel": "none",
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": [
+       "framegen": [
         "2x",
         "3x",
         "4x",
@@ -1709,7 +1709,7 @@
      {
       "repo": "github.com/ReTerryDavis/ReVIctory",
       "commit": "925ac0a32f6a05c31373a2843bc555f57afba4f7",
-      "note": "interface survey 2026-12-03: VICTORY_OUTPUT (WxH from a fixed list), VICTORY_RENDER_SCALE, run --console; upscaler, frame generation, cap and window mode not uniform across forks (left uncontrolled)"
+      "note": "interface survey 2026-12-03: VICTORY_OUTPUT (WxH from a fixed list), VICTORY_RENDER_SCALE, run --console; upscaler, framegen, cap and window mode not uniform across forks (left uncontrolled)"
      }
     ]
    }
@@ -2438,8 +2438,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -2460,7 +2460,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -2534,8 +2534,8 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
-      "frame_generation_type",
+      "framegen",
+      "framegen_type",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -2607,17 +2607,17 @@
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": "off"
+       "framegen": "off"
       },
       "channel": "none",
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": [
+       "framegen": [
         "2x",
         "3x",
         "4x",
@@ -2636,7 +2636,7 @@
       }
      },
      {
-      "setting": "frame_generation_type",
+      "setting": "framegen_type",
       "channel": "cli",
       "key": "--fg-type",
       "values": {
@@ -2742,8 +2742,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -2764,7 +2764,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -2835,8 +2835,8 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
-      "frame_generation_type",
+      "framegen",
+      "framegen_type",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -2908,17 +2908,17 @@
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": "off"
+       "framegen": "off"
       },
       "channel": "none",
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": [
+       "framegen": [
         "2x",
         "3x",
         "4x",
@@ -2937,7 +2937,7 @@
       }
      },
      {
-      "setting": "frame_generation_type",
+      "setting": "framegen_type",
       "channel": "cli",
       "key": "--fg-type",
       "values": {
@@ -3032,8 +3032,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -3054,7 +3054,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -3125,8 +3125,8 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
-      "frame_generation_type",
+      "framegen",
+      "framegen_type",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -3198,17 +3198,17 @@
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": "off"
+       "framegen": "off"
       },
       "channel": "none",
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": [
+       "framegen": [
         "2x",
         "3x",
         "4x",
@@ -3227,7 +3227,7 @@
       }
      },
      {
-      "setting": "frame_generation_type",
+      "setting": "framegen_type",
       "channel": "cli",
       "key": "--fg-type",
       "values": {
@@ -3306,7 +3306,7 @@
      },
      {
       "forbid": {
-       "frame_generation_type": "fsr4"
+       "framegen_type": "fsr4"
       },
       "message": "longroad's --fg-type offers auto, dlss and fsr"
      }
@@ -3335,8 +3335,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -3357,7 +3357,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -3428,8 +3428,8 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
-      "frame_generation_type",
+      "framegen",
+      "framegen_type",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -3501,17 +3501,17 @@
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": "off"
+       "framegen": "off"
       },
       "channel": "none",
       "value": ""
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "when": {
-       "frame_generation": [
+       "framegen": [
         "2x",
         "3x",
         "4x",
@@ -3530,7 +3530,7 @@
       }
      },
      {
-      "setting": "frame_generation_type",
+      "setting": "framegen_type",
       "channel": "cli",
       "key": "--fg-type",
       "values": {
@@ -3632,8 +3632,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -3654,7 +3654,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
     "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -3774,8 +3774,8 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
-      "frame_generation_type",
+      "framegen",
+      "framegen_type",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -3895,7 +3895,7 @@
       "value": "off"
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "channel": "menu",
       "key": "VICTORY_MENU_FRAMEGEN",
       "values": {
@@ -3908,7 +3908,7 @@
       }
      },
      {
-      "setting": "frame_generation_type",
+      "setting": "framegen_type",
       "channel": "menu",
       "key": "VICTORY_MENU_FG_TYPE",
       "values": {
@@ -4011,8 +4011,8 @@
      "output_resolution",
      "upscaler",
      "upscaler_mode",
-     "frame_generation",
-     "frame_generation_type",
+     "framegen",
+     "framegen_type",
      "ray_tracing",
      "frame_cap_fps",
      "window_mode"
@@ -4033,7 +4033,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no (CAMERA_UNCONTROLLED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -4151,8 +4151,8 @@
       "output_resolution",
       "upscaler",
       "upscaler_mode",
-      "frame_generation",
-      "frame_generation_type",
+      "framegen",
+      "framegen_type",
       "ray_tracing",
       "frame_cap_fps",
       "window_mode"
@@ -4272,7 +4272,7 @@
       "value": "off"
      },
      {
-      "setting": "frame_generation",
+      "setting": "framegen",
       "channel": "menu",
       "key": "VICTORY_MENU_FRAMEGEN",
       "values": {
@@ -4285,7 +4285,7 @@
       }
      },
      {
-      "setting": "frame_generation_type",
+      "setting": "framegen_type",
       "channel": "menu",
       "key": "VICTORY_MENU_FG_TYPE",
       "values": {
@@ -4384,8 +4384,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4409,14 +4409,14 @@
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+none@jaxe": {
@@ -4437,14 +4437,14 @@
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler": "env:JAXE_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+none@vesper": {
@@ -4461,8 +4461,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4482,8 +4482,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4503,8 +4503,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4524,8 +4524,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4545,8 +4545,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4566,8 +4566,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4587,8 +4587,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4614,8 +4614,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -4638,8 +4638,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -4662,8 +4662,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -4688,8 +4688,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -4712,8 +4712,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -4734,8 +4734,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -4763,8 +4763,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -4792,8 +4792,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -4821,8 +4821,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -4856,8 +4856,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -4887,8 +4887,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -4910,8 +4910,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -4935,14 +4935,14 @@
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+s@jaxe": {
@@ -4963,14 +4963,14 @@
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler": "env:JAXE_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+s@vesper": {
@@ -4987,8 +4987,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5008,8 +5008,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5029,8 +5029,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5050,8 +5050,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5071,8 +5071,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5092,8 +5092,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5113,8 +5113,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5140,8 +5140,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5164,8 +5164,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5188,8 +5188,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5214,8 +5214,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5238,8 +5238,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5260,8 +5260,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -5289,8 +5289,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -5318,8 +5318,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -5347,8 +5347,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -5382,8 +5382,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -5413,8 +5413,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -5436,8 +5436,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5460,7 +5460,7 @@
     "console_profile": "cli:--console=series-s",
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=60",
     "window_mode": "none"
@@ -5470,7 +5470,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+fg@jaxe": {
@@ -5490,7 +5490,7 @@
     "console_profile": "cli:--console=series-s",
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=60",
     "window_mode": "none"
@@ -5500,7 +5500,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+fg@vesper": {
@@ -5517,8 +5517,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5538,8 +5538,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5559,8 +5559,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5580,8 +5580,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5601,8 +5601,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5622,8 +5622,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5643,8 +5643,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5670,8 +5670,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5694,8 +5694,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5718,8 +5718,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5744,8 +5744,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5768,8 +5768,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -5791,8 +5791,8 @@
    "applied": {
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -5821,8 +5821,8 @@
    "applied": {
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -5851,8 +5851,8 @@
    "applied": {
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -5881,8 +5881,8 @@
    "applied": {
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -5916,8 +5916,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -5947,8 +5947,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -5970,8 +5970,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -5996,7 +5996,7 @@
     "console_profile": "cli:--console=series-s",
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "env:LEONIDA_BVH_BUILDER=1; env:LEONIDA_HW_RT=1",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "env:LEONIDA_FULLSCREEN=1"
@@ -6007,7 +6007,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+rt@jaxe": {
@@ -6029,7 +6029,7 @@
     "console_profile": "cli:--console=series-s",
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "env:JAXE_FULLSCREEN=1"
@@ -6040,7 +6040,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-s+rt@vesper": {
@@ -6057,8 +6057,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6078,8 +6078,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6099,8 +6099,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6120,8 +6120,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6141,8 +6141,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6162,8 +6162,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6183,8 +6183,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6213,8 +6213,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6241,8 +6241,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6269,8 +6269,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6298,8 +6298,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6326,8 +6326,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6350,8 +6350,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:DARNER_BVH_BUILDER=1; set:DARNER_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=1"
@@ -6381,8 +6381,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:SIXMOON_BVH_BUILDER=1; set:SIXMOON_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=1"
@@ -6412,8 +6412,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
@@ -6443,8 +6443,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:BLACKBEBE_BVH_BUILDER=1; set:BLACKBEBE_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=1"
@@ -6478,8 +6478,8 @@
     "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -6511,8 +6511,8 @@
     "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -6536,8 +6536,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6559,7 +6559,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=3840x2160",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
@@ -6570,7 +6570,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+none@jaxe": {
@@ -6589,7 +6589,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=3840x2160",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
@@ -6600,7 +6600,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+none@vesper": {
@@ -6617,8 +6617,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6638,8 +6638,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6659,8 +6659,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6680,8 +6680,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6701,8 +6701,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6722,8 +6722,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6743,8 +6743,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -6770,8 +6770,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6794,8 +6794,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6818,8 +6818,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6844,8 +6844,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6868,8 +6868,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -6893,8 +6893,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -6921,8 +6921,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -6949,8 +6949,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -6977,8 +6977,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -7008,8 +7008,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=4k",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -7039,8 +7039,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=4k",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -7062,8 +7062,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7085,7 +7085,7 @@
     "console_profile": "cli:--console=series-s",
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
@@ -7096,7 +7096,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+s@jaxe": {
@@ -7115,7 +7115,7 @@
     "console_profile": "cli:--console=series-s",
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
@@ -7126,7 +7126,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+s@vesper": {
@@ -7143,8 +7143,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7164,8 +7164,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7185,8 +7185,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7206,8 +7206,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7227,8 +7227,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7248,8 +7248,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7269,8 +7269,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7296,8 +7296,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7320,8 +7320,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7344,8 +7344,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7370,8 +7370,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7394,8 +7394,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7416,8 +7416,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -7445,8 +7445,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -7474,8 +7474,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -7503,8 +7503,8 @@
    "applied": {
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -7536,8 +7536,8 @@
     "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -7567,8 +7567,8 @@
     "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -7592,8 +7592,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7616,7 +7616,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=3840x2160",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=60",
     "window_mode": "none"
@@ -7626,7 +7626,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+fg@jaxe": {
@@ -7646,7 +7646,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=3840x2160",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=60",
     "window_mode": "none"
@@ -7656,7 +7656,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+fg@vesper": {
@@ -7673,8 +7673,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7694,8 +7694,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7715,8 +7715,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7736,8 +7736,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7757,8 +7757,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7778,8 +7778,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7799,8 +7799,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -7826,8 +7826,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7850,8 +7850,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7874,8 +7874,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7900,8 +7900,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7924,8 +7924,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -7950,8 +7950,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -7979,8 +7979,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -8008,8 +8008,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -8037,8 +8037,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -8068,8 +8068,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=4k",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -8099,8 +8099,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=4k",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -8122,8 +8122,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8148,7 +8148,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=3840x2160",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "env:LEONIDA_BVH_BUILDER=1; env:LEONIDA_HW_RT=1",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "env:LEONIDA_FULLSCREEN=1"
@@ -8159,7 +8159,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+rt@jaxe": {
@@ -8181,7 +8181,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=3840x2160",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "env:JAXE_FULLSCREEN=1"
@@ -8192,7 +8192,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-4k-dlaa+rt@vesper": {
@@ -8209,8 +8209,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8230,8 +8230,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8251,8 +8251,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8272,8 +8272,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8293,8 +8293,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8314,8 +8314,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8335,8 +8335,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8365,8 +8365,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8393,8 +8393,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8421,8 +8421,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8450,8 +8450,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8478,8 +8478,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8505,8 +8505,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:DARNER_BVH_BUILDER=1; set:DARNER_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=1"
@@ -8535,8 +8535,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:SIXMOON_BVH_BUILDER=1; set:SIXMOON_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=1"
@@ -8565,8 +8565,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
@@ -8595,8 +8595,8 @@
     "output_resolution": "cli:--res=4k",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:BLACKBEBE_BVH_BUILDER=1; set:BLACKBEBE_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=1"
@@ -8628,8 +8628,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=4k",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -8661,8 +8661,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=4k",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -8684,8 +8684,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8709,14 +8709,14 @@
     "output_resolution": "env:LEONIDA_OUTPUT=2560x1440",
     "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+none@jaxe": {
@@ -8737,14 +8737,14 @@
     "output_resolution": "env:JAXE_OUTPUT=2560x1440",
     "upscaler": "env:JAXE_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+none@vesper": {
@@ -8761,8 +8761,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8782,8 +8782,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8803,8 +8803,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8824,8 +8824,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8845,8 +8845,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8866,8 +8866,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8887,8 +8887,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -8914,8 +8914,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8938,8 +8938,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8962,8 +8962,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8988,8 +8988,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9012,8 +9012,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9037,8 +9037,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -9065,8 +9065,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -9093,8 +9093,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -9121,8 +9121,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -9152,8 +9152,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -9183,8 +9183,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -9206,8 +9206,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9231,14 +9231,14 @@
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+s@jaxe": {
@@ -9259,14 +9259,14 @@
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler": "env:JAXE_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+s@vesper": {
@@ -9283,8 +9283,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9304,8 +9304,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9325,8 +9325,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9346,8 +9346,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9367,8 +9367,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9388,8 +9388,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9409,8 +9409,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9436,8 +9436,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9460,8 +9460,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9484,8 +9484,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9510,8 +9510,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9534,8 +9534,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9556,8 +9556,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -9585,8 +9585,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -9614,8 +9614,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -9643,8 +9643,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -9678,8 +9678,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -9709,8 +9709,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -9732,8 +9732,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9756,7 +9756,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=60",
     "window_mode": "none"
@@ -9766,7 +9766,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+fg@jaxe": {
@@ -9786,7 +9786,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=60",
     "window_mode": "none"
@@ -9796,7 +9796,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+fg@vesper": {
@@ -9813,8 +9813,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9834,8 +9834,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9855,8 +9855,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9876,8 +9876,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9897,8 +9897,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9918,8 +9918,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9939,8 +9939,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -9966,8 +9966,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9990,8 +9990,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10014,8 +10014,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10040,8 +10040,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10064,8 +10064,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10090,8 +10090,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -10119,8 +10119,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -10148,8 +10148,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -10177,8 +10177,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -10208,8 +10208,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -10239,8 +10239,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -10262,8 +10262,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10288,7 +10288,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "env:LEONIDA_BVH_BUILDER=1; env:LEONIDA_HW_RT=1",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "env:LEONIDA_FULLSCREEN=1"
@@ -10299,7 +10299,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+rt@jaxe": {
@@ -10321,7 +10321,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "none",
+    "framegen": "none",
     "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "env:JAXE_FULLSCREEN=1"
@@ -10332,7 +10332,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-default+rt@vesper": {
@@ -10349,8 +10349,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10370,8 +10370,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10391,8 +10391,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10412,8 +10412,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10433,8 +10433,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10454,8 +10454,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10475,8 +10475,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10505,8 +10505,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10533,8 +10533,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10561,8 +10561,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10590,8 +10590,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10618,8 +10618,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10645,8 +10645,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:DARNER_BVH_BUILDER=1; set:DARNER_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=1"
@@ -10675,8 +10675,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:SIXMOON_BVH_BUILDER=1; set:SIXMOON_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=1"
@@ -10705,8 +10705,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
@@ -10735,8 +10735,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "none",
-    "frame_generation_type": "cli:--fg-type=auto",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
     "ray_tracing": "set:BLACKBEBE_BVH_BUILDER=1; set:BLACKBEBE_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=1"
@@ -10768,8 +10768,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -10801,8 +10801,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=0",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -10824,8 +10824,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10850,14 +10850,14 @@
     "output_resolution": "env:LEONIDA_OUTPUT=2560x1440",
     "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+none@jaxe": {
@@ -10879,14 +10879,14 @@
     "output_resolution": "env:JAXE_OUTPUT=2560x1440",
     "upscaler": "env:JAXE_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+none@vesper": {
@@ -10903,8 +10903,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10924,8 +10924,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10945,8 +10945,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10966,8 +10966,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -10987,8 +10987,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11008,8 +11008,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11029,8 +11029,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11056,8 +11056,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11080,8 +11080,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11104,8 +11104,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11130,8 +11130,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11154,8 +11154,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11180,8 +11180,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -11209,8 +11209,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -11238,8 +11238,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -11267,8 +11267,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -11298,8 +11298,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -11329,8 +11329,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -11352,8 +11352,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11378,14 +11378,14 @@
     "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
     "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+s@jaxe": {
@@ -11407,14 +11407,14 @@
     "output_resolution": "env:JAXE_OUTPUT=1920x1080",
     "upscaler": "env:JAXE_DLSS_QUALITY=quality",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+s@vesper": {
@@ -11431,8 +11431,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11452,8 +11452,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11473,8 +11473,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11494,8 +11494,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11515,8 +11515,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11536,8 +11536,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11557,8 +11557,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11584,8 +11584,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11608,8 +11608,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11632,8 +11632,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11658,8 +11658,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11682,8 +11682,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11705,8 +11705,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -11735,8 +11735,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -11765,8 +11765,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -11795,8 +11795,8 @@
    "applied": {
     "upscaler": "cli:--dlss=quality",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -11830,8 +11830,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -11861,8 +11861,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=quality",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -11884,8 +11884,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11908,7 +11908,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=60",
     "window_mode": "none"
@@ -11918,7 +11918,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+fg@jaxe": {
@@ -11938,7 +11938,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "none",
     "frame_cap_fps": "env:JAXE_FPS_CAP=60",
     "window_mode": "none"
@@ -11948,7 +11948,7 @@
     "upscaler=title: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+fg@vesper": {
@@ -11965,8 +11965,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -11986,8 +11986,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12007,8 +12007,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12028,8 +12028,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12049,8 +12049,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12070,8 +12070,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12091,8 +12091,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12118,8 +12118,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12142,8 +12142,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12166,8 +12166,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12192,8 +12192,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12216,8 +12216,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12242,8 +12242,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:DARNER_FULLSCREEN=0"
@@ -12271,8 +12271,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:SIXMOON_FULLSCREEN=0"
@@ -12300,8 +12300,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:LONGROAD_FULLSCREEN=0"
@@ -12329,8 +12329,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=off",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "cli:--fps=60",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
@@ -12360,8 +12360,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -12391,8 +12391,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=off",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "none",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
     "window_mode": "set:VICTORY_FULLSCREEN=0"
@@ -12414,8 +12414,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12441,7 +12441,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:LEONIDA_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "env:LEONIDA_FRAME_GEN=2",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
     "ray_tracing": "env:LEONIDA_BVH_BUILDER=1; env:LEONIDA_HW_RT=1",
     "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
     "window_mode": "env:LEONIDA_FULLSCREEN=1"
@@ -12452,7 +12452,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+rt@jaxe": {
@@ -12475,7 +12475,7 @@
     "console_profile": "cli:--console=series-x",
     "output_resolution": "env:JAXE_OUTPUT=2560x1440",
     "upscaler_mode": "none",
-    "frame_generation": "env:JAXE_FRAME_GEN=2",
+    "framegen": "env:JAXE_FRAME_GEN=2",
     "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
     "frame_cap_fps": "env:JAXE_FPS_CAP=0",
     "window_mode": "env:JAXE_FULLSCREEN=1"
@@ -12486,7 +12486,7 @@
     "upscaler=dlss: no mapping rule matched"
    ],
    "uncontrolled": [
-    "frame_generation_type"
+    "framegen_type"
    ]
   },
   "series-x-fg2x+rt@vesper": {
@@ -12503,8 +12503,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12524,8 +12524,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12545,8 +12545,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12566,8 +12566,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12587,8 +12587,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12608,8 +12608,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12629,8 +12629,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "ray_tracing",
     "frame_cap_fps",
     "window_mode"
@@ -12659,8 +12659,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12687,8 +12687,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12715,8 +12715,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12744,8 +12744,8 @@
    "uncontrolled": [
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12772,8 +12772,8 @@
     "output_resolution",
     "upscaler",
     "upscaler_mode",
-    "frame_generation",
-    "frame_generation_type",
+    "framegen",
+    "framegen_type",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12800,8 +12800,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "set:DARNER_BVH_BUILDER=1; set:DARNER_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:DARNER_FULLSCREEN=1"
@@ -12831,8 +12831,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "set:SIXMOON_BVH_BUILDER=1; set:SIXMOON_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:SIXMOON_FULLSCREEN=1"
@@ -12862,8 +12862,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
@@ -12893,8 +12893,8 @@
     "output_resolution": "cli:--res=1440",
     "upscaler": "cli:--dlss=dlaa",
     "upscaler_mode": "none",
-    "frame_generation": "cli:--framegen=2",
-    "frame_generation_type": "cli:--fg-type=dlss",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=dlss",
     "ray_tracing": "set:BLACKBEBE_BVH_BUILDER=1; set:BLACKBEBE_HW_RT=1",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:BLACKBEBE_FULLSCREEN=1"
@@ -12926,8 +12926,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -12959,8 +12959,8 @@
     "output_resolution": "menu:VICTORY_MENU_RES=1440",
     "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
     "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
-    "frame_generation": "menu:VICTORY_MENU_FRAMEGEN=2",
-    "frame_generation_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=dlss",
     "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
     "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
     "window_mode": "set:VICTORY_FULLSCREEN=1"
@@ -12977,8 +12977,8 @@
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -12996,8 +12996,8 @@
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13007,7 +13007,7 @@
   },
   "series-s+fg": {
    "overrides_in": {
-    "frame_generation": "2x",
+    "framegen": "2x",
     "frame_cap_fps": "60",
     "upscaler": "title"
    },
@@ -13016,15 +13016,15 @@
     "output_resolution": "1920x1080",
     "upscaler": "title",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "auto",
+    "framegen": "2x",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 60,
     "window_mode": "windowed"
    },
    "overrides": [
     {
-     "key": "frame_generation",
+     "key": "framegen",
      "preset_value": "off",
      "value": "2x"
     },
@@ -13052,8 +13052,8 @@
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "hardware",
     "frame_cap_fps": 0,
     "window_mode": "borderless"
@@ -13084,8 +13084,8 @@
     "output_resolution": "3840x2160",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13103,8 +13103,8 @@
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13125,7 +13125,7 @@
   },
   "series-x-4k-dlaa+fg": {
    "overrides_in": {
-    "frame_generation": "2x",
+    "framegen": "2x",
     "frame_cap_fps": "60",
     "upscaler": "title"
    },
@@ -13134,15 +13134,15 @@
     "output_resolution": "3840x2160",
     "upscaler": "title",
     "upscaler_mode": "dlaa",
-    "frame_generation": "2x",
-    "frame_generation_type": "auto",
+    "framegen": "2x",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 60,
     "window_mode": "windowed"
    },
    "overrides": [
     {
-     "key": "frame_generation",
+     "key": "framegen",
      "preset_value": "off",
      "value": "2x"
     },
@@ -13170,8 +13170,8 @@
     "output_resolution": "3840x2160",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "hardware",
     "frame_cap_fps": 0,
     "window_mode": "borderless"
@@ -13197,8 +13197,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13216,8 +13216,8 @@
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13238,7 +13238,7 @@
   },
   "series-x-default+fg": {
    "overrides_in": {
-    "frame_generation": "2x",
+    "framegen": "2x",
     "frame_cap_fps": "60",
     "upscaler": "title"
    },
@@ -13247,15 +13247,15 @@
     "output_resolution": "2560x1440",
     "upscaler": "title",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "auto",
+    "framegen": "2x",
+    "framegen_type": "auto",
     "ray_tracing": "off",
     "frame_cap_fps": 60,
     "window_mode": "windowed"
    },
    "overrides": [
     {
-     "key": "frame_generation",
+     "key": "framegen",
      "preset_value": "off",
      "value": "2x"
     },
@@ -13283,8 +13283,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "off",
-    "frame_generation_type": "auto",
+    "framegen": "off",
+    "framegen_type": "auto",
     "ray_tracing": "hardware",
     "frame_cap_fps": 0,
     "window_mode": "borderless"
@@ -13315,8 +13315,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "dlss",
+    "framegen": "2x",
+    "framegen_type": "dlss",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13334,8 +13334,8 @@
     "output_resolution": "1920x1080",
     "upscaler": "dlss",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "dlss",
+    "framegen": "2x",
+    "framegen_type": "dlss",
     "ray_tracing": "off",
     "frame_cap_fps": 0,
     "window_mode": "windowed"
@@ -13356,7 +13356,7 @@
   },
   "series-x-fg2x+fg": {
    "overrides_in": {
-    "frame_generation": "2x",
+    "framegen": "2x",
     "frame_cap_fps": "60",
     "upscaler": "title"
    },
@@ -13365,8 +13365,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "title",
     "upscaler_mode": "quality",
-    "frame_generation": "2x",
-    "frame_generation_type": "dlss",
+    "framegen": "2x",
+    "framegen_type": "dlss",
     "ray_tracing": "off",
     "frame_cap_fps": 60,
     "window_mode": "windowed"
@@ -13396,8 +13396,8 @@
     "output_resolution": "2560x1440",
     "upscaler": "dlss",
     "upscaler_mode": "dlaa",
-    "frame_generation": "2x",
-    "frame_generation_type": "dlss",
+    "framegen": "2x",
+    "framegen_type": "dlss",
     "ray_tracing": "hardware",
     "frame_cap_fps": 0,
     "window_mode": "borderless"
@@ -15608,7 +15608,7 @@
   },
   {
    "in": "nope=1",
-   "error": "unknown setting 'nope' (known: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode)"
+   "error": "unknown setting 'nope' (known: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode)"
   },
   {
    "in": "frame_cap_fps=abc",

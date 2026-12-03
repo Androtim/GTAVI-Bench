@@ -79,8 +79,8 @@ const SETTINGS: [SettingDef; 9] = [
     SettingDef { key: "output_resolution", label: "Output resolution", help: "presented picture, WIDTHxHEIGHT", choices: &["1920x1080", "2560x1440", "3840x2160"] },
     SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, or none", choices: &["dlss", "title", "none"] },
     SettingDef { key: "upscaler_mode", label: "Upscaler mode", help: "upscaler quality mode", choices: &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"] },
-    SettingDef { key: "frame_generation", label: "Frame generation", help: "presented frames per rendered frame", choices: &["off", "2x", "3x", "4x", "5x", "6x"] },
-    SettingDef { key: "frame_generation_type", label: "Frame generation type", help: "frame generation implementation", choices: &["auto", "dlss", "fsr", "fsr4"] },
+    SettingDef { key: "framegen", label: "Framegen", help: "presented frames per rendered frame", choices: &["off", "2x", "3x", "4x", "5x", "6x"] },
+    SettingDef { key: "framegen_type", label: "Framegen type", help: "framegen implementation", choices: &["auto", "dlss", "fsr", "fsr4"] },
     SettingDef { key: "ray_tracing", label: "Ray tracing", help: "the title's ray tracing: off, software BVH builder, or hardware", choices: &["off", "software", "hardware"] },
     SettingDef { key: "frame_cap_fps", label: "Frame cap (fps)", help: "frame-rate cap, 0 = uncapped", choices: &[] },
     SettingDef { key: "window_mode", label: "Window mode", help: "window mode", choices: &["windowed", "borderless"] },
@@ -95,16 +95,16 @@ struct PresetDef {
 }
 
 const PRESETS: [PresetDef; 4] = [
-    PresetDef { id: "series-x-default", title: "Series X profile, 2560x1440, DLSS quality, no frame generation",
-        description: "The check settings: Series X profile, 2560x1440 output, DLSS quality, frame generation off, uncapped, windowed.",
+    PresetDef { id: "series-x-default", title: "Series X profile, 2560x1440, DLSS quality, no framegen",
+        description: "The check settings: Series X profile, 2560x1440 output, DLSS quality, framegen off, uncapped, windowed.",
         default: true, values: ["series-x", "2560x1440", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
-    PresetDef { id: "series-x-4k-dlaa", title: "Series X profile, 3840x2160, DLAA (native-resolution anti-aliasing), no frame generation",
+    PresetDef { id: "series-x-4k-dlaa", title: "Series X profile, 3840x2160, DLAA (native-resolution anti-aliasing), no framegen",
         description: "Series X profile at 3840x2160 with DLAA: the heaviest preset.",
         default: false, values: ["series-x", "3840x2160", "dlss", "dlaa", "off", "auto", "off", "0", "windowed"] },
-    PresetDef { id: "series-x-fg2x", title: "Series X profile, 2560x1440, DLSS quality, DLSS frame generation 2x",
-        description: "The default settings with DLSS frame generation 2x.",
+    PresetDef { id: "series-x-fg2x", title: "Series X profile, 2560x1440, DLSS quality, DLSS framegen 2x",
+        description: "The default settings with DLSS framegen 2x.",
         default: false, values: ["series-x", "2560x1440", "dlss", "quality", "2x", "dlss", "off", "0", "windowed"] },
-    PresetDef { id: "series-s", title: "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no frame generation",
+    PresetDef { id: "series-s", title: "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no framegen",
         description: "Series S profile: 1920x1080 picture from a 1280x720 scene.",
         default: false, values: ["series-s", "1920x1080", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
 ];
@@ -138,8 +138,8 @@ fn pretty(key: &str, v: &str) -> String {
         ("upscaler", "dlss") => "DLSS".into(),
         ("upscaler", "title") => "the game's upscaler".into(),
         ("upscaler", "none") => "no upscaler".into(),
-        ("frame_generation", "off") => "no frame generation".into(),
-        ("frame_generation", x) => format!("frame generation {x}"),
+        ("framegen", "off") => "no framegen".into(),
+        ("framegen", x) => format!("framegen {x}"),
         ("frame_cap_fps", "0") => "uncapped".into(),
         ("frame_cap_fps", x) => format!("capped at {x} fps"),
         ("ray_tracing", "off") => "no ray tracing".into(),
@@ -296,14 +296,14 @@ impl Service for MockService {
             let value = checked.get(s.key).cloned().unwrap_or_else(|| pv.to_string());
             EffectiveSetting {
                 key: s.key.into(), label: s.label.into(), preset_value: pv.to_string(), overridden: value != *pv, value,
-                supported_by_layer: !(xmem && s.key == "frame_generation_type"),
+                supported_by_layer: !(xmem && s.key == "framegen_type"),
             }
         }).collect();
         let changed: Vec<String> = settings.iter().filter(|s| s.overridden)
             .map(|s| format!("{} {} (preset {})", s.label, pretty(&s.key, &s.value), pretty(&s.key, &s.preset_value))).collect();
         let summary = if changed.is_empty() {
             let v = |k: &str| settings.iter().find(|s| s.key == k).map(|s| pretty(k, &s.value)).unwrap_or_default();
-            format!("{}, {}, {} {}, {}", v("console_profile"), v("output_resolution"), v("upscaler"), v("upscaler_mode"), v("frame_generation"))
+            format!("{}, {}, {} {}, {}", v("console_profile"), v("output_resolution"), v("upscaler"), v("upscaler_mode"), v("framegen"))
         } else {
             changed.join("; ")
         };

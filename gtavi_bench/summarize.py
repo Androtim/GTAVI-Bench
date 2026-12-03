@@ -22,6 +22,18 @@ def _stat(s: dict, nd=2) -> str:
     return f"{s['median']:.{nd}f} / {s['peak']:.{nd}f}"
 
 
+def preset_note(run: dict) -> str:
+    """" (base, settings abcdef123456)" or " (custom from <base> <version>, settings ...)"; empty before 1.5.0."""
+    p = run["preset"]
+    if "kind" not in p:
+        return ""
+    h = p["settings_hash"][:12]
+    if p["kind"] == "base":
+        return f" (base, settings {h})"
+    b = p.get("based_on")
+    return f" (custom from {b['name']} {b['version']}, settings {h})" if b else f" (custom, settings {h})"
+
+
 def summarize(r: dict) -> str:
     run, prov = r["run"], r["provenance"]
     eff = prov["effective_settings"]
@@ -45,11 +57,11 @@ def summarize(r: dict) -> str:
     out.append(f"- Report `{r['report_id']}` ({r['schema']}), generated {r['generated_utc']} by gtavi-bench "
                f"{r['generator']['version']}")
     out.append(f"- Scenario {run['scenario']['id']} v{run['scenario']['version']}, path {run['path']['id']} "
-               f"v{run['path']['version']} ({run['path']['status']}), preset {run['preset']['id']} v{run['preset']['version']}")
+               f"v{run['path']['version']} ({run['path']['status']}), preset {run['preset']['id']} v{run['preset']['version']}{preset_note(run)}")
     st = run["settings"]
     custom = (" CUSTOM: " + ", ".join(f"{o['key']} {o['preset_value']} -> {o['value']}" for o in st["overrides"])) if st["custom"] else ""
     out.append(f"- Settings used: {eff['console_profile']}, {eff['output_resolution']}, "
-               f"{eff['upscaler']} {eff['upscaler_mode']}, frame generation {eff['frame_generation']}, "
+               f"{eff['upscaler']} {eff['upscaler_mode']}, framegen {eff.get('framegen', eff.get('frame_generation'))}, "
                f"cap {'none' if eff['frame_cap_fps'] == 0 else eff['frame_cap_fps']}, {eff['window_mode']}"
                f" ({'as requested' if eff['matches_requested'] else 'DIFFERS: ' + '; '.join(eff['mismatches'])}){custom}")
     out.append(f"- Layer profile {prov['layer']['profile']['id']} ({prov['layer']['profile']['status']}), exe {(prov['layer']['exe_sha256'] or 'n/a')[:12]}, commit "
@@ -68,9 +80,9 @@ def summarize(r: dict) -> str:
                f" ({_f(run['exit']['graceful_s'])} s)")
     src = r["frame_time_source"]
     out.append(f"- Frame times: {src['kind']} ({'exact' if src['exact'] else 'approximate'})")
-    fg = r["run_summary"].get("frame_generation")
+    fg = r["run_summary"].get("framegen", r["run_summary"].get("frame_generation"))
     if fg and fg["rendered_frames"] is not None and fg["displayed_frames"] is not None:
-        out.append(f"- Frame generation (measured windows): {fg['rendered_frames']} rendered, {fg['displayed_frames']} displayed, "
+        out.append(f"- Framegen (measured windows): {fg['rendered_frames']} rendered, {fg['displayed_frames']} displayed, "
                    f"{'n/a' if fg['generated_frames'] is None else fg['generated_frames']} generated, "
                    f"ratio {_f(fg['ratio'], 3)}")
     out.append(f"- Validity: **{'valid' if v['valid'] else 'INVALID'}**")

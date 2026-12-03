@@ -49,18 +49,56 @@ def _row(name, a, b, verdict, nd=2):
     return f"| {name} | {a:.{nd}f} | {b:.{nd}f} | {d:+.{nd}f} | {pct} | {verdict} |"
 
 
+OLD_KEYS = {"frame_generation": "framegen", "frame_generation_type": "framegen_type"}   # before 1.5.0
+
+
+def _settings(eff: dict) -> dict:
+    return {OLD_KEYS.get(k, k): v for k, v in eff.items()}
+
+
+def _preset_text(p: dict) -> str:
+    kind = p.get("kind", "kind not recorded")
+    return f"{kind} {p['id']} {p['version']}" + (f" (settings {p['settings_hash'][:12]})" if "settings_hash" in p else "")
+
+
+def preset_caveats(ra: dict, rb: dict) -> list[str]:
+    """Presets: equal settings hashes are directly comparable (same base preset: like for like); different
+    presets or hashes are warned about. Reports before 1.5.0 carry no hash: id, version and file are compared."""
+    pa, pb = ra["preset"], rb["preset"]
+    if "settings_hash" in pa and "settings_hash" in pb:
+        same_name = pa["id"] == pb["id"]
+        if pa["settings_hash"] == pb["settings_hash"]:
+            if same_name and pa["kind"] == pb["kind"] == "base":
+                return [f"same base preset {pa['id']} (settings {pa['settings_hash'][:12]}): directly comparable"]
+            if same_name and pa["kind"] == pb["kind"]:
+                return [f"same {pa['kind']} preset {pa['id']} and settings (settings {pa['settings_hash'][:12]})"]
+            return [f"different presets with the same settings: A {_preset_text(pa)} vs B {_preset_text(pb)}"]
+        return [f"different preset settings: A {_preset_text(pa)} vs B {_preset_text(pb)} - not like for like"]
+    out = []
+    if "settings_hash" in pa or "settings_hash" in pb:
+        out.append(f"presets: A {_preset_text(pa)} vs B {_preset_text(pb)}; one report predates preset kinds and hashes (1.5.0)")
+    if pa["id"] != pb["id"]:
+        out.append(f"different preset: {pa['id']} vs {pb['id']} - not comparable")
+    elif pa["version"].split(".")[0] != pb["version"].split(".")[0]:
+        out.append(f"preset major versions differ ({pa['version']} vs {pb['version']}) - not comparable")
+    elif pa["sha256"] != pb["sha256"]:
+        out.append("preset files differ (same id and major version)")
+    return out
+
+
 def caveats(a: dict, b: dict) -> list[str]:
     out = []
     ra, rb = a["run"], b["run"]
-    for k in ("scenario", "path", "preset"):
+    for k in ("scenario", "path"):
         if ra[k]["id"] != rb[k]["id"]:
             out.append(f"different {k}: {ra[k]['id']} vs {rb[k]['id']} - not comparable")
         elif ra[k]["version"].split(".")[0] != rb[k]["version"].split(".")[0]:
             out.append(f"{k} major versions differ ({ra[k]['version']} vs {rb[k]['version']}) - not comparable")
         elif ra[k]["sha256"] != rb[k]["sha256"]:
             out.append(f"{k} files differ (same id and major version)")
-    ea, eb = a["provenance"]["effective_settings"], b["provenance"]["effective_settings"]
-    diff = [k for k in ea if k not in ("matches_preset", "mismatches") and ea[k] != eb[k]]
+    out += preset_caveats(ra, rb)
+    ea, eb = _settings(a["provenance"]["effective_settings"]), _settings(b["provenance"]["effective_settings"])
+    diff = [k for k in ea if k not in ("matches_preset", "mismatches") and ea[k] != eb.get(k)]
     if diff:
         out.append("effective settings differ: " + ", ".join(f"{k} {ea[k]!r} vs {eb[k]!r}" for k in diff))
     if not a["frame_time_source"]["exact"] or not b["frame_time_source"]["exact"]:

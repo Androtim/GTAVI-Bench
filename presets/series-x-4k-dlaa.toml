@@ -1,7 +1,7 @@
 schema = "gtavi-bench/preset/1.0.0"
 id = "series-x-4k-dlaa"
-version = "1.0.0"
-title = "Series X profile, 3840x2160, DLAA (native-resolution anti-aliasing), no frame generation"
+version = "1.1.0"
+title = "Series X profile, 3840x2160, DLAA (native-resolution anti-aliasing), no framegen"
 description = """
 The heaviest supported picture: the title's stock 3840x2160 output with DLSS at native
 resolution (DLAA). A stress preset, not the check setting.
@@ -14,8 +14,8 @@ output_width = 3840
 output_height = 2160
 upscaler = "dlss"
 upscaler_mode = "dlaa"
-frame_generation = "off"
-frame_generation_type = "auto"
+framegen = "off"
+framegen_type = "auto"
 ray_tracing = "off"
 frame_cap_fps = 0
 window_mode = "windowed"

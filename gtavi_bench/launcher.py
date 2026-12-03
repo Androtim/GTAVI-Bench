@@ -89,7 +89,13 @@ def cli(args) -> int:
         state["preset"] = args.preset
         state["overrides"] = {}
     if args.set:
-        state["overrides"] = {**state.get("overrides", {}), **{k: str(v) for k, v in parse_overrides(args.set).items()}}
+        # Base presets are locked: settings are changed by making a custom preset (the app or
+        # `GTAVI-Bench preset create <name> --from <base>`), never per run.
+        parse_overrides(args.set)
+        preset = state.get("preset") or "series-x-default"
+        print(f'The base preset "{preset}" is locked: --set is refused. Create a custom preset from it '
+              f'(`GTAVI-Bench preset create <name> --from {preset} --set KEY=VALUE`) and run that.', file=sys.stderr)
+        return 2
     if args.clear_settings:
         state["overrides"] = {}
     if args.scenario:

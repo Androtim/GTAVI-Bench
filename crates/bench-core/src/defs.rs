@@ -25,15 +25,15 @@ pub const PROFILE_SCHEMA: &str = "gtavi-bench/layer-profile/1.0.0";
 pub const MAX_FIXED_LENGTH_S: f64 = 240.0;
 
 pub const SETTING_FIELDS: [&str; 10] = ["console_profile", "output_width", "output_height", "upscaler", "upscaler_mode",
-    "frame_generation", "frame_generation_type", "ray_tracing", "frame_cap_fps", "window_mode"];
+    "framegen", "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"];
 
 fn allowed(k: &str) -> Option<&'static [&'static str]> {
     Some(match k {
         "console_profile" => &["series-x", "series-s"],
         "upscaler" => &["dlss", "title", "none"],
         "upscaler_mode" => &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"],
-        "frame_generation" => &["off", "2x", "3x", "4x", "5x", "6x"],
-        "frame_generation_type" => &["auto", "dlss", "fsr", "fsr4"],
+        "framegen" => &["off", "2x", "3x", "4x", "5x", "6x"],
+        "framegen_type" => &["auto", "dlss", "fsr", "fsr4"],
         "ray_tracing" => &["off", "software", "hardware"],
         "window_mode" => &["windowed", "borderless"],
         _ => return None,
@@ -245,7 +245,7 @@ pub fn check_preset(d: &Value) -> Vec<String> {
             out.push(format!("settings.{k} missing"));
         }
     }
-    for k in ["console_profile", "upscaler", "upscaler_mode", "frame_generation", "frame_generation_type", "ray_tracing", "window_mode"] {
+    for k in ["console_profile", "upscaler", "upscaler_mode", "framegen", "framegen_type", "ray_tracing", "window_mode"] {
         if let (Some(v), Some(a)) = (s.get(k), allowed(k)) {
             if !v.as_str().map(|x| a.contains(&x)).unwrap_or(false) {
                 let mut sorted: Vec<&str> = a.to_vec();
