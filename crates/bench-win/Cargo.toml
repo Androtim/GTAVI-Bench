@@ -1,0 +1,56 @@
+[package]
+name = "bench-win"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "GTAVI-Bench Windows platform layer: detection clues, host and process counters, process control, audio mute, camera pin, overlay, updater."
+publish = false
+
+[lib]
+name = "bench_win"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fake_game"
+path = "src/bin/fake_game.rs"
+
+[features]
+default = ["net"]
+# Real HTTPS fetches for the updater (ureq). Without it only an injected fetcher works.
+net = ["dep:ureq"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+blake3 = "1"
+ureq = { version = "2", optional = true }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Threading",
+  "Win32_System_JobObjects",
+  "Win32_System_Pipes",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Memory",
+  "Win32_System_SystemInformation",
+  "Win32_System_Registry",
+  "Win32_System_Performance",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Variant",
+  "Win32_Storage_FileSystem",
+  "Win32_Media_Audio",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_Graphics_Gdi",
+]

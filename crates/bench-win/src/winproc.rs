@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Process and window control for the launch sequence.
+//!
+//! Rules: never sends mouse or keyboard input, never activates or focuses a window, never captures
+//! the desktop, and only closes or stops the process this crate started. The started process runs
+//! in its own Job object, so the forced stop ends that process and its children and nothing else.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use windows::core::{BOOL, PWSTR};
+use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, HWND, LPARAM, RECT, SetHandleInformation, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Security::SECURITY_ATTRIBUTES;
+use windows::Win32::Storage::FileSystem::{CreateFileW, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+use windows::Win32::System::Threading::{
+    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESHOWWINDOW,
+    STARTF_USESTDHANDLES, STARTUPINFOW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_CLOSE,
+};
+
+use crate::util::{from_wide, wide, wide_os, OwnedHandle};
+
+pub const STILL_ACTIVE: u32 = 259;
+/// Top-level windows of a layer process that are not the game's picture.
+pub const NOT_THE_PICTURE: &[&str] = &["ConsoleWindowClass", "IME", "MSCTFIME UI", "VictoryBackdrop"];
+
+/// Is the process running (by PID; a query handle only).
+pub fn alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let Ok(h) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else { return false };
+    let h = OwnedHandle(h);
+    let mut code = 0u32;
+    unsafe { GetExitCodeProcess(h.0, &mut code) }.is_ok() && code == STILL_ACTIVE
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowInfo {
+    pub hwnd: isize,
+    pub class: String,
+    pub rect: [i32; 4],
+    pub client: [i32; 2],
+    pub visible: bool,
+    pub minimized: bool,
+    pub foreground: bool,
+}
+
+pub fn window_info(hwnd: HWND) -> WindowInfo {
+    let (mut r, mut c) = (RECT::default(), RECT::default());
+    let mut cls = [0u16; 256];
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut r);
+        let _ = GetClientRect(hwnd, &mut c);
+        GetClassNameW(hwnd, &mut cls);
+        WindowInfo {
+            hwnd: hwnd.0 as isize,
+            class: from_wide(&cls),
+            rect: [r.left, r.top, r.right, r.bottom],
+            client: [c.right, c.bottom],
+            visible: IsWindowVisible(hwnd).as_bool(),
+            minimized: IsIconic(hwnd).as_bool(),
+            foreground: GetForegroundWindow() == hwnd,
+        }
+    }
+}
+
+unsafe extern "system" fn enum_cb(hwnd: HWND, lp: LPARAM) -> BOOL {
+    let st = &mut *(lp.0 as *mut (u32, Vec<HWND>));
+    let mut owner = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut owner));
+    if owner == st.0 {
+        st.1.push(hwnd);
+    }
+    BOOL(1)
+}
+
+/// Every top-level window of `pid` (visible or not), read-only.
+pub fn windows_of(pid: u32) -> Vec<WindowInfo> {
+    let mut st: (u32, Vec<HWND>) = (pid, Vec::new());
+    unsafe {
+        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut st as *mut _ as isize));
+    }
+    st.1.into_iter().map(window_info).collect()
+}
+
+pub fn hwnd_of(w: &WindowInfo) -> HWND {
+    HWND(w.hwnd as *mut _)
+}
+
+/// The game's window: the largest visible top-level window with a client area that is not a helper.
+pub fn game_window(pid: u32, require_visible: bool) -> Option<WindowInfo> {
+    let mut wins: Vec<WindowInfo> = windows_of(pid).into_iter().filter(|w| !NOT_THE_PICTURE.contains(&w.class.as_str())).collect();
+    if require_visible {
+        wins.retain(|w| w.visible && w.client[0] as i64 * w.client[1] as i64 > 0);
+    }
+    wins.into_iter().max_by_key(|w| (w.visible, w.client[0] as i64 * w.client[1] as i64))
+}
+
+/// Where to send the close request: the game window, else any non-helper top-level window.
+pub fn close_target(pid: u32) -> (Option<WindowInfo>, String) {
+    if let Some(w) = game_window(pid, true) {
+        return (Some(w), "game window".into());
+    }
+    let mut wins: Vec<WindowInfo> = windows_of(pid).into_iter().filter(|w| !NOT_THE_PICTURE.contains(&w.class.as_str())).collect();
+    wins.sort_by_key(|w| !w.visible);
+    match wins.into_iter().next() {
+        Some(w) => {
+            let why = format!("top-level window class={} visible={}", w.class, w.visible);
+            (Some(w), why)
+        }
+        None => (None, "no top-level window".into()),
+    }
+}
+
+/// Bottom of the Z-order without activation (no focus change).
+pub fn send_to_back(hwnd: HWND) {
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+    }
+}
+
+/// What to start.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LaunchSpec {
+    pub exe: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    /// Variables set on top of the inherited environment (or of an empty one with `env_clear`).
+    pub env: BTreeMap<String, String>,
+    pub env_clear: bool,
+    /// stdout and stderr go to this file (created/truncated); None: discarded.
+    pub stdout_path: Option<PathBuf>,
+}
+
+/// Quote one argument by the MSVC command-line rules.
+pub fn quote_arg(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '\t', '\n', '\x0b', '"']) {
+        return a.to_string();
+    }
+    let mut out = String::from("\"");
+    let mut bs = 0usize;
+    for ch in a.chars() {
+        match ch {
+            '\\' => bs += 1,
+            '"' => {
+                out.push_str(&"\\".repeat(bs * 2 + 1));
+                out.push('"');
+                bs = 0;
+            }
+            c => {
+                out.push_str(&"\\".repeat(bs));
+                bs = 0;
+                out.push(c);
+            }
+        }
+    }
+    out.push_str(&"\\".repeat(bs * 2));
+    out.push('"');
+    out
+}
+
+pub fn command_line(exe: &Path, args: &[String]) -> String {
+    std::iter::once(quote_arg(&exe.to_string_lossy())).chain(args.iter().map(|a| quote_arg(a))).collect::<Vec<_>>().join(" ")
+}
+
+fn env_block(spec: &LaunchSpec) -> Vec<u16> {
+    // case-insensitive keys, sorted as Windows expects
+    let mut m: BTreeMap<String, (String, String)> = BTreeMap::new();
+    if !spec.env_clear {
+        for (k, v) in std::env::vars_os() {
+            let k = k.to_string_lossy().into_owned();
+            m.insert(k.to_uppercase(), (k, v.to_string_lossy().into_owned()));
+        }
+    }
+    for (k, v) in &spec.env {
+        m.insert(k.to_uppercase(), (k.clone(), v.clone()));
+    }
+    let mut out: Vec<u16> = Vec::new();
+    for (_, (k, v)) in m {
+        out.extend(format!("{k}={v}").encode_utf16());
+        out.push(0);
+    }
+    if out.is_empty() {
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+/// A process this crate started (in its own Job object).
+pub struct Launched {
+    pub pid: u32,
+    process: OwnedHandle,
+    job: OwnedHandle,
+}
+
+unsafe impl Send for Launched {}
+
+impl Launched {
+    pub fn handle(&self) -> HANDLE {
+        self.process.0
+    }
+
+    /// Exit code, or None while running.
+    pub fn exit_code(&self) -> Option<u32> {
+        let mut code = 0u32;
+        unsafe { GetExitCodeProcess(self.process.0, &mut code) }.ok()?;
+        (code != STILL_ACTIVE).then_some(code)
+    }
+
+    pub fn running(&self) -> bool {
+        self.exit_code().is_none()
+    }
+
+    /// Wait up to `timeout`; true when it has exited.
+    pub fn wait(&self, timeout: Duration) -> bool {
+        unsafe { WaitForSingleObject(self.process.0, timeout.as_millis().min(u32::MAX as u128 - 1) as u32) == WAIT_OBJECT_0 }
+    }
+
+    /// Forced stop of this process and its children (the Job), nothing else.
+    pub fn kill(&self) {
+        unsafe {
+            let _ = TerminateJobObject(self.job.0, 1);
+        }
+    }
+}
+
+/// Start without a console window, stdin closed, the first window shown without activation, in a
+/// kill-on-close Job object.
+pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
+    unsafe {
+        let job = OwnedHandle(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
+        let mut lim = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, &lim as *const _ as *const _, std::mem::size_of_val(&lim) as u32)?;
+
+        let mut si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_SHOWNOACTIVATE.0 as u16;
+        let mut out_handle: Option<OwnedHandle> = None;
+        if let Some(p) = &spec.stdout_path {
+            let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, bInheritHandle: BOOL(1), ..Default::default() };
+            let wp = wide_os(p.as_os_str());
+            let h = CreateFileW(
+                crate::util::pcwstr(&wp),
+                FILE_GENERIC_WRITE.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                Some(&sa),
+                CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                None,
+            )?;
+            SetHandleInformation(h, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT)?;
+            si.dwFlags |= STARTF_USESTDHANDLES;
+            si.hStdOutput = h;
+            si.hStdError = h;
+            si.hStdInput = HANDLE::default();
+            out_handle = Some(OwnedHandle(h));
+        }
+        let mut cmd = wide(&command_line(&spec.exe, &spec.args));
+        let envb = env_block(spec);
+        let cwd = spec.cwd.as_ref().map(|c| wide_os(c.as_os_str()));
+        let exe = wide_os(spec.exe.as_os_str());
+        let mut pi = PROCESS_INFORMATION::default();
+        CreateProcessW(
+            crate::util::pcwstr(&exe),
+            Some(PWSTR(cmd.as_mut_ptr())),
+            None,
+            None,
+            out_handle.is_some(),
+            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            Some(envb.as_ptr() as *const _),
+            match &cwd {
+                Some(c) => crate::util::pcwstr(c),
+                None => windows::core::PCWSTR::null(),
+            },
+            &si,
+            &mut pi,
+        )?;
+        drop(out_handle); // the child has its own copy
+        let thread = OwnedHandle(pi.hThread);
+        let process = OwnedHandle(pi.hProcess);
+        if let Err(e) = AssignProcessToJobObject(job.0, process.0) {
+            let _ = windows::Win32::System::Threading::TerminateProcess(process.0, 1);
+            return Err(e.into());
+        }
+        ResumeThread(thread.0);
+        Ok(Launched { pid: pi.dwProcessId, process, job })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CloseResult {
+    pub pid: u32,
+    pub close_via: Option<String>,
+    pub graceful: bool,
+    pub graceful_s: Option<f64>,
+    pub graceful_skipped: Option<String>,
+    pub stopped: bool,
+    pub exit_code: Option<u32>,
+}
+
+/// Ask the started process to close (WM_CLOSE to its own window), wait, then stop that process (and
+/// its children, via its Job) if it is still running. Never touches any other process.
+pub fn close_gracefully(p: &Launched, timeout: Duration) -> CloseResult {
+    let mut res = CloseResult { pid: p.pid, ..Default::default() };
+    let (target, why) = if p.running() { close_target(p.pid) } else { (None, "already exited".into()) };
+    match target {
+        Some(w) if unsafe { PostMessageW(Some(hwnd_of(&w)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() => {
+            res.close_via = Some(why);
+            let t0 = Instant::now();
+            p.wait(timeout);
+            res.graceful = !p.running();
+            res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
+        }
+        Some(_) => res.graceful_skipped = Some("PostMessageW failed".into()),
+        None => res.graceful_skipped = Some(why),
+    }
+    if p.running() {
+        p.kill();
+        p.wait(Duration::from_secs(15));
+    }
+    res.stopped = !p.running();
+    res.exit_code = p.exit_code();
+    res
+}
+
+/// (pid, image name) of every process (Toolhelp snapshot; names only).
+pub fn processes() -> Vec<(u32, String)> {
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let snap = OwnedHandle(snap);
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(snap.0, &mut e).is_ok();
+        while ok {
+            out.push((e.th32ProcessID, from_wide(&e.szExeFile)));
+            ok = Process32NextW(snap.0, &mut e).is_ok();
+        }
+    }
+    out
+}
+
+/// Close the user-listed applications by image name (config; empty by default): a normal close
+/// request first (taskkill without /F), then forced after `wait`. Returns the names that were running.
+pub fn close_apps(names: &[String], wait: Duration) -> Vec<String> {
+    if names.is_empty() {
+        return vec![];
+    }
+    let running = |ns: &[String]| -> Vec<String> {
+        let procs: std::collections::HashSet<String> = processes().into_iter().map(|p| p.1.to_lowercase()).collect();
+        ns.iter().filter(|n| procs.contains(&n.to_lowercase())).cloned().collect()
+    };
+    let found = running(names);
+    for n in &found {
+        let _ = crate::util::run_hidden("taskkill", &["/IM", n, "/T"], Duration::from_secs(15));
+    }
+    if !found.is_empty() {
+        std::thread::sleep(wait);
+        for n in running(&found) {
+            let _ = crate::util::run_hidden("taskkill", &["/F", "/IM", &n, "/T"], Duration::from_secs(15));
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quoting() {
+        assert_eq!(quote_arg("a"), "a");
+        assert_eq!(quote_arg("a b"), "\"a b\"");
+        assert_eq!(quote_arg("x\\\"y"), "\"x\\\\\\\"y\"");
+        assert_eq!(quote_arg("c:\\dir\\"), "c:\\dir\\");
+        assert_eq!(quote_arg("c:\\my dir\\"), "\"c:\\my dir\\\\\"");
+        assert_eq!(quote_arg(""), "\"\"");
+    }
+
+    #[test]
+    fn process_list_has_us() {
+        let me = std::process::id();
+        assert!(processes().iter().any(|p| p.0 == me));
+        assert!(alive(me));
+        assert!(!alive(0));
+    }
+}
