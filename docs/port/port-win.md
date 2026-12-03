@@ -1,0 +1,144 @@
+# port-win: the Windows platform layer (`crates/bench-win`)
+
+Rust port of the Python tool's Windows modules (`winproc`, `exeinfo` + the static parts of
+`layers.detect`, `sysinfo`, `collectors`, `gates`, `audio`, `camera`, `keyfile`, `framewatch`,
+`shadercache`, `update`), plus an overlay, an end-of-test notification and a CLI console helper.
+Standalone crate (own `Cargo.toml`, `Cargo.lock`, `target/`); uses the `windows` crate 0.62.
+
+```
+cd crates/bench-win
+cargo test            # 27 unit tests + 3 end-to-end tests against the fake game
+```
+
+Rules kept by every module: no mouse/keyboard input to the desktop, no focus changes, no desktop
+capture; process control acts only on a process this crate started; detection never runs a file.
+Tests start only `fake_game` (this crate's own test binary), whose window is never shown.
+
+## Public API (module by module)
+
+All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data types derive
+`serde::{Serialize, Deserialize}` unless noted.
+
+### `clues`: static detection clues for bench-core's scoring
+- `extract(path, &ClueRequest, exe_names: &[String]) -> Clues`: the input file or folder.
+  `ClueRequest { needles, regexes, files, text_markers: Vec<(file, marker)> }` comes from the
+  adapter profiles (`exe_strings` keys with `{P}` expanded, `build_stamp_regex`, `files`,
+  `text_markers`).
+- `Clues { input_kind, exe: Option<ExeClues>, sibling_files, sibling_dirs, folder_is_source_tree,
+  source_tree_levels_up, cargo_crates, package_version, files_present, text_markers_found,
+  git: Option<GitClues>, built_candidates }`.
+- `ExeClues { name, bytes, scanned, sha256, modified_s, version_resource, pdb_name, needles_found,
+  marker_strings, env_prefixes, regex_matches }`. Needles are searched as UTF-8 and UTF-16LE.
+  `marker_strings` are matches of `DEFAULT_PATTERNS` (`*_KEYS_FILE`, `*_PRESENT_TRACE`,
+  `*_BENCH_CSV`, `*_DATA_DIR`, `LEONIDA_*`, "unified memory is not there"). `env_prefixes` is the
+  Python `exeinfo.env_prefixes` (unknown fork prefix). Only the file name is recorded, never a path.
+- `GitClues { commit, branch, head_moved_s, remote_origin }` read from `.git` files (worktree
+  `gitdir:` and `commondir` followed, packed-refs); the origin URL has its user-info removed.
+- Helpers: `exe_clues`, `version_info`, `pdb_name`, `scan_needles`, `marker_strings`,
+  `env_prefixes`, `git_info`, `cargo_version`, `sha256_file`, `sha256_hex`, `memfind`, `scrub_url`.
+- Not ported here (bench-core's job): profile scoring, confidence, inferred-fork profiles, the
+  per-path scan cache.
+
+### `sysinfo`: report `system` section (no user/host names, no serials)
+- `collect(game_dir, cache_dir, use_cim: bool) -> SystemSpecs { os, cpu, ram, gpus, display,
+  toggles, storage{game,cache}, unavailable, sources }`. `use_cim=false` skips the windowless
+  PowerShell CIM queries (cores, max clock, RAM modules/speed, disk model/media/bus, VBS/HVCI).
+- `memory_status() -> Option<MemoryStatus { total_phys, avail_phys, commit_limit, commit_avail, load_pct }>`,
+  `cpu`, `gpus`, `ram`, `storage_for`, `display`, `toggles`, `os_info`, `reg_value`, `powershell_json`.
+
+### `pdh`
+- `Pdh::new(&[english counter paths]) -> Pdh`; `read() -> BTreeMap<path, Reading>`;
+  `Reading::{Single(Option<f64>), Instances(BTreeMap<String,f64>)}`. Unknown paths are skipped (`paths()`).
+
+### `collectors`
+- `registry() -> Vec<CollectorInfo>` (status per collector; `presentmon` is a runner only).
+- Pre-test host state: `host_pdh()`, `host_sample(&Pdh) -> HostSample`,
+  `pretest_samples(seconds, interval) -> Vec<HostSample>`. The summary (median/peak, lowest for
+  headroom, top processes) is pure and belongs in bench-core (`summarize_pretest`).
+- Per process (exact PID scope): `ProcessProbe::open(pid)?.sample() -> ProcessSample { working_set,
+  private_working_set, private_bytes, shared_commit, peak_working_set, page_faults, hard_faults,
+  io_read_bytes, io_write_bytes, cpu_time_s, host_available_mib }`; `csv_row()` matches
+  `PROCMEM_HEADER` (the Python `procmem.csv`). `hard_faults(pid)` from SYSTEM_PROCESS_INFORMATION.
+- GPU per process: `GpuProcessMemory::new(pid)?.sample() -> GpuProcessSample { dedicated_bytes, shared_bytes, instances }`.
+- `nvidia_smi_once(exe) -> Vec<NvSmiRow>`, `parse_nvidia_smi(text)`.
+- `PresentMon::start(exe, pid, csv, args: Option<&[String]>)` / `.stop()`; default args for
+  PresentMon 2.x in `PRESENTMON_ARGS` (`{pid}`, `{csv}` substituted). Parsing the CSV is bench-core's.
+
+### `winproc`: launch and close
+- `launch(&LaunchSpec { exe, args, cwd, env (overlay), env_clear, stdout_path }) -> Launched`:
+  CreateProcessW with no console, stdin closed, `SW_SHOWNOACTIVATE`, stdout+stderr to a file, in a
+  kill-on-close Job object. `Launched { pid }` with `running()`, `exit_code()`, `wait(dur)`, `kill()`
+  (terminates the Job: our process and its children only), `handle()`.
+- `close_gracefully(&Launched, timeout) -> CloseResult { close_via, graceful, graceful_s,
+  graceful_skipped, stopped, exit_code }`: WM_CLOSE to its own window, wait, then kill.
+- `windows_of(pid)`, `game_window(pid, require_visible)`, `close_target(pid)`, `send_to_back(hwnd)`,
+  `alive(pid)`, `processes()`, `close_apps(names, wait)` (taskkill by image name, then forced),
+  `quote_arg`, `command_line`.
+
+### `audio`
+- `set_process_mute(pid, mute) -> MuteResult { sessions, devices, error }` (Core Audio; only
+  sessions of that PID change). Unmute before asking the game to close.
+
+### `keyfile`
+- `KeyFile::new(path)`, `press_a()` (one A = `Enter 0.2`), `press(&names, hold, gap)`, `hold(name, s)`,
+  `KeyFile::press_line`, `key_name` (pad names to layer keys).
+
+### `camera`
+- `Signature::parse("48 8B ?? 05")`, `Signature::exact`, `find_signature(buf, &sig) -> Vec<usize>`.
+- `ProcessMemory::open(pid)`: `read`, `write(addr, bytes, code)`, `suspend()` (guard resumes on
+  drop), `regions(executable_only)`, `modules()`, `scan_range`, `find(sig, module, max_hits)`.
+- `CameraMap` (schema `gtavi-bench/camera-map/1`; sites by `va` + `preferred_base` or by
+  `signature` + `signature_offset`; frame by `va` or `site_relative`), `CameraMap::load`.
+- `CameraPin::resolve(&map, pid, base: Option<u64>)` (a signature must match exactly once),
+  `site_states()`, `pin(pose: Option<&[u8]>)` (refuses on any unexpected site bytes; suspended only
+  for the writes), `read_back() -> (bytes, max_abs_dev)`, `restore()`.
+  The 4 Hz `camera-hold.csv` loop is left to the caller (bench-core/app) on top of `read_back`.
+
+### `overlay`
+- `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_text(OverlayText { phase,
+  shot: Option<(n, of)>, countdown_s })`, `follow(target_hwnd, width, height)` (over its client
+  rect), `place(x, y, w, h)`, `show(bool)` (SW_SHOWNOACTIVATE), `close()`. Styles: layered,
+  transparent (click-through), top-most, no-activate, tool window. One overlay per process.
+
+### `updater`
+- `UpdateConfig { repo, channel }` (empty repo = disabled), `check_for_update(&cfg, current, fetch) -> Check`
+  (`Disabled | Current | Available { version, release } | Error`), `update_exe(&cfg, current, exe,
+  confirm, fetch) -> Outcome { message, restart_required, version }`, `verify(data, sums, name)`,
+  `swap_exe`, `cleanup_old_exe` (call at start), `Version` (semver ordering), `is_newer`.
+  `fetch: &dyn Fn(&str) -> Result<Vec<u8>>`; `http_fetch` (feature `net`, default, `ureq`) is the real one.
+  The source-copy zip install/rollback of the Python tool is not ported (the Rust tool ships as one exe).
+
+### `framewatch`
+- `Tail::new(path).lines()` (complete new lines; shares the file with the writer),
+  `FrameTail::new(path, FrameColumns)`: `poll() -> Vec<FrameRow { elapsed_ms, frame_ms, draws, seen_at }>`,
+  `feed(lines, seen_at)`, `alignment() -> Alignment`. The ready detector and the 5 s stats-line
+  parser are pure and belong in bench-core (feed them from `Tail`/`FrameTail`).
+
+### `shadercache`
+- `census(folder) -> Census { exists, files, bytes }`, `read_stamp`, `write_stamp`,
+  `victory_pipelines(cache, dir, book, compiled_prefix)`, `victory_mark(marks_dir, exe)`
+  (BLAKE3 prefix; `"match" | "mismatch" | "unknown"`). The warm/cold/stale decision is bench-core's.
+
+### `gates`
+- `Gates` (defaults as the Python `DEFAULTS`), `memory_gate`, `process_gate(&g, image_names)`,
+  `quiet_gate(&g, &volumes)` (blocks up to `quiet_timeout_s`), `volumes(&paths)` -> `Check`.
+  Merging scenario/config values and the `game_build` SHA check stay in bench-core.
+
+### `toast`, `console`
+- `toast::notify(title, text, linger_s)`: a notification-area balloon (Windows shows it as a
+  toast) from a message-only window; `toast::build` is the testable payload.
+- `console::attach_parent_console() -> bool` for CLI mode of a GUI-subsystem exe.
+
+### `fake_game` (test binary)
+`fake_game --frame-log <csv> --ready-file <path> --exit-after <s> [--camera]`: hidden window,
+VIctory-format `frame_ms,elapsed_ms,draws` rows about 60 per second, exit code 0 on WM_CLOSE;
+`--camera` adds an executable region with a marker (`camera::FAKE_MARKER_*`), 8 site bytes and a
+64-byte frame the "game" rewrites until the site is patched.
+
+## Not implemented / limits
+- Video capture (Windows Graphics Capture): not ported (stub in the Python tool too).
+- Shader-compile log counting: pure parsing, bench-core.
+- `toast` and `overlay.show(true)` were never exercised visibly (desktop rule); only their
+  construction, styles and off-screen placement are tested.
+- `quiet_gate` with a non-zero window and `close_apps` are not exercised by tests (they wait or
+  close user programs).
