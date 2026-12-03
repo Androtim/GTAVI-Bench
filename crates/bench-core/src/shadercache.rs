@@ -144,7 +144,7 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
             lf["warm_mark_for_this_exe"] = json!(mark);
             if mark == "mismatch" && ev["build_match"] == "unknown" {
                 ev["build_match"] = json!("mismatch");
-                notes.push("the layer has not finished a first-start preload for this executable".into());
+                notes.push("warm mark missing: no finished first-start preload is recorded for this layer executable".into());
             }
         }
         ev["layer_files"] = lf;
@@ -163,7 +163,9 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         }
     }
     let state = if ev["build_match"] == "mismatch" {
-        notes.push("made by another layer executable".into());
+        if !notes.iter().any(|n| n.starts_with("warm mark missing")) {
+            notes.push("made by another layer executable".into());
+        }
         "stale"
     } else if ev["settings_match"] == "mismatch" {
         notes.push("warmed with other settings (pipelines for these settings may be missing)".into());
@@ -215,4 +217,26 @@ pub fn compiles_in(lines: &[CompileLine], start: f64, end: f64) -> Value {
     }
     json!({"status": "measured", "lines": known.len(), "lines_with_compiles": known.iter().filter(|m| **m > 0).count(),
            "max_being_made": known.iter().max()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listing(mark: &str) -> CacheListing {
+        let e = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
+        CacheListing { configured: true, exists: true, entries: vec![e("pipelines/known-pipelines.bin", 10), e("pipelines/host-pipelines.bin", 2 << 20)],
+                       warm_marks: Some((0, mark.into())), ..Default::default() }
+    }
+
+    #[test]
+    fn a_missing_warm_mark_says_so() {
+        let spec = json!({"kind": "victory-pipelines"});
+        let v = classify(&listing("mismatch"), &spec, None, None, "<cache>");
+        assert_eq!(v["state"], "stale");
+        let notes = v["evidence"]["notes"].to_string();
+        assert!(notes.contains("warm mark missing") && !notes.contains("made by another layer executable"), "{notes}");
+        let v = classify(&listing("match"), &spec, None, None, "<cache>");
+        assert_eq!(v["state"], "warm", "{v}");
+    }
 }

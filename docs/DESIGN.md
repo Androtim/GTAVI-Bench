@@ -200,12 +200,22 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 5. **Host context.** `system.json` and `pretest.json` (the host before the test).
 6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
 7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher; the video hook (a stub: `VIDEO_MISSING` until Windows Graphics Capture lands).
-8. **Into the world.** One menu confirm press through the layer's key file `boot_press_after_s` after the first frame (no desktop input; the layer reads the file without focus). The player is not driven anywhere.
+8. **Into the world: the title gate.** The game waits on its title screen for one A (Enter), sent through the layer's key file (no desktop input; the layer reads the file without focus). A press during the boot screens is lost (run 2, 2026-12-03: the press went 3.7 s after the first frame, the title first drew 10.2 s after it under load), so the press waits for the title: the draws (per-frame log, else the stats line; judged by their median over `title_draws_window_s`, 1 s) must hold at `title_draws_min` (20) or more for `title_settle_s` (3 s), after the boot screens' 0-2. Then one press; when the draws have not moved off the title's level (by more than `title_change_frac` 25 %, at least `title_change_min_draws` 3, for `title_change_s` 0.5 s) `title_retry_s` (10 s) later, another, at most `title_max_presses` (3); after that the tool waits without pressing. No title within `title_timeout_s` (240 s) of the first frame ends the run with `TITLE_NOT_REACHED` and the game closed on request. A world-level draw count before any title passes the gate without a press. Events `title_detected`, `key` (with seconds from the first frame and from detection), `title-passed`, `title-presses-exhausted`; `run.json` `navigation.title` and the report's `run.title_gate` (first drawn, detected, title draws, presses and their times, when the draws changed, `passed_by`: `tool press`, `not after a tool press` or `world first`). A layer with no draw counts gets one press `boot_press_after_s` after its first frame. All thresholds are the scenario's `[navigation]` data. The player is not driven anywhere.
 9. **In the world, then ready** (`gtavi_bench/ready.py`; "When the test starts" below).
 10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv` (position, forward row, FOV from the map's `fov_va` when mapped, clock, deviation, then the up row).
 11. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); at each start the camera is set to the segment's pose (moves: first keyframe without a path player). Nothing waits for the game.
 12. **Close.** Restore the camera code and the clock; post `WM_CLOSE` to the started process's own window (no input, no focus), wait `close_graceful_s`, then stop that PID (and its children) forcibly and record `graceful: false`. Unmute.
 13. **Report.** Copy the play log; write `run.json`; stamp the cache after a graceful run; build, validate and write `report.json` and `summary.md`.
+
+**When the tool itself fails** (Rust port, `crates/bench-win/src/emergency.rs`): while it owns a
+game process the runner arms one cleanup that an unhandled exception, a console close or a panic
+runs once: the camera and clock bytes are put back, the game is unmuted and asked to close (the
+graceful wait), and `run.json` is written with status `tool-fatal` (a provisional `run.json` exists
+from launch). The kill-on-close Job stays the last resort. **Progress overlay**
+(`crates/bench-win/src/overlay.rs`): a click-through, no-activate box in the top-right corner of
+the game window's client area (12 px in), re-placed every second to follow moves and resizes; any
+failure turns it off (`OVERLAY_FAILED`). Its visible behaviour is tested only on a private,
+never-switched-to desktop (`crates/bench-win/src/desktop.rs`), never on the user's screen.
 
 ### When the test starts
 
@@ -213,7 +223,12 @@ The fixed timeline starts only when the game is in the world **and** the scene h
 
 1. **In the world:** at least `world_draws_min` (1,000) draws a frame without a break for
    `world_stable_s` (15 s). Menus, movies and loading screens draw far less. A drop below the
-   threshold before the scene is ready starts the search again.
+   threshold before the scene is ready starts the search again. The per-frame log is judged by the
+   median draws of the last `world_draws_window_s` (1 s): landing11 interleaves single low-draw
+   frames in the world (run 2: 459 of 3,921 world frames under 1,000), which reset a per-frame
+   rule; the 5 s stats line is judged sample by sample. Both sources are watched when present; the
+   first to fire wins (first ready, else first in the world), and `run.readiness.source` names it
+   (`frame log`, `stats line`, or `manual start.now`; `world_source` the one that found the world).
 2. **Ready (quiet):** then, over the last `ready_quiet_s` (5 s): still in the world; the latest
    compile reading is 0 ("`(<n> being made)`" in the stats line); and the median frame time
    within `ready_frame_time_tolerance` (15 %) of the median of the 5 s before.
@@ -225,7 +240,8 @@ The fixed timeline starts only when the game is in the world **and** the scene h
 | others (no frame log with draws, no stats line) | none: see the fallbacks |
 
 Checks without data are recorded as `not available` and do not hold the run back. Timeouts:
-`world_entry_s` (600 s, launch to world) and `ready_s` (360 s, world to ready); either aborts the
+`world_entry_s` (600 s, from the title gate's end to world; the gate has its own `title_timeout_s`)
+and `ready_s` (360 s, world to ready); either aborts the
 run with the reason (for example "the scene did not settle within 360 s after world entry (2
 pipelines being made)").
 
@@ -398,8 +414,14 @@ and **Run** asks: *Yes* runs a warm-up pass first (the same scenario, its folder
 `-warmup`, its report flagged `WARMUP_PASS` (invalid) so it can never be compared), *No* proceeds
 anyway (the report is flagged `SHADER_CACHE_NOT_WARM`), *Cancel* stops. The command line prints
 the same warning to the console and refuses `--run` until `--warmup` or `--no-warmup` is given.
-"On screen" means the launcher window, the console and the summary: an in-game overlay would need
-support inside each layer and is out of scope.
+"On screen" means the launcher window, the console and the summary; the progress overlay on the
+game window shows the phase only.
+
+**Warm marks.** The reference family records a finished first-start preload as a file named by the
+executable's BLAKE3 prefix in `<layer home>/warmed`. The tool runs the layer with its own home, so a
+fresh tool home has no mark: the user's own layer home (`user_warm_marks`, read only) counts too
+(note "warm mark found in the user's own layer home"). With no mark in either, the cache is stale
+with the note and message "warm mark missing", not "made by another layer build".
 
 **During the run.** Where the profile names a compile source (reference family: the 5 s stats
 line's `(<n> being made)`, the number of pipelines compiling at that moment; assumed but
@@ -427,7 +449,9 @@ missing item is listed under `unavailable`.
 **Host state before the test** (`python -m gtavi_bench pretest`), sampled for `pretest_seconds`
 (default 12 s) at 1 s right before launch: available physical memory and commit headroom
 (median and lowest), whole-machine CPU and busiest core, GPU 3D use and dedicated video memory in
-use, each disk's read/write rate and queue length, and the top other processes by name only
+use, each physical disk's read/write rate and queue length (named like PDH, "0 C:", with the
+volume letters added when PDH gives only the number: "2" becomes "2 F:", from each fixed volume's
+disk extents), and the top other processes by name only
 (CPU and private working set). It goes into `host_context.before_test`, labelled secondary and
 "before test", separate from the game process's metrics.
 
@@ -438,7 +462,7 @@ at by the user in `config.toml` and never bundled.
 
 | Collector | Status | Measures |
 |---|---|---|
-| `host_state` | implemented | available memory, commit headroom, CPU (total, per core), GPU engine use, disk rates and queues (PDH counters) |
+| `host_state` | implemented | available memory, commit headroom, CPU (total, per core), GPU engine use, disk rates and queues (PDH counters); in `host.csv` the first collection only primes the rates (it read 100 %) and is not written |
 | `process_memory` | implemented | game PID: working set, private working set, private commit, shared commit, page faults, hard faults (system process list), I/O bytes |
 | `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
@@ -488,6 +512,9 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot ran without a path player (held its first keyframe) |
 | `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
+| `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
+| `TITLE_GATE_MANUAL` | warn | the title screen was left, but not within `title_retry_s` of one of the tool's presses (a press by hand, or the game moved on by itself) |
+| `TITLE_NOT_REACHED` | run failure | no title screen within `title_timeout_s` of the layer's first frame: no report, the run result carries the flag |
 | `READY_NOT_DETECTED` | warn | the layer gives no ready signal: the timeline started after a fixed wait |
 | `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
 | `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |

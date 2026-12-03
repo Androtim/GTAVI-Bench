@@ -120,6 +120,68 @@ pub fn host_sample(pdh: &Pdh) -> HostSample {
     }
 }
 
+/// Physical disk number -> the letters of the volumes on it ("F:"), from each lettered volume's
+/// disk extents. PDH names a physical disk "2" when it cannot say its letters; the pretest adds them.
+pub fn disk_letters() -> BTreeMap<u32, Vec<String>> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{CreateFileW, GetLogicalDrives, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::Win32::System::Ioctl::VOLUME_DISK_EXTENTS;
+    // CTL_CODE(IOCTL_VOLUME_BASE, 0, METHOD_BUFFERED, FILE_ANY_ACCESS) (winioctl.h)
+    const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
+    use windows::Win32::System::IO::DeviceIoControl;
+    let mut out: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    let mask = unsafe { GetLogicalDrives() };
+    for i in 0..26u32 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let letter = format!("{}:", (b'A' + i as u8) as char);
+        // fixed volumes only: a network, removable or optical letter can block for seconds
+        let root: Vec<u16> = format!("{letter}\\").encode_utf16().chain([0]).collect();
+        if unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(PCWSTR(root.as_ptr())) } != 3 {
+            continue; // DRIVE_FIXED
+        }
+        let wide: Vec<u16> = format!(r"\\.\{letter}").encode_utf16().chain([0]).collect();
+        // no access rights asked: enough for the extents query, never touches the volume's data
+        let Ok(h) = (unsafe { CreateFileW(PCWSTR(wide.as_ptr()), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) })
+        else { continue };
+        let h = OwnedHandle(h);
+        let mut buf = vec![0u64; 64];
+        let mut got = 0u32;
+        let ok = unsafe {
+            DeviceIoControl(h.0, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None, 0, Some(buf.as_mut_ptr() as *mut _), (buf.len() * 8) as u32, Some(&mut got), None)
+        }.is_ok();
+        if !ok {
+            continue;
+        }
+        let ext = buf.as_ptr() as *const VOLUME_DISK_EXTENTS;
+        let n = unsafe { (*ext).NumberOfDiskExtents } as usize;
+        let first = unsafe { std::ptr::addr_of!((*ext).Extents) } as *const windows::Win32::System::Ioctl::DISK_EXTENT;
+        for k in 0..n.min(16) {
+            let d = unsafe { (*first.add(k)).DiskNumber };
+            let v = out.entry(d).or_default();
+            if !v.contains(&letter) {
+                v.push(letter.clone());
+            }
+        }
+    }
+    out
+}
+
+/// A PDH physical-disk instance name with its letters: "2" -> "2 F:"; names that already carry
+/// letters ("0 C:") are kept.
+pub fn disk_name_with_letters(instance: &str, letters: &BTreeMap<u32, Vec<String>>) -> String {
+    let mut parts = instance.split_whitespace();
+    let num = parts.next().and_then(|n| n.parse::<u32>().ok());
+    match (num, parts.next()) {
+        (Some(n), None) => match letters.get(&n).filter(|l| !l.is_empty()) {
+            Some(l) => format!("{n} {}", l.join(" ")),
+            None => instance.to_string(),
+        },
+        _ => instance.to_string(),
+    }
+}
+
 /// Sample the host for `seconds` before a launch (reads counters only). bench-core summarises the
 /// samples (median/peak; lowest for headroom) exactly as `collectors.summarize_pretest` did.
 pub fn pretest_samples(seconds: f64, interval_s: f64) -> crate::Result<Vec<HostSample>> {
@@ -492,6 +554,18 @@ impl PresentMon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_names_get_their_letters() {
+        let mut m = BTreeMap::new();
+        m.insert(2u32, vec!["F:".to_string(), "G:".to_string()]);
+        assert_eq!(disk_name_with_letters("2", &m), "2 F: G:");
+        assert_eq!(disk_name_with_letters("0 C:", &m), "0 C:");
+        assert_eq!(disk_name_with_letters("3", &m), "3");
+        // the machine's own disks: the system volume sits on some physical disk
+        let l = disk_letters();
+        assert!(l.values().any(|v| v.iter().any(|d| std::path::Path::new(&format!("{d}/Windows")).is_dir())), "{l:?}");
+    }
 
     #[test]
     fn nvsmi_parse() {

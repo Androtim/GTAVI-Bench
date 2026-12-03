@@ -51,6 +51,9 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   `Reading::{Single(Option<f64>), Instances(BTreeMap<String,f64>)}`. Unknown paths are skipped (`paths()`).
 
 ### `collectors`
+- `disk_letters()` (physical disk number -> letters of the fixed volumes on it, from
+  `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` with no access rights) and `disk_name_with_letters` ("2" ->
+  "2 F:") for the pretest's disk names.
 - `registry() -> Vec<CollectorInfo>` (status per collector; `presentmon` is a runner only).
 - Pre-test host state: `host_pdh()`, `host_sample(&Pdh) -> HostSample`,
   `pretest_samples(seconds, interval) -> Vec<HostSample>`. The summary (median/peak, lowest for
@@ -123,9 +126,27 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 
 ### `overlay`
 - `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_text(OverlayText { phase,
-  shot: Option<(n, of)>, countdown_s })`, `follow(target_hwnd, width, height)` (over its client
-  rect), `place(x, y, w, h)`, `show(bool)` (SW_SHOWNOACTIVATE), `close()`. Styles: layered,
+  shot: Option<(n, of)>, countdown_s })`, `follow(target_hwnd, width, height)` (a box in the
+  top-right corner of the target's client area, `MARGIN` = 12 px in from its top and right edges;
+  `top_right(client_w, client_h, w, h)` is the pure placement; the runner calls `follow` again every
+  second so the box tracks moves and resizes), `place(x, y, w, h)`, `show(bool)` (SW_SHOWNOACTIVATE),
+  `close()`, `failure()`, `paints()`. Text is right-aligned. Every window operation is posted to the
+  overlay's own thread (no cross-thread `SetWindowPos`); empty text is never handed to `DrawTextW`;
+  the window procedure catches panics and a failure turns the overlay off. Styles: layered,
   transparent (click-through), top-most, no-activate, tool window. One overlay per process.
+
+### `desktop`
+- `current_thread_desktop()`, `attach_thread(desk)` (move a fresh thread before it owns a window),
+  `name_of(desk)`, `current_name()`, `on_test_desktop()`, and a private, never-switched-to test
+  desktop: windows on it are real (created, shown, painted) but never reach the user's screen.
+  `tests/overlay_desktop.rs` shows a visible fake game and the overlay there and checks the
+  overlay's top-right placement; `fake_game --visible` is honoured only on such a desktop.
+
+### `emergency`
+- `install()` (once: unhandled-exception filter, console control handler, panic hook), `arm(cleanup)`
+  while the runner owns a game process, `disarm()`, `is_armed()`, `run(reason)`. The armed cleanup
+  runs once: camera and clock bytes put back, unmute, `WM_CLOSE` and the graceful wait, then
+  `run.json` with status `tool-fatal`. The kill-on-close Job stays the last resort.
 
 ### `updater`
 - `UpdateConfig { repo, channel }` (empty repo = disabled), `check_for_update(&cfg, current, fetch) -> Check`
@@ -170,7 +191,12 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 `fake_game --frame-log <csv> --ready-file <path> --exit-after <s> [--camera]`: hidden window,
 VIctory-format `frame_ms,elapsed_ms,draws` rows about 60 per second, exit code 0 on WM_CLOSE;
 `--camera` adds an executable region with a marker (`camera::FAKE_MARKER_*`), 8 site bytes and a
-64-byte frame the "game" rewrites until the site is patched.
+64-byte frame the "game" rewrites until the site is patched. Play mode (`fake_game play <game exe>
+--set ...`) reads optional boot modes from `fake-game.txt` next to the game exe: `title_after_s`
+(boot screen at 1 draw, Enter lost there), `ignore_presses` (the title ignores that many Enters),
+`world_low_every` (every Nth world frame draws 95). `app/src-tauri/tests/e2e_title.rs` uses them:
+late title, ignored first press, no title (`TITLE_NOT_REACHED`, graceful close), interleaved
+low-draw world frames.
 
 ## Not implemented / limits
 - Video capture (Windows Graphics Capture): not ported (stub in the Python tool too).

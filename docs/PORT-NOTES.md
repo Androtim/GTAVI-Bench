@@ -284,12 +284,18 @@ image, game exe hash if configured); pre-test sample; system specs; start the la
 mute every 2 s through Core Audio (`IAudioSessionManager2` -> sessions -> `ISimpleAudioVolume`); wait
 for the top-level window (ignoring console, IME and the layer's backdrop windows), send it to the back
 (`SetWindowPos` `HWND_BOTTOM`, `SWP_NOACTIVATE`); recorder hook (stub); sampler; play log path from the
-`Log: ` stdout line; frame watcher (per-frame CSV tail) and play-log watcher (5 s stats line); the one
-A press through the key file (`<key> [<hold s> [<after s>]]` lines, A = Enter) 3 s after the first
-frame; world entry; ready; t0 = ready + 3 s; camera pin; the timeline (never extended or delayed);
+`Log: ` stdout line; frame watcher (per-frame CSV tail) and play-log watcher (5 s stats line); the
+title gate (2026-12-03, after run 2's lost press: bench-core `title.rs`; A presses through the key
+file, `<key> [<hold s> [<after s>]]` lines, A = Enter, once the title's draws have settled, retried
+after 10 s, at most 3; `TITLE_NOT_REACHED` after 240 s with no title; a layer without draw counts
+keeps the old single press 3 s after the first frame); world entry (deadline from the gate's end);
+ready; t0 = ready + 3 s; camera pin; the timeline (never extended or delayed);
 graceful close (`PostMessageW(WM_CLOSE)` to the game window, wait, then `taskkill /PID <pid> /T /F`; recorded as graceful or not);
 unmute; copy the play log; `run.json`; cache stamp on a graceful run; report and summary.
-- Ready detector (`ready.py`): world = draws >= 1,000 a frame continuously for 15 s (any drop resets);
+- Ready detector (`ready.py`): world = draws >= 1,000 a frame continuously for 15 s (any drop resets;
+  in the Rust port the per-frame log is judged by a 1 s rolling median of draws, and the frame log
+  and stats line are both watched, the first to fire wins: run 2's per-frame log never held 15 s
+  because of interleaved low-draw frames while the stats line would have);
   ready = after world, a 5 s quiet window with no pipelines being made at the latest reading and the
   median frame time of the last 5 s within 15 % of the 5 s before. Checks not available on a layer are
   reported as such. Timeouts: window 60 s, world 600 s, ready 360 s (configurable). Without any frame

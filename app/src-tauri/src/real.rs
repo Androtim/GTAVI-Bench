@@ -266,7 +266,30 @@ pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path
         vals.insert("home".to_string(), home.to_string_lossy().into_owned());
         let dir = PathBuf::from(layers::expand(marks, &vals));
         let n = std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count() as u64).unwrap_or(0);
-        listing.warm_marks = Some((n, bench_win::shadercache::victory_mark(&dir, exe).to_string()));
+        let mut mark = bench_win::shadercache::victory_mark(&dir, exe);
+        let mut found_in_user_home = false;
+        // a fresh tool-owned home has no marks: a preload finished in the user's own layer home
+        // counts too (read only)
+        if mark == "mismatch" {
+            if let Some(user) = spec.get("user_warm_marks").and_then(|v| v.as_str()) {
+                vals.insert("localappdata".to_string(), std::env::var("LOCALAPPDATA").unwrap_or_default());
+                if !user.contains("{localappdata}") || !vals["localappdata"].is_empty() {
+                    let udir = PathBuf::from(layers::expand(user, &vals));
+                    if bench_win::shadercache::victory_mark(&udir, exe) == "match" {
+                        mark = "match";
+                        found_in_user_home = true;
+                    }
+                }
+            }
+        }
+        listing.warm_marks = Some((n, mark.to_string()));
+        let mut st = shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label);
+        if found_in_user_home {
+            if let Some(a) = st.pointer_mut("/evidence/notes").and_then(|v| v.as_array_mut()) {
+                a.push(json!("warm mark found in the user's own layer home"));
+            }
+        }
+        return st;
     }
     shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label)
 }
@@ -821,6 +844,8 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
     let (s, message) = match st {
         "warm" => (CacheState::Warm, "The shader cache is warm for this layer build and these settings."),
         "cold" => (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made."),
+        "stale" if notes.iter().any(|n| n.starts_with("warm mark missing")) => (CacheState::Stale,
+            "The shader cache's warm mark is missing: no finished first-start preload is recorded for this layer executable."),
         "stale" => (CacheState::Stale, "The shader cache was made by another layer build or with other settings."),
         _ => (CacheState::Unknown, "The shader cache state is unknown."),
     };

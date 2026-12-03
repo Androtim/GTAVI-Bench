@@ -3800,7 +3800,8 @@
      "book": "known-pipelines.bin",
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
-     "warm_marks": "{home}/warmed"
+     "warm_marks": "{home}/warmed",
+     "user_warm_marks": "{localappdata}/victory/warmed"
     },
     "map": [
      {
@@ -4177,7 +4178,8 @@
      "book": "known-pipelines.bin",
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
-     "warm_marks": "{home}/warmed"
+     "warm_marks": "{home}/warmed",
+     "user_warm_marks": "{localappdata}/victory/warmed"
     },
     "map": [
      {
@@ -15567,7 +15569,7 @@
   "ref": {
    "id": "standard",
    "version": "0.2.0",
-   "sha256": "ca831fb9d6d64ecc7061f5e27dcf10455372f65b7b70d9ac313c68a6e4e191c1",
+   "sha256": "f57703b1f459d0f17585ad64217986dcc78844ffe7648dd79e266cb2024bf93e",
    "status": "partial"
   },
   "path": "standard",

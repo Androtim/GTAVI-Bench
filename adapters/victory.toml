@@ -85,6 +85,7 @@ book = "known-pipelines.bin"    # the title's pipeline book (what a preload comp
 compiled_prefix = "host-pipelines.bin"   # compiled host pipelines (also under pipelines/adapters/<gpu>/)
 min_bytes = 1048576
 warm_marks = "{home}/warmed"    # one file per layer executable whose first-start preload finished (keyed by a BLAKE3 prefix)
+user_warm_marks = "{localappdata}/{p}/warmed"   # the user's own layer home, read only: a preload finished there counts too
 
 # Mapping rules: abstract setting -> layer key. A rule applies when every `when` entry matches the
 # resolved settings (a list means any of). `values` maps abstract values to layer values; a value

@@ -1748,8 +1748,9 @@ fn pretest_summary(seconds: f64) -> Value {
     disks.sort();
     disks.dedup();
     let mut d = serde_json::Map::new();
+    let letters = if disks.is_empty() { Default::default() } else { collectors::disk_letters() };
     for k in &disks {
-        d.insert(k.clone(), json!({
+        d.insert(collectors::disk_name_with_letters(k, &letters), json!({
             "read_mib_per_s": stat(&col(&|s| Some(s.disk_read_bytes_per_s.get(k).copied().unwrap_or(0.0) / mib)), 2, false),
             "write_mib_per_s": stat(&col(&|s| Some(s.disk_write_bytes_per_s.get(k).copied().unwrap_or(0.0) / mib)), 2, false),
             "queue": stat(&col(&|s| Some(s.disk_queue.get(k).copied().unwrap_or(0.0))), 1, false),
