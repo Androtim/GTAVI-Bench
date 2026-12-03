@@ -108,6 +108,23 @@ pub fn check_updates(state: State<'_, AppState>, channel: UpdateChannel, repo: S
 }
 
 #[tauri::command]
+pub async fn install_update(state: State<'_, AppState>, channel: UpdateChannel, repo: String) -> ServiceResult<UpdateInstall> {
+    let svc = state.svc.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.install_update(channel, &repo))
+        .await
+        .map_err(|e| ServiceError::new("update-failed", e.to_string()))?
+}
+
+/// After an installed update: start the (new) exe and close this one.
+#[tauri::command]
+pub fn restart_app<R: Runtime>(app: AppHandle<R>) -> ServiceResult<()> {
+    let exe = std::env::current_exe().map_err(|e| ServiceError::new("io", e.to_string()))?;
+    bench_win::updater::restart(&exe).map_err(|e| ServiceError::new("io", e.to_string()))?;
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn load_config(state: State<'_, AppState>) -> ServiceResult<UserConfig> {
     state.svc.load_config()
 }
@@ -180,6 +197,8 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         start_now,
         open_folder,
         check_updates,
+        install_update,
+        restart_app,
         load_config,
         save_config,
         pick_path,

@@ -518,7 +518,7 @@ impl Service for RealService {
         let cfg = UpdateConfig { repo: repo.trim().to_string(), channel: match channel {
             UpdateChannel::Stable => "stable".into(),
             UpdateChannel::Prerelease => "prerelease".into(),
-        } };
+        }, ..Default::default() };
         let fetch = |u: &str| http_fetch(u);
         Ok(match check_for_update(&cfg, VERSION, &fetch) {
             Check::Disabled { .. } => UpdateInfo { status: UpdateStatus::Disabled, current: VERSION.into(), latest: None,
@@ -531,6 +531,25 @@ impl Service for RealService {
             Check::Error { message } => UpdateInfo { status: UpdateStatus::Error, current: VERSION.into(), latest: None,
                 message: format!("The update check failed: {message}"), url: None },
         })
+    }
+
+    fn install_update(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInstall> {
+        use bench_win::updater::{http_fetch, install_update, probe_version, UpdateConfig};
+        let cfg = UpdateConfig { repo: repo.trim().to_string(), channel: match channel {
+            UpdateChannel::Stable => "stable".into(),
+            UpdateChannel::Prerelease => "prerelease".into(),
+        }, ..Default::default() };
+        let exe = std::env::current_exe().map_err(|e| err("io", format!("The running exe could not be found: {e}")))?;
+        let fetch = |u: &str| http_fetch(u);
+        // The window's Install button is the confirmation.
+        let o = install_update(&cfg, VERSION, &exe, &|_| true, &fetch, &probe_version)
+            .map_err(|e| err("update-failed", format!("The update was not installed: {e}")))?;
+        Ok(UpdateInstall { message: o.message, restart_required: o.restart_required, version: o.version })
+    }
+
+    fn rollback_update(&self) -> ServiceResult<String> {
+        let exe = std::env::current_exe().map_err(|e| err("io", format!("The running exe could not be found: {e}")))?;
+        bench_win::updater::rollback_exe(&exe).map_err(|e| err("rollback-failed", e.to_string()))
     }
 
     fn load_config(&self) -> ServiceResult<UserConfig> {

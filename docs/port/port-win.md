@@ -106,6 +106,16 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   confirm, fetch) -> Outcome { message, restart_required, version }`, `verify(data, sums, name)`,
   `swap_exe`, `cleanup_old_exe` (call at start), `Version` (semver ordering), `is_newer`.
   `fetch: &dyn Fn(&str) -> Result<Vec<u8>>`; `http_fetch` (feature `net`, default, `ureq`) is the real one.
+- Safe install: `install_update(&cfg, current, exe, confirm, fetch, probe) -> Outcome`: verify against
+  `SHA256SUMS`, stage as `<exe>.new.exe`, re-verify the bytes on disk, start it once headless
+  (`probe_version`: `--version`, `CREATE_NO_WINDOW`, 30 s) and require the release's version, then
+  rename the running exe to `<exe>.old` and the staged one into place (old put back if that fails),
+  and write `<exe>.update.json`. `finish_update(exe, version)` at every start deletes `.old` and the
+  marker once the new version runs; `rollback_exe` puts `.old` back before that; `restart(exe)`
+  starts it detached. `UpdateConfig.api_base` and `allow_loopback_http` exist for the mock-server
+  tests (`http_fetch_with(url, true)`). App: Service `install_update` / `rollback_update`, commands
+  `install_update` and `restart_app`, CLI `update [--yes] [--rollback]`, buttons Install and
+  Restart now. A GUI-subsystem exe writes CLI output to a redirected stdout (pipe or file).
   The source-copy zip install/rollback of the Python tool is not ported (the Rust tool ships as one exe).
 
 ### `framewatch`

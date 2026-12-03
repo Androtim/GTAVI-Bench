@@ -358,6 +358,16 @@ pub struct UpdateInfo {
     pub url: Option<String>,
 }
 
+/// The result of installing an update (the exe is replaced; a restart uses it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInstall {
+    pub message: String,
+    /// The new exe is in place: offer "Restart now".
+    pub restart_required: bool,
+    pub version: Option<String>,
+}
+
 // ---------------------------------------------------------------- user config
 
 /// The Settings view's advanced block.

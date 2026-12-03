@@ -62,12 +62,17 @@ pub fn run_gui(svc: Arc<dyn service::Service>) -> i32 {
 /// The program: arguments -> CLI on the parent console; none -> the window.
 pub fn main_entry() -> i32 {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    // After a self-update: the new exe's first start deletes the previous one (`<exe>.old`).
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = bench_win::updater::finish_update(&exe, env!("CARGO_PKG_VERSION"));
+    }
     let svc = default_service();
     if args.is_empty() {
         return run_gui(svc);
     }
     use std::io::Write;
-    if platform::attach_parent_console() {
+    // Output redirected to a pipe or a file (scripts, the updater's `--version` probe): write there.
+    if platform::stdout_redirected() || platform::attach_parent_console() {
         let code = cli::run(svc.as_ref(), args, &mut std::io::stdout(), &mut std::io::stderr());
         let _ = std::io::stdout().flush();
         return code;

@@ -52,6 +52,23 @@ pub fn attach_parent_console() -> bool {
     true
 }
 
+/// Did the parent hand us a pipe or a file as stdout (a GUI-subsystem exe started by a script)?
+pub fn stdout_redirected() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+        let h = GetStdHandle(STD_OUTPUT_HANDLE);
+        if h.is_null() || h as isize == -1 {
+            return false;
+        }
+        let t = GetFileType(h);
+        t == FILE_TYPE_PIPE || t == FILE_TYPE_DISK
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }

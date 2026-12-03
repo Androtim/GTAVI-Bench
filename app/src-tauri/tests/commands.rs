@@ -77,6 +77,10 @@ fn ipc_commands_answer_with_camel_case_json() {
 
     let up = invoke(&w, "check_updates", json!({"channel": "stable", "repo": ""})).unwrap();
     assert_eq!(up["status"], "disabled");
+    let inst = invoke(&w, "install_update", json!({"channel": "prerelease", "repo": "someone/gtavi-bench"})).unwrap();
+    assert_eq!(inst["restartRequired"], true);
+    let none = invoke(&w, "install_update", json!({"channel": "stable", "repo": ""})).unwrap();
+    assert_eq!(none["restartRequired"], false);
 
     let shots = invoke(&w, "shots", json!({})).unwrap();
     assert_eq!(shots.as_array().unwrap().len(), 4);
@@ -170,6 +174,21 @@ fn cli(args: &[&str]) -> (i32, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = gtavi_bench_app::cli::run(s.as_ref(), args.iter().copied(), &mut out, &mut err);
     (code, String::from_utf8_lossy(&out).into_owned() + &String::from_utf8_lossy(&err))
+}
+
+#[test]
+fn cli_update_checks_then_installs_only_with_yes() {
+    let (c, o) = cli(&["update"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("Updates are off"), "{o}");
+    let (c, o) = cli(&["update", "--channel", "prerelease", "--repo", "someone/gtavi-bench"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("is available") && o.contains("update --yes") && !o.contains("Updated"), "{o}");
+    let (c, o) = cli(&["update", "--yes", "--channel", "prerelease", "--repo", "someone/gtavi-bench"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("Updated"), "{o}");
+    let (c, o) = cli(&["update", "--rollback"]);
+    assert_eq!(c, 1, "the mock cannot roll back: {o}");
 }
 
 #[test]

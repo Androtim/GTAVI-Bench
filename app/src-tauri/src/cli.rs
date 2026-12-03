@@ -64,6 +64,21 @@ pub enum Cmd {
     },
     /// Check every definition file (presets, scenarios, paths, profiles)
     CheckDefinitions,
+    /// Check for a newer release; --yes downloads, verifies and installs it (restart to use it)
+    Update {
+        /// Install without asking
+        #[arg(long, conflicts_with = "rollback")]
+        yes: bool,
+        /// Put the previous exe back (only before the new one's first start)
+        #[arg(long)]
+        rollback: bool,
+        /// Release channel
+        #[arg(long, value_parser = ["stable", "prerelease"])]
+        channel: Option<String>,
+        /// "owner/name" of the release repository (default: the one in Settings)
+        #[arg(long)]
+        repo: Option<String>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -240,6 +255,34 @@ fn dispatch(svc: &dyn Service, cmd: Cmd, out: &mut dyn Write) -> Result<i32, Box
             let (ok, text) = svc.check_definitions()?;
             write!(out, "{text}")?;
             Ok(i32::from(!ok))
+        }
+        Cmd::Update { yes, rollback, channel, repo } => {
+            if rollback {
+                writeln!(out, "{}", svc.rollback_update()?)?;
+                return Ok(0);
+            }
+            let cfg = svc.load_config().unwrap_or_default();
+            let channel = match channel.as_deref() {
+                Some("prerelease") => UpdateChannel::Prerelease,
+                Some(_) => UpdateChannel::Stable,
+                None => cfg.advanced.update_channel,
+            };
+            let repo = repo.unwrap_or(cfg.advanced.update_repo);
+            let info = svc.check_updates(channel, &repo)?;
+            writeln!(out, "{}", info.message)?;
+            match info.status {
+                UpdateStatus::Available if yes => {
+                    let r = svc.install_update(channel, &repo)?;
+                    writeln!(out, "{}", r.message)?;
+                    Ok(0)
+                }
+                UpdateStatus::Available => {
+                    writeln!(out, "Install it with: GTAVI-Bench.exe update --yes")?;
+                    Ok(0)
+                }
+                UpdateStatus::Error => Ok(1),
+                _ => Ok(0),
+            }
         }
     }
 }

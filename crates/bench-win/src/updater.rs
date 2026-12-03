@@ -7,6 +7,13 @@
 //! `<exe>.new`, the running exe is renamed to `<exe>.old` (Windows allows renaming a running
 //! program), the new one takes its name, and a restart flag is returned; `.old` is removed at the
 //! next start. Only HTTPS requests to api.github.com and the release's asset URLs; no telemetry.
+//!
+//! [`install_update`] is the safe install: the verified exe is staged as `<exe>.new.exe` and
+//! started once headless (`--version`, no window) before anything is swapped; it must answer with
+//! the release's version, else it is deleted and nothing changes. Then the swap, with the old exe
+//! put back if the second rename fails, and a marker `<exe>.update.json` that the new exe reads at
+//! its next start ([`finish_update`]: deletes `.old` and the marker). [`rollback_exe`] puts `.old`
+//! back while it still exists.
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -94,6 +101,27 @@ pub struct UpdateConfig {
     pub repo: String,
     /// "stable" (default) or "prerelease".
     pub channel: String,
+    /// The release API root; empty means [`API`]. Tests point it at a local mock server.
+    #[serde(default)]
+    pub api_base: String,
+    /// Tests only: also accept `http://127.0.0.1` / `http://localhost` URLs (the mock server).
+    #[serde(skip)]
+    pub allow_loopback_http: bool,
+}
+
+impl UpdateConfig {
+    fn api(&self) -> &str {
+        if self.api_base.is_empty() { API } else { self.api_base.trim_end_matches('/') }
+    }
+
+    /// https always; plain http only to the loopback address when the config allows it (tests).
+    pub fn url_allowed(&self, u: &str) -> bool {
+        u.starts_with("https://") || (self.allow_loopback_http && is_loopback_http(u))
+    }
+}
+
+pub fn is_loopback_http(u: &str) -> bool {
+    u.starts_with("http://127.0.0.1:") || u.starts_with("http://127.0.0.1/") || u.starts_with("http://localhost:") || u.starts_with("http://localhost/")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -137,11 +165,11 @@ pub fn latest_release(cfg: &UpdateConfig, fetch: Fetch) -> crate::Result<Option<
     let parse = |b: Vec<u8>| -> crate::Result<serde_json::Value> { serde_json::from_slice(&b).map_err(|e| crate::Error(e.to_string())) };
     match cfg.channel.as_str() {
         "" | "stable" => {
-            let r: Release = serde_json::from_value(parse(fetch(&format!("{API}/repos/{}/releases/latest", cfg.repo))?)?).map_err(|e| crate::Error(e.to_string()))?;
+            let r: Release = serde_json::from_value(parse(fetch(&format!("{}/repos/{}/releases/latest", cfg.api(), cfg.repo))?)?).map_err(|e| crate::Error(e.to_string()))?;
             Ok((!r.draft && !r.prerelease).then_some(r))
         }
         "prerelease" => {
-            let rs: Vec<Release> = serde_json::from_value(parse(fetch(&format!("{API}/repos/{}/releases?per_page=30", cfg.repo))?)?).map_err(|e| crate::Error(e.to_string()))?;
+            let rs: Vec<Release> = serde_json::from_value(parse(fetch(&format!("{}/repos/{}/releases?per_page=30", cfg.api(), cfg.repo))?)?).map_err(|e| crate::Error(e.to_string()))?;
             Ok(rs.into_iter().filter(|r| !r.draft).filter_map(|r| Version::parse(&r.tag_name).ok().map(|v| (v, r))).max_by(|a, b| a.0.cmp(&b.0)).map(|x| x.1))
         }
         c => Err(format!("[update] channel must be stable or prerelease, got {c:?}").into()),
@@ -237,7 +265,7 @@ pub fn update_exe(cfg: &UpdateConfig, current: &str, exe: &Path, confirm: &dyn F
     let asset = |n: &str| rel.assets.iter().find(|a| a.name == n).cloned().ok_or_else(|| crate::Error(format!("the release has no {n} asset: refusing to update")));
     let (exe_a, sums_a) = (asset(EXE_ASSET)?, asset(SUMS)?);
     for u in [&exe_a.browser_download_url, &sums_a.browser_download_url] {
-        if !u.starts_with("https://") {
+        if !cfg.url_allowed(u) {
             return Err(format!("refusing a non-https URL: {u}").into());
         }
     }
@@ -252,10 +280,211 @@ pub fn update_exe(cfg: &UpdateConfig, current: &str, exe: &Path, confirm: &dyn F
     })
 }
 
+// ---------------------------------------------------------------- safe install
+
+/// Written beside the exe after a swap; read by the new exe at its next start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateMarker {
+    pub from: String,
+    pub to: String,
+    /// Unix seconds.
+    pub at: u64,
+}
+
+pub fn staged_path(exe: &Path) -> PathBuf {
+    sibling(exe, ".new.exe")
+}
+pub fn old_path(exe: &Path) -> PathBuf {
+    sibling(exe, ".old")
+}
+pub fn marker_path(exe: &Path) -> PathBuf {
+    sibling(exe, ".update.json")
+}
+
+/// Starts a staged exe once and returns what it says its version is. Tests inject one.
+pub type Probe<'a> = &'a dyn Fn(&Path) -> crate::Result<String>;
+
+/// The version in `--version` output ("GTAVI-Bench 0.3.0" -> "0.3.0").
+pub fn version_from_output(text: &str) -> Option<String> {
+    text.lines().rev().map(str::trim).find(|l| !l.is_empty())
+        .and_then(|l| l.split_whitespace().last())
+        .map(|v| v.trim_start_matches('v').to_string())
+        .filter(|v| Version::parse(v).is_ok())
+}
+
+/// The real probe: `<exe> --version`, no window, stdin closed, 30 s at most (killed after).
+pub fn probe_version(exe: &Path) -> crate::Result<String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut child = Command::new(exe).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW).spawn()
+        .map_err(|e| crate::Error(format!("the downloaded exe could not be started: {e}")))?;
+    let mut out = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(o) = out.as_mut() {
+            let _ = std::io::Read::read_to_string(o, &mut s);
+        }
+        s
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        if let Some(st) = child.try_wait()? {
+            break st;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("the downloaded exe did not answer --version within 30 s".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let text = reader.join().unwrap_or_default();
+    if !status.success() {
+        return Err(format!("the downloaded exe exited with {status} on --version").into());
+    }
+    version_from_output(&text).ok_or_else(|| crate::Error(format!("the downloaded exe printed no version ({:?})", text.trim())))
+}
+
+/// Download, verify, probe, swap, mark. On any failure before the swap nothing changes; a failed
+/// swap puts the old exe back. `restart_required` is true only when the new exe is in place.
+pub fn install_update(cfg: &UpdateConfig, current: &str, exe: &Path, confirm: &dyn Fn(&str) -> bool, fetch: Fetch, probe: Probe) -> crate::Result<Outcome> {
+    let (rel, version) = match check_for_update(cfg, current, fetch) {
+        Check::Available { message, version, release } => {
+            if !confirm(&format!("{message}\n\nDownload and install it?")) {
+                return Ok(Outcome { message: "Update cancelled; nothing changed.".into(), restart_required: false, version: None });
+            }
+            (release, version)
+        }
+        Check::Disabled { message } | Check::Current { message } | Check::Error { message } => {
+            return Ok(Outcome { message, restart_required: false, version: None })
+        }
+    };
+    let asset = |n: &str| rel.assets.iter().find(|a| a.name == n).cloned().ok_or_else(|| crate::Error(format!("the release has no {n} asset: refusing to update")));
+    let (exe_a, sums_a) = (asset(EXE_ASSET)?, asset(SUMS)?);
+    for u in [&exe_a.browser_download_url, &sums_a.browser_download_url] {
+        if !cfg.url_allowed(u) {
+            return Err(format!("refusing a non-https URL: {u}").into());
+        }
+    }
+    let sums = String::from_utf8_lossy(&fetch(&sums_a.browser_download_url)?).into_owned();
+    let data = fetch(&exe_a.browser_download_url)?;
+    verify(&data, &sums, EXE_ASSET)?;
+    let staged = staged_path(exe);
+    std::fs::write(&staged, &data)?;
+    // The bytes on disk must still be the verified ones (antivirus, short writes).
+    let on_disk = std::fs::read(&staged)?;
+    if let Err(e) = verify(&on_disk, &sums, EXE_ASSET) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(e);
+    }
+    match probe(&staged) {
+        Ok(v) if v == version => {}
+        Ok(v) => {
+            let _ = std::fs::remove_file(&staged);
+            return Err(format!("the downloaded exe says it is {v}, not {version}: nothing changed").into());
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&staged);
+            return Err(format!("{e}: nothing changed").into());
+        }
+    }
+    let old = old_path(exe);
+    if old.exists() {
+        std::fs::remove_file(&old).map_err(|e| crate::Error(format!("{} could not be removed ({e}): nothing changed", old.display())))?;
+    }
+    if let Err(e) = std::fs::rename(exe, &old) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(format!("the running exe could not be moved aside ({e}): nothing changed").into());
+    }
+    if let Err(e) = std::fs::rename(&staged, exe) {
+        let back = std::fs::rename(&old, exe);
+        let _ = std::fs::remove_file(&staged);
+        return Err(match back {
+            Ok(()) => format!("the new exe could not be put in place ({e}); the old one was put back").into(),
+            Err(b) => format!("the new exe could not be put in place ({e}) and the old one could not be put back ({b}): it is at {}", old.display()).into(),
+        });
+    }
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let marker = UpdateMarker { from: current.to_string(), to: version.clone(), at };
+    let _ = std::fs::write(marker_path(exe), serde_json::to_vec_pretty(&marker).unwrap_or_default());
+    Ok(Outcome {
+        message: format!("Updated {current} -> {version}. Restart GTAVI-Bench to use the new version."),
+        restart_required: true,
+        version: Some(version),
+    })
+}
+
+/// At start: tidy up after an update. Returns the marker when this exe is the version it installed
+/// (the old exe and the marker are then deleted). A leftover `.new.exe` is always removed; a
+/// `.old` without a marker too (the Python tool's behaviour).
+pub fn finish_update(exe: &Path, current: &str) -> Option<UpdateMarker> {
+    let _ = std::fs::remove_file(staged_path(exe));
+    let mp = marker_path(exe);
+    let marker: Option<UpdateMarker> = std::fs::read(&mp).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    match marker {
+        Some(m) if m.to == current => {
+            let _ = std::fs::remove_file(old_path(exe));
+            let _ = std::fs::remove_file(&mp);
+            Some(m)
+        }
+        // A marker for another version (the user put an older exe back): keep `.old`, drop the marker.
+        Some(_) => {
+            let _ = std::fs::remove_file(&mp);
+            None
+        }
+        None => {
+            if mp.exists() {
+                let _ = std::fs::remove_file(&mp);
+            }
+            cleanup_old_exe(exe);
+            None
+        }
+    }
+}
+
+/// Put the previous exe back (while `<exe>.old` still exists, i.e. before the new one's first
+/// start). The replaced exe is kept as `<exe>.rolled-back`.
+pub fn rollback_exe(exe: &Path) -> crate::Result<String> {
+    let old = old_path(exe);
+    if !old.is_file() {
+        return Err("no previous exe to roll back to (it is deleted at the first start of the new one)".into());
+    }
+    let aside = sibling(exe, ".rolled-back");
+    let _ = std::fs::remove_file(&aside);
+    std::fs::rename(exe, &aside)?;
+    if let Err(e) = std::fs::rename(&old, exe) {
+        let _ = std::fs::rename(&aside, exe);
+        return Err(format!("the previous exe could not be put back: {e}").into());
+    }
+    let _ = std::fs::remove_file(marker_path(exe));
+    Ok(format!("Rolled back: the previous exe is in place; the replaced one is {}.", aside.display()))
+}
+
+/// Start `exe` again, detached and without arguments (the window), for "Restart now".
+pub fn restart(exe: &Path) -> crate::Result<()> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    std::process::Command::new(exe)
+        .current_dir(exe.parent().unwrap_or(Path::new(".")))
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| crate::Error(format!("{} could not be started: {e}", exe.display())))
+}
+
 /// The real HTTPS fetcher (feature `net`).
 #[cfg(feature = "net")]
 pub fn http_fetch(url: &str) -> crate::Result<Vec<u8>> {
-    if !url.starts_with("https://") {
+    http_fetch_with(url, false)
+}
+
+/// [`http_fetch`], optionally also allowing plain http to the loopback address (mock servers in tests).
+#[cfg(feature = "net")]
+pub fn http_fetch_with(url: &str, allow_loopback_http: bool) -> crate::Result<Vec<u8>> {
+    if !(url.starts_with("https://") || (allow_loopback_http && is_loopback_http(url))) {
         return Err(format!("refusing a non-https URL: {url}").into());
     }
     let r = ureq::get(url)
@@ -299,7 +528,7 @@ mod tests {
     fn disabled_and_bad_repo() {
         let never = |_: &str| -> crate::Result<Vec<u8>> { panic!("no network in tests") };
         assert!(matches!(check_for_update(&UpdateConfig::default(), "0.1.0", &never), Check::Disabled { .. }));
-        let bad = UpdateConfig { repo: "not a repo".into(), channel: String::new() };
+        let bad = UpdateConfig { repo: "not a repo".into(), ..Default::default() };
         assert!(matches!(check_for_update(&bad, "0.1.0", &never), Check::Error { .. }));
     }
 
@@ -322,7 +551,7 @@ mod tests {
                 _ => return Err("unexpected url".into()),
             })
         };
-        let cfg = UpdateConfig { repo: "someone/gtavi-bench".into(), channel: "stable".into() };
+        let cfg = UpdateConfig { repo: "someone/gtavi-bench".into(), channel: "stable".into(), ..Default::default() };
         // declined: nothing changes
         let o = update_exe(&cfg, "0.1.0", &exe, &|_| false, &fetch).unwrap();
         assert!(!o.restart_required);
@@ -351,7 +580,7 @@ mod tests {
         let fetch = |u: &str| -> crate::Result<Vec<u8>> {
             Ok(if u.ends_with("latest") { rel.clone().into_bytes() } else if u.ends_with("sums") { sums.clone().into_bytes() } else { b"tampered".to_vec() })
         };
-        let cfg = UpdateConfig { repo: "someone/gtavi-bench".into(), channel: String::new() };
+        let cfg = UpdateConfig { repo: "someone/gtavi-bench".into(), ..Default::default() };
         let e = update_exe(&cfg, "0.1.0", &exe, &|_| true, &fetch).unwrap_err();
         assert!(e.0.contains("checksum mismatch"));
         assert_eq!(std::fs::read(&exe).unwrap(), b"old exe");
@@ -366,7 +595,165 @@ mod tests {
         ])
         .to_string();
         let fetch = |_: &str| -> crate::Result<Vec<u8>> { Ok(rels.clone().into_bytes()) };
-        let cfg = UpdateConfig { repo: "a/b".into(), channel: "prerelease".into() };
+        let cfg = UpdateConfig { repo: "a/b".into(), channel: "prerelease".into(), ..Default::default() };
         assert_eq!(latest_release(&cfg, &fetch).unwrap().unwrap().tag_name, "v0.3.0-rc.1");
+    }
+    /// A one-thread HTTP/1.1 server on 127.0.0.1 serving fixed bodies by path; counts requests.
+    #[cfg(feature = "net")]
+    fn mock_server(routes: Vec<(String, Vec<u8>)>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                let mut line = String::new();
+                if r.read_line(&mut line).is_err() {
+                    continue;
+                }
+                loop {
+                    let mut hdr = String::new();
+                    if r.read_line(&mut hdr).map(|n| n == 0).unwrap_or(true) || hdr == "\r\n" {
+                        break;
+                    }
+                }
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                let body = routes.iter().find(|(p, _)| *p == path).map(|x| x.1.clone());
+                let (status, body) = match body { Some(b) => ("200 OK", b), None => ("404 Not Found", b"missing".to_vec()) };
+                let _ = write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(&body);
+            }
+        });
+        (base, hits)
+    }
+
+    /// The release feed and the downloads on two mock servers: the feed names the download
+    /// server's URLs. `sum_of` is what SHA256SUMS lists (differs from the served bytes to tamper).
+    #[cfg(feature = "net")]
+    fn served_release(new_bytes: &[u8], sum_of: &[u8]) -> (String, UpdateConfig) {
+        let sums = format!("{}  {EXE_ASSET}
+", crate::clues::sha256_hex(sum_of));
+        let (dl, _) = mock_server(vec![(format!("/dl/{EXE_ASSET}"), new_bytes.to_vec()), (format!("/dl/{SUMS}"), sums.into_bytes())]);
+        let rel = serde_json::json!({"tag_name": "v0.3.0", "body": "notes", "assets": [
+            {"name": EXE_ASSET, "browser_download_url": format!("{dl}/dl/{EXE_ASSET}")},
+            {"name": SUMS, "browser_download_url": format!("{dl}/dl/{SUMS}")}]}).to_string();
+        let (api, _) = mock_server(vec![("/repos/someone/gtavi-bench/releases/latest".into(), rel.into_bytes())]);
+        (api.clone(), UpdateConfig { repo: "someone/gtavi-bench".into(), channel: "stable".into(), api_base: api, allow_loopback_http: true })
+    }
+
+    #[cfg(feature = "net")]
+    fn temp_exe(tag: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("bench-win-inst-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(EXE_ASSET);
+        std::fs::write(&exe, b"old exe").unwrap();
+        (dir, exe)
+    }
+
+    #[cfg(feature = "net")]
+    #[test]
+    fn install_over_mock_http_server() {
+        let (dir, exe) = temp_exe("ok");
+        let new_bytes = b"new exe v0.3.0".to_vec();
+        let (_api, cfg) = served_release(&new_bytes, &new_bytes);
+        let fetch = |u: &str| http_fetch_with(u, true);
+        let probed = std::cell::RefCell::new(None);
+        let probe = |p: &Path| -> crate::Result<String> {
+            *probed.borrow_mut() = Some(std::fs::read(p).unwrap());
+            Ok("0.3.0".into())
+        };
+        let o = install_update(&cfg, "0.2.0", &exe, &|_| true, &fetch, &probe).unwrap();
+        assert!(o.restart_required, "{o:?}");
+        assert_eq!(probed.borrow().as_deref(), Some(&new_bytes[..]), "the staged bytes are probed before the swap");
+        assert_eq!(std::fs::read(&exe).unwrap(), new_bytes);
+        assert_eq!(std::fs::read(old_path(&exe)).unwrap(), b"old exe");
+        assert!(!staged_path(&exe).exists());
+        let m: UpdateMarker = serde_json::from_slice(&std::fs::read(marker_path(&exe)).unwrap()).unwrap();
+        assert_eq!((m.from.as_str(), m.to.as_str()), ("0.2.0", "0.3.0"));
+        // The new exe's first start tidies up.
+        let fin = finish_update(&exe, "0.3.0").unwrap();
+        assert_eq!(fin.to, "0.3.0");
+        assert!(!old_path(&exe).exists() && !marker_path(&exe).exists());
+        assert!(rollback_exe(&exe).is_err(), "nothing to roll back to after the first start");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "net")]
+    #[test]
+    fn install_refusals_leave_everything_unchanged() {
+        // 1. SHA256SUMS does not match the served exe.
+        let (dir, exe) = temp_exe("bad");
+        let (_api, cfg) = served_release(b"tampered", b"the real one");
+        let fetch = |u: &str| http_fetch_with(u, true);
+        let ok_probe = |_: &Path| -> crate::Result<String> { Ok("0.3.0".into()) };
+        let e = install_update(&cfg, "0.2.0", &exe, &|_| true, &fetch, &ok_probe).unwrap_err();
+        assert!(e.0.contains("checksum mismatch"), "{e}");
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old exe");
+        assert!(!staged_path(&exe).exists() && !old_path(&exe).exists() && !marker_path(&exe).exists());
+        // 2. The verified exe does not start, or says another version: staged file deleted, old kept.
+        let (_api, cfg) = served_release(b"new", b"new");
+        for probe in [&(|_: &Path| -> crate::Result<String> { Err("crashed".into()) }) as Probe, &|_: &Path| Ok("0.2.9".into())] {
+            let e = install_update(&cfg, "0.2.0", &exe, &|_| true, &fetch, probe).unwrap_err();
+            assert!(e.0.contains("nothing changed"), "{e}");
+            assert_eq!(std::fs::read(&exe).unwrap(), b"old exe");
+            assert!(!staged_path(&exe).exists() && !old_path(&exe).exists());
+        }
+        // 3. Plain http is refused without the test switch.
+        let strict = UpdateConfig { allow_loopback_http: false, ..cfg.clone() };
+        let e = install_update(&strict, "0.2.0", &exe, &|_| true, &|u: &str| http_fetch(u), &ok_probe);
+        assert!(matches!(e, Ok(Outcome { restart_required: false, .. })), "the check itself fails: {e:?}");
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old exe");
+        // 4. Declined: nothing downloaded beyond the release query.
+        let o = install_update(&cfg, "0.2.0", &exe, &|_| false, &fetch, &ok_probe).unwrap();
+        assert!(!o.restart_required);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn swap_failure_puts_the_old_exe_back_and_rollback_works() {
+        let dir = std::env::temp_dir().join(format!("bench-win-rb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join(EXE_ASSET);
+        std::fs::write(&exe, b"v1").unwrap();
+        let (rel, sums) = release_json("v0.3.0", &crate::clues::sha256_hex(b"v2"));
+        let fetch = |u: &str| -> crate::Result<Vec<u8>> {
+            Ok(if u.ends_with("latest") { rel.clone().into_bytes() } else if u.ends_with("sums") { sums.clone().into_bytes() } else { b"v2".to_vec() })
+        };
+        let cfg = UpdateConfig { repo: "a/b".into(), ..Default::default() };
+        // The final rename fails: the staged file disappears during the probe.
+        let probe = |p: &Path| -> crate::Result<String> {
+            std::fs::remove_file(p).unwrap();
+            Ok("0.3.0".into())
+        };
+        let e = install_update(&cfg, "0.2.0", &exe, &|_| true, &fetch, &probe).unwrap_err();
+        assert!(e.0.contains("old one was put back"), "{e}");
+        assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
+        assert!(!old_path(&exe).exists());
+        // A good install, then a rollback before the new exe's first start.
+        let o = install_update(&cfg, "0.2.0", &exe, &|_| true, &fetch, &|_| Ok("0.3.0".into())).unwrap();
+        assert!(o.restart_required);
+        assert_eq!(std::fs::read(&exe).unwrap(), b"v2");
+        rollback_exe(&exe).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
+        assert!(!marker_path(&exe).exists());
+        // The old exe starting with a marker for another version keeps nothing stale around.
+        std::fs::write(marker_path(&exe), br#"{"from":"0.2.0","to":"0.3.0","at":1}"#).unwrap();
+        assert!(finish_update(&exe, "0.2.0").is_none());
+        assert!(!marker_path(&exe).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_output_parsing() {
+        assert_eq!(version_from_output("GTAVI-Bench 0.3.0\r\n").as_deref(), Some("0.3.0"));
+        assert_eq!(version_from_output("GTAVI-Bench v0.3.0-rc.1").as_deref(), Some("0.3.0-rc.1"));
+        assert_eq!(version_from_output("error: boom"), None);
+        assert_eq!(version_from_output(""), None);
     }
 }

@@ -64,6 +64,18 @@ pub trait Service: Send + Sync + 'static {
     /// Ask the release feed (`repo` = "owner/name"; empty: updates off, `Disabled`); never installs.
     fn check_updates(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInfo>;
 
+    /// Download the newer release's exe, verify it against the release's SHA256SUMS, start it once
+    /// headless (`--version`), then swap it for the running exe (the old one stays as `<exe>.old`
+    /// until the next start). Any failure before the swap changes nothing.
+    fn install_update(&self, _channel: UpdateChannel, _repo: &str) -> ServiceResult<UpdateInstall> {
+        Err(ServiceError::new("not-implemented", "Installing updates needs the real service."))
+    }
+
+    /// Put the previous exe back (only before the new one's first start).
+    fn rollback_update(&self) -> ServiceResult<String> {
+        Err(ServiceError::new("not-implemented", "Rolling back needs the real service."))
+    }
+
     fn load_config(&self) -> ServiceResult<UserConfig>;
     fn save_config(&self, cfg: &UserConfig) -> ServiceResult<()>;
 

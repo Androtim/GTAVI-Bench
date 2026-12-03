@@ -383,6 +383,15 @@ impl Service for MockService {
         Ok(())
     }
 
+    fn install_update(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInstall> {
+        let info = self.check_updates(channel, repo)?;
+        Ok(match info.status {
+            UpdateStatus::Available => UpdateInstall { message: format!("Updated {VERSION} -> {}. Restart GTAVI-Bench to use the new version.", info.latest.clone().unwrap_or_default()),
+                restart_required: true, version: info.latest },
+            _ => UpdateInstall { message: info.message, restart_required: false, version: None },
+        })
+    }
+
     fn check_updates(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInfo> {
         if repo.trim().is_empty() {
             return Ok(UpdateInfo { status: UpdateStatus::Disabled, current: VERSION.into(), latest: None,

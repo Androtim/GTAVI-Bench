@@ -380,11 +380,24 @@
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
     $("back").addEventListener("click", leaveRun);
+    const updArgs = () => ({ channel: cfg.advanced.updateChannel || "stable", repo: cfg.advanced.updateRepo || "" });
     $("updates").addEventListener("click", async () => {
       $("update-text").textContent = "Checking…";
-      const u = await call("check_updates", { channel: cfg.advanced.updateChannel || "stable", repo: cfg.advanced.updateRepo || "" });
+      $("update-install").hidden = true;
+      const u = await call("check_updates", updArgs());
       $("update-text").textContent = u.ok ? u.ok.message : u.err.message;
+      $("update-install").hidden = !(u.ok && u.ok.status === "available");
     });
+    $("update-install").addEventListener("click", async () => {
+      $("update-install").hidden = true;
+      $("updates").disabled = true;
+      $("update-text").textContent = "Downloading and checking the new version…";
+      const r = await call("install_update", updArgs());
+      $("updates").disabled = false;
+      $("update-text").textContent = r.ok ? r.ok.message : r.err.message;
+      $("update-restart").hidden = !(r.ok && r.ok.restartRequired);
+    });
+    $("update-restart").addEventListener("click", () => call("restart_app"));
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") ["sheet-settings", "sheet-details"].forEach((id) => { $(id).hidden = true; });
     });
