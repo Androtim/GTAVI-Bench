@@ -722,6 +722,16 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let why = ovs.get("error").and_then(|v| v.as_str()).unwrap_or("unknown");
         flags.add("OVERLAY_FAILED", "warn", format!("the progress overlay failed and was turned off; the run went on without it ({why})"), None);
     }
+    let title_gate = meta.pointer("/navigation/title").filter(|v| v.is_object()).cloned();
+    if let Some(tg) = title_gate.as_ref() {
+        let n = tg.get("presses").and_then(|v| v.as_u64()).unwrap_or(0);
+        if n > 1 {
+            flags.add("TITLE_PRESS_RETRIED", "info", format!("the title screen needed {n} presses (the first was not taken)"), None);
+        }
+        if tg.get("passed_by").and_then(|v| v.as_str()) == Some("not after a tool press") {
+            flags.add("TITLE_GATE_MANUAL", "warn", "the title screen was left, but not right after one of the tool's presses (a press by hand, or the game moved on by itself)", None);
+        }
+    }
     match ready_ev.and_then(|e| e.get("method")).and_then(|v| v.as_str()) {
         Some("manual") => flags.add("MANUAL_START", "warn", "the timeline was started by hand (start.now), not by the ready detector", None),
         Some("fixed-wait") => flags.add("READY_NOT_DETECTED", "warn", "the layer gives no ready signal: the timeline started after a fixed wait", None),
@@ -834,6 +844,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut report = report;
     if !run_tod.is_null() {
         report["run"]["time_of_day"] = run_tod;
+    }
+    if let Some(tg) = title_gate {
+        report["run"]["title_gate"] = tg;
     }
     report["provenance"]["save"] = json!({"name": scenario.data.get("save").cloned().unwrap_or(Value::Null), "tree_sha256": pv("save_tree_sha256")});
     Ok(report)

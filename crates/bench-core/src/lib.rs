@@ -12,6 +12,7 @@ pub mod layers;
 pub mod presets;
 pub mod pyfmt;
 pub mod ready;
+pub mod title;
 pub mod report;
 pub mod runfolder;
 pub mod shadercache;

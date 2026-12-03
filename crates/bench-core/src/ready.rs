@@ -11,17 +11,27 @@ pub struct Criteria {
     pub stable_s: f64,
     pub quiet_s: f64,
     pub ft_tolerance: f64,
+    /// Judge draws by their median over this many seconds (0: every sample on its own, the Python
+    /// port's rule). A per-frame log interleaves single low-draw frames in the world (landing11:
+    /// 10-15 % of world frames under 1000 draws); a short rolling median keeps them from resetting
+    /// the world run.
+    #[serde(default)]
+    pub draws_window_s: f64,
 }
 
 impl Default for Criteria {
     fn default() -> Self {
-        Criteria { draws_min: 1000.0, stable_s: 15.0, quiet_s: 5.0, ft_tolerance: 0.15 }
+        Criteria { draws_min: 1000.0, stable_s: 15.0, quiet_s: 5.0, ft_tolerance: 0.15, draws_window_s: 0.0 }
     }
 }
 
 impl Criteria {
     pub fn describe(&self) -> Value {
-        json!({"draws_min": self.draws_min, "stable_s": self.stable_s, "quiet_s": self.quiet_s, "frame_time_tolerance": self.ft_tolerance})
+        let mut v = json!({"draws_min": self.draws_min, "stable_s": self.stable_s, "quiet_s": self.quiet_s, "frame_time_tolerance": self.ft_tolerance});
+        if self.draws_window_s > 0.0 {
+            v["draws_window_s"] = json!(self.draws_window_s);
+        }
+        v
     }
 }
 
@@ -36,6 +46,25 @@ pub struct ReadyDetector {
     pub resets: u64,
     pub last_wait: Option<String>,
     pub has_frame_times: bool,
+    #[serde(skip)]
+    recent: RollingMedian,
+}
+
+/// Median of the samples of the last `window_s` seconds (the newest sample always counts).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RollingMedian {
+    q: std::collections::VecDeque<(f64, f64)>,
+}
+
+impl RollingMedian {
+    pub fn push(&mut self, t: f64, v: f64, window_s: f64) -> f64 {
+        self.q.push_back((t, v));
+        while self.q.front().is_some_and(|f| f.0 <= t - window_s) && self.q.len() > 1 {
+            self.q.pop_front();
+        }
+        let v: Vec<f64> = self.q.iter().map(|x| x.1).collect();
+        median(&v)
+    }
 }
 
 impl ReadyDetector {
@@ -57,7 +86,8 @@ impl ReadyDetector {
         if frame_ms.is_some() {
             self.has_frame_times = true;
         }
-        if draws < self.crit.draws_min {
+        let judged = if self.crit.draws_window_s > 0.0 { self.recent.push(t, draws, self.crit.draws_window_s) } else { draws };
+        if judged < self.crit.draws_min {
             if self.world_t.is_some() {
                 self.resets += 1;
             }
@@ -114,8 +144,49 @@ impl ReadyDetector {
     }
 
     pub fn checks(&self) -> Value {
-        json!({"draws": "applied",
+        json!({"draws": if self.crit.draws_window_s > 0.0 { "applied (rolling median)" } else { "applied" },
                "no_compiles": if self.compiles.is_empty() { "not available" } else { "applied" },
                "frame_time_stable": if self.has_frame_times { "applied" } else { "not available" }})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// landing11's world: about one frame in seven far below the threshold (95, 0, 0 ...).
+    fn interleaved(window_s: f64) -> ReadyDetector {
+        let mut d = ReadyDetector::new(Criteria { stable_s: 3.0, quiet_s: 1.0, draws_window_s: window_s, ..Default::default() });
+        for i in 0..600 {
+            let t = i as f64 / 60.0;
+            let draws = if t < 1.0 { 2.0 } else if i % 7 == 0 { [95.0, 0.0][i % 2] } else { 3000.0 };
+            d.feed(t, draws, Some(16.7));
+        }
+        d
+    }
+
+    #[test]
+    fn single_low_frames_reset_the_per_sample_rule() {
+        let d = interleaved(0.0);
+        assert_eq!(d.world_t, None);
+    }
+
+    #[test]
+    fn a_rolling_median_tolerates_interleaved_low_frames() {
+        let d = interleaved(1.0);
+        let w = d.world_t.expect("world");
+        assert!((1.0..2.0).contains(&w), "{w}");
+        assert!(d.ready_t.is_some());
+        assert_eq!(d.resets, 0);
+    }
+
+    #[test]
+    fn a_sparse_source_judges_each_sample() {
+        // the 5 s stats line: one sample per window
+        let mut d = ReadyDetector::new(Criteria { stable_s: 15.0, quiet_s: 5.0, draws_window_s: 1.0, ..Default::default() });
+        for (i, dr) in [2.0, 15846.0, 14755.0, 2852.0, 3410.0, 5000.0, 5000.0].iter().enumerate() {
+            d.feed(i as f64 * 5.0, *dr, Some(20.0));
+        }
+        assert_eq!(d.world_t, Some(5.0));
     }
 }

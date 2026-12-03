@@ -507,9 +507,16 @@ impl Sampler {
             let h = bench_win::pdh::Pdh::new(&[r"\Processor(_Total)\% Processor Time", r"\Processor(*)\% Processor Time", r"\PhysicalDisk(*)\% Idle Time"]);
             if let (Ok(h), Some(mut f)) = (h, open("host.csv", "epoch,host_cpu_pct,busiest_core_pct,disk_busy_pct,process_cpu_pct")) {
                 let proc_cpu = proc_cpu.clone();
+                let mut primed = false;
                 threads.extend(ticker("host", stop.clone(), interval, move || Some(move || {
                     let t = now();
                     let r = h.read();
+                    if !primed {
+                        // the first read follows the query's opening collection by microseconds: its
+                        // rates are meaningless (they read 100 %); it only primes the next one
+                        primed = true;
+                        return true;
+                    }
                     let total = r.get(r"\Processor(_Total)\% Processor Time").and_then(|x| x.single());
                     let cores = r.get(r"\Processor(*)\% Processor Time").map(|x| x.instances()).unwrap_or_default();
                     let busiest = cores.iter().filter(|(k, _)| *k != "_Total").map(|(_, v)| *v).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))));
@@ -546,6 +553,8 @@ struct Watch {
     play: Option<framewatch::Tail>,
     play_det: ready::ReadyDetector,
     pending_compiles: Vec<(f64, Option<i64>)>,
+    /// The title screen, fed from the per-frame log's draws (else the stats line's).
+    title: bench_core::title::TitleGate,
 }
 
 fn log_ts(line: &str) -> Option<f64> {
@@ -588,6 +597,7 @@ impl Watch {
             for r in &rows {
                 if let (true, Some(d)) = (self.frames_has_draws, r.draws) {
                     self.frames_det.feed(r.elapsed_ms / 1000.0, d, r.frame_ms);
+                    self.title.feed(r.seen_at, d);
                 }
             }
             if let Some(ms) = rows.last().and_then(|r| r.frame_ms) {
@@ -603,6 +613,9 @@ impl Watch {
                 let te = log_ts(&line).unwrap_or_else(now);
                 self.play_det.compiling(te, h.making);
                 self.play_det.feed(te, h.draws, Some(h.ms));
+                if !self.frames_has_draws {
+                    self.title.feed(te, h.draws);
+                }
                 if self.frames.is_some() {
                     self.pending_compiles.push((te, h.making));
                 } else {
@@ -616,16 +629,28 @@ impl Watch {
         self.frames.as_ref().and_then(|f| f.origin)
     }
 
-    /// (world epoch, ready epoch, source name, detector) of the best available source.
-    fn source(&self) -> Option<(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)> {
-        if self.frames.is_some() && self.frames_has_draws {
-            let o = self.origin()?;
-            return Some((self.frames_det.world_t.map(|t| o + t), self.frames_det.ready_t.map(|t| o + t), "frame log", &self.frames_det));
+    /// Every source with draw counts: (world epoch, ready epoch, source name, detector).
+    fn sources(&self) -> Vec<(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)> {
+        let mut v = vec![];
+        if let (true, true, Some(o)) = (self.frames.is_some(), self.frames_has_draws, self.origin()) {
+            v.push((self.frames_det.world_t.map(|t| o + t), self.frames_det.ready_t.map(|t| o + t), "frame log", &self.frames_det));
         }
         if self.play.is_some() {
-            return Some((self.play_det.world_t, self.play_det.ready_t, "stats line", &self.play_det));
+            v.push((self.play_det.world_t, self.play_det.ready_t, "stats line", &self.play_det));
         }
-        None
+        v
+    }
+
+    /// The source that fired first: the first ready, else the first in the world, else the per-frame
+    /// log (or the stats line when there is no per-frame draw count). Both are watched: run 2's
+    /// per-frame log never held 15 s unbroken (interleaved low-draw frames) while the 5 s stats line
+    /// did.
+    fn source(&self) -> Option<(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)> {
+        let c = self.sources();
+        let first = |k: fn(&(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)) -> Option<f64>| {
+            c.iter().filter_map(|s| k(s).map(|t| (t, *s))).min_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).map(|x| x.1)
+        };
+        first(|s| s.1).or_else(|| first(|s| s.0)).or_else(|| c.first().copied())
     }
 
     fn first_seen(&self) -> Option<f64> {
@@ -641,7 +666,13 @@ struct Progress<'a> {
     live: Arc<Mutex<Live>>,
     warnings: Vec<String>,
     overlay: Option<bench_win::overlay::Overlay>,
+    /// The game window the overlay follows, and when it was last placed.
+    overlay_target: Option<(winproc::WindowInfo, std::cell::Cell<Instant>)>,
 }
+
+/// The progress overlay's box on the game window (top-right corner), px.
+const OVERLAY_W: i32 = 360;
+const OVERLAY_H: i32 = 64;
 
 impl Progress<'_> {
     #[allow(clippy::too_many_arguments)]
@@ -654,6 +685,11 @@ impl Progress<'_> {
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(),
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
+            // follow moves and resizes of the game window (the overlay's own thread only paints)
+            if let Some((h, last)) = self.overlay_target.as_ref().filter(|t| t.1.get().elapsed() >= Duration::from_secs(1)) {
+                last.set(Instant::now());
+                o.follow(winproc::hwnd_of(h), OVERLAY_W, OVERLAY_H);
+            }
             o.set_text(bench_win::overlay::OverlayText {
                 phase: format!("GTAVI-Bench: {label}"),
                 shot: shot.map(|s| (s + 1, self.shot_count)),
@@ -668,12 +704,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let caps = prof.capabilities().clone();
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
-    let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None };
+    let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None };
     let warm_label = if warmup_pass { " (warm-up pass, not measured)" } else { "" };
     pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("the run folder and the save".into()), None, None, None, None);
 
     let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
-                         "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0});
+                         "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0,
+                         "world_draws_window_s": 1.0, "title_draws_min": 20.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
+                         "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
+                         "title_max_presses": 3.0, "title_timeout_s": 240.0});
     let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0});
     let merged = |base: &Value, over: Option<&Value>| {
         let mut b = base.as_object().cloned().unwrap_or_default();
@@ -949,6 +988,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let manual = || ctl.start_now.load(Ordering::SeqCst) || manual_file.exists();
     let cancelled = || ctl.cancel.load(Ordering::SeqCst);
     let mut window_visible = false;
+    let mut title_presses: Vec<f64> = vec![];
+    let mut title_first_frame: Option<f64> = None;
 
     let body = (|| -> Result<(), String> {
         // window
@@ -980,7 +1021,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
                 Ok(o) => {
-                    o.follow(hwnd, 360, 64);
+                    o.follow(hwnd, OVERLAY_W, OVERLAY_H);
+                    pr.overlay_target = Some((win.clone(), std::cell::Cell::new(Instant::now())));
                     o.show(true);
                     pr.overlay = Some(o);
                     overlay_status = "shown".into();
@@ -1011,7 +1053,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         }
         let fl_spec = prof.data.get("frame_log").cloned().unwrap_or(json!({}));
         let crit = ready::Criteria { draws_min: f(&nav, "world_draws_min"), stable_s: f(&nav, "world_stable_s"), quiet_s: f(&nav, "ready_quiet_s"),
-            ft_tolerance: f(&nav, "ready_frame_time_tolerance") };
+            ft_tolerance: f(&nav, "ready_frame_time_tolerance"), draws_window_s: 0.0 };
+        // the per-frame log judges draws by a rolling median (single low-draw frames in the world)
+        let frames_crit = ready::Criteria { draws_window_s: f(&nav, "world_draws_window_s"), ..crit.clone() };
+        let title_crit = bench_core::title::TitleCriteria {
+            draws_min: f(&nav, "title_draws_min"), settle_s: f(&nav, "title_settle_s"), window_s: f(&nav, "title_draws_window_s"),
+            change_frac: f(&nav, "title_change_frac"), change_min_draws: f(&nav, "title_change_min_draws"), change_s: f(&nav, "title_change_s"),
+            retry_s: f(&nav, "title_retry_s"), max_presses: f(&nav, "title_max_presses").max(1.0) as u32, timeout_s: f(&nav, "title_timeout_s"),
+            world_draws_min: f(&nav, "world_draws_min"),
+        };
         let mut frames_path = None;
         if caps["frame_log"] == "csv-header" {
             if let Some(sw) = fl_spec["switch"].as_str() {
@@ -1028,16 +1078,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         frames_file = frames_path.as_ref().map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         watch = Some(Watch {
             frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
-            frames_det: ready::ReadyDetector::new(crit.clone()), frames_has_draws: false,
+            frames_det: ready::ReadyDetector::new(frames_crit), frames_has_draws: false,
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
             play_det: ready::ReadyDetector::new(crit.clone()), pending_compiles: vec![],
+            title: bench_core::title::TitleGate::new(title_crit),
         });
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
             Some(f(&tmo, "world_entry_s")));
 
-        // ---- into the world: exactly one A press on the title screen through the key file
+        // ---- the title gate, through the key file: wait for the title screen (draws held at its level
+        // for title_settle_s), press A, press again when the draws have not left the title's level
+        // title_retry_s later (at most title_max_presses). A layer with no draw counts: one press a
+        // fixed boot_press_after_s after its first frame.
         let keys = match (&keys_path, caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false)) {
             (Some(p), true) => keyfile::KeyFile::new(p).ok(),
             _ => None,
@@ -1056,13 +1110,73 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
-            match k.press_a() {
-                Ok(line) => {
-                    ev.ev(json!({"event": "key", "key": "Enter", "line": line.trim(), "why": "boot press (one A on the title screen)"}));
+            let first_frame = w.first_seen().unwrap_or_else(now);
+            title_first_frame = Some(first_frame);
+            let press = |why: String, presses: &mut Vec<f64>, detected: Option<f64>| {
+                let t = now();
+                match k.press_a() {
+                    Ok(line) => {
+                        presses.push(t);
+                        ev.ev(json!({"event": "key", "key": "Enter", "line": line.trim(), "why": why, "press": presses.len(),
+                                     "after_first_frame_s": ((t - first_frame) * 1000.0).round() / 1000.0,
+                                     "after_title_detected_s": detected.map(|d| ((t - d) * 1000.0).round() / 1000.0)}));
+                    }
+                    Err(e) => {
+                        ev.ev(json!({"event": "key-failed", "error": e.to_string()}));
+                    }
                 }
-                Err(e) => {
-                    ev.ev(json!({"event": "key-failed", "error": e.to_string()}));
+            };
+            let draws_known = w.frames_has_draws || w.play.is_some();
+            if !draws_known {
+                std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
+                press("boot press (no draw counts from this layer: one A a fixed time after the first frame)".into(), &mut title_presses, None);
+            } else {
+                use bench_core::title::Action;
+                let mut detected_logged = false;
+                loop {
+                    w.poll(&live);
+                    if manual() || w.source().and_then(|s| s.0).is_some() {
+                        break;
+                    }
+                    let t = now();
+                    if let (false, Some(d)) = (detected_logged, w.title.detected_t) {
+                        detected_logged = true;
+                        let r = |x: Option<f64>| x.map(|x| ((x - first_frame) * 1000.0).round() / 1000.0);
+                        ev.ev(json!({"event": "title_detected", "t": d, "after_first_frame_s": r(Some(d)), "first_drawn_after_first_frame_s": r(w.title.first_drawn_t),
+                                     "title_draws": w.title.title_draws}));
+                    }
+                    match w.title.next(t, first_frame, &title_presses) {
+                        Action::Wait => {}
+                        Action::Press => {
+                            let n = title_presses.len() + 1;
+                            press(format!("title screen press {n} of at most {}", w.title.crit.max_presses), &mut title_presses, w.title.detected_t);
+                        }
+                        Action::Exhausted => {
+                            ev.ev(json!({"event": "title-presses-exhausted", "presses": title_presses.len(),
+                                         "note": "still on the title screen; waiting for the world without pressing again"}));
+                            pr.warnings.push(format!("the title screen did not react to {} presses", title_presses.len()));
+                            break;
+                        }
+                        Action::Passed => {
+                            ev.ev(json!({"event": "title-passed", "t": w.title.left_t, "passed_by": w.title.passed_by(&title_presses),
+                                         "draws": w.title.left_draws}));
+                            break;
+                        }
+                        Action::NotReached => {
+                            return Err(format!("TITLE_NOT_REACHED: no title screen within {} s of the layer's first frame (draws never held at {} or more for {} s)",
+                                w.title.crit.timeout_s, w.title.crit.draws_min, w.title.crit.settle_s));
+                        }
+                    }
+                    if !proc.running() {
+                        return Err("the process exited before the title screen was passed".into());
+                    }
+                    if cancelled() {
+                        return Err("cancelled".into());
+                    }
+                    let what = if w.title.detected_t.is_some() { "On the title screen" } else { "Waiting for the title screen" };
+                    pr.send(RunPhase::Loading, &format!("{what}{warm_label}"), Some(format!("{} press(es) sent", title_presses.len())), None, None, None,
+                        Some((first_frame + w.title.crit.timeout_s - t).max(0.0)));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
             }
         }
@@ -1098,12 +1212,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     world_t = Some(t);
                     ready_t = Some(t);
                     ready_info["method"] = json!("manual");
-                    ready_info["source"] = Value::Null;
-                    ev.ev(json!({"event": "ready", "t": t, "method": "manual", "note": format!("{START_NOW} found before world entry was detected")}));
+                    ready_info["source"] = json!("manual start.now");
+                    ev.ev(json!({"event": "ready", "t": t, "method": "manual", "source": "manual start.now", "note": format!("{START_NOW} found before world entry was detected")}));
                 }
                 Some((wt, false)) => {
                     world_t = Some(wt);
                     let src_name = w.source().map(|s| s.2).unwrap_or("");
+                    ready_info["world_source"] = json!(src_name);
                     ev.ev(json!({"event": "world", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
                     let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
                     let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
@@ -1131,8 +1246,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                         std::thread::sleep(Duration::from_millis(100));
                     };
                     ready_t = Some(rt.0);
-                    let det = w.source().map(|s| s.3).unwrap();
+                    let (det, ready_src) = w.source().map(|s| (s.3, s.2)).unwrap();
                     let method = if rt.1 { "manual" } else { "automatic" };
+                    let src_name = if rt.1 { "manual start.now" } else { ready_src };
                     ready_info["method"] = json!(method);
                     ready_info["source"] = json!(src_name);
                     ready_info["checks"] = det.checks();
@@ -1444,7 +1560,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
         "collectors_enabled": collectors_enabled,
         "external_tools": external_tools, "present_trace": present_trace,
-        "navigation": {"status": nav["status"], "boot_press": nav["boot_press"]},
+        "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
+                       "title": watch.as_ref().filter(|w| w.title.detected_t.is_some() || !title_presses.is_empty() || w.title.left_t.is_some())
+                                     .map(|w| w.title.record(title_first_frame, &title_presses))},
         "failure": failure,
     });
     let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
@@ -1460,6 +1578,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let _ = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st);
     }
     if t0.is_none() {
+        if failure.as_deref().is_some_and(|f| f.starts_with("TITLE_NOT_REACHED")) {
+            out.flags.push("TITLE_NOT_REACHED".into());
+        }
         out.reason = Some(failure.unwrap_or_else(|| "the path did not start".into()));
         return out;
     }

@@ -22,6 +22,12 @@
 //! draws, an `Enter` line: 0.5 s load at 0 draws, then the world at 3000); keeps a camera block
 //! at the image base like fakegame.py; on WM_CLOSE saves a pipeline cache into `{P}_CACHE_DIR`
 //! and exits 0; exits 3 after `FAKEGAME_MAX_S` seconds (default 300).
+//!
+//! Boot modes, from an optional `fake-game.txt` (`key = value` lines) next to the game exe:
+//! `title_after_s` (a boot screen at 1 draw for this long after the first frame, where an Enter is
+//! lost, then the title; default 0), `ignore_presses` (the title ignores this many Enter lines;
+//! default 0), `world_low_every` (in the world every Nth frame draws 95: the interleaved low-draw
+//! frames of a real layer; 0 = none). The stats line keeps the world's level, like the layer's.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -288,13 +294,37 @@ mod play {
         (console, sw, size)
     }
 
-    fn frames(run_mode: bool, csv: Option<PathBuf>, keys: Option<PathBuf>, block: &Block) {
+    #[derive(Default, Clone, Copy)]
+    struct Boot {
+        title_after_s: f64,
+        ignore_presses: u32,
+        world_low_every: u64,
+    }
+
+    fn boot_mode(game_exe: Option<&String>) -> Boot {
+        let mut b = Boot::default();
+        let Some(dir) = game_exe.and_then(|g| Path::new(g).parent().map(Path::to_path_buf)) else { return b };
+        for l in std::fs::read_to_string(dir.join("fake-game.txt")).unwrap_or_default().lines() {
+            let Some((k, v)) = l.split_once('=') else { continue };
+            let v = v.trim();
+            match k.trim() {
+                "title_after_s" => b.title_after_s = v.parse().unwrap_or(0.0),
+                "ignore_presses" => b.ignore_presses = v.parse().unwrap_or(0),
+                "world_low_every" => b.world_low_every = v.parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+        b
+    }
+
+    fn frames(run_mode: bool, csv: Option<PathBuf>, keys: Option<PathBuf>, block: &Block, boot: Boot) {
         let mut out = csv.and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
         if let Some(o) = out.as_mut() {
             let _ = o.write_all(b"frame,elapsed_ms,frame_ms,draws\n");
             let _ = o.flush();
         }
         let (mut keys_pos, mut entered_at, mut n) = (0u64, None::<Instant>, 0u64);
+        let mut ignored = 0u32;
         let t_first = Instant::now();
         let mut last = t_first;
         let (mut next_stats, mut next_clock, mut next_keys) = (t_first, t_first, t_first);
@@ -320,20 +350,30 @@ mod play {
                         }
                     }
                 }
-                if entered_at.is_none() && new.lines().any(|l| l.split_whitespace().next() == Some("Enter")) {
-                    entered_at = Some(now);
+                let on_title = (now - t_first).as_secs_f64() >= boot.title_after_s;
+                for _ in new.lines().filter(|l| l.split_whitespace().next() == Some("Enter")) {
                     line("victory_hle::gameinput: scripted key Enter");
+                    if entered_at.is_some() || !on_title {
+                        continue; // lost on the boot screen
+                    }
+                    if ignored < boot.ignore_presses {
+                        ignored += 1;
+                        continue;
+                    }
+                    entered_at = Some(now);
                 }
             }
             if run_mode && entered_at.is_none() {
                 entered_at = Some(t_first); // the generic form has no key file: straight into the world
             }
             let since = entered_at.map(|e| (now - e).as_secs_f64());
-            let draws = match since {
+            let level = match since {
+                None if (now - t_first).as_secs_f64() < boot.title_after_s => 1,
                 None => MENU_DRAWS,
                 Some(s) if s < 0.5 => 0,
                 Some(_) => WORLD_DRAWS,
             };
+            let draws = if level == WORLD_DRAWS && boot.world_low_every > 0 && (n + 1) % boot.world_low_every == 0 { 95 } else { level };
             let frame_ms = (now - last).as_secs_f64() * 1000.0;
             last = now;
             n += 1;
@@ -353,7 +393,7 @@ mod play {
                 // pipelines are still being made during the first 2 s in the world (the ready detector waits)
                 let making = if since.is_some_and(|s| s < 2.5) { 2 } else { 0 };
                 line(&format!(
-                    "victory_gpu::host: 60.0 fps, {frame_ms:.1} ms/frame (cpu 1.0 ms), {draws} draws/frame, \
+                    "victory_gpu::host: 60.0 fps, {frame_ms:.1} ms/frame (cpu 1.0 ms), {level} draws/frame, \
                      dropped 300 draws or dispatches ({making} being made)"
                 ));
             }
@@ -435,10 +475,11 @@ mod play {
         });
         let csv = sets.get(&format!("{px}_BENCH_CSV")).filter(|v| !v.is_empty()).map(PathBuf::from);
         let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let boot = boot_mode(args.get(1));
         let block = std::sync::Arc::new(block);
         let worker = {
             let block = block.clone();
-            std::thread::spawn(move || frames(run_mode, csv, keys, &block))
+            std::thread::spawn(move || frames(run_mode, csv, keys, &block, boot))
         };
 
         unsafe {

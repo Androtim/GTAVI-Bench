@@ -72,14 +72,19 @@ fn visible_overlay_over_a_visible_fake_game_on_a_private_desktop() {
         o.set_text(OverlayText::default());
         let second = o.paints();
         wait_for("a paint back to empty", 10, || o.paints() > second);
-        // placed over the game's client area, strip-sized
+        // in the top-right corner of the game's client area, MARGIN px in, strip-sized
         let mut rc = RECT::default();
         unsafe { GetWindowRect(oh, &mut rc).unwrap() };
         let mut gc = windows::Win32::Foundation::POINT { x: 0, y: 0 };
+        let mut client = RECT::default();
         unsafe {
             let _ = windows::Win32::Graphics::Gdi::ClientToScreen(game, &mut gc);
+            windows::Win32::UI::WindowsAndMessaging::GetClientRect(game, &mut client).unwrap();
         }
-        assert_eq!((rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), (gc.x, gc.y, 360, 64));
+        let m = bench_win::overlay::MARGIN;
+        assert!(client.right > 360 + m, "{client:?}");
+        assert_eq!((rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), (gc.x + client.right - 360 - m, gc.y + m, 360, 64));
+        assert_eq!(rc.right, gc.x + client.right - m, "the right edge is MARGIN px in from the client's right edge");
         assert!(o.failure().is_none(), "{:?}", o.failure());
         assert_eq!(bench_win::overlay::caught_panics(), 0);
         o.show(false);

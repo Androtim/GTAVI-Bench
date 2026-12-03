@@ -15,9 +15,19 @@ preset = "series-x-default"  # default; --preset overrides it
 [navigation]                 # from launch to the world, through the layer's key file (no focus, no desktop input)
 status = "unverified"        # calibrated by earlier in-house runs (with a save the boot reaches the world by itself
                              # after one A at the start); not yet run by this harness
-boot_press = ["a"]           # pad names, sent once
-boot_press_after_s = 3.0     # after the layer's first frame
+boot_press = ["a"]           # pad names: the title screen's press
+boot_press_after_s = 3.0     # only for a layer with no draw counts: one press this long after its first frame
+title_draws_min = 20         # the title screen draws at least this many a frame (boot screens 0-2, title ~22)
+title_settle_s = 3           # ... held this long before the press (a press during the boot screens is lost)
+title_draws_window_s = 1.0   # draws judged by their median over this window
+title_change_frac = 0.25     # the title is left when the draws move off its level by > 25 % (and >= 3 draws)
+title_change_min_draws = 3
+title_change_s = 0.5         # ... for this long
+title_retry_s = 10           # press again when the title has not been left this long after a press
+title_max_presses = 3
+title_timeout_s = 240        # no title this long after the first frame: the run ends (TITLE_NOT_REACHED)
 world_draws_min = 1000       # a frame with at least this many draws is a 3D scene
+world_draws_window_s = 1.0   # per-frame logs: draws judged by their 1 s median (single low-draw frames in the world)
 world_stable_s = 15          # ... for this long without a break: the world is up
 ready_quiet_s = 5            # then ready when, over this long: no pipelines being made, frame time stable
 ready_frame_time_tolerance = 0.15   # median frame time within 15 % of the median of the window before

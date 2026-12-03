@@ -20,11 +20,24 @@ use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect, SelectObject,
-    SetBkMode, SetTextColor, ValidateRect, DT_LEFT, DT_NOPREFIX, DT_TOP, DT_WORDBREAK, HGDIOBJ, PAINTSTRUCT, TRANSPARENT,
+    SetBkMode, SetTextColor, ValidateRect, DT_NOPREFIX, DT_RIGHT, DT_TOP, DT_WORDBREAK, HGDIOBJ, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Gap between the overlay and the game's client edges, px.
+pub const MARGIN: i32 = 12;
+
+/// The overlay box in client coordinates: (x, y, w, h), top-right with [`MARGIN`], clamped to the
+/// client area (a client smaller than the box gets the whole client).
+pub fn top_right(client_w: i32, client_h: i32, width: i32, height: i32) -> (i32, i32, i32, i32) {
+    let w = if width > 0 { width.min(client_w) } else { client_w };
+    let h = if height > 0 { height.min(client_h) } else { client_h };
+    let x = (client_w - w - MARGIN).max(0);
+    let y = MARGIN.min((client_h - h).max(0));
+    (x, y, w, h)
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct OverlayText {
@@ -106,7 +119,7 @@ unsafe fn paint(h: HWND) {
         SetTextColor(dc, COLORREF(0x00ffffff));
         let pad = 12 * dpi / 96;
         let mut r = RECT { left: rc.left + pad, top: rc.top + pad, right: rc.right - pad, bottom: rc.bottom - pad };
-        DrawTextW(dc, &mut wtext, &mut r, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(dc, &mut wtext, &mut r, DT_RIGHT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
         if let Some(o) = old {
             SelectObject(dc, o);
             let _ = DeleteObject(font.into());
@@ -265,7 +278,9 @@ impl Overlay {
         self.post(MSG_PLACE, wp as usize, lp as isize);
     }
 
-    /// Cover the target window's client rectangle (a strip of `height` px at its top-left; 0: all of it).
+    /// Place a `width` x `height` px box (0: the whole client width or height) in the top-right
+    /// corner of the target window's client area, [`MARGIN`] px in from its edges (owner: "the
+    /// bench text should be in the topright"). Called again to follow moves and resizes.
     pub fn follow(&self, target: HWND, width: i32, height: i32) -> bool {
         unsafe {
             let mut rc = RECT::default();
@@ -276,9 +291,8 @@ impl Overlay {
             if !ClientToScreen(target, &mut pt).as_bool() {
                 return false;
             }
-            let w = if width > 0 { width.min(rc.right) } else { rc.right };
-            let h = if height > 0 { height.min(rc.bottom) } else { rc.bottom };
-            self.place(pt.x, pt.y, w, h);
+            let (x, y, w, h) = top_right(rc.right, rc.bottom, width, height);
+            self.place(pt.x + x, pt.y + y, w, h);
             true
         }
     }
@@ -345,6 +359,13 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         false
+    }
+
+    #[test]
+    fn the_box_sits_in_the_top_right_corner() {
+        assert_eq!(top_right(1920, 1080, 360, 64), (1920 - 360 - MARGIN, MARGIN, 360, 64));
+        assert_eq!(top_right(300, 50, 360, 64), (0, 0, 300, 50));
+        assert_eq!(top_right(800, 600, 0, 0), (0, 0, 800, 600));
     }
 
     #[test]
