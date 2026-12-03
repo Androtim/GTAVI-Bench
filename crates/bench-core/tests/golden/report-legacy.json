@@ -1,5 +1,5 @@
 {
- "schema": "gtavi-bench/report/1.1.0",
+ "schema": "gtavi-bench/report/1.2.0",
  "report_id": "20261203-063256-s51-integ20-t11/indoor/95fe7195407c",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
@@ -121,7 +121,8 @@
    "graceful_s": 0.5,
    "forced": false
   },
-  "readiness": null
+  "readiness": null,
+  "overlay": null
  },
  "provenance": {
   "save": {
@@ -510,6 +511,14 @@
      "hitches.ge_1000ms.time_s"
     ]
    },
+   "frame_generation": {
+    "rendered_frames": null,
+    "displayed_frames": null,
+    "generated_frames": null,
+    "ratio": null,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
+   },
    "memory": {
     "interval_s": 1.008,
     "private_commit_gib": {
@@ -721,6 +730,14 @@
      "hitches.ge_250ms.time_s",
      "hitches.ge_1000ms.time_s"
     ]
+   },
+   "frame_generation": {
+    "rendered_frames": null,
+    "displayed_frames": null,
+    "generated_frames": null,
+    "ratio": null,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
    },
    "memory": {
     "interval_s": 1.009,
@@ -934,6 +951,14 @@
      "hitches.ge_1000ms.time_s"
     ]
    },
+   "frame_generation": {
+    "rendered_frames": null,
+    "displayed_frames": null,
+    "generated_frames": null,
+    "ratio": null,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
+   },
    "memory": {
     "interval_s": 1.009,
     "private_commit_gib": {
@@ -1145,6 +1170,14 @@
      "hitches.ge_250ms.time_s",
      "hitches.ge_1000ms.time_s"
     ]
+   },
+   "frame_generation": {
+    "rendered_frames": null,
+    "displayed_frames": null,
+    "generated_frames": null,
+    "ratio": null,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
    },
    "memory": {
     "interval_s": 1.009,
@@ -1365,6 +1398,14 @@
      "hitches.ge_1000ms.time_s"
     ]
    },
+   "frame_generation": {
+    "rendered_frames": null,
+    "displayed_frames": null,
+    "generated_frames": null,
+    "ratio": null,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
+   },
    "memory": {
     "interval_s": 1.009,
     "private_commit_gib": {
@@ -1558,6 +1599,14 @@
      "hitches.ge_1000ms.time_s"
     ]
    },
+   "frame_generation": {
+    "rendered_frames": null,
+    "displayed_frames": null,
+    "generated_frames": null,
+    "ratio": null,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
+   },
    "memory": {
     "interval_s": 1.009,
     "private_commit_gib": {
@@ -1743,6 +1792,14 @@
     "hitches.ge_250ms.time_s",
     "hitches.ge_1000ms.time_s"
    ]
+  },
+  "frame_generation": {
+   "rendered_frames": null,
+   "displayed_frames": null,
+   "generated_frames": null,
+   "ratio": null,
+   "source": "present trace (displayed) + layer per-frame log (rendered)",
+   "reason": "no per-frame log, so rendered frames are not counted; no present trace recorded"
   },
   "memory": {
    "interval_s": 1.009,

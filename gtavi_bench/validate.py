@@ -32,6 +32,12 @@ def semantic_errors(r: dict) -> list[str]:
         for k in ft["unavailable_fields"]:
             if "." not in k and k in ft and ft[k] is not None and not isinstance(ft[k], dict):
                 out.append(f"segment {s['id']}: {k} listed unavailable but has a value")
+    fgs = [(f"segment {s['id']}", s.get("frame_generation")) for s in r.get("segments", [])]
+    fgs.append(("run_summary", r.get("run_summary", {}).get("frame_generation")))
+    for where, fg in fgs:
+        counts = ("rendered_frames", "displayed_frames", "generated_frames", "ratio")
+        if fg is not None and any(fg[k] is None for k in counts) and not fg["reason"]:
+            out.append(f"{where}: frame_generation has a missing count and no reason")
     src = r.get("frame_time_source", {})
     if src.get("exact") and "APPROXIMATE_FRAME_TIMES" in codes:
         out.append("exact frame source but APPROXIMATE_FRAME_TIMES flag")

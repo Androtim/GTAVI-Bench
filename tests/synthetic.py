@@ -12,9 +12,12 @@ HITCHES = {40.0: 60.0, 50.0: 120.0, 60.0: 300.0, 70.0: 1100.0}
 GIB = 1 << 30
 
 
-def make(folder: Path, hold_b_marker_offset: float = 0.0) -> Path:
+def make(folder: Path, hold_b_marker_offset: float = 0.0, present_trace: bool = True) -> Path:
+    """`present_trace`: also write present-trace.csv with two presents per rendered frame (2x frame
+    generation working): column 4 is microseconds since the first present, at the frames' origin."""
     folder.mkdir(parents=True, exist_ok=False)
     rows, elapsed, planted = ["frame,elapsed_ms,frame_ms,draws"], 0.0, set()
+    presents = ["n,a,b,c,present_us", "0,0,0,0,0"]
     i = 0
     while ORIGIN + elapsed / 1000.0 < T0 + 125.0:
         ms = FRAME_MS
@@ -23,10 +26,14 @@ def make(folder: Path, hold_b_marker_offset: float = 0.0) -> Path:
             if at not in planted and t >= at:
                 ms, planted = long, planted | {at}
                 break
+        presents.append(f"{2 * i + 1},0,0,0,{round((elapsed + ms / 2) * 1000)}")
         elapsed += ms
         i += 1
         rows.append(f"{i},{elapsed:.3f},{ms:.3f},5000")
+        presents.append(f"{2 * i + 2},0,0,0,{round(elapsed * 1000)}")
     (folder / "frames.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    if present_trace:
+        (folder / "present-trace.csv").write_text("\n".join(presents) + "\n", encoding="utf-8")
     mem = ["epoch,working_set,private_working_set,private_bytes,shared_commit,page_faults,host_pages_input_s,host_page_reads_s,"
            "host_available_mb,proc_hard_faults"]
     for s in range(-5, 126):

@@ -3,6 +3,7 @@
 //! Files only (std::fs); nothing starts or attaches to a process.
 
 use crate::framelogs::{self, parse_stats_line};
+use crate::pyfmt::truthy;
 use crate::shadercache::CompileLine;
 use crate::stats::SummaryLine;
 use chrono::{NaiveDateTime, TimeZone, Utc};
@@ -97,6 +98,10 @@ pub struct RunData {
     pub process_name: String,
     pub pid: Option<i64>,
     pub frames: Option<Vec<(f64, f64)>>,
+    /// present-trace.csv (displayed frames, generated ones included), when recorded
+    pub presents: Option<Vec<(f64, f64)>>,
+    /// why `presents` is None
+    pub presents_reason: Option<String>,
     pub summary_lines: Option<Vec<SummaryLine>>,
     pub host_lines: Vec<HostLine>,
     pub procmem: Vec<ProcMem>,
@@ -181,6 +186,7 @@ pub fn sha256_file(p: &Path) -> String {
 pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
     let layout = detect_layout(folder)?;
     let mut run = if layout == NATIVE_SCHEMA { load_native(folder)? } else { load_legacy(folder)? };
+    load_present_trace(&mut run, folder);
     for (name, which) in [("system.json", 0), ("pretest.json", 1)] {
         let f = folder.join(name);
         if f.is_file() {
@@ -191,6 +197,29 @@ pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
     run.files = file_list(folder);
     run.video = video(folder, hash_video);
     Ok(run)
+}
+
+/// The layer's present trace (one row per Present call, generated frames included), for the
+/// frame-generation counts. run.json may name it (`present_trace`: file, column, origin_s); the
+/// default is `present-trace.csv`, column 4, placed on the clock by `clock.frames_epoch_origin_s`.
+fn load_present_trace(run: &mut RunData, folder: &Path) {
+    let spec = run.meta.get("present_trace").filter(|v| truthy(v)).cloned().unwrap_or(json!({}));
+    let name = spec.get("file").and_then(|v| v.as_str()).unwrap_or("present-trace.csv").to_string();
+    let p = folder.join(&name);
+    if !p.is_file() {
+        run.presents_reason = Some("no present trace recorded".into());
+        return;
+    }
+    let origin = match spec.get("origin_s") {
+        Some(v) => v.as_f64(),
+        None => run.meta.pointer("/clock/frames_epoch_origin_s").and_then(|v| v.as_f64()),
+    };
+    let Some(origin) = origin else {
+        run.presents_reason = Some(format!("{name} has no clock origin (run.json clock.frames_epoch_origin_s)"));
+        return;
+    };
+    let column = spec.get("column").and_then(|v| v.as_u64()).unwrap_or(4) as usize;
+    run.presents = Some(framelogs::read_present_trace(&read_text(&p), origin, column));
 }
 
 const KEEP: [&str; 21] = ["run.json", "frames.csv", "markers.jsonl", "procmem.csv", "gpumem.csv", "host.csv", "events.jsonl",

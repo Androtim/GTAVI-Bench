@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Build a `gtavi-bench/report/1.1.0` document from a recorded run and its definitions, validate it
+//! Build a `gtavi-bench/report/1.2.0` document from a recorded run and its definitions, validate it
 //! (JSON Schema + semantic checks), port of report.py and validate.py.
 
 use crate::defs::{self, Loaded, Source};
@@ -7,11 +7,11 @@ use crate::layers::{self, Profile};
 use crate::pyfmt::{median, num, opt_num, py_str, pysum, round, truthy};
 use crate::runfolder::RunData;
 use crate::shadercache::compiles_in;
-use crate::stats::{empty_stats, frame_stats, series_stat, summary_stats, FrameStats, SeriesStat, STATS_DEFINITIONS};
+use crate::stats::{empty_stats, frame_gen_stats, frame_stats, series_stat, summary_stats, FrameStats, SeriesStat, STATS_DEFINITIONS};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_ID: &str = "gtavi-bench/report/1.1.0";
+pub const SCHEMA_ID: &str = "gtavi-bench/report/1.2.0";
 pub const GENERATOR_VERSION: &str = "0.1.0";
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
@@ -179,6 +179,47 @@ fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Optio
     let straddle = lines.iter().filter(|l| !is_inside(l) && l.t_end > a && l.t_end - l.span_s < b).count() as u64;
     let st = if inside.is_empty() { empty_stats("approx_per_second_summary") } else { summary_stats(&inside) };
     (st, inside.first().map(|l| l.t_end - l.span_s), inside.last().map(|l| l.t_end), straddle)
+}
+
+pub const FRAME_GEN_SOURCE: &str = "present trace (displayed) + layer per-frame log (rendered)";
+
+/// Rendered frames (the layer's per-frame log) against displayed frames (its present trace,
+/// generated frames included) with their present time in any of `windows`.
+fn frame_gen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
+    let inside = |t: f64| windows.iter().any(|(a, b)| *a <= t && t < *b);
+    let mut reasons: Vec<String> = vec![];
+    let frame_log_is_trace = run.meta.get("frame_log").and_then(|v| v.get("kind")).and_then(|v| v.as_str()) == Some("present-trace");
+    let rendered: Option<Vec<f64>> = match &run.frames {
+        None => {
+            reasons.push("no per-frame log, so rendered frames are not counted".into());
+            None
+        }
+        Some(_) if frame_log_is_trace => {
+            reasons.push("the frame log is the present trace, so rendered frames are not counted separately".into());
+            None
+        }
+        Some(f) => Some(f.iter().filter(|x| inside(x.0)).map(|x| x.1).collect()),
+    };
+    let displayed: Option<Vec<f64>> = match &run.presents {
+        None => {
+            reasons.push(run.presents_reason.clone().unwrap_or_else(|| "no present trace recorded".into()));
+            None
+        }
+        Some(p) => Some(p.iter().filter(|x| inside(x.0)).map(|x| x.1).collect()),
+    };
+    if rendered.as_ref().map(|r| r.is_empty()).unwrap_or(false) && displayed.is_some() {
+        reasons.push("no rendered frames in the window".into());
+    }
+    let (generated, ratio) = match (&rendered, &displayed) {
+        (Some(r), Some(d)) => {
+            let g = frame_gen_stats(r, d);
+            (g.generated_frames, g.ratio)
+        }
+        _ => (None, None),
+    };
+    json!({"rendered_frames": rendered.map(|r| r.len()), "displayed_frames": displayed.map(|d| d.len()),
+           "generated_frames": generated, "ratio": ratio.map(num).unwrap_or(Value::Null),
+           "source": FRAME_GEN_SOURCE, "reason": if reasons.is_empty() { Value::Null } else { json!(reasons.join("; ")) }})
 }
 
 fn camera_block(run: &RunData, a: f64, b: f64) -> Value {
@@ -467,7 +508,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "planned_start_s": num(round(seg.start, 3)), "planned_end_s": num(round(seg.end, 3)),
             "start_s": s_start.map(|s| num(round(s - t0, 3))).unwrap_or(Value::Null),
             "end_s": s_end.map(|s| num(round(s - t0, 3))).unwrap_or(Value::Null),
-            "frame_time": ser(&ft), "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
+            "frame_time": ser(&ft), "frame_generation": frame_gen_block(run, &[(a, b)]), "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
             "gpu": gpu_block(run, a, b), "process_io": io_block(run, a, b),
             "context": {"draws_per_frame": ser(&draw_stat), "boundary_units_excluded": straddle},
             "flags": sfs,
@@ -516,6 +557,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "measured_segment": meas.map(|x| json!(x.id)).unwrap_or(Value::Null),
             "valid": m.is_some() && !bad && !rwi, "flags": codes,
             "frame_time": ser_or("frame_time", &|| ser(&empty_stats("exact_per_frame"))),
+            "frame_generation": ser_or("frame_generation", &|| frame_gen_block(run, &[])),
             "memory": ser_or("memory", &|| memory_block(run, t0, t0).0),
             "cpu": ser_or("cpu", &|| cpu_block(run, t0, t0)),
             "gpu": ser_or("gpu", &|| gpu_block(run, t0, t0)),
@@ -527,7 +569,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "shots_total": shot_rows.len(), "shots_valid": shot_rows.iter().filter(|s| s["valid"] == json!(true)).count(),
         "fixed_length_s": path.data.get("fixed_length_s").cloned().unwrap_or(Value::Null),
         "timeline_s": num(round(timeline.iter().map(|x| x.end).fold(0.0f64, f64::max), 3)),
-        "frame_time": ser(&run_ft), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
+        "frame_time": ser(&run_ft), "frame_generation": frame_gen_block(run, &windows), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
         "process_io": io_block(run, wa, wb),
     });
 
@@ -572,6 +614,16 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let kill = run.event("kill", &[]);
     let ready_ev = run.event("ready", &[]);
     let readiness = meta.get("readiness").filter(|v| truthy(v)).cloned().unwrap_or(Value::Null);
+    let det_rec = meta.pointer("/layer/detection").filter(|v| truthy(v)).cloned().unwrap_or(json!({}));
+    if det_rec.get("chosen_by_hand").map(truthy).unwrap_or(false) {
+        let det = det_rec.get("detected_profile").filter(|v| truthy(v)).map(py_str).unwrap_or_else(|| "unknown".into());
+        flags.add("PROFILE_FORCED", "warn", format!("the layer profile was forced with --force-profile (detected: {det})"), None);
+    }
+    let ov = meta.get("overlay").filter(|v| truthy(v)).cloned().unwrap_or(json!({}));
+    if ov.get("enabled").map(truthy).unwrap_or(false) && ov.get("visible_during_measurement").map(truthy).unwrap_or(false) {
+        flags.add("OVERLAY_VISIBLE_DURING_MEASUREMENT", "info",
+            "the progress overlay was shown on the game during measurement (its effect on frame pacing is not yet validated)", None);
+    }
     match ready_ev.and_then(|e| e.get("method")).and_then(|v| v.as_str()) {
         Some("manual") => flags.add("MANUAL_START", "warn", "the timeline was started by hand (start.now), not by the ready detector", None),
         Some("fixed-wait") => flags.add("READY_NOT_DETECTED", "warn", "the layer gives no ready signal: the timeline started after a fixed wait", None),
@@ -644,6 +696,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             },
             "exit": exit,
             "readiness": readiness,
+            "overlay": meta.get("overlay").cloned().unwrap_or(Value::Null),
         },
         "provenance": {
             "save": meta.get("save").cloned().unwrap_or(Value::Null),
@@ -721,6 +774,17 @@ pub fn semantic_errors(r: &Value) -> Vec<String> {
                     }
                 }
             }
+        }
+    }
+    let mut fgs: Vec<(String, &Value)> = r.get("segments").and_then(|v| v.as_array()).into_iter().flatten()
+        .filter_map(|s| s.get("frame_generation").map(|fg| (format!("segment {}", py_str(&s["id"])), fg))).collect();
+    if let Some(fg) = r.pointer("/run_summary/frame_generation") {
+        fgs.push(("run_summary".into(), fg));
+    }
+    for (place, fg) in fgs {
+        let missing = ["rendered_frames", "displayed_frames", "generated_frames", "ratio"].iter().any(|k| fg[*k].is_null());
+        if missing && !truthy(&fg["reason"]) {
+            out.push(format!("{place}: frame_generation has a missing count and no reason"));
         }
     }
     if r.pointer("/frame_time_source/exact") == Some(&json!(true)) && codes.iter().any(|c| c == "APPROXIMATE_FRAME_TIMES") {

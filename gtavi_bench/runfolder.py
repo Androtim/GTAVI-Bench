@@ -64,6 +64,8 @@ class RunData:
     process_name: str = "victory.exe"
     pid: int | None = None
     frames: list[tuple[float, float]] | None = None          # (epoch of the present, frame ms)
+    presents: list[tuple[float, float]] | None = None        # present-trace.csv (displayed frames), when recorded
+    presents_reason: str | None = None                        # why `presents` is None
     summary_lines: list[SummaryLine] | None = None
     host_lines: list[dict] = field(default_factory=list)      # per-5 s layer stats (fps, draws)
     procmem: list[dict] = field(default_factory=list)         # epoch + byte counters (+ cumulative faults)
@@ -134,6 +136,7 @@ def load(folder: Path, hash_video: bool = True) -> RunData:
     folder = Path(folder)
     layout = detect(folder)
     run = _load_native(folder) if layout == NATIVE_SCHEMA else _load_legacy(folder)
+    _load_present_trace(run, folder)
     for name, attr in (("system.json", "system"), ("pretest.json", "pretest")):
         f = folder / name
         if f.is_file():
@@ -141,6 +144,23 @@ def load(folder: Path, hash_video: bool = True) -> RunData:
     run.files = _file_list(folder)
     run.video = _video(folder, hash_video)
     return run
+
+
+def _load_present_trace(run: RunData, folder: Path) -> None:
+    """The layer's present trace (one row per Present call, generated frames included), for the
+    frame-generation counts. run.json may name it (``present_trace``: file, column, origin_s); the
+    default is ``present-trace.csv``, column 4, placed on the clock by ``clock.frames_epoch_origin_s``."""
+    spec = run.meta.get("present_trace") or {}
+    name = spec.get("file", "present-trace.csv")
+    p = folder / name
+    if not p.is_file():
+        run.presents_reason = "no present trace recorded"
+        return
+    origin = spec.get("origin_s", run.meta.get("clock", {}).get("frames_epoch_origin_s"))
+    if origin is None:
+        run.presents_reason = f"{name} has no clock origin (run.json clock.frames_epoch_origin_s)"
+        return
+    run.presents = framelogs.read_present_trace(p, float(origin), spec.get("column", 4))
 
 
 def _file_list(folder: Path) -> list[dict]:

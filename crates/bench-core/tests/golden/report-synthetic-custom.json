@@ -1,6 +1,6 @@
 {
- "schema": "gtavi-bench/report/1.1.0",
- "report_id": "synthetic-native/indoor/d82ef58200c2",
+ "schema": "gtavi-bench/report/1.2.0",
+ "report_id": "synthetic-native/indoor/06aaf7876cb1",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
   "name": "gtavi-bench",
@@ -46,6 +46,11 @@
     "name": "events.jsonl",
     "bytes": 331,
     "sha256": "52fd8379a92191b42cc4db871415ba926ef281f02e882c9ec13f2dcfc7facf0d"
+   },
+   {
+    "name": "present-trace.csv",
+    "bytes": 344659,
+    "sha256": "fb25b22bbd0aef4b1e3e5900d2cfd60ad34f2aae7bc2e71b8ccc8d7f66589354"
    }
   ],
   "started_utc": "1970-01-12T13:45:00.000Z",
@@ -117,7 +122,8 @@
    "graceful_s": 1.5,
    "forced": false
   },
-  "readiness": null
+  "readiness": null,
+  "overlay": null
  },
  "provenance": {
   "save": {
@@ -396,6 +402,14 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
+   "frame_generation": {
+    "rendered_frames": 625,
+    "displayed_frames": 1250,
+    "generated_frames": 625,
+    "ratio": 2.0,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": null
+   },
    "memory": {
     "interval_s": 1.0,
     "private_commit_gib": {
@@ -588,6 +602,14 @@
     },
     "approximate_fields": [],
     "unavailable_fields": []
+   },
+   "frame_generation": {
+    "rendered_frames": 1250,
+    "displayed_frames": 2500,
+    "generated_frames": 1250,
+    "ratio": 2.0,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": null
    },
    "memory": {
     "interval_s": 1.0,
@@ -782,6 +804,14 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
+   "frame_generation": {
+    "rendered_frames": 2718,
+    "displayed_frames": 5436,
+    "generated_frames": 2718,
+    "ratio": 2.0,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": null
+   },
    "memory": {
     "interval_s": 1.0,
     "private_commit_gib": {
@@ -974,6 +1004,14 @@
     },
     "approximate_fields": [],
     "unavailable_fields": []
+   },
+   "frame_generation": {
+    "rendered_frames": 2812,
+    "displayed_frames": 5625,
+    "generated_frames": 2813,
+    "ratio": 2.0,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": null
    },
    "memory": {
     "interval_s": 1.0,
@@ -1175,6 +1213,14 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
+   "frame_generation": {
+    "rendered_frames": 2718,
+    "displayed_frames": 5436,
+    "generated_frames": 2718,
+    "ratio": 2.0,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": null
+   },
    "memory": {
     "interval_s": 1.0,
     "private_commit_gib": {
@@ -1349,6 +1395,14 @@
     "approximate_fields": [],
     "unavailable_fields": []
    },
+   "frame_generation": {
+    "rendered_frames": 2812,
+    "displayed_frames": 5625,
+    "generated_frames": 2813,
+    "ratio": 2.0,
+    "source": "present trace (displayed) + layer per-frame log (rendered)",
+    "reason": null
+   },
    "memory": {
     "interval_s": 1.0,
     "private_commit_gib": {
@@ -1515,6 +1569,14 @@
    },
    "approximate_fields": [],
    "unavailable_fields": []
+  },
+  "frame_generation": {
+   "rendered_frames": 5530,
+   "displayed_frames": 11061,
+   "generated_frames": 5531,
+   "ratio": 2.0,
+   "source": "present trace (displayed) + layer per-frame log (rendered)",
+   "reason": null
   },
   "memory": {
    "interval_s": 1.0,

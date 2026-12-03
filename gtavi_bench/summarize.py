@@ -68,6 +68,11 @@ def summarize(r: dict) -> str:
                f" ({_f(run['exit']['graceful_s'])} s)")
     src = r["frame_time_source"]
     out.append(f"- Frame times: {src['kind']} ({'exact' if src['exact'] else 'approximate'})")
+    fg = r["run_summary"].get("frame_generation")
+    if fg and fg["rendered_frames"] is not None and fg["displayed_frames"] is not None:
+        out.append(f"- Frame generation (measured windows): {fg['rendered_frames']} rendered, {fg['displayed_frames']} displayed, "
+                   f"{'n/a' if fg['generated_frames'] is None else fg['generated_frames']} generated, "
+                   f"ratio {_f(fg['ratio'], 3)}")
     out.append(f"- Validity: **{'valid' if v['valid'] else 'INVALID'}**")
     for f in v["flags"]:
         seg = f" [{', '.join(f['segments'])}]" if f.get("segments") else ""

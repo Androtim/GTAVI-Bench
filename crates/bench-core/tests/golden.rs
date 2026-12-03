@@ -277,6 +277,24 @@ fn reports_summaries_and_compare_match_python() {
     let mut bad = ex.clone();
     bad["validity"]["valid"] = json!(false);
     assert!(!report::validate(&bad).is_empty());
+    // frame generation: counts in the synthetic run (2x presents), null + reason in the legacy one
+    let fg = &synthetic["run_summary"]["frame_generation"];
+    assert_eq!((fg["rendered_frames"].as_u64(), fg["displayed_frames"].as_u64(), fg["ratio"].as_f64()), (Some(5530), Some(11061), Some(2.0)));
+    assert!(legacy["run_summary"]["frame_generation"]["displayed_frames"].is_null() && legacy["run_summary"]["frame_generation"]["reason"].is_string());
+    let mut bad = ex.clone();
+    bad["run_summary"]["frame_generation"]["reason"] = Value::Null;
+    assert!(!report::validate(&bad).is_empty(), "a missing count needs a reason");
+    // 1.2.0 requires frame_generation; a 1.1.0 report without it still validates
+    let mut old = ex.clone();
+    for k in ["segments", "shots"] {
+        for s in old[k].as_array_mut().unwrap() {
+            s.as_object_mut().unwrap().remove("frame_generation");
+        }
+    }
+    old["run_summary"].as_object_mut().unwrap().remove("frame_generation");
+    assert!(!report::validate(&old).is_empty());
+    old["schema"] = json!("gtavi-bench/report/1.1.0");
+    assert_eq!(report::validate(&old), Vec::<String>::new());
 }
 
 #[test]

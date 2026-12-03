@@ -98,6 +98,13 @@ pub fn summarize(r: &Value) -> String {
     out.push(format!("- Launch to world {} s; exit {} ({} s)", f(&tl["launch_to_world_s"], 1), gr, f(&ex["graceful_s"], 1)));
     let src = &r["frame_time_source"];
     out.push(format!("- Frame times: {} ({})", py_str(&src["kind"]), if truthy(&src["exact"]) { "exact" } else { "approximate" }));
+    if let Some(fg) = r["run_summary"].get("frame_generation").filter(|v| truthy(v)) {
+        if !fg["rendered_frames"].is_null() && !fg["displayed_frames"].is_null() {
+            let gen = if fg["generated_frames"].is_null() { "n/a".to_string() } else { py_str(&fg["generated_frames"]) };
+            out.push(format!("- Frame generation (measured windows): {} rendered, {} displayed, {gen} generated, ratio {}",
+                py_str(&fg["rendered_frames"]), py_str(&fg["displayed_frames"]), f(&fg["ratio"], 3)));
+        }
+    }
     out.push(format!("- Validity: **{}**", if truthy(&v["valid"]) { "valid" } else { "INVALID" }));
     for fl in v["flags"].as_array().into_iter().flatten() {
         let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();

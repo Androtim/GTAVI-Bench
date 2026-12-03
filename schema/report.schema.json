@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gtavi-bench.invalid/schema/report/1.1.0",
+  "$id": "https://gtavi-bench.invalid/schema/report/1.2.0",
   "title": "gtavi-bench performance report",
-  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned). 1.1.0 (unpublished change): per-shot sections (`shots`), segment `shot`/`role`, run totals for the fixed timeline, flags SHOT_UNSCOUTED, CAMERA_PATH_UNAVAILABLE, SHOT_NOT_READY.",
+  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned). 1.1.0 (unpublished change): per-shot sections (`shots`), segment `shot`/`role`, run totals for the fixed timeline, flags SHOT_UNSCOUTED, CAMERA_PATH_UNAVAILABLE, SHOT_NOT_READY. 1.2.0 (additive): `frame_generation` (rendered, displayed and generated frame counts, ratio, source, and a reason when a count is missing) in each segment, each shot and the run summary. 1.1.0 reports (without it) still validate.",
   "type": "object",
   "required": [
     "schema",
@@ -26,7 +26,11 @@
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "const": "gtavi-bench/report/1.1.0"
+      "enum": [
+        "gtavi-bench/report/1.1.0",
+        "gtavi-bench/report/1.2.0"
+      ],
+      "description": "1.2.0 is written; 1.1.0 is still accepted (it lacks frame_generation)."
     },
     "report_id": {
       "type": "string",
@@ -800,6 +804,10 @@
         "timeline_s": {
           "type": "number",
           "description": "Planned length of the timeline from t0 to the end of the last segment."
+        },
+        "frame_generation": {
+          "$ref": "#/$defs/frameGeneration",
+          "description": "All measured windows together."
         }
       }
     },
@@ -1206,6 +1214,43 @@
       "description": "Per-shot results, in timeline order. Paths without shots (1.0.0) give one shot per measured segment."
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema": {
+            "const": "gtavi-bench/report/1.2.0"
+          }
+        },
+        "required": [
+          "schema"
+        ]
+      },
+      "then": {
+        "properties": {
+          "run_summary": {
+            "required": [
+              "frame_generation"
+            ]
+          },
+          "segments": {
+            "items": {
+              "required": [
+                "frame_generation"
+              ]
+            }
+          },
+          "shots": {
+            "items": {
+              "required": [
+                "frame_generation"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "utc": {
       "type": "string",
@@ -1722,6 +1767,9 @@
             "measure",
             "transition"
           ]
+        },
+        "frame_generation": {
+          "$ref": "#/$defs/frameGeneration"
         }
       }
     },
@@ -2021,6 +2069,67 @@
         },
         "camera_hold": {
           "$ref": "#/$defs/camera"
+        },
+        "frame_generation": {
+          "$ref": "#/$defs/frameGeneration",
+          "description": "The shot's measured segment."
+        }
+      }
+    },
+    "frameGeneration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rendered_frames",
+        "displayed_frames",
+        "generated_frames",
+        "ratio",
+        "source",
+        "reason"
+      ],
+      "description": "Frame generation over a window: frames the title rendered (the layer's per-frame log) against frames displayed (the layer's present trace, which includes generated frames). A frame counts in the window containing its present time. A count is null when its source was not recorded; `reason` then says why.",
+      "properties": {
+        "rendered_frames": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Frames in the layer's per-frame log (the title's own frames)."
+        },
+        "displayed_frames": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Presents in the present trace (rendered plus generated frames)."
+        },
+        "generated_frames": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "displayed - rendered (never below 0); null unless both counts exist and rendered > 0."
+        },
+        "ratio": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "displayed / rendered, 3 decimals (2.0 for 2x frame generation working as intended); null unless both counts exist and rendered > 0."
+        },
+        "source": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why a count is null; null when every count is present."
         }
       }
     }

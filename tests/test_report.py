@@ -131,6 +131,30 @@ def test_schema_rejects_broken_reports():
     bad = copy.deepcopy(r)
     bad["segments"][2]["frame_time"]["hitches"]["ge_50ms"]["bound"] = "roughly"
     assert validate(bad)
+    bad = copy.deepcopy(r)
+    bad["run_summary"]["frame_generation"]["reason"] = None    # counts missing without a reason
+    assert validate(bad)
+
+
+def without_frame_generation(r: dict) -> dict:
+    r = copy.deepcopy(r)
+    for s in r["segments"] + r["shots"] + [r["run_summary"]]:
+        s.pop("frame_generation")
+    return r
+
+
+def test_frame_generation_schema_versions():
+    r = json.loads(EXPECTED.read_text(encoding="utf-8"))
+    assert r["schema"] == "gtavi-bench/report/1.2.0"
+    old = without_frame_generation(r)
+    assert validate(old)                                      # 1.2.0 requires frame_generation
+    old["schema"] = "gtavi-bench/report/1.1.0"
+    assert validate(old) == []                                # 1.1.0 reports still validate
+    with tempfile.TemporaryDirectory() as d:
+        r2 = report_for(synthetic.make(Path(d) / "run", present_trace=False))
+    fg = r2["run_summary"]["frame_generation"]
+    assert fg["rendered_frames"] > 0 and fg["displayed_frames"] is None and fg["ratio"] is None
+    assert fg["reason"] == "no present trace recorded"
 
 
 def test_summary_and_compare_render():

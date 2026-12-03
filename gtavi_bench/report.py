@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build a gtavi-bench/report/1.1.0 document from a recorded run and its definitions."""
+"""Build a gtavi-bench/report/1.2.0 document from a recorded run and its definitions."""
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +17,7 @@ from .shadercache import compiles_in
 from .settings import resolve
 from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
 
-SCHEMA_ID = "gtavi-bench/report/1.1.0"
+SCHEMA_ID = "gtavi-bench/report/1.2.0"
 GIB = float(1 << 30)
 
 # Validity thresholds (docs/DESIGN.md, "Validity flags").
@@ -157,6 +157,34 @@ def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, f
     start = (inside[0].t_end - inside[0].span_s) if inside else None
     end = inside[-1].t_end if inside else None
     return st, start, end, straddle
+
+
+FRAME_GEN_SOURCE = "present trace (displayed) + layer per-frame log (rendered)"
+
+
+def frame_gen_block(run: RunData, windows: list[tuple[float, float]]) -> dict:
+    """Rendered frames (the layer's per-frame log) against displayed frames (its present trace,
+    generated frames included) with their present time in any of `windows`."""
+    def inside(t):
+        return any(a <= t < b for a, b in windows)
+    reasons, rendered, displayed = [], None, None
+    if run.frames is None:
+        reasons.append("no per-frame log, so rendered frames are not counted")
+    elif (run.meta.get("frame_log") or {}).get("kind") == "present-trace":
+        reasons.append("the frame log is the present trace, so rendered frames are not counted separately")
+    else:
+        rendered = sum(1 for t, _ in run.frames if inside(t))
+    if run.presents is None:
+        reasons.append(run.presents_reason or "no present trace recorded")
+    else:
+        displayed = sum(1 for t, _ in run.presents if inside(t))
+    both = rendered is not None and displayed is not None and rendered > 0
+    if rendered == 0 and displayed is not None:
+        reasons.append("no rendered frames in the window")
+    return {"rendered_frames": rendered, "displayed_frames": displayed,
+            "generated_frames": max(displayed - rendered, 0) if both else None,
+            "ratio": round(displayed / rendered, 3) if both else None,
+            "source": FRAME_GEN_SOURCE, "reason": "; ".join(reasons) or None}
 
 
 def camera_block(run: RunData, a: float, b: float, pinned_expected: bool) -> dict:
@@ -330,7 +358,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "planned_start_s": round(seg["start"], 3), "planned_end_s": round(seg["end"], 3),
             "start_s": None if s_start is None else round(s_start - t0, 3),
             "end_s": None if s_end is None else round(s_end - t0, 3),
-            "frame_time": ft, "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
+            "frame_time": ft, "frame_generation": frame_gen_block(run, [(a, b)]), "memory": mem,
+            "cpu": cpu_block(run, a, b), "camera": cam,
             "gpu": gpu_block(run, a, b), "process_io": io_block(run, a, b),
             "context": {"draws_per_frame": series_stat(draws, nd=0), "boundary_units_excluded": straddle},
             "flags": sorted(set(sflags)),
@@ -367,6 +396,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "measured_segment": meas["id"] if meas else None,
             "valid": bool(m) and not bad and not run_wide_invalid, "flags": codes,
             "frame_time": m["frame_time"] if m else empty_stats("exact_per_frame"),
+            "frame_generation": m["frame_generation"] if m else frame_gen_block(run, []),
             "memory": m["memory"] if m else memory_block(run, t0, t0)[0],
             "cpu": m["cpu"] if m else cpu_block(run, t0, t0), "gpu": m["gpu"] if m else gpu_block(run, t0, t0),
             "camera_hold": m["camera"] if m else camera_block(run, t0, t0, pinned_needed)})
@@ -374,7 +404,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                "shots_total": len(shot_rows), "shots_valid": sum(1 for s in shot_rows if s["valid"]),
                "fixed_length_s": path.data.get("fixed_length_s"),
                "timeline_s": round(max((x["end"] for x in timeline), default=0.0), 3),
-               "frame_time": run_ft, "memory": run_mem, "cpu": cpu_block(run, wa, wb),
+               "frame_time": run_ft, "frame_generation": frame_gen_block(run, measured_windows),
+               "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb)}
 
     # --- host context (secondary)
