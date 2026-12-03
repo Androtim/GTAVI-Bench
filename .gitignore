@@ -11,3 +11,4 @@ runs/
 build/
 dist/
 /target/
+!crates/bench-core/tests/golden/**/*.mp4
