@@ -423,6 +423,31 @@ pub fn shot_name(area: &str, camera: &str) -> String {
 
 /// A shot's human name from its definition (one entry of `defs::path_shots`): its own `name`,
 /// `label` or `title` when the path gives one ("Kitchen, slow pan"), else area and camera.
+/// The longest lines a run's overlay shows (every shot name while measuring, the waits, the
+/// camera and Now lines with their widest values): the overlay sizes its stable width to them once.
+pub fn sizing_lines(shot_names: &[String]) -> Vec<Line> {
+    let n = shot_names.len().max(1) as u32;
+    let mut out = vec![];
+    let now = |s: Status| Status { frame_ms: Some(1000.0 / 144.0), frame_basis: Some("last second".into()), total_left_s: Some(3599.0), ..s };
+    for (i, name) in shot_names.iter().enumerate() {
+        let seg = Segment { shot: Some((i as u32 + 1, n)), shot_name: name.clone(), measured: true, role: "measure".into(), left_s: 59.0, len_s: 59.0,
+            ..Default::default() };
+        out.extend(overlay_lines(&now(Status { stage: Stage::Measuring, segment: Some(seg), camera: Some("not pinned (the game's own camera)".into()),
+            time_of_day: Some("12:00 held".into()), ..Default::default() })));
+        let next = Segment { shot: None, measured: false, role: "transition".into(), left_s: 59.0, len_s: 59.0, next_shot: Some((i as u32 + 1, n)),
+            next_name: name.clone(), next_in_s: 59.0, ..Default::default() };
+        out.extend(overlay_lines(&now(Status { stage: Stage::Measuring, segment: Some(next), ..Default::default() })));
+    }
+    for stage in [Stage::WaitingWorld, Stage::Settling, Stage::TitleWait, Stage::Launching] {
+        out.extend(overlay_lines(&now(Status { stage, wait_so_far_s: Some(599.0), wait_limit_s: Some(599.0), total_estimated: true, ..Default::default() })));
+    }
+    out.extend(overlay_lines(&Status { stage: Stage::Measuring, frames_stale_s: Some(99.0), ..Default::default() }));
+    out.sort_by(|a, b| b.text.chars().count().cmp(&a.text.chars().count()).then_with(|| a.text.cmp(&b.text)));
+    out.dedup();
+    out.truncate(12);
+    out
+}
+
 pub fn shot_label(shot: &serde_json::Value) -> String {
     for k in ["name", "label", "title"] {
         if let Some(n) = shot.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|n| !n.is_empty()) {
@@ -552,6 +577,14 @@ mod tests {
         let mut s = base.clone();
         nf.apply(106.0, &mut s);
         assert!(texts(&s).iter().any(|t| t.starts_with("Now: ") && t.ends_with("(last second)")), "{:?}", texts(&s));
+    }
+
+    #[test]
+    fn sizing_lines_hold_the_longest_shot_line() {
+        let names = vec!["Short".to_string(), "Kitchen, slow dolly toward the fridge".to_string()];
+        let l = sizing_lines(&names);
+        assert!(l.iter().any(|l| l.text.contains("Kitchen, slow dolly toward the fridge")), "{l:?}");
+        assert!(l.len() <= 12 && !l.is_empty());
     }
 
     #[test]

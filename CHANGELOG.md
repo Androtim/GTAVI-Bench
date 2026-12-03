@@ -44,6 +44,9 @@ First public release. Set the date when the release is published.
   the live value reads the frame log on its own.
 - `stills\contact.jpg` was grey and striped and lost its fourth column: the JPEG encoder takes
   24-bit pixels only and misread the sheet's 32-bit rows. The sheet is converted before encoding.
+- The overlay panel kept changing width with its text, so its left edge jumped. It now keeps one
+  width for the whole run, sized to the run's longest lines (at most 640 logical pixels; longer
+  lines wrap).
 
 ### Notes
 

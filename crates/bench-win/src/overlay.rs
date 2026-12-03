@@ -21,6 +21,12 @@
 //! scale is the window's DPI, or the client height relative to 1080 px when that is larger (a 4K
 //! game at 100 % scaling still gets readable type).
 //!
+//! **A stable width.** The panel's width does not follow each line's text (its left edge jumped
+//! with every status change): the text width is at most [`MAX_TEXT_LOGICAL`] logical px (longer
+//! lines wrap), and never shrinks during the overlay's life. [`Overlay::reserve`] sizes it once,
+//! up front, to the widest lines the run will show; a wider line later (a warning) widens it once
+//! more, up to the cap.
+//!
 //! Every window operation runs on the overlay's own thread: the caller only posts messages, so a
 //! stuck or dead overlay thread can never block the run (a cross-thread `SetWindowPos` waits for
 //! the window's thread). The window procedure never lets a Rust panic cross into user32: a panic
@@ -68,6 +74,9 @@ pub fn top_right(client_w: i32, client_h: i32, width: i32, height: i32) -> (i32,
 /// The widest the overlay may grow, as a percentage of the target's client width (before the
 /// fit-to-height fallback widens it).
 pub const MAX_WIDTH_PERCENT: i32 = 45;
+
+/// The widest the panel's text may be, in logical px (96 DPI): longer lines wrap.
+pub const MAX_TEXT_LOGICAL: i32 = 640;
 
 fn scaled(px: i32, dpi: u32) -> i32 {
     (px * dpi as i32 + 48) / 96
@@ -135,7 +144,12 @@ pub fn max_text_width(client_w: i32, dpi: u32) -> i32 {
 }
 
 fn text_width_at(client_w: i32, dpi: u32, percent: i32) -> i32 {
-    (client_w * percent / 100 - 2 * pad_px(dpi)).max(font_px(Style::Big, dpi))
+    (client_w * percent / 100 - 2 * pad_px(dpi)).min(scaled(MAX_TEXT_LOGICAL, dpi)).max(font_px(Style::Big, dpi))
+}
+
+/// Logical px (96 DPI) of `px` at `dpi`, rounded up.
+fn logical(px: i32, dpi: u32) -> i32 {
+    (px * 96 + dpi as i32 - 1) / dpi.max(1) as i32
 }
 
 pub const EX_STYLE: WINDOW_EX_STYLE =
@@ -169,6 +183,8 @@ pub struct Rendered {
     pub header_bottom: i32,
     /// The lines drawn.
     pub lines: Vec<Line>,
+    /// The widest line's text width (px), before the panel's stable width is applied.
+    pub text_w: i32,
 }
 
 impl Rendered {
@@ -198,6 +214,10 @@ struct Shared {
     anchor: Option<Anchor>,
     /// Tests: pretend the window is at this DPI.
     dpi_override: Option<u32>,
+    /// The panel's text width so far (logical px): it never shrinks.
+    text_logical: i32,
+    /// Lines to size the panel to at the next layout ([`Overlay::reserve`]).
+    reserve: Vec<Line>,
     /// The last window rectangle the layout chose (screen px: x, y, w, h).
     laid_out: Option<(i32, i32, i32, i32)>,
     /// The last panel handed to UpdateLayeredWindow.
@@ -274,7 +294,7 @@ pub fn measure(line: &Line, dpi: u32, max_w: i32) -> Option<(i32, i32)> {
 
 /// The text boxes of `lines` at `dpi`, wrapped at `max_w`: (x, y, w, h) inside the panel, the
 /// panel size, and the header band's bottom. Empty lines take no room.
-unsafe fn layout_boxes(dc: HDC, lines: &[Line], dpi: u32, max_w: i32) -> (Vec<(usize, (i32, i32, i32, i32))>, i32, i32, i32) {
+unsafe fn layout_boxes(dc: HDC, lines: &[Line], dpi: u32, max_w: i32, min_w: i32) -> (Vec<(usize, (i32, i32, i32, i32))>, i32, i32, i32, i32) {
     let pad = pad_px(dpi);
     let gap = gap_px(dpi);
     let mut y = pad;
@@ -296,9 +316,9 @@ unsafe fn layout_boxes(dc: HDC, lines: &[Line], dpi: u32, max_w: i32) -> (Vec<(u
         }
     }
     if boxes.is_empty() {
-        return (boxes, 0, 0, 0);
+        return (boxes, 0, 0, 0, 0);
     }
-    (boxes, width + 2 * pad, y + pad, header_bottom)
+    (boxes, width.max(min_w.min(max_w)) + 2 * pad, y + pad, header_bottom, width)
 }
 
 /// Signed distance (px) from a pixel centre to the edge of a w x h rounded rectangle of radius r
@@ -316,26 +336,32 @@ fn rounded_dist(x: i32, y: i32, w: i32, h: i32, r: i32) -> f64 {
 /// the client: the width cap widens (45, 60, 75, 95 %) and then the type shrinks before any line
 /// could be cut. `None` when there is nothing to draw (no non-empty line).
 pub fn render(lines: &[Line], dpi: u32, client_w: i32, client_h: i32) -> Option<Rendered> {
+    render_wide(lines, dpi, client_w, client_h, 0)
+}
+
+/// [`render`] with the text at least `text_logical` logical px wide (the panel's stable width;
+/// still within the client's and [`MAX_TEXT_LOGICAL`]'s caps).
+pub fn render_wide(lines: &[Line], dpi: u32, client_w: i32, client_h: i32, text_logical: i32) -> Option<Rendered> {
     unsafe {
         let dc = CreateCompatibleDC(None);
         if dc.is_invalid() {
             return None;
         }
-        let r = render_in(dc, lines, effective_dpi(dpi, client_h), client_w, client_h);
+        let r = render_in(dc, lines, effective_dpi(dpi, client_h), client_w, client_h, text_logical);
         let _ = DeleteDC(dc);
         r
     }
 }
 
-unsafe fn render_in(dc: HDC, lines: &[Line], dpi0: u32, client_w: i32, client_h: i32) -> Option<Rendered> {
+unsafe fn render_in(dc: HDC, lines: &[Line], dpi0: u32, client_w: i32, client_h: i32, text_logical: i32) -> Option<Rendered> {
     let avail_h = (client_h - 2 * MARGIN).max(1);
     let avail_w = (client_w - 2 * MARGIN).max(1);
     let mut dpi = dpi0;
-    let (boxes, w, h, header_bottom) = 'fit: loop {
+    let (boxes, w, h, header_bottom, text_w) = 'fit: loop {
         let mut last = None;
         for pct in [MAX_WIDTH_PERCENT, 60, 75, 95] {
             let max_w = text_width_at(client_w, dpi, pct);
-            let l = layout_boxes(dc, lines, dpi, max_w);
+            let l = layout_boxes(dc, lines, dpi, max_w, scaled(text_logical, dpi));
             if l.1 == 0 {
                 return None;
             }
@@ -409,7 +435,7 @@ unsafe fn render_in(dc: HDC, lines: &[Line], dpi0: u32, client_w: i32, client_h:
     }
     SelectObject(dc, old);
     let _ = DeleteObject(bmp.into());
-    Some(Rendered { w, h, px, boxes: boxes.into_iter().map(|b| b.1).collect(), dpi, header_bottom, lines: lines.to_vec() })
+    Some(Rendered { w, h, px, boxes: boxes.into_iter().map(|b| b.1).collect(), dpi, header_bottom, lines: lines.to_vec(), text_w })
 }
 
 /// Hand a rendered panel to the window at (x, y) screen px (UpdateLayeredWindow, per-pixel alpha).
@@ -447,14 +473,27 @@ unsafe fn present(h: HWND, r: &Rendered, x: i32, y: i32) -> bool {
 /// monitor with another scale).
 unsafe fn layout(h: HWND) {
     let Some(sh) = shared_of(h) else { return };
-    let (lines, anchor) = {
-        let g = lock(&sh);
-        (g.lines.clone(), g.anchor)
+    let (lines, anchor, reserve) = {
+        let mut g = lock(&sh);
+        let reserve = if g.anchor.is_some() { std::mem::take(&mut g.reserve) } else { vec![] };
+        (g.lines.clone(), g.anchor, reserve)
     };
     let Some(a) = anchor else { return };
+    // the stable width: the reserved lines once, then every line drawn (never narrower)
+    let grow = |r: &Rendered| {
+        let mut g = lock(&sh);
+        g.text_logical = g.text_logical.max(logical(r.text_w, r.dpi)).min(MAX_TEXT_LOGICAL);
+    };
+    if let Some(r) = (!reserve.is_empty()).then(|| render(&reserve, dpi_of(h), a.w, a.h)).flatten() {
+        grow(&r);
+    }
     for _ in 0..2 {
         let dpi = dpi_of(h);
-        let Some(r) = render(&lines, dpi, a.w, a.h) else {
+        let Some(r) = render(&lines, dpi, a.w, a.h).map(|r| {
+            grow(&r);
+            let wide = lock(&sh).text_logical;
+            render_wide(&lines, dpi, a.w, a.h, wide).unwrap_or(r)
+        }) else {
             // nothing to draw: an empty, fully transparent 1x1 panel
             let empty = Rendered { w: 1, h: 1, px: vec![0], dpi, ..Default::default() };
             let (x, y, _, _) = top_right(a.w, a.h, 1, 1);
@@ -621,6 +660,18 @@ impl Overlay {
             g.lines = lines;
         }
         self.post(MSG_REDRAW, 0, 0);
+    }
+
+    /// Size the panel's (stable) width to the widest of `lines` (the run's longest status lines),
+    /// at the next layout; at most [`MAX_TEXT_LOGICAL`].
+    pub fn reserve(&self, lines: Vec<Line>) {
+        lock(&self.shared).reserve = lines;
+        self.post(MSG_LAYOUT, 0, 0);
+    }
+
+    /// The panel's stable text width so far (logical px).
+    pub fn text_width_logical(&self) -> i32 {
+        lock(&self.shared).text_logical
     }
 
     /// Tests: lay out as if the window were at this DPI (None: the real one).
@@ -807,6 +858,23 @@ mod tests {
         assert_eq!(effective_dpi(144, 1080), 144);
         assert!(font_px(Style::Big, 96) > font_px(Style::Normal, 96));
         assert!(font_px(Style::Header, 96) > font_px(Style::Normal, 96));
+    }
+
+    #[test]
+    fn the_panel_width_is_stable_and_capped() {
+        let short = vec![Line::new(Style::Header, "GTAVI-Bench  MEASURING"), Line::new(Style::Normal, "Now: 60 fps")];
+        let long = vec![Line::new(Style::Header, "GTAVI-Bench  MEASURING"),
+                        Line::new(Style::Normal, "Shot 12 of 16: Kitchen, slow dolly toward the fridge, from the hall doorway")];
+        let (rs, rl) = (render(&short, 128, 2560, 1440).unwrap(), render(&long, 128, 2560, 1440).unwrap());
+        assert!(rl.w > rs.w + 100, "the text alone would move the left edge: {} vs {}", rl.w, rs.w);
+        // at the long lines' width, the short lines' panel is exactly as wide
+        let wide = logical(rl.text_w, rl.dpi);
+        assert_eq!(render_wide(&short, 128, 2560, 1440, wide).unwrap().w, render_wide(&long, 128, 2560, 1440, wide).unwrap().w);
+        // never wider than the cap, whatever the text
+        let huge = vec![Line::new(Style::Normal, "word ".repeat(200))];
+        let rh = render_wide(&huge, 128, 2560, 1440, 5000).unwrap();
+        assert!(rh.w <= scaled(MAX_TEXT_LOGICAL, rh.dpi) + 2 * pad_px(rh.dpi), "{}", rh.w);
+        assert!(rh.text_w <= scaled(MAX_TEXT_LOGICAL, rh.dpi));
     }
 
     #[test]

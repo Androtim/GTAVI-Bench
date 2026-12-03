@@ -1103,6 +1103,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
                 Ok(o) => {
+                    // a stable panel width for the whole run: sized once to its longest lines
+                    o.reserve(st::sizing_lines(&pr.shot_names));
                     o.follow(hwnd);
                     pr.overlay_target = Some((win.clone(), std::cell::Cell::new(Instant::now())));
                     o.show(true);
