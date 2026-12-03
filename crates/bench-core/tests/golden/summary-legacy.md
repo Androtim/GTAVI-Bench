@@ -1,0 +1,59 @@
+# indoor - 20261203-063256-s51-integ20-t11
+
+> **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
+
+- Report `20261203-063256-s51-integ20-t11/indoor/95fe7195407c` (gtavi-bench/report/1.1.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.0.0
+- Settings used: series-x, 2560x1440, dlss quality, frame generation off, cap none, windowed (as requested)
+- Layer profile victory (reference), exe 130778840dbd, commit unknown; game build 1.0.2.1 exe e95020b2fa4a; GPU NVIDIA GeForce RTX 5070 Ti
+- System specs: not recorded for this run
+- Launch to world 77.8 s; exit graceful (0.5 s)
+- Frame times: per_second_log_summary (approximate)
+- Validity: **valid**
+  - info APPROXIMATE_FRAME_TIMES: frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds
+  - info LAYER_COMMIT_UNKNOWN: the run folder does not record the layer's source commit
+
+## Frame times (measured segments)
+
+| segment | frames | mean ms | median | p95 | p99 | p99.9 | max | fps | 1% low | 0.1% low | >=50 | >=100 | >=250 | >=1000 | stutter/min |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| kitchen-hold-a | 920 | 48.14 | 48.47 | 76.96 | 96.51 | 105.64 | 120.9 | 20.77 | 9.76 | 8.27 | 285 | 6 | >=0 | >=0 | n/a |
+| kitchen-hold-b | 917 | 48.25 | 47.40 | 78.09 | 98.04 | 112.72 | 117.3 | 20.72 | 9.55 | 8.53 | 258 | 8 | >=0 | >=0 | n/a |
+| **run** | 1837 | 48.20 | 47.88 | 77.63 | 96.83 | 113.12 | 120.9 | 20.75 | 9.62 | 8.40 | 543 | 14 | >=0 | >=0 | n/a |
+
+Approximate: percentiles and lows are reconstructed from per-second summaries; '>=50' and '>=100' count frames strictly over the threshold; '>=' marks a lower bound.
+
+## Process memory: pid 17384 victory.exe, combined game+layer (the title runs inside the layer's process)
+
+median / peak over each window, GiB
+
+| window | private commit | working set | private WS | hard faults (count, /s) | GPU dedicated | GPU shared |
+|---|---|---|---|---|---|---|
+| kitchen-hold-a | 23.57 / 23.63 | 19.53 / 19.66 | 8.65 / 8.72 | 195, 4.49 | 11.13 / 11.13 | 2.07 / 2.13 |
+| kitchen-hold-b | 23.58 / 23.63 | 19.69 / 19.75 | 8.69 / 8.74 | 174, 4.00 | 11.13 / 11.13 | 2.08 / 2.15 |
+| **run** | 23.57 / 23.63 | 19.63 / 19.75 | 8.67 / 8.74 | 373, 4.24 | 11.13 / 11.13 | 2.08 / 2.15 |
+
+Paged-out bytes: not measured. Shared GPU memory is system RAM and is not added to the working set.
+Process CPU (% of all logical processors, median / peak): 62.1 / 74.3
+
+## Host context (secondary: not the game's usage)
+
+- Available physical memory, MiB (median / highest): 3062 / 3448
+- Whole-machine CPU %: 76.5 / 85.0
+- d_disktime_pct: 0.0 / 7.0
+- c_disktime_pct: 1.0 / 21.0
+- Layer memory-pressure events: 0
+- Before the test: not measured
+
+## Collectors
+
+- host_state: measured (implemented; GlobalMemoryStatusEx + PDH counters)
+- process_memory: measured (implemented; GetProcessMemoryInfo + system process list + GetProcessIoCounters)
+- gpu_process_memory: measured (implemented; PDH GPU Process Memory)
+- layer_frame_log: measured (implemented; layer per-frame CSV (adapter profile frame_log))
+- nvidia_smi: not_measured (implemented; nvidia-smi --query-gpu)
+- presentmon: not_measured (stub; PresentMon CSV)
+- shader_compiles: not_measured (stub; layer log pattern)
+- video: not_measured (stub; Windows Graphics Capture of the game window)
+
+Recording: video.mp4 (sha256 b19f439a12ce, 52912877 bytes) - recording kept with the source run, not in this folder

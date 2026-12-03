@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Measurement collectors: the pre-test host sampler (machine-wide, secondary context), per-process
+//! memory/paging/IO/CPU of the started process, per-process GPU memory, and the optional external
+//! tools (nvidia-smi from the driver install; PresentMon at a path the user gives). None of them
+//! sends input, takes focus or captures the desktop.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::{FILETIME, HANDLE};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows::Win32::System::Threading::{GetProcessIoCounters, GetProcessTimes, OpenProcess, IO_COUNTERS, PROCESS_QUERY_LIMITED_INFORMATION};
+
+use crate::pdh::Pdh;
+use crate::sysinfo::memory_status;
+use crate::util::{epoch_s, run_hidden, OwnedHandle};
+
+const MIB: f64 = (1u64 << 20) as f64;
+
+// ------------------------------------------------------------------ registry of collectors
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CollectorInfo {
+    pub name: String,
+    /// implemented | stub
+    pub implementation: String,
+    pub source: String,
+    pub interval_s: Option<f64>,
+    pub external_tool: Option<String>,
+    pub default_on: bool,
+}
+
+pub fn registry() -> Vec<CollectorInfo> {
+    let c = |n: &str, st: &str, src: &str, iv: Option<f64>, tool: Option<&str>, on: bool| CollectorInfo {
+        name: n.into(),
+        implementation: st.into(),
+        source: src.into(),
+        interval_s: iv,
+        external_tool: tool.map(|s| s.into()),
+        default_on: on,
+    };
+    vec![
+        c("host_state", "implemented", "GlobalMemoryStatusEx + PDH counters", Some(1.0), None, true),
+        c("process_memory", "implemented", "GetProcessMemoryInfo + system process list + GetProcessIoCounters", Some(1.0), None, true),
+        c("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None, true),
+        c("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None, None, true),
+        c("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi"), false),
+        c("presentmon", "implemented", "PresentMon CSV (runner only; the CSV is read by bench-core)", None, Some("PresentMon"), false),
+        c("shader_compiles", "stub", "layer log pattern", None, None, true),
+        c("video", "stub", "Windows Graphics Capture of the game window", None, None, true),
+    ]
+}
+
+// ------------------------------------------------------------------ pre-test host state
+
+pub const HOST_COUNTERS: &[(&str, &str)] = &[
+    ("cpu_total", r"\Processor(_Total)\% Processor Time"),
+    ("cpu_cores", r"\Processor(*)\% Processor Time"),
+    ("disk_read", r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
+    ("disk_write", r"\PhysicalDisk(*)\Disk Write Bytes/sec"),
+    ("disk_queue", r"\PhysicalDisk(*)\Current Disk Queue Length"),
+    ("gpu_engine", r"\GPU Engine(*)\Utilization Percentage"),
+    ("gpu_dedicated", r"\GPU Adapter Memory(*)\Dedicated Usage"),
+    ("proc_cpu", r"\Process(*)\% Processor Time"),
+    ("proc_private_ws", r"\Process(*)\Working Set - Private"),
+];
+
+/// One machine-wide sample (process names only).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostSample {
+    pub t: f64,
+    pub available_physical_mib: Option<f64>,
+    pub commit_headroom_mib: Option<f64>,
+    pub cpu_total_pct: Option<f64>,
+    pub cpu_core_pct: BTreeMap<String, f64>,
+    pub gpu_3d_utilisation_pct: Option<f64>,
+    pub gpu_dedicated_in_use_mib: Option<f64>,
+    pub disk_read_bytes_per_s: BTreeMap<String, f64>,
+    pub disk_write_bytes_per_s: BTreeMap<String, f64>,
+    pub disk_queue: BTreeMap<String, f64>,
+    pub top_cpu: Vec<(String, f64)>,
+    pub top_private_ws_mib: Vec<(String, f64)>,
+}
+
+pub fn host_pdh() -> crate::Result<Pdh> {
+    Pdh::new(&HOST_COUNTERS.iter().map(|c| c.1).collect::<Vec<_>>())
+}
+
+pub fn host_sample(pdh: &Pdh) -> HostSample {
+    let r = pdh.read();
+    let get = |k: &str| HOST_COUNTERS.iter().find(|c| c.0 == k).and_then(|c| r.get(c.1));
+    let inst = |k: &str| get(k).map(|x| x.instances()).unwrap_or_default();
+    let ms = memory_status();
+    let cores: BTreeMap<String, f64> = inst("cpu_cores").into_iter().filter(|(k, _)| k != "_Total").collect();
+    let engines = inst("gpu_engine");
+    let eng3d: f64 = engines.iter().filter(|(k, _)| k.ends_with("engtype_3D")).map(|(_, v)| v).sum();
+    let nproc = cores.len().max(1) as f64;
+    let mut procs: Vec<(String, f64)> = inst("proc_cpu").into_iter().filter(|(k, _)| k != "_Total" && k != "Idle").map(|(k, v)| (k, v / nproc)).collect();
+    procs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    procs.truncate(5);
+    let mut ws: Vec<(String, f64)> = inst("proc_private_ws").into_iter().filter(|(k, _)| k != "_Total").map(|(k, v)| (k, v / MIB)).collect();
+    ws.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    ws.truncate(5);
+    let disks = |k: &str| inst(k).into_iter().filter(|(k, _)| k != "_Total").collect::<BTreeMap<_, _>>();
+    let gd = inst("gpu_dedicated");
+    HostSample {
+        t: epoch_s(),
+        available_physical_mib: ms.map(|m| m.avail_phys as f64 / MIB),
+        commit_headroom_mib: ms.map(|m| m.commit_avail as f64 / MIB),
+        cpu_total_pct: get("cpu_total").and_then(|x| x.single()),
+        cpu_core_pct: cores,
+        gpu_3d_utilisation_pct: (!engines.is_empty()).then(|| eng3d.min(100.0)),
+        gpu_dedicated_in_use_mib: (!gd.is_empty()).then(|| gd.values().sum::<f64>() / MIB),
+        disk_read_bytes_per_s: disks("disk_read"),
+        disk_write_bytes_per_s: disks("disk_write"),
+        disk_queue: disks("disk_queue"),
+        top_cpu: procs,
+        top_private_ws_mib: ws,
+    }
+}
+
+/// Sample the host for `seconds` before a launch (reads counters only). bench-core summarises the
+/// samples (median/peak; lowest for headroom) exactly as `collectors.summarize_pretest` did.
+pub fn pretest_samples(seconds: f64, interval_s: f64) -> crate::Result<Vec<HostSample>> {
+    let pdh = host_pdh()?;
+    let mut out = Vec::new();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds);
+    std::thread::sleep(std::time::Duration::from_secs_f64(interval_s.min(1.0)));
+    while std::time::Instant::now() < end {
+        out.push(host_sample(&pdh));
+        std::thread::sleep(std::time::Duration::from_secs_f64(interval_s));
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ per-process memory
+
+/// PROCESS_MEMORY_COUNTERS_EX2 (Windows 10 1809+).
+#[repr(C)]
+#[derive(Default)]
+struct PmcEx2 {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+    private_usage: usize,
+    private_working_set_size: usize,
+    shared_commit_usage: u64,
+}
+
+/// One per-process sample (bytes and cumulative counts). Scope: exactly the PID given.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProcessSample {
+    pub epoch: f64,
+    pub pid: u32,
+    pub working_set: u64,
+    pub private_working_set: u64,
+    /// Private commit (Private Bytes / PrivateUsage).
+    pub private_bytes: u64,
+    pub shared_commit: u64,
+    pub peak_working_set: u64,
+    /// All page faults (soft and hard): a churn signal only.
+    pub page_faults: u64,
+    /// Cumulative hard faults from the system process list (None if unreadable).
+    pub hard_faults: Option<u64>,
+    pub io_read_bytes: Option<u64>,
+    pub io_write_bytes: Option<u64>,
+    /// Kernel + user CPU time, seconds (cumulative; divide deltas by wall time and cores for %).
+    pub cpu_time_s: Option<f64>,
+    /// Host context only, not the game's usage.
+    pub host_available_mib: Option<f64>,
+}
+
+/// The `procmem.csv` header the Python tool wrote (kept for report compatibility).
+pub const PROCMEM_HEADER: &str = "epoch,working_set,private_working_set,private_bytes,shared_commit,page_faults,host_pages_input_s,host_page_reads_s,host_available_mb,proc_hard_faults,io_read_bytes,io_write_bytes";
+
+impl ProcessSample {
+    pub fn csv_row(&self) -> String {
+        let o = |v: Option<u64>| v.map(|x| x.to_string()).unwrap_or_default();
+        format!(
+            "{:.3},{},{},{},{},{},,,{},{},{},{}",
+            self.epoch,
+            self.working_set,
+            self.private_working_set,
+            self.private_bytes,
+            self.shared_commit,
+            self.page_faults,
+            self.host_available_mib.map(|v| format!("{v:.0}")).unwrap_or_default(),
+            o(self.hard_faults),
+            o(self.io_read_bytes),
+            o(self.io_write_bytes)
+        )
+    }
+}
+
+/// A query handle on one process (PROCESS_QUERY_LIMITED_INFORMATION; read-only).
+pub struct ProcessProbe {
+    pid: u32,
+    h: OwnedHandle,
+}
+
+impl ProcessProbe {
+    pub fn open(pid: u32) -> crate::Result<ProcessProbe> {
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }?;
+        Ok(ProcessProbe { pid, h: OwnedHandle(h) })
+    }
+
+    pub fn handle(&self) -> HANDLE {
+        self.h.0
+    }
+
+    pub fn sample(&self) -> Option<ProcessSample> {
+        let mut m = PmcEx2 { cb: std::mem::size_of::<PmcEx2>() as u32, ..Default::default() };
+        unsafe { GetProcessMemoryInfo(self.h.0, &mut m as *mut PmcEx2 as *mut PROCESS_MEMORY_COUNTERS, m.cb) }.ok()?;
+        let mut io = IO_COUNTERS::default();
+        let has_io = unsafe { GetProcessIoCounters(self.h.0, &mut io) }.is_ok();
+        let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let cpu = unsafe { GetProcessTimes(self.h.0, &mut c, &mut e, &mut k, &mut u) }.ok().map(|_| {
+            let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7;
+            ft(k) + ft(u)
+        });
+        Some(ProcessSample {
+            epoch: epoch_s(),
+            pid: self.pid,
+            working_set: m.working_set_size as u64,
+            private_working_set: m.private_working_set_size as u64,
+            private_bytes: m.private_usage as u64,
+            shared_commit: m.shared_commit_usage,
+            peak_working_set: m.peak_working_set_size as u64,
+            page_faults: m.page_fault_count as u64,
+            hard_faults: hard_faults(self.pid),
+            io_read_bytes: has_io.then_some(io.ReadTransferCount),
+            io_write_bytes: has_io.then_some(io.WriteTransferCount),
+            cpu_time_s: cpu,
+            host_available_mib: memory_status().map(|m| m.avail_phys as f64 / MIB),
+        })
+    }
+}
+
+#[link(name = "ntdll", kind = "raw-dylib")]
+extern "system" {
+    fn NtQuerySystemInformation(class: u32, info: *mut core::ffi::c_void, len: u32, ret: *mut u32) -> i32;
+}
+
+/// Cumulative hard faults of `pid` from SYSTEM_PROCESS_INFORMATION (no handle to the process).
+/// x64 offsets: NextEntryOffset 0, HardFaultCount 16, UniqueProcessId 80.
+pub fn hard_faults(pid: u32) -> Option<u64> {
+    let mut size: usize = 4 << 20;
+    let buf = loop {
+        let mut buf = vec![0u64; size / 8];
+        let mut need: u32 = 0;
+        let st = unsafe { NtQuerySystemInformation(5, buf.as_mut_ptr() as *mut _, (buf.len() * 8) as u32, &mut need) };
+        if st == 0xC000_0004u32 as i32 {
+            size = (need as usize).max(size) * 2;
+            continue;
+        }
+        if st < 0 {
+            return None;
+        }
+        break buf;
+    };
+    let raw = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len() * 8) };
+    let mut at = 0usize;
+    loop {
+        let rd = |o: usize, n: usize| -> Option<u64> {
+            let s = raw.get(at + o..at + o + n)?;
+            let mut b = [0u8; 8];
+            b[..n].copy_from_slice(s);
+            Some(u64::from_le_bytes(b))
+        };
+        if rd(80, 8)? == pid as u64 {
+            return rd(16, 4);
+        }
+        let next = rd(0, 4)? as usize;
+        if next == 0 {
+            return None;
+        }
+        at += next;
+    }
+}
+
+// ------------------------------------------------------------------ per-process GPU memory
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GpuProcessSample {
+    pub epoch: f64,
+    pub dedicated_bytes: Option<f64>,
+    pub shared_bytes: Option<f64>,
+    /// GPU adapters/instances that reported the process.
+    pub instances: usize,
+}
+
+/// PDH "GPU Process Memory(pid_<pid>_*)" dedicated and shared usage for one process.
+pub struct GpuProcessMemory {
+    pdh: Pdh,
+    ded: String,
+    sha: String,
+}
+
+impl GpuProcessMemory {
+    pub fn new(pid: u32) -> crate::Result<Self> {
+        let ded = format!(r"\GPU Process Memory(pid_{pid}_*)\Dedicated Usage");
+        let sha = format!(r"\GPU Process Memory(pid_{pid}_*)\Shared Usage");
+        Ok(GpuProcessMemory { pdh: Pdh::new(&[&ded, &sha])?, ded, sha })
+    }
+
+    pub fn sample(&self) -> GpuProcessSample {
+        let r = self.pdh.read();
+        let d = r.get(&self.ded).map(|x| x.instances()).unwrap_or_default();
+        let s = r.get(&self.sha).map(|x| x.instances()).unwrap_or_default();
+        GpuProcessSample {
+            epoch: epoch_s(),
+            dedicated_bytes: (!d.is_empty()).then(|| d.values().sum()),
+            shared_bytes: (!s.is_empty()).then(|| s.values().sum()),
+            instances: d.len().max(s.len()),
+        }
+    }
+}
+
+// ------------------------------------------------------------------ nvidia-smi (optional)
+
+pub const NVSMI_FIELDS: &[&str] = &["utilization.gpu", "clocks.gr", "clocks.mem", "temperature.gpu", "power.draw", "memory.used", "memory.total"];
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NvSmiRow {
+    pub gpu_util_pct: Option<f64>,
+    pub gpu_clock_mhz: Option<f64>,
+    pub mem_clock_mhz: Option<f64>,
+    pub gpu_temp_c: Option<f64>,
+    pub gpu_power_w: Option<f64>,
+    pub vram_used_mib: Option<f64>,
+    pub vram_total_mib: Option<f64>,
+}
+
+/// Rows of `nvidia-smi --query-gpu=<NVSMI_FIELDS> --format=csv,noheader,nounits` ("[N/A]" -> None).
+pub fn parse_nvidia_smi(text: &str) -> Vec<NvSmiRow> {
+    text.lines()
+        .filter_map(|l| {
+            let v: Vec<Option<f64>> = l.split(',').map(|x| x.trim().parse::<f64>().ok()).collect();
+            (v.len() == NVSMI_FIELDS.len()).then(|| NvSmiRow {
+                gpu_util_pct: v[0],
+                gpu_clock_mhz: v[1],
+                mem_clock_mhz: v[2],
+                gpu_temp_c: v[3],
+                gpu_power_w: v[4],
+                vram_used_mib: v[5],
+                vram_total_mib: v[6],
+            })
+        })
+        .collect()
+}
+
+/// One nvidia-smi query (windowless); empty when the tool is missing or fails.
+pub fn nvidia_smi_once(exe: &str) -> Vec<NvSmiRow> {
+    let q = format!("--query-gpu={}", NVSMI_FIELDS.join(","));
+    match run_hidden(exe, &[&q, "--format=csv,noheader,nounits"], std::time::Duration::from_secs(10)) {
+        Some((0, out)) => parse_nvidia_smi(&out),
+        _ => Vec::new(),
+    }
+}
+
+// ------------------------------------------------------------------ PresentMon (external tool)
+
+/// Default arguments for PresentMon 2.x; `{pid}` and `{csv}` are replaced.
+pub const PRESENTMON_ARGS: &[&str] = &[
+    "--process_id", "{pid}", "--output_file", "{csv}", "--no_console_stats", "--stop_existing_session", "--session_name", "gtavi-bench",
+];
+
+/// A PresentMon capture of one process; stopped (killed: PresentMon flushes per line) on `stop`.
+pub struct PresentMon {
+    child: std::process::Child,
+    pub csv: PathBuf,
+}
+
+impl PresentMon {
+    /// Start the user-supplied PresentMon on `pid`, writing `csv`. `args`: None for [`PRESENTMON_ARGS`].
+    pub fn start(exe: &Path, pid: u32, csv: &Path, args: Option<&[String]>) -> crate::Result<PresentMon> {
+        use std::os::windows::process::CommandExt;
+        let default: Vec<String> = PRESENTMON_ARGS.iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = args.map(|a| a.to_vec()).unwrap_or(default).iter()
+            .map(|a| a.replace("{pid}", &pid.to_string()).replace("{csv}", &csv.to_string_lossy()))
+            .collect();
+        let child = std::process::Command::new(exe)
+            .args(&args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000)
+            .spawn()?;
+        Ok(PresentMon { child, csv: csv.to_path_buf() })
+    }
+
+    pub fn stop(mut self) -> crate::Result<PathBuf> {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        Ok(self.csv)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nvsmi_parse() {
+        let r = parse_nvidia_smi("45, 1800, 9501, 61, 210.5, 6000, 12288\n[N/A], 1, 2, 3, 4, 5, 6\nbad\n");
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].gpu_power_w, Some(210.5));
+        assert_eq!(r[1].gpu_util_pct, None);
+    }
+
+    #[test]
+    fn own_process_sample() {
+        let p = ProcessProbe::open(std::process::id()).unwrap();
+        let s = p.sample().unwrap();
+        assert!(s.working_set > 0 && s.private_bytes > 0);
+        assert!(s.hard_faults.is_some());
+        assert!(s.cpu_time_s.unwrap() >= 0.0);
+        assert_eq!(s.csv_row().split(',').count(), PROCMEM_HEADER.split(',').count());
+        let g = GpuProcessMemory::new(std::process::id()).unwrap().sample();
+        assert!(g.dedicated_bytes.unwrap_or(0.0) >= 0.0);
+    }
+
+    #[test]
+    fn host_sample_reads() {
+        let p = host_pdh().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let s = host_sample(&p);
+        assert!(s.available_physical_mib.unwrap() > 0.0);
+        assert!(s.cpu_total_pct.is_some());
+    }
+}

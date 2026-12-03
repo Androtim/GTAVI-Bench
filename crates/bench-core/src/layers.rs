@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Layer profiles (adapters/*.toml): family files with `[[variant]]` tables and `{P}`/`{p}` prefix
+//! templates, the capability matrix, abstract settings (preset + overrides) and their mapping to a
+//! profile's channels (`[[map]]`, `[[constraint]]`), the launch plan, and settings read-back.
+
+use crate::defs::{parse_toml, DefError, Loaded, Result, Source, PROFILE_SCHEMA};
+use crate::pyfmt::{py_eq, py_repr, py_str, round_int, truthy};
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+pub const CAPABILITY_KEYS: [&str; 13] = ["key_file_input", "live_settings", "camera_pin", "clock_pin", "weather_pin", "time_of_day",
+    "teleport", "camera_path_player", "frame_log", "frame_log_summary", "graceful_close", "effective_settings_readback",
+    "shader_compile_log"];
+pub const STATUSES: [&str; 7] = ["reference", "unverified", "partial", "stub", "unsupported", "generic", "fallback"];
+const APPENDED: [&str; 3] = ["map", "constraint", "evidence"];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub id: String,
+    pub version: String,
+    pub status: String,
+    pub title: String,
+    /// the merged, prefix-substituted profile table
+    pub data: Value,
+    /// the family file it came from (file name)
+    pub file: String,
+}
+
+impl Profile {
+    pub fn capabilities(&self) -> &Value {
+        self.data.get("capabilities").unwrap_or(empty_obj())
+    }
+    pub fn cap(&self, k: &str) -> Option<&Value> {
+        self.capabilities().get(k)
+    }
+    pub fn has(&self, cap: &str) -> bool {
+        self.cap(cap).map(truthy).unwrap_or(false)
+    }
+    pub fn supports_setting(&self, key: &str) -> bool {
+        self.cap("settings").and_then(|v| v.as_array()).map(|a| a.iter().any(|x| x.as_str() == Some(key))).unwrap_or(false)
+    }
+    pub fn launchable(&self) -> bool {
+        self.data.get("launch").and_then(|l| l.get("supported")).map(truthy).unwrap_or(false)
+    }
+    pub fn detect(&self) -> &Value {
+        self.data.get("detect").unwrap_or(empty_obj())
+    }
+    pub fn capability_matrix(&self) -> Value {
+        let mut m = Map::new();
+        m.insert("settings".into(), self.cap("settings").cloned().unwrap_or(json!([])));
+        for k in CAPABILITY_KEYS {
+            let v = self.cap(k).filter(|v| truthy(v)).cloned().unwrap_or(Value::Null);
+            m.insert(k.into(), v);
+        }
+        m.insert("launch".into(), json!(self.launchable()));
+        Value::Object(m)
+    }
+}
+
+pub(crate) fn empty_obj() -> &'static Value {
+    static V: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    V.get_or_init(|| Value::Object(Default::default()))
+}
+
+fn merge(base: &Value, over: &Value) -> Value {
+    let mut out = base.as_object().cloned().unwrap_or_default();
+    for (k, v) in over.as_object().into_iter().flatten() {
+        match (v, out.get(k)) {
+            (Value::Object(_), Some(b @ Value::Object(_))) => {
+                let m = merge(b, v);
+                out.insert(k.clone(), m);
+            }
+            (Value::Array(a), prev) if APPENDED.contains(&k.as_str()) => {
+                let mut l = prev.and_then(|p| p.as_array()).cloned().unwrap_or_default();
+                l.extend(a.iter().cloned());
+                out.insert(k.clone(), Value::Array(l));
+            }
+            _ => {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
+pub fn subst(v: &Value, prefix: &str) -> Value {
+    let s = |x: &str| x.replace("{P}", &prefix.to_uppercase()).replace("{p}", &prefix.to_lowercase());
+    match v {
+        Value::String(x) => Value::String(s(x)),
+        Value::Array(a) => Value::Array(a.iter().map(|x| subst(x, prefix)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (s(k), subst(x, prefix))).collect()),
+        o => o.clone(),
+    }
+}
+
+fn str_of<'a>(d: &'a Value, k: &str) -> Option<&'a str> {
+    d.get(k).and_then(|v| v.as_str())
+}
+
+fn expand_variants(d: &Value) -> Vec<Value> {
+    let base: Map<String, Value> = d.as_object().unwrap().iter().filter(|(k, _)| *k != "variant").map(|(k, v)| (k.clone(), v.clone())).collect();
+    let base = Value::Object(base);
+    let fam_prefix = str_of(d, "prefix").unwrap_or("");
+    match d.get("variant").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) {
+        None => vec![subst(&base, fam_prefix)],
+        Some(vs) => vs.iter().map(|v| subst(&merge(&base, v), str_of(v, "prefix").unwrap_or(fam_prefix))).collect(),
+    }
+}
+
+/// All profiles by id and alias (an alias maps to the same profile). Ordered by file, then variant.
+pub fn load_profiles(src: &Source) -> Result<IndexMap<String, Profile>> {
+    let mut out = IndexMap::new();
+    for (file, text) in src.adapter_files() {
+        let raw = parse_toml(&text).map_err(|e| DefError(format!("{file}: {e}")))?;
+        if str_of(&raw, "status") == Some("template") {
+            continue;
+        }
+        if str_of(&raw, "schema") != Some(PROFILE_SCHEMA) {
+            return Err(DefError(format!("{file}: schema must be {PROFILE_SCHEMA}")));
+        }
+        for d in expand_variants(&raw) {
+            let status = str_of(&d, "status").unwrap_or("");
+            if !STATUSES.contains(&status) {
+                return Err(DefError(format!("{file}: {}: status must be one of {}", py_str(d.get("id").unwrap_or(&Value::Null)), STATUSES.join(", "))));
+            }
+            let id = str_of(&d, "id").unwrap_or_default().to_string();
+            let p = Profile {
+                id: id.clone(),
+                version: str_of(&d, "version").unwrap_or_default().into(),
+                status: status.into(),
+                title: str_of(&d, "title").map(String::from).unwrap_or_else(|| id.clone()),
+                data: d.clone(),
+                file: file.clone(),
+            };
+            let mut names = vec![id];
+            names.extend(d.get("aliases").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+            for n in names {
+                if out.contains_key(&n) {
+                    return Err(DefError(format!("{file}: profile id '{n}' defined twice")));
+                }
+                out.insert(n, p.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Distinct profiles (aliases removed), in load order.
+pub fn distinct_profiles(src: &Source) -> Result<Vec<Profile>> {
+    let mut seen = IndexMap::new();
+    for p in load_profiles(src)?.into_values() {
+        seen.entry(p.id.clone()).or_insert(p);
+    }
+    Ok(seen.into_values().collect())
+}
+
+pub fn get_profile(name: &str, src: &Source) -> Result<Profile> {
+    let all = load_profiles(src)?;
+    all.get(name).cloned().ok_or_else(|| {
+        let mut k: Vec<&String> = all.keys().collect();
+        k.sort();
+        DefError(format!("no layer profile '{name}' (known: {})", k.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")))
+    })
+}
+
+/// A profile for an unknown VIctory-derived fork from its switch prefix (renamed-fork family, unverified).
+pub fn infer_fork(prefix: &str, exe_name: &str, src: &Source) -> Option<Profile> {
+    let (file, text) = src.adapter_files().into_iter().find(|(n, _)| n == "victory-renamed.toml")?;
+    let raw = parse_toml(&text).ok()?;
+    let base: Map<String, Value> = raw.as_object()?.iter().filter(|(k, _)| *k != "variant").map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut d = subst(&Value::Object(base), prefix);
+    let o = d.as_object_mut()?;
+    let id = format!("inferred-{}", prefix.to_lowercase());
+    let title = format!("Unknown VIctory-derived fork ({prefix}_* switches), inferred from its executable's strings");
+    o.insert("id".into(), json!(id));
+    o.insert("status".into(), json!("unverified"));
+    o.insert("prefix".into(), json!(prefix.to_uppercase()));
+    o.insert("title".into(), json!(title));
+    let det = o.entry("detect").or_insert(json!({}));
+    det.as_object_mut()?.insert("exe_names".into(), json!([exe_name]));
+    let version = str_of(&d, "version").unwrap_or("0.0.0").to_string();
+    Some(Profile { id, version, status: "unverified".into(), title, data: d, file })
+}
+
+// ---------------------------------------------------------------- abstract settings
+
+/// (key, allowed values or None for "integer >= 0", help)
+pub const SETTINGS: [(&str, Option<&[&str]>, &str); 9] = [
+    ("console_profile", Some(&["series-x", "series-s"]), "console profile the title runs as"),
+    ("output_resolution", Some(&["1920x1080", "2560x1440", "3840x2160"]), "presented picture, WIDTHxHEIGHT"),
+    ("upscaler", Some(&["dlss", "title", "none"]), "dlss, the title's own path, or none"),
+    ("upscaler_mode", Some(&["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"]), "upscaler quality mode"),
+    ("frame_generation", Some(&["off", "2x", "3x", "4x", "5x", "6x"]), "presented frames per rendered frame"),
+    ("frame_generation_type", Some(&["auto", "dlss", "fsr", "fsr4"]), "frame generation implementation"),
+    ("ray_tracing", Some(&["off", "software", "hardware"]), "the title's ray tracing: off, software BVH builder, or hardware"),
+    ("frame_cap_fps", None, "frame-rate cap, 0 = uncapped"),
+    ("window_mode", Some(&["windowed", "borderless"]), "window mode"),
+];
+
+pub fn setting_keys() -> impl Iterator<Item = &'static str> {
+    SETTINGS.iter().map(|s| s.0)
+}
+
+/// One override as recorded: the preset's value and the value in force.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Override {
+    pub key: String,
+    pub preset_value: Value,
+    pub value: Value,
+}
+
+/// A preset plus overrides: the effective abstract settings (output_resolution as WxH).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Resolved {
+    pub preset_id: String,
+    pub preset_version: String,
+    pub preset_sha256: String,
+    pub settings: IndexMap<String, Value>,
+    pub overrides: Vec<Override>,
+}
+
+impl Resolved {
+    /// "custom": at least one setting differs from the preset.
+    pub fn custom(&self) -> bool {
+        !self.overrides.is_empty()
+    }
+}
+
+pub fn from_preset(preset: &Value) -> IndexMap<String, Value> {
+    let s = preset.get("settings").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let mut m: IndexMap<String, Value> = s.into_iter().collect();
+    let w = m.shift_remove("output_width").unwrap_or(Value::Null);
+    let h = m.shift_remove("output_height").unwrap_or(Value::Null);
+    m.insert("output_resolution".into(), json!(format!("{}x{}", py_str(&w), py_str(&h))));
+    setting_keys().filter_map(|k| m.get(k).map(|v| (k.to_string(), v.clone()))).collect()
+}
+
+pub fn parse_value(key: &str, raw: &Value) -> std::result::Result<Value, String> {
+    let Some((_, allowed, _)) = SETTINGS.iter().find(|s| s.0 == key) else {
+        return Err(format!("unknown setting '{key}' (known: {})", setting_keys().collect::<Vec<_>>().join(", ")));
+    };
+    match allowed {
+        None => {
+            let v: Option<i64> = match raw {
+                Value::Number(n) => n.as_i64(),
+                Value::String(s) => s.trim().parse().ok(),
+                Value::Bool(b) => Some(*b as i64),
+                _ => None,
+            };
+            match v {
+                None => Err(format!("{key} must be an integer >= 0, got {}", py_repr(raw))),
+                Some(v) if v < 0 => Err(format!("{key} must be >= 0")),
+                Some(v) => Ok(json!(v)),
+            }
+        }
+        Some(a) => {
+            let v = py_str(raw).trim().to_lowercase();
+            if a.contains(&v.as_str()) {
+                Ok(json!(v))
+            } else {
+                Err(format!("{key}={} not one of {}", py_repr(raw), a.join(", ")))
+            }
+        }
+    }
+}
+
+/// `["key=value", ...]` → parsed overrides (in order).
+pub fn parse_overrides(items: &[String]) -> std::result::Result<IndexMap<String, Value>, String> {
+    let mut out = IndexMap::new();
+    for i in items {
+        let (k, v) = match i.split_once('=') {
+            Some((k, v)) => (k.trim(), Some(v)),
+            None => (i.trim(), None),
+        };
+        let Some(v) = v else { return Err(format!("override '{k}' needs key=value")) };
+        out.insert(k.to_string(), parse_value(k, &json!(v))?);
+    }
+    Ok(out)
+}
+
+/// `{key: value}` overrides (values as JSON) → parsed overrides.
+pub fn parse_override_map(items: &IndexMap<String, Value>) -> std::result::Result<IndexMap<String, Value>, String> {
+    let mut out = IndexMap::new();
+    for (k, v) in items {
+        let k = k.trim();
+        out.insert(k.to_string(), parse_value(k, v)?);
+    }
+    Ok(out)
+}
+
+/// Preset + overrides. Overrides equal to the preset's value are dropped from the record.
+pub fn resolve(preset: &Loaded, overrides: &IndexMap<String, Value>) -> Resolved {
+    let base = from_preset(&preset.data);
+    let mut eff = base.clone();
+    let mut rec = vec![];
+    for (k, v) in overrides {
+        let pv = base.get(k).cloned().unwrap_or(Value::Null);
+        if !py_eq(&pv, v) {
+            rec.push(Override { key: k.clone(), preset_value: pv, value: v.clone() });
+        }
+        eff.insert(k.clone(), v.clone());
+    }
+    Resolved { preset_id: preset.id.clone(), preset_version: preset.version.clone(), preset_sha256: preset.sha256.clone(), settings: eff, overrides: rec }
+}
+
+/// Overrides from a JSON value as the run records them (list of "k=v" strings or a {k: v} map).
+pub fn overrides_from_value(v: &Value) -> std::result::Result<IndexMap<String, Value>, String> {
+    match v {
+        Value::Null => Ok(IndexMap::new()),
+        Value::Array(a) => parse_overrides(&a.iter().map(py_str).collect::<Vec<_>>()),
+        Value::Object(o) => parse_override_map(&o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
+        _ => Ok(IndexMap::new()),
+    }
+}
+
+// ---------------------------------------------------------------- mapping
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Mapping {
+    /// channel ("menu" | "set" | "env" | "cli") -> key -> value
+    pub channels: IndexMap<String, IndexMap<String, Value>>,
+    /// setting -> "channel:KEY=value" (several joined by "; "), or "none"
+    pub applied: IndexMap<String, String>,
+    /// "setting=value: why" (blocks the run)
+    pub unsupported: Vec<String>,
+    /// settings the layer cannot set (left at its own default, flagged)
+    pub uncontrolled: Vec<String>,
+}
+
+impl Default for Mapping {
+    fn default() -> Self {
+        let mut channels = IndexMap::new();
+        for c in ["menu", "set", "env", "cli"] {
+            channels.insert(c.to_string(), IndexMap::new());
+        }
+        Mapping { channels, applied: IndexMap::new(), unsupported: vec![], uncontrolled: vec![] }
+    }
+}
+
+fn matches(when: Option<&Value>, s: &IndexMap<String, Value>) -> bool {
+    for (k, v) in when.and_then(|w| w.as_object()).into_iter().flatten() {
+        let have = s.get(k).unwrap_or(&Value::Null);
+        match v {
+            Value::Array(a) => {
+                if !a.iter().any(|x| py_eq(x, have)) {
+                    return false;
+                }
+            }
+            _ => {
+                if !py_eq(have, v) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+pub fn map_settings(profile: &Profile, settings: &IndexMap<String, Value>) -> Mapping {
+    let mut m = Mapping::default();
+    for key in settings.keys() {
+        if !profile.supports_setting(key) {
+            m.uncontrolled.push(key.clone());
+        }
+    }
+    for c in profile.data.get("constraint").and_then(|v| v.as_array()).into_iter().flatten() {
+        if let Some(f) = c.get("forbid") {
+            if matches(Some(f), settings) {
+                m.unsupported.push(str_of(c, "message").map(String::from).unwrap_or_else(|| format!("not offered: {}", f)));
+            }
+        } else if matches(c.get("when"), settings) && !matches(c.get("require"), settings) {
+            m.unsupported.push(str_of(c, "message").map(String::from).unwrap_or_else(|| format!("constraint {}", c)));
+        }
+    }
+    let mut covered = std::collections::HashSet::new();
+    for rule in profile.data.get("map").and_then(|v| v.as_array()).into_iter().flatten() {
+        if !matches(rule.get("when"), settings) {
+            continue;
+        }
+        let setting = str_of(rule, "setting").unwrap_or_default();
+        if !profile.supports_setting(setting) {
+            continue;
+        }
+        let src = str_of(rule, "from").unwrap_or(setting);
+        let raw = settings.get(src).cloned().unwrap_or(Value::Null);
+        let out = if let Some(v) = rule.get("value") {
+            v.clone()
+        } else {
+            let key = py_str(&raw);
+            match rule.get("values").and_then(|v| v.get(&key)) {
+                Some(v) => v.clone(),
+                None => {
+                    m.unsupported.push(format!("{src}={}: not offered by the {} layer", py_str(&raw), profile.id));
+                    continue;
+                }
+            }
+        };
+        covered.insert(setting.to_string());
+        let ch = str_of(rule, "channel").unwrap_or("none");
+        if ch == "none" {
+            m.applied.entry(setting.to_string()).or_insert_with(|| "none".into());
+            continue;
+        }
+        let key = str_of(rule, "key").unwrap_or_default();
+        m.channels.entry(ch.to_string()).or_default().insert(key.to_string(), out.clone());
+        let entry = format!("{ch}:{key}={}", py_str(&out));
+        let new = match m.applied.get(setting) {
+            None => entry,
+            Some(prev) => format!("{prev}; {entry}"),
+        };
+        m.applied.insert(setting.to_string(), new);
+    }
+    for (key, v) in settings {
+        if profile.supports_setting(key) && !covered.contains(key) && !m.unsupported.iter().any(|u| u.starts_with(&format!("{key}="))) {
+            m.unsupported.push(format!("{key}={}: no mapping rule matched", py_str(v)));
+        }
+    }
+    m
+}
+
+/// `{name}` placeholders replaced from `values`; unknown names are kept.
+pub fn expand(template: &str, values: &IndexMap<String, String>) -> String {
+    let re = regex::Regex::new(r"\{(\w+)\}").unwrap();
+    re.replace_all(template, |c: &regex::Captures| values.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_string())).into_owned()
+}
+
+/// The launch the harness would make (nothing is started here).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LaunchPlan {
+    pub supported: bool,
+    pub argv: Vec<String>,
+    pub env: IndexMap<String, String>,
+    /// {"path", "format", "entries"} or {}
+    pub settings_file: Value,
+    pub files: IndexMap<String, String>,
+    pub mapping: Mapping,
+}
+
+/// Paths as strings (the caller formats them for its platform).
+pub struct LaunchPaths<'a> {
+    pub layer_exe: &'a str,
+    pub game_exe: &'a str,
+    pub run_dir: &'a str,
+    pub cache_dir: &'a str,
+    pub save_dir: Option<&'a str>,
+    /// default: "<run_dir>/home"
+    pub home_dir: Option<&'a str>,
+}
+
+pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &LaunchPaths, argv_override: Option<&[String]>) -> LaunchPlan {
+    let empty = json!({});
+    let launch = profile.data.get("launch").unwrap_or(&empty);
+    let mut vals = IndexMap::new();
+    vals.insert("layer_exe".to_string(), p.layer_exe.to_string());
+    vals.insert("game_exe".into(), p.game_exe.to_string());
+    vals.insert("run".into(), p.run_dir.to_string());
+    vals.insert("cache".into(), p.cache_dir.to_string());
+    vals.insert("save".into(), p.save_dir.unwrap_or("").to_string());
+    vals.insert("home".into(), p.home_dir.map(String::from).unwrap_or_else(|| format!("{}{}home", p.run_dir, std::path::MAIN_SEPARATOR)));
+    let mapping = map_settings(profile, settings);
+    if !launch.get("supported").map(truthy).unwrap_or(false) {
+        return LaunchPlan { supported: false, argv: vec![], env: IndexMap::new(), settings_file: json!({}), files: IndexMap::new(), mapping };
+    }
+    let strs = |v: Option<&Value>| -> Vec<String> { v.and_then(|a| a.as_array()).into_iter().flatten().map(py_str).collect() };
+    let base_argv = match argv_override {
+        Some(a) => a.to_vec(),
+        None => strs(launch.get("argv")),
+    };
+    let mut argv: Vec<String> = base_argv.iter().map(|a| expand(a, &vals)).collect();
+    let flag = str_of(launch, "set_flag");
+    let mut sets: IndexMap<String, String> = launch.get("set").and_then(|s| s.as_object()).into_iter().flatten()
+        .map(|(k, v)| (k.clone(), expand(&py_str(v), &vals))).collect();
+    for (k, v) in &mapping.channels["set"] {
+        sets.insert(k.clone(), py_str(v));
+    }
+    for (k, v) in &sets {
+        if let Some(f) = flag {
+            argv.push(f.to_string());
+        }
+        argv.push(format!("{k}={v}"));
+    }
+    for (k, v) in &mapping.channels["cli"] {
+        argv.push(k.clone());
+        let v = py_str(v);
+        if !v.is_empty() {
+            argv.push(v);
+        }
+    }
+    let mut env: IndexMap<String, String> = launch.get("env").and_then(|s| s.as_object()).into_iter().flatten()
+        .map(|(k, v)| (k.clone(), expand(&py_str(v), &vals))).filter(|(_, v)| !v.is_empty()).collect();
+    for (k, v) in &mapping.channels["env"] {
+        env.insert(k.clone(), py_str(v));
+    }
+    let settings_file = match str_of(launch, "settings_file").filter(|s| !s.is_empty()) {
+        Some(sf) => json!({"path": expand(sf, &vals), "format": str_of(launch, "settings_file_format").unwrap_or("name=value"),
+                           "entries": Value::Object(mapping.channels["menu"].iter().map(|(k, v)| (k.clone(), v.clone())).collect())}),
+        None => json!({}),
+    };
+    let files = sets.iter().filter(|(k, _)| k.ends_with("_FILE") || k.ends_with("_CSV")).map(|(k, v)| (k.to_lowercase(), v.clone())).collect();
+    LaunchPlan { supported: true, argv, env, settings_file, files, mapping }
+}
+
+/// The switch through which the layer reads its save folder, if known.
+pub fn save_env(p: &Profile) -> Option<String> {
+    if let Some(s) = p.data.get("save").and_then(|s| str_of(s, "data_env")).filter(|s| !s.is_empty()) {
+        return Some(s.into());
+    }
+    for table in ["env", "set"] {
+        for (k, v) in p.data.get("launch").and_then(|l| l.get(table)).and_then(|t| t.as_object()).into_iter().flatten() {
+            if py_str(v).contains("{save}") {
+                return Some(k.clone());
+            }
+        }
+    }
+    None
+}
+
+/// The capability matrix in words.
+pub fn capability_lines(p: &Profile) -> Vec<String> {
+    let c = |k: &str| p.cap(k).filter(|v| truthy(v)).map(py_str);
+    let settings: Vec<String> = p.cap("settings").and_then(|v| v.as_array()).into_iter().flatten().map(py_str).collect();
+    vec![
+        format!("settings controlled: {} (others: SETTINGS_UNCONTROLLED)", if settings.is_empty() { "none".into() } else { settings.join(", ") }),
+        format!("per-frame log: {}", c("frame_log").unwrap_or_else(|| "no (5 s averages: APPROXIMATE_FRAME_TIMES)".into())),
+        format!("camera pin: {}", c("camera_pin").unwrap_or_else(|| "no (CAMERA_UNCONTROLLED)".into())),
+        format!("moving shots: {}", c("camera_path_player").unwrap_or_else(|| "no path player (CAMERA_PATH_UNAVAILABLE)".into())),
+        format!("clock pin: {}", c("clock_pin").unwrap_or_else(|| "no (CLOCK_NOT_PINNED)".into())),
+        format!("title-screen press: {}", c("key_file_input").unwrap_or_else(|| "no key file".into())),
+        format!("compile count: {}", c("shader_compile_log").unwrap_or_else(|| "not measured".into())),
+        format!("settings read back: {}", c("effective_settings_readback").unwrap_or_else(|| "no".into())),
+    ]
+}
+
+// ---------------------------------------------------------------- read-back
+
+/// What a run recorded about the layer's switches and menu file (input to the read-back).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct ReadbackInput {
+    pub switches: IndexMap<String, String>,
+    pub menu: IndexMap<String, String>,
+    pub console: Option<String>,
+    pub output_size: Option<(i64, i64)>,
+}
+
+fn victory_readback(r: &ReadbackInput) -> IndexMap<String, Value> {
+    let (sw, menu) = (&r.switches, &r.menu);
+    let mut out = IndexMap::new();
+    if sw.is_empty() && menu.is_empty() {
+        return out;
+    }
+    let g = |k: &str| sw.get(k).map(|s| s.as_str());
+    let dlss_on = g("VICTORY_DLSS") == Some("1");
+    let fg_x = g("VICTORY_FRAMEGEN_X");
+    let fg_on = (g("VICTORY_FRAMEGEN") == Some("1") || sw.contains_key("VICTORY_FSR_FRAMEGEN")) && !matches!(fg_x, None | Some("0"));
+    let mut cap = Value::Null;
+    if let Some(i) = g("VICTORY_FRAME_INTERVAL_US").filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
+        let i: i64 = i.parse().unwrap_or(0);
+        if i > 0 {
+            let fps = round_int(1_000_000.0 / i as f64);
+            cap = json!(if fps >= 1000 { 0 } else { fps });
+        }
+    }
+    let fs = g("VICTORY_FULLSCREEN");
+    let s = |x: Option<&str>| x.map(|v| json!(v)).unwrap_or(Value::Null);
+    out.insert("console_profile".into(), s(r.console.as_deref().or(menu.get("VICTORY_MENU_CONSOLE").map(|x| x.as_str()))));
+    out.insert("output_resolution".into(), r.output_size.map(|(w, h)| json!(format!("{w}x{h}"))).unwrap_or(Value::Null));
+    out.insert("upscaler".into(), json!(if dlss_on { "dlss" } else { "title" }));
+    out.insert("upscaler_mode".into(), if dlss_on { s(g("VICTORY_DLSS_MODE")) } else { Value::Null });
+    out.insert("frame_generation".into(), json!(if fg_on { format!("{}x", fg_x.unwrap()) } else { "off".into() }));
+    out.insert("frame_generation_type".into(), s(menu.get("VICTORY_MENU_FG_TYPE").map(|x| x.as_str())));
+    out.insert("ray_tracing".into(), json!(if g("VICTORY_BVH_BUILDER") == Some("1") {
+        if g("VICTORY_HW_RT") == Some("1") { "hardware" } else { "software" }
+    } else { "off" }));
+    out.insert("frame_cap_fps".into(), cap);
+    out.insert("window_mode".into(), match fs { None => Value::Null, Some("1") => json!("borderless"), Some(_) => json!("windowed") });
+    out
+}
+
+/// Effective settings read back from the run by the profile's named hook (None per unknown field).
+pub fn effective_settings(p: &Profile, r: &ReadbackInput) -> IndexMap<String, Value> {
+    let got = match p.cap("effective_settings_readback").and_then(|v| v.as_str()) {
+        Some("victory-play-log") => victory_readback(r),
+        _ => IndexMap::new(),
+    };
+    setting_keys().map(|k| (k.to_string(), got.get(k).cloned().unwrap_or(Value::Null))).collect()
+}
+
+/// Fields where the run's effective settings differ from the resolved ones (unknowns skipped).
+pub fn compare_settings(effective: &IndexMap<String, Value>, wanted: &IndexMap<String, Value>) -> Vec<String> {
+    setting_keys().filter_map(|k| {
+        let e = effective.get(k).filter(|v| !v.is_null())?;
+        let w = wanted.get(k)?;
+        if py_eq(e, w) { None } else { Some(format!("{k}: run {}, wanted {}", py_repr(e), py_repr(w))) }
+    }).collect()
+}

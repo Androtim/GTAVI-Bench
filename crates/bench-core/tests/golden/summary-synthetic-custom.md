@@ -1,0 +1,56 @@
+# indoor - synthetic-native
+
+> **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
+
+- Report `synthetic-native/indoor/d82ef58200c2` (gtavi-bench/report/1.1.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.0.0
+- Settings used: series-x, 2560x1440, dlss quality, frame generation off, cap none, windowed (DIFFERS: frame_generation: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless') CUSTOM: frame_generation off -> 2x, window_mode windowed -> borderless
+- Layer profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
+- System specs: not recorded for this run
+- Launch to world 97.0 s; exit graceful (1.5 s)
+- Frame times: per_frame_csv (exact)
+- Validity: **INVALID**
+  - info CUSTOM_SETTINGS: settings changed from the preset: frame_generation off -> 2x, window_mode windowed -> borderless
+  - invalid PRESET_MISMATCH: frame_generation: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'
+
+## Frame times (measured segments)
+
+| segment | frames | mean ms | median | p95 | p99 | p99.9 | max | fps | 1% low | 0.1% low | >=50 | >=100 | >=250 | >=1000 | stutter/min |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| kitchen-hold-a | 2718 | 16.56 | 16.00 | 16.00 | 16.00 | 76.98 | 1100.0 | 60.40 | 14.26 | 1.97 | 4 | 3 | 2 | 1 | 5.33 |
+| kitchen-hold-b | 2812 | 16.00 | 16.00 | 16.00 | 16.00 | 16.00 | 16.0 | 62.50 | 62.50 | 62.50 | 0 | 0 | 0 | 0 | 0.00 |
+| **run** | 5530 | 16.27 | 16.00 | 16.00 | 16.00 | 16.00 | 1100.0 | 61.45 | 23.22 | 3.72 | 4 | 3 | 2 | 1 | 2.67 |
+
+## Process memory: pid 4242 victory.exe, combined game+layer (the title runs inside the layer's process)
+
+median / peak over each window, GiB
+
+| window | private commit | working set | private WS | hard faults (count, /s) | GPU dedicated | GPU shared |
+|---|---|---|---|---|---|---|
+| kitchen-hold-a | 10.00 / 10.00 | 8.00 / 8.00 | 6.00 / 6.00 | 440, 10.00 | 9.00 / 9.00 | 0.50 / 0.50 |
+| kitchen-hold-b | 11.00 / 11.00 | 8.00 / 8.00 | 6.00 / 6.00 | 440, 10.00 | 9.00 / 9.00 | 0.50 / 0.50 |
+| **run** | 10.50 / 11.00 | 8.00 / 8.00 | 6.00 / 6.00 | 890, 10.00 | 9.00 / 9.00 | 0.50 / 0.50 |
+
+Paged-out bytes: not measured. Shared GPU memory is system RAM and is not added to the working set.
+Process CPU (% of all logical processors, median / peak): 20.0 / 20.0
+
+## Host context (secondary: not the game's usage)
+
+- Available physical memory, MiB (median / highest): 16000 / 16000
+- Whole-machine CPU %: 40.0 / 40.0
+- disk_busy_pct: 1.0 / 1.0
+- Layer memory-pressure events: 0
+- Before the test: not measured
+
+## Collectors
+
+- host_state: measured (implemented; GlobalMemoryStatusEx + PDH counters)
+- process_memory: measured (implemented; GetProcessMemoryInfo + system process list + GetProcessIoCounters)
+- gpu_process_memory: measured (implemented; PDH GPU Process Memory)
+- layer_frame_log: measured (implemented; layer per-frame CSV (adapter profile frame_log))
+- nvidia_smi: not_measured (implemented; nvidia-smi --query-gpu)
+- presentmon: not_measured (stub; PresentMon CSV)
+- shader_compiles: not_measured (stub; layer log pattern)
+- video: not_measured (stub; Windows Graphics Capture of the game window)
+
+Recording: video.mp4 (sha256 0633fae713ca, 16 bytes)

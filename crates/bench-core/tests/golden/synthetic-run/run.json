@@ -1,0 +1,29 @@
+{
+ "schema": "gtavi-bench/run/1",
+ "run_id": "synthetic-native",
+ "process": {
+  "pid": 4242,
+  "name": "victory.exe"
+ },
+ "clock": {
+  "frames_epoch_origin_s": 999995.0
+ },
+ "console": "series-x",
+ "output_size": [
+  2560,
+  1440
+ ],
+ "adapter": "Synthetic GPU",
+ "switches": {
+  "VICTORY_DLSS": "1",
+  "VICTORY_DLSS_MODE": "quality",
+  "VICTORY_FRAME_INTERVAL_US": "1000",
+  "VICTORY_FULLSCREEN": "0",
+  "VICTORY_KEYS_FILE": "C:\\some\\where\\keys.txt"
+ },
+ "provenance": {
+  "layer_commit": "0123abc",
+  "layer_exe_sha256": "ff4c043cc3d8723cb24ad0f12c88984b24f2c856ea3ff9fb29ee5f8e5881245c",
+  "game_exe_sha256": "ff4c043cc3d8723cb24ad0f12c88984b24f2c856ea3ff9fb29ee5f8e5881245c"
+ }
+}

@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! GTAVI-Bench desktop app: a Tauri v2 window over the [`service::Service`] trait, and the same
+//! executable as a command line when started with arguments.
+
+pub mod cli;
+pub mod commands;
+pub mod dto;
+pub mod mock;
+pub mod platform;
+pub mod service;
+
+use std::sync::Arc;
+
+pub const TITLE: &str = concat!("GTAVI-Bench ", env!("CARGO_PKG_VERSION"));
+
+/// The service the app uses. The integrator replaces the mock here.
+pub fn default_service() -> Arc<dyn service::Service> {
+    Arc::new(mock::MockService::new())
+}
+
+/// The Tauri builder with plugins, state and commands, but no window (tests use it too).
+pub fn builder<R: tauri::Runtime>(builder: tauri::Builder<R>, svc: Arc<dyn service::Service>) -> tauri::Builder<R> {
+    commands::register(builder.plugin(tauri_plugin_dialog::init()).manage(commands::AppState::new(svc)))
+}
+
+/// Open the window and run until it closes.
+pub fn run_gui(svc: Arc<dyn service::Service>) -> i32 {
+    if platform::webview2_version().is_none() {
+        platform::message_box(TITLE, &platform::webview2_missing_text());
+        return 1;
+    }
+    let result = builder(tauri::Builder::default(), svc)
+        .setup(|app| {
+            let w = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title(TITLE)
+                .inner_size(620.0, 700.0)
+                .min_inner_size(520.0, 560.0)
+                .visible(false) // shown by the page once it has rendered (no white flash in dark mode)
+                .build()?;
+            // Fallback: show the window even if the page never calls ui_ready.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let _ = w.show();
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!());
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            platform::message_box(TITLE, &format!("The window could not be opened: {e}"));
+            1
+        }
+    }
+}
+
+/// The program: arguments -> CLI on the parent console; none -> the window.
+pub fn main_entry() -> i32 {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let svc = default_service();
+    if args.is_empty() {
+        return run_gui(svc);
+    }
+    platform::attach_parent_console();
+    let code = cli::run(svc.as_ref(), args, &mut std::io::stdout(), &mut std::io::stderr());
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    code
+}

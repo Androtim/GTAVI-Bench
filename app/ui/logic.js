@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Pure view logic: what the window says, computed from the service's answers. No DOM, no IPC, so
+// app/tests/logic.test.js checks it with plain Node. Messages are state-aware: nothing is said
+// about a field until it is set, and the shader-cache banner needs a usable layer, a valid game
+// folder and a finished check.
+"use strict";
+(function (root) {
+  const LABELS = {
+    console_profile: "Console profile", output_resolution: "Resolution", upscaler: "Upscaler",
+    upscaler_mode: "Upscaler mode", frame_generation: "Frame generation", frame_generation_type: "Frame generation type",
+    ray_tracing: "Ray tracing", frame_cap_fps: "Frame cap (fps)", window_mode: "Window mode",
+  };
+  const VALUE_LABELS = {
+    "series-x": "Series X", "series-s": "Series S", dlss: "DLSS", title: "Game's own", none: "None", dlaa: "DLAA",
+    ultraperformance: "Ultra performance", fsr: "FSR", fsr4: "FSR 4", off: "Off", software: "Software",
+    hardware: "Hardware", windowed: "Windowed", borderless: "Borderless", auto: "Auto", native: "Native",
+  };
+
+  function valueLabel(key, v) {
+    v = String(v);
+    if (key === "frame_cap_fps") return v === "0" ? "Uncapped" : `${v} fps`;
+    if (key === "frame_generation" && v.endsWith("x")) return `On (${v})`;
+    if (VALUE_LABELS[v]) return VALUE_LABELS[v];
+    if (key === "output_resolution") return v.replace("x", " x ");
+    return v.charAt(0).toUpperCase() + v.slice(1);
+  }
+
+  const blank = (s) => !s || !String(s).trim();
+
+  const PILL = { supported: ["green", "Supported"], partial: ["amber", "Partial"], unsupported: ["red", "Unsupported"] };
+
+  /** Layer field status. det: LayerDetection or null (not checked yet); err: {code, message} or null. */
+  function layerView(path, det, err) {
+    if (blank(path)) return { state: "empty", hint: "Pick your compat layer to start" };
+    if (err) return { state: "error", message: err.message || String(err) };
+    if (!det) return { state: "checking" };
+    const level = det.support.level;
+    let [color, label] = PILL[level] || PILL.unsupported;
+    if (det.kind === "source") label = "Source code, not a build";
+    return {
+      state: level, color, label, family: det.family, profile: det.profileId, profileTitle: det.profileTitle,
+      status: det.profileStatus, confidence: det.confidence, kind: det.kind,
+      reasons: (det.support.reasons || []).filter((r) => r.replace(/\.$/, "").toLowerCase() !== label.toLowerCase()),
+      suggestion: det.support.suggestion || null,
+      capabilities: (det.capabilities || []).map((c) => `${c.name}: ${c.note}`),
+      facts: det.facts || [], evidence: det.evidence || [],
+    };
+  }
+
+  const usableLayer = (lv) => lv.state === "supported" || lv.state === "partial";
+
+  /** Game folder status: nothing until it is set. */
+  function gameView(path, check, err) {
+    if (blank(path)) return { state: "empty" };
+    if (err) return { state: "error", message: err.message || String(err) };
+    if (!check) return { state: "checking" };
+    return { state: check.ok ? "ok" : "error", message: check.message };
+  }
+
+  /** Should the shader cache be checked now? Only with a usable layer and a valid game folder. */
+  function shouldCheckCache(lv, gv) {
+    return usableLayer(lv) && gv.state === "ok";
+  }
+
+  const CACHE_TEXT = {
+    cold: "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.",
+    stale: "The shader cache was warmed with another build or other settings.",
+    unknown: "This layer's shader cache can't be checked.",
+  };
+  const CHOICE_TEXT = {
+    ask: "You'll be asked whether to warm up first when you click Run.",
+    warm: "Run will warm them up first (that pass is not measured).",
+    proceed: "Run will go ahead anyway; the report is flagged.",
+  };
+
+  /** The amber banner, or null. cache: ShaderCacheCheck or null (check not run yet). */
+  function cacheBanner(lv, gv, cache, warmupChoice) {
+    if (!shouldCheckCache(lv, gv) || !cache || cache.state === "warm") return null;
+    return {
+      state: cache.state, message: CACHE_TEXT[cache.state] || cache.message, detail: cache.message,
+      choice: warmupChoice || "ask", choiceText: CHOICE_TEXT[warmupChoice || "ask"] || "",
+    };
+  }
+
+  /** The one-line settings summary under the preset. eff: EffectiveSettings or null. */
+  function settingsLine(eff) {
+    if (!eff) return { custom: false, line: "" };
+    const changed = eff.settings.filter((s) => s.overridden).map((s) => `${LABELS[s.key] || s.label} ${valueLabel(s.key, s.value)}`);
+    const unsupported = eff.settings.filter((s) => !s.supportedByLayer).map((s) => LABELS[s.key] || s.label);
+    let line = changed.length ? "Custom: " + changed.join(", ") : "Preset settings";
+    if (unsupported.length) line += ` · not applied by this layer: ${unsupported.join(", ")}`;
+    return { custom: eff.custom, line };
+  }
+
+  /** What is missing before Run can start (Run stays clickable and shows this list). */
+  function missing(st) {
+    const out = [];
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    const gv = gameView(st.gamePath, st.game, st.gameErr);
+    if (lv.state === "empty") out.push("Pick your compat layer.");
+    else if (lv.state === "error") out.push("The compat layer can't be checked: " + lv.message);
+    else if (lv.state === "checking") out.push("The compat layer is still being checked.");
+    else if (lv.state === "unsupported") out.push("The compat layer can't be used: " + (lv.reasons[0] || lv.label));
+    if (gv.state === "empty") out.push("Pick the game folder.");
+    else if (gv.state === "error") out.push(gv.message);
+    else if (gv.state === "checking") out.push("The game folder is still being checked.");
+    if (st.effErr) out.push(st.effErr.message);
+    return out;
+  }
+
+  /** Run clicked: list what is missing, ask about warm-up, or start with a warm-up decision. */
+  function runDecision(st, choice) {
+    const m = missing(st);
+    if (m.length) return { action: "missing", items: m };
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    const gv = gameView(st.gamePath, st.game, st.gameErr);
+    if (shouldCheckCache(lv, gv) && !st.cache) return { action: "missing", items: ["The shader cache is still being checked."] };
+    const notWarm = st.cache && st.cache.state !== "warm";
+    const c = choice || st.warmup || "ask";
+    if (notWarm && c === "ask") return { action: "ask", message: CACHE_TEXT[st.cache.state] || st.cache.message };
+    return { action: "start", warmup: notWarm ? c : "proceed" };
+  }
+
+  const fmt = {
+    clock(s) {
+      if (s === null || s === undefined || !isFinite(s)) return "";
+      s = Math.max(0, Math.round(s));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    },
+    ms(v) { return v === null || v === undefined ? "–" : `${v.toFixed(1)} ms`; },
+    gib(v) { return v === null || v === undefined ? "–" : `${v.toFixed(2)} GiB`; },
+    shot(i, n, shot) {
+      if (i === null || i === undefined || !shot) return null;
+      const where = shot.area === "indoor" ? "Indoor" : shot.area === "outdoor" ? "Outdoor" : (shot.area || "");
+      return `Shot ${i + 1} of ${n} · ${where}, ${shot.camera === "moving" ? "moving" : "static"} camera`;
+    },
+    confidence(c) { return { high: "high confidence", medium: "medium confidence", low: "low confidence" }[c] || ""; },
+  };
+
+  /** Result summary lines for the finished run. */
+  function resultLines(r) {
+    const lines = [];
+    if (r.shots && r.shots.length) {
+      const valid = r.shots.filter((s) => s.valid).length;
+      lines.push(`${valid}/${r.shots.length} shots valid`);
+      for (const s of r.shots) {
+        lines.push(`${s.name}: median ${s.frameTimeMedianMs.toFixed(1)} ms, p95 ${s.frameTimeP95Ms.toFixed(1)} ms, p99 ${s.frameTimeP99Ms.toFixed(1)} ms`);
+      }
+    }
+    if (r.privateCommitPeakGib !== null && r.privateCommitPeakGib !== undefined) {
+      lines.push(`Peak private commit ${fmt.gib(r.privateCommitPeakGib)}, peak working set ${fmt.gib(r.workingSetPeakGib)}`);
+    }
+    if (r.flags && r.flags.length) lines.push("Flags: " + r.flags.join(", "));
+    if (r.message) lines.push(r.message);
+    return lines;
+  }
+
+  const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, missing, runDecision, fmt, resultLines };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.BenchLogic = api;
+})(typeof self !== "undefined" ? self : this);

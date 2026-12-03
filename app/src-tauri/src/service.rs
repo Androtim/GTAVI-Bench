@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The boundary between the app (UI commands, CLI) and the benchmark implementation.
+//!
+//! The app only ever talks to `dyn Service`. [`crate::mock::MockService`] implements it with
+//! realistic canned data; the integrator replaces it with an implementation over bench-core
+//! (definitions, detection, settings, reports) and bench-win (processes, collectors, runs).
+//! See `docs/port/port-ui.md`.
+
+use crate::dto::*;
+use std::path::Path;
+use std::sync::Arc;
+
+/// Receives a run's events, from any thread. The Tauri adapter forwards them as the events
+/// `run-progress` and `run-finished`; the CLI prints them.
+pub trait RunSink: Send + Sync {
+    fn progress(&self, p: &RunProgress);
+    /// Called exactly once per started run, last.
+    fn finished(&self, r: &RunResult);
+}
+
+pub trait Service: Send + Sync + 'static {
+    /// Version, default output folder, config location.
+    fn app_info(&self) -> AppInfo;
+
+    /// Identify a compat layer from a folder or an executable (read-only file checks; never runs it).
+    /// An empty or non-existent path is not an error: it returns `kind: Missing`, `Unsupported`.
+    fn detect_layer(&self, path: &Path) -> ServiceResult<LayerDetection>;
+
+    /// Does this folder (or executable) hold the game build the benchmark expects?
+    fn validate_game_folder(&self, path: &Path) -> ServiceResult<GameFolderCheck>;
+
+    fn list_presets(&self) -> ServiceResult<Vec<PresetInfo>>;
+
+    /// The settings `overrides` may change, in display order.
+    fn list_settings(&self) -> ServiceResult<Vec<SettingSpec>>;
+
+    /// Preset + overrides -> the settings in force. Overrides equal to the preset's value are
+    /// not "overridden". Unknown keys or bad values are an error (`code: "bad-setting"`).
+    /// `layer` (optional) marks settings the detected layer cannot apply.
+    fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>)
+        -> ServiceResult<EffectiveSettings>;
+
+    /// Is the layer's shader/pipeline cache warm for this layer build and these settings?
+    /// Never guessed upward: no evidence is `Unknown`.
+    fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides)
+        -> ServiceResult<ShaderCacheCheck>;
+
+    /// Start a run in the background and return at once. One run at a time
+    /// (`code: "busy"` otherwise). Events go to `sink`; `finished` is always called.
+    fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle>;
+
+    /// The scenario's shots, in order (the run view lists them).
+    fn shots(&self) -> ServiceResult<Vec<ShotInfo>>;
+
+    /// Ask the running run to stop (closes the game, keeps what was recorded). Unknown id: error.
+    fn cancel_run(&self, run_id: &str) -> ServiceResult<()>;
+
+    /// "Start test now": skip the rest of the readiness wait (the report is flagged MANUAL_START).
+    fn start_now(&self, run_id: &str) -> ServiceResult<()>;
+
+    /// Show a folder in Explorer.
+    fn open_folder(&self, path: &Path) -> ServiceResult<()>;
+
+    /// Ask the release feed (`repo` = "owner/name"; empty: updates off, `Disabled`); never installs.
+    fn check_updates(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInfo>;
+
+    fn load_config(&self) -> ServiceResult<UserConfig>;
+    fn save_config(&self, cfg: &UserConfig) -> ServiceResult<()>;
+
+    // ---- CLI-only operations (python -m gtavi_bench equivalents)
+
+    /// Offline self-test (no game, no network).
+    fn selftest(&self) -> ServiceResult<SelftestResult>;
+    /// Check report files against the schema.
+    fn validate_reports(&self, paths: &[&Path]) -> ServiceResult<Vec<ValidationResult>>;
+    /// Markdown summary of one report.
+    fn summarize(&self, report: &Path) -> ServiceResult<String>;
+    /// Markdown per-segment comparison of two reports, with noise caveats.
+    fn compare(&self, a: &Path, b: &Path) -> ServiceResult<String>;
+    /// Build a report from a recorded run folder.
+    fn report_from_run(&self, req: &ReportFromRunRequest) -> ServiceResult<BuiltReport>;
+}

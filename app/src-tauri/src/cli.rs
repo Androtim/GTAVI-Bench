@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The command line (same exe): `GTAVI-Bench.exe <command> ...`, dispatched to the [`Service`].
+
+use crate::dto::*;
+use crate::service::{RunSink, Service};
+use clap::{Args, Parser, Subcommand};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+#[derive(Parser, Debug)]
+#[command(name = "GTAVI-Bench", version, about = "Offline game benchmark harness: launcher, reports, checks, comparisons.")]
+pub struct Cli {
+    #[command(subcommand)]
+    pub cmd: Cmd,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Cmd {
+    /// Offline self-test (no game, no network)
+    Selftest,
+    /// Check reports against the schema (exit 1 on any error)
+    Validate {
+        #[arg(required = true)]
+        reports: Vec<PathBuf>,
+    },
+    /// Markdown summary of a report
+    Summarize {
+        report: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Per-segment deltas of two reports, with noise caveats
+    Compare {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Build a report from a recorded run folder
+    ReportFromRun(ReportFromRunArgs),
+    /// Identify a compatibility layer folder or executable and show its capabilities
+    Detect {
+        path: PathBuf,
+        /// Also print the full detection record as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Plan a run from layer, game, preset and settings; --run starts it
+    Launch(LaunchArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ReportFromRunArgs {
+    pub run_dir: PathBuf,
+    #[arg(long)]
+    pub scenario: String,
+    #[arg(long)]
+    pub preset: Option<String>,
+    #[arg(long)]
+    pub definitions: Option<PathBuf>,
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    pub set: Option<Vec<String>>,
+    #[arg(long)]
+    pub layer: Option<String>,
+    #[arg(long)]
+    pub t0: Option<f64>,
+    #[arg(long)]
+    pub no_video_hash: bool,
+    #[arg(short, long)]
+    pub out: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
+pub struct LaunchArgs {
+    /// Compatibility layer folder or executable
+    #[arg(long)]
+    pub layer: Option<String>,
+    /// Game folder or executable
+    #[arg(long)]
+    pub game: Option<String>,
+    /// Base preset id (default: the remembered one, else the default preset)
+    #[arg(long)]
+    pub preset: Option<String>,
+    /// Change one setting on top of the preset (repeatable)
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    pub set: Vec<String>,
+    /// Results folder (default: Documents\GTAVI-Bench)
+    #[arg(long)]
+    pub output: Option<String>,
+    /// Do not show the overlay on the game
+    #[arg(long)]
+    pub no_overlay: bool,
+    /// Warm up first when the shader cache is not warm (that pass is not measured)
+    #[arg(long, conflicts_with = "no_warmup")]
+    pub warmup: bool,
+    /// Run with a cache that is not warm (the report is flagged)
+    #[arg(long)]
+    pub no_warmup: bool,
+    /// Start the run (otherwise only the plan is printed)
+    #[arg(long)]
+    pub run: bool,
+}
+
+fn emit(out: &mut dyn Write, text: &str, file: Option<&Path>) -> std::io::Result<()> {
+    match file {
+        Some(f) => {
+            std::fs::write(f, text)?;
+            writeln!(out, "wrote {}", f.display())
+        }
+        None => out.write_all(text.as_bytes()),
+    }
+}
+
+fn parse_sets(items: &[String]) -> Result<Overrides, String> {
+    items.iter().map(|i| match i.split_once('=') {
+        Some((k, v)) => Ok((k.trim().to_string(), v.trim().to_string())),
+        None => Err(format!("override {i:?} needs key=value")),
+    }).collect()
+}
+
+/// Parse `args` (without the program name) and run the command. Returns the exit code.
+pub fn run<I, T>(svc: &dyn Service, args: I, out: &mut dyn Write, err: &mut dyn Write) -> i32
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let cli = match Cli::try_parse_from(std::iter::once(std::ffi::OsString::from("GTAVI-Bench")).chain(args.into_iter().map(Into::into))) {
+        Ok(c) => c,
+        Err(e) => {
+            let code = if e.use_stderr() { 2 } else { 0 };
+            let _ = if e.use_stderr() { write!(err, "{}", e.render()) } else { write!(out, "{}", e.render()) };
+            return code;
+        }
+    };
+    match dispatch(svc, cli.cmd, out) {
+        Ok(code) => code,
+        Err(e) => {
+            let _ = writeln!(err, "error: {e}");
+            1
+        }
+    }
+}
+
+fn dispatch(svc: &dyn Service, cmd: Cmd, out: &mut dyn Write) -> Result<i32, Box<dyn std::error::Error>> {
+    match cmd {
+        Cmd::Selftest => {
+            let r = svc.selftest()?;
+            for l in &r.lines {
+                writeln!(out, "{l}")?;
+            }
+            writeln!(out, "selftest: {}", if r.ok { "ok" } else { "FAILED" })?;
+            Ok(if r.ok { 0 } else { 1 })
+        }
+        Cmd::Validate { reports } => {
+            let paths: Vec<&Path> = reports.iter().map(PathBuf::as_path).collect();
+            let mut bad = false;
+            for r in svc.validate_reports(&paths)? {
+                if r.errors.is_empty() {
+                    writeln!(out, "{}: ok", r.path)?;
+                } else {
+                    bad = true;
+                    writeln!(out, "{}: {} error(s)", r.path, r.errors.len())?;
+                    for e in r.errors.iter().take(50) {
+                        writeln!(out, "  {e}")?;
+                    }
+                }
+            }
+            Ok(i32::from(bad))
+        }
+        Cmd::Summarize { report, out: file } => {
+            emit(out, &svc.summarize(&report)?, file.as_deref())?;
+            Ok(0)
+        }
+        Cmd::Compare { a, b, out: file } => {
+            emit(out, &svc.compare(&a, &b)?, file.as_deref())?;
+            Ok(0)
+        }
+        Cmd::ReportFromRun(a) => {
+            let req = ReportFromRunRequest {
+                run_dir: a.run_dir.to_string_lossy().into_owned(),
+                scenario: a.scenario,
+                preset: a.preset,
+                definitions: a.definitions.map(|d| d.to_string_lossy().into_owned()),
+                overrides: a.set.as_deref().map(parse_sets).transpose()?,
+                layer: a.layer,
+                t0: a.t0,
+                hash_video: !a.no_video_hash,
+            };
+            let built = svc.report_from_run(&req)?;
+            emit(out, &(built.json + "\n"), a.out.as_deref())?;
+            if built.errors.is_empty() {
+                Ok(0)
+            } else {
+                writeln!(out, "the report does not validate:")?;
+                for e in built.errors.iter().take(20) {
+                    writeln!(out, "  {e}")?;
+                }
+                Ok(1)
+            }
+        }
+        Cmd::Detect { path, json } => {
+            let d = svc.detect_layer(&path)?;
+            print_detection(out, &d)?;
+            if json {
+                writeln!(out, "{}", serde_json::to_string_pretty(&d)?)?;
+            }
+            Ok(i32::from(d.support.level == SupportLevel::Unsupported))
+        }
+        Cmd::Launch(a) => launch(svc, a, out),
+    }
+}
+
+fn level_word(l: SupportLevel) -> &'static str {
+    match l {
+        SupportLevel::Supported => "SUPPORTED",
+        SupportLevel::Partial => "PARTIAL",
+        SupportLevel::Unsupported => "UNSUPPORTED",
+    }
+}
+
+fn print_detection(out: &mut dyn Write, d: &LayerDetection) -> std::io::Result<()> {
+    writeln!(out, "[{}] {}: {}", level_word(d.support.level), d.profile_id, d.profile_title)?;
+    for r in &d.support.reasons {
+        writeln!(out, "  - {r}")?;
+    }
+    if let Some(s) = &d.support.suggestion {
+        writeln!(out, "  use instead: {s}")?;
+    }
+    writeln!(out, "  detection: family {}, confidence {:?}, score {}, kind {:?}", d.family, d.confidence, d.score, d.kind)?;
+    if !d.capabilities.is_empty() {
+        writeln!(out, "  capabilities:")?;
+        for c in &d.capabilities {
+            writeln!(out, "    {} [{:?}]: {}", c.name, c.state, c.note)?;
+        }
+    }
+    Ok(())
+}
+
+struct ConsoleSink {
+    out: Mutex<Box<dyn Write + Send>>,
+    done: Mutex<Option<mpsc::Sender<RunResult>>>,
+    last_phase: Mutex<Option<RunPhase>>,
+}
+
+impl RunSink for ConsoleSink {
+    fn progress(&self, p: &RunProgress) {
+        let mut last = self.last_phase.lock().unwrap();
+        if *last != Some(p.phase) {
+            *last = Some(p.phase);
+            let _ = writeln!(self.out.lock().unwrap(), "{}{}", p.phase_label, p.detail.as_deref().map(|d| format!(": {d}")).unwrap_or_default());
+        }
+    }
+    fn finished(&self, r: &RunResult) {
+        if let Some(tx) = self.done.lock().unwrap().take() {
+            let _ = tx.send(r.clone());
+        }
+    }
+}
+
+fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, Box<dyn std::error::Error>> {
+    let cfg = svc.load_config().unwrap_or_default();
+    let layer = a.layer.unwrap_or(cfg.layer_path);
+    let game = a.game.unwrap_or(cfg.game_path);
+    let presets = svc.list_presets()?;
+    let preset = a.preset.or(Some(cfg.preset_id).filter(|p| !p.is_empty()))
+        .or_else(|| presets.iter().find(|p| p.default).map(|p| p.id.clone()))
+        .ok_or("no preset")?;
+    let overrides = parse_sets(&a.set)?;
+    let det = svc.detect_layer(Path::new(&layer))?;
+    print_detection(out, &det)?;
+    let g = svc.validate_game_folder(Path::new(&game))?;
+    writeln!(out, "game: {} ({})", if g.ok { "ok" } else { "not usable" }, g.message)?;
+    let eff = svc.effective_settings(&preset, &overrides, Some(Path::new(&layer)))?;
+    writeln!(out, "preset {} {}{}: {}", eff.preset_id, eff.preset_version, if eff.custom { " (custom)" } else { "" }, eff.summary)?;
+    for s in &eff.settings {
+        writeln!(out, "  {:24} {}{}{}", s.key, s.value, if s.overridden { format!(" (preset {})", s.preset_value) } else { String::new() },
+            if s.supported_by_layer { "" } else { "  [not applied by this layer]" })?;
+    }
+    let mut blockers = vec![];
+    if det.support.level == SupportLevel::Unsupported {
+        blockers.push(format!("compat layer: {}", det.support.reasons.first().cloned().unwrap_or_default()));
+    }
+    if !g.ok {
+        blockers.push(format!("game folder: {}", g.message));
+    }
+    let mut warmup = if a.warmup { WarmupMode::Warm } else if a.no_warmup { WarmupMode::Proceed } else { cfg.advanced.warmup };
+    if blockers.is_empty() {
+        let c = svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset, &overrides)?;
+        writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
+        if c.state == CacheState::Warm {
+            warmup = WarmupMode::Proceed;
+        } else if warmup == WarmupMode::Ask {
+            blockers.push("the shader cache is not warm: pass --warmup (warm up first) or --no-warmup (run anyway, flagged)".into());
+        }
+    }
+    if !blockers.is_empty() {
+        writeln!(out, "cannot run yet:")?;
+        for b in &blockers {
+            writeln!(out, "  - {b}")?;
+        }
+        return Ok(1);
+    }
+    if !a.run {
+        writeln!(out, "plan ready; add --run to start it")?;
+        return Ok(0);
+    }
+    let output = a.output.unwrap_or(cfg.output_dir);
+    let (tx, rx) = mpsc::channel();
+    let sink = Arc::new(ConsoleSink { out: Mutex::new(Box::new(std::io::stdout())), done: Mutex::new(Some(tx)), last_phase: Mutex::new(None) });
+    let h = svc.start_run(RunRequest {
+        layer_path: layer, game_path: game, preset_id: preset, overrides, output_dir: output,
+        overlay: !a.no_overlay, warmup, advanced: cfg.advanced,
+    }, sink)?;
+    writeln!(out, "run {} -> {}", h.run_id, h.run_folder)?;
+    let r = rx.recv()?;
+    writeln!(out, "{:?}: {}", r.status, r.message)?;
+    for s in &r.shots {
+        writeln!(out, "  {:16} median {:.1} ms  p95 {:.1} ms  p99 {:.1} ms{}", s.name, s.frame_time_median_ms, s.frame_time_p95_ms,
+            s.frame_time_p99_ms, if s.valid { "" } else { "  NOT VALID" })?;
+    }
+    if !r.flags.is_empty() {
+        writeln!(out, "  flags: {}", r.flags.join(", "))?;
+    }
+    Ok(if r.status == RunStatus::Completed { 0 } else { 1 })
+}

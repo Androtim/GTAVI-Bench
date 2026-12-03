@@ -1,0 +1,555 @@
+{
+ "cases": [
+  {
+   "name": "missing",
+   "exists": false,
+   "configured": true,
+   "listing": [],
+   "stamp": null,
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "cold",
+    "evidence": {
+     "path": "<cache>",
+     "exists": false,
+     "files": null,
+     "bytes": null,
+     "layer_files": null,
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "the cache folder does not exist yet"
+     ]
+    }
+   }
+  },
+  {
+   "name": "missing-nokind",
+   "exists": false,
+   "configured": true,
+   "listing": [],
+   "stamp": null,
+   "spec": {},
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "unknown",
+    "evidence": {
+     "path": "<cache>",
+     "exists": false,
+     "files": null,
+     "bytes": null,
+     "layer_files": null,
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "the profile does not say where this layer keeps its shader cache"
+     ]
+    }
+   }
+  },
+  {
+   "name": "empty",
+   "exists": true,
+   "configured": true,
+   "listing": [],
+   "stamp": null,
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "cold",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 0,
+     "bytes": 0,
+     "layer_files": null,
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "empty or under 1048576 bytes"
+     ]
+    }
+   }
+  },
+  {
+   "name": "book-only",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": "pipelines",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/known-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    }
+   ],
+   "stamp": null,
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "stale",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 1,
+     "bytes": 2097152,
+     "layer_files": {
+      "pipeline_book": true,
+      "compiled_pipeline_files": 0,
+      "compiled_pipeline_bytes": 0
+     },
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "pipeline book present but no compiled pipelines (the layer's own sign of a cache made for another version)"
+     ]
+    }
+   }
+  },
+  {
+   "name": "warm",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": "pipelines",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/adapters",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/adapters/gpu",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/adapters/gpu/host-pipelines.bin.1",
+     "dir": false,
+     "bytes": 2097152
+    },
+    {
+     "path": "pipelines/known-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    }
+   ],
+   "stamp": null,
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "warm",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 2,
+     "bytes": 4194304,
+     "layer_files": {
+      "pipeline_book": true,
+      "compiled_pipeline_files": 1,
+      "compiled_pipeline_bytes": 2097152
+     },
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "build match not checked (no harness stamp yet)"
+     ]
+    }
+   }
+  },
+  {
+   "name": "stamp-match",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": ".gtavi-bench-cache.json",
+     "dir": false,
+     "bytes": 206
+    },
+    {
+     "path": "pipelines",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/host-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    },
+    {
+     "path": "pipelines/known-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    }
+   ],
+   "stamp": {
+    "schema": "gtavi-bench/cache-stamp/1",
+    "layer_exe_sha256": "aa",
+    "profile": "victory",
+    "settings_key": "f9d86028c6e0d64e",
+    "settings": {
+     "a": 1
+    },
+    "written_utc": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": {
+    "a": 1
+   },
+   "layer_exe_sha256": "aa",
+   "result": {
+    "state": "warm",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 3,
+     "bytes": 4194510,
+     "layer_files": {
+      "pipeline_book": true,
+      "compiled_pipeline_files": 1,
+      "compiled_pipeline_bytes": 2097152
+     },
+     "build_match": "match",
+     "settings_match": "match",
+     "notes": []
+    }
+   }
+  },
+  {
+   "name": "stamp-other-exe",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": ".gtavi-bench-cache.json",
+     "dir": false,
+     "bytes": 206
+    },
+    {
+     "path": "pipelines",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/host-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    },
+    {
+     "path": "pipelines/known-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    }
+   ],
+   "stamp": {
+    "schema": "gtavi-bench/cache-stamp/1",
+    "layer_exe_sha256": "bb",
+    "profile": "victory",
+    "settings_key": "f9d86028c6e0d64e",
+    "settings": {
+     "a": 1
+    },
+    "written_utc": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": {
+    "a": 1
+   },
+   "layer_exe_sha256": "aa",
+   "result": {
+    "state": "stale",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 3,
+     "bytes": 4194510,
+     "layer_files": {
+      "pipeline_book": true,
+      "compiled_pipeline_files": 1,
+      "compiled_pipeline_bytes": 2097152
+     },
+     "build_match": "mismatch",
+     "settings_match": "match",
+     "notes": [
+      "made by another layer executable"
+     ]
+    }
+   }
+  },
+  {
+   "name": "stamp-other-settings",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": ".gtavi-bench-cache.json",
+     "dir": false,
+     "bytes": 206
+    },
+    {
+     "path": "pipelines",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/host-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    },
+    {
+     "path": "pipelines/known-pipelines.bin",
+     "dir": false,
+     "bytes": 2097152
+    }
+   ],
+   "stamp": {
+    "schema": "gtavi-bench/cache-stamp/1",
+    "layer_exe_sha256": "aa",
+    "profile": "victory",
+    "settings_key": "f9d86028c6e0d64e",
+    "settings": {
+     "a": 1
+    },
+    "written_utc": "2026-12-03T00:00:00Z"
+   },
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": {
+    "a": 2
+   },
+   "layer_exe_sha256": "aa",
+   "result": {
+    "state": "stale",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 3,
+     "bytes": 4194510,
+     "layer_files": {
+      "pipeline_book": true,
+      "compiled_pipeline_files": 1,
+      "compiled_pipeline_bytes": 2097152
+     },
+     "build_match": "match",
+     "settings_match": "mismatch",
+     "notes": [
+      "warmed with other settings (pipelines for these settings may be missing)"
+     ]
+    }
+   }
+  },
+  {
+   "name": "nokind-files",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": "x.bin",
+     "dir": false,
+     "bytes": 2097152
+    }
+   ],
+   "stamp": null,
+   "spec": {},
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "unknown",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 1,
+     "bytes": 2097152,
+     "layer_files": null,
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "the profile does not describe this layer's cache files: contents not checked"
+     ]
+    }
+   }
+  },
+  {
+   "name": "small",
+   "exists": true,
+   "configured": true,
+   "listing": [
+    {
+     "path": "pipelines",
+     "dir": true,
+     "bytes": 0
+    },
+    {
+     "path": "pipelines/host-pipelines.bin",
+     "dir": false,
+     "bytes": 10
+    }
+   ],
+   "stamp": null,
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "cold",
+    "evidence": {
+     "path": "<cache>",
+     "exists": true,
+     "files": 1,
+     "bytes": 10,
+     "layer_files": null,
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "empty or under 1048576 bytes"
+     ]
+    }
+   }
+  },
+  {
+   "name": "none",
+   "exists": false,
+   "configured": false,
+   "listing": [],
+   "stamp": null,
+   "spec": {
+    "kind": "victory-pipelines",
+    "pipelines_dir": "pipelines",
+    "book": "known-pipelines.bin",
+    "compiled_prefix": "host-pipelines.bin",
+    "min_bytes": 1048576,
+    "warm_marks": "{home}/warmed"
+   },
+   "settings": null,
+   "layer_exe_sha256": null,
+   "result": {
+    "state": "unknown",
+    "evidence": {
+     "path": "<cache>",
+     "exists": null,
+     "files": null,
+     "bytes": null,
+     "layer_files": null,
+     "build_match": "unknown",
+     "settings_match": "unknown",
+     "notes": [
+      "no cache folder configured"
+     ]
+    }
+   }
+  }
+ ],
+ "settings_key": "5125d018f84d57c4",
+ "compiles": {
+  "lines": [
+   {
+    "t": 1.0,
+    "making": null
+   },
+   {
+    "t": 2.0,
+    "making": 0
+   },
+   {
+    "t": 3.0,
+    "making": 5
+   },
+   {
+    "t": 4.0,
+    "making": 2
+   },
+   {
+    "t": 9.0,
+    "making": 1
+   }
+  ],
+  "a": [
+   {
+    "status": "measured",
+    "lines": 3,
+    "lines_with_compiles": 2,
+    "max_being_made": 5
+   },
+   {
+    "status": "not_measured",
+    "lines": 1,
+    "lines_with_compiles": null,
+    "max_being_made": null
+   },
+   {
+    "status": "not_measured",
+    "lines": 0,
+    "lines_with_compiles": null,
+    "max_being_made": null
+   }
+  ]
+ }
+}

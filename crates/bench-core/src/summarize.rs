@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Markdown summary of one report (`summarize`) and the comparison of two (`compare`), with the
+//! same text as the Python implementation.
+
+use crate::pyfmt::{fixed, py_repr, py_str, truthy};
+use serde_json::Value;
+
+fn f(x: &Value, nd: usize) -> String {
+    match x.as_f64() {
+        None => "n/a".into(),
+        Some(v) => fixed(v, nd),
+    }
+}
+
+fn hitch(h: &Value) -> String {
+    if h["count"].is_null() {
+        return "n/a".into();
+    }
+    let p = if h["bound"] == "lower_bound" { ">=" } else { "" };
+    format!("{p}{}", py_str(&h["count"]))
+}
+
+fn stat(s: &Value, nd: usize) -> String {
+    if s["status"] != "measured" {
+        return "not measured".into();
+    }
+    format!("{} / {}", f(&s["median"], nd), f(&s["peak"], nd))
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().map(py_str).collect()
+}
+
+fn sh12(v: &Value) -> String {
+    let s = if v.is_null() || !truthy(v) { "n/a".to_string() } else { py_str(v) };
+    s.chars().take(12).collect()
+}
+
+pub fn summarize(r: &Value) -> String {
+    let (run, prov) = (&r["run"], &r["provenance"]);
+    let eff = &prov["effective_settings"];
+    let v = &r["validity"];
+    let mut out: Vec<String> = vec![format!("# {} - {}", py_str(&run["scenario"]["id"]), py_str(&run["run_id"])), String::new()];
+    let sc = r.get("shader_cache").cloned().unwrap_or(Value::Null);
+    if sc.get("this_run_is_warmup").map(truthy).unwrap_or(false) {
+        out.push("> **WARM-UP PASS: these results are discarded by design; do not compare them.**".into());
+        out.push(String::new());
+    }
+    let hot: Vec<&Value> = sc.pointer("/compiles/per_segment").and_then(|v| v.as_array()).into_iter().flatten()
+        .filter(|x| truthy(&x["measured"]) && x.get("lines_with_compiles").map(truthy).unwrap_or(false)).collect();
+    if !hot.is_empty() {
+        out.push(format!("> **WARNING: SHADERS COMPILED DURING MEASUREMENT** in {}. Hitches in these segments may be compile stalls, not steady-state performance.",
+            hot.iter().map(|x| format!("{} (up to {} pipelines at once)", py_str(&x["id"]), py_str(&x["max_being_made"]))).collect::<Vec<_>>().join(", ")));
+        out.push(String::new());
+    }
+    if let Some(before) = sc.get("before_run").filter(|b| truthy(b)) {
+        if before.get("state").map(py_str).as_deref() != Some("warm") {
+            let notes = strs(before.pointer("/evidence/notes").unwrap_or(&Value::Null)).join("; ");
+            let wp = match sc.get("warmup_pass_before") {
+                Some(Value::Bool(true)) => "; a warm-up pass ran first.",
+                Some(Value::Bool(false)) => "; no warm-up pass ran first.",
+                _ => "; warm-up pass: not recorded.",
+            };
+            out.push(format!("> **Shader cache before the run: {}**{}{}", py_str(before.get("state").unwrap_or(&Value::Null)),
+                if notes.is_empty() { String::new() } else { format!(" ({notes})") }, wp));
+            out.push(String::new());
+        }
+    }
+    out.push(format!("- Report `{}` ({}), generated {} by gtavi-bench {}", py_str(&r["report_id"]), py_str(&r["schema"]), py_str(&r["generated_utc"]), py_str(&r["generator"]["version"])));
+    out.push(format!("- Scenario {} v{}, path {} v{} ({}), preset {} v{}", py_str(&run["scenario"]["id"]), py_str(&run["scenario"]["version"]),
+        py_str(&run["path"]["id"]), py_str(&run["path"]["version"]), py_str(&run["path"]["status"]), py_str(&run["preset"]["id"]), py_str(&run["preset"]["version"])));
+    let st = &run["settings"];
+    let custom = if truthy(&st["custom"]) {
+        format!(" CUSTOM: {}", st["overrides"].as_array().into_iter().flatten()
+            .map(|o| format!("{} {} -> {}", py_str(&o["key"]), py_str(&o["preset_value"]), py_str(&o["value"]))).collect::<Vec<_>>().join(", "))
+    } else { String::new() };
+    let cap = if eff["frame_cap_fps"].as_f64() == Some(0.0) { "none".to_string() } else { py_str(&eff["frame_cap_fps"]) };
+    let req = if truthy(&eff["matches_requested"]) { "as requested".to_string() } else { format!("DIFFERS: {}", strs(&eff["mismatches"]).join("; ")) };
+    out.push(format!("- Settings used: {}, {}, {} {}, frame generation {}, cap {}, {} ({}){}", py_str(&eff["console_profile"]), py_str(&eff["output_resolution"]),
+        py_str(&eff["upscaler"]), py_str(&eff["upscaler_mode"]), py_str(&eff["frame_generation"]), cap, py_str(&eff["window_mode"]), req, custom));
+    let l = &prov["layer"];
+    let gpu = prov["machine"].get("gpu").filter(|g| truthy(g)).map(py_str).unwrap_or_else(|| "n/a".into());
+    out.push(format!("- Layer profile {} ({}), exe {}, commit {}; game build {} exe {}; GPU {}", py_str(&l["profile"]["id"]), py_str(&l["profile"]["status"]),
+        sh12(&l["exe_sha256"]), if truthy(&l["commit"]) { py_str(&l["commit"]) } else { "unknown".into() }, py_str(&prov["game"]["build"]),
+        sh12(&prov["game"]["exe_sha256"]), gpu));
+    let sysd = r.get("system").cloned().unwrap_or(Value::Null);
+    if sysd.get("status").map(py_str).as_deref() == Some("measured") {
+        let g = sysd["gpus"].as_array().into_iter().flatten().map(|x| format!("{} {} MiB", py_str(&x["model"]), py_str(x.get("vram_mib").unwrap_or(&Value::Null)))).collect::<Vec<_>>().join(", ");
+        let o = |a: &Value, k: &str| py_str(a.get(k).unwrap_or(&Value::Null));
+        out.push(format!("- System: {} ({} threads), {} GiB RAM, {}; {} {}", o(&sysd["cpu"], "model"), o(&sysd["cpu"], "threads"), o(&sysd["ram"], "total_gib"), g,
+            o(&sysd["os"], "name"), o(&sysd["os"], "build")));
+    } else {
+        out.push("- System specs: not recorded for this run".into());
+    }
+    let tl = &run["timeline_s"];
+    let ex = &run["exit"];
+    let gr = match ex["graceful"] { Value::Bool(true) => "graceful", Value::Bool(false) => "NOT graceful", _ => if truthy(&ex["graceful"]) { "graceful" } else { "unknown" } };
+    out.push(format!("- Launch to world {} s; exit {} ({} s)", f(&tl["launch_to_world_s"], 1), gr, f(&ex["graceful_s"], 1)));
+    let src = &r["frame_time_source"];
+    out.push(format!("- Frame times: {} ({})", py_str(&src["kind"]), if truthy(&src["exact"]) { "exact" } else { "approximate" }));
+    out.push(format!("- Validity: **{}**", if truthy(&v["valid"]) { "valid" } else { "INVALID" }));
+    for fl in v["flags"].as_array().into_iter().flatten() {
+        let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();
+        out.push(format!("  - {} {}{}: {}", py_str(&fl["severity"]), py_str(&fl["code"]), seg, py_str(&fl["detail"])));
+    }
+    out.extend(["".into(), "## Frame times (measured segments)".into(), "".into(),
+        "| segment | frames | mean ms | median | p95 | p99 | p99.9 | max | fps | 1% low | 0.1% low | >=50 | >=100 | >=250 | >=1000 | stutter/min |".into(),
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|".into()]);
+    let segs: Vec<&Value> = r["segments"].as_array().into_iter().flatten().filter(|s| truthy(&s["measured"])).collect();
+    let mut rows: Vec<(String, &Value)> = segs.iter().map(|s| (py_str(&s["id"]), &s["frame_time"])).collect();
+    rows.push(("**run**".into(), &r["run_summary"]["frame_time"]));
+    for (sid, ft) in rows {
+        let h = &ft["hitches"];
+        out.push(format!("| {sid} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |", py_str(&ft["frames"]), f(&ft["mean_ms"], 2),
+            f(&ft["median_ms"], 2), f(&ft["p95_ms"], 2), f(&ft["p99_ms"], 2), f(&ft["p99_9_ms"], 2), f(&ft["max_ms"], 1), f(&ft["mean_fps"], 2),
+            f(&ft["low_1pct_fps"], 2), f(&ft["low_0_1pct_fps"], 2), hitch(&h["ge_50ms"]), hitch(&h["ge_100ms"]), hitch(&h["ge_250ms"]), hitch(&h["ge_1000ms"]),
+            f(&ft["stutter"]["per_minute"], 2)));
+    }
+    if !truthy(&src["exact"]) {
+        out.push(String::new());
+        out.push("Approximate: percentiles and lows are reconstructed from per-second summaries; '>=50' and '>=100' count frames strictly over the threshold; '>=' marks a lower bound.".into());
+    }
+    let ps = &r["process_scope"];
+    out.extend(["".into(), format!("## Process memory: pid {} {}, {}", py_str(&ps["pid"]), py_str(&ps["process_name"]), py_str(&ps["label"])), "".into(),
+        "median / peak over each window, GiB".into(), "".into(),
+        "| window | private commit | working set | private WS | hard faults (count, /s) | GPU dedicated | GPU shared |".into(),
+        "|---|---|---|---|---|---|---|".into()]);
+    let mut mrows: Vec<(String, &Value)> = segs.iter().map(|s| (py_str(&s["id"]), &s["memory"])).collect();
+    mrows.push(("**run**".into(), &r["run_summary"]["memory"]));
+    for (sid, m) in mrows {
+        let hf = &m["hard_faults"];
+        let hft = if hf["status"] != "measured" { "not measured".to_string() } else { format!("{}, {}", py_str(&hf["count"]), f(&hf["per_s"], 2)) };
+        out.push(format!("| {sid} | {} | {} | {} | {hft} | {} | {} |", stat(&m["private_commit_gib"], 2), stat(&m["working_set_gib"], 2),
+            stat(&m["private_working_set_gib"], 2), stat(&m["gpu_dedicated_gib"], 2), stat(&m["gpu_shared_gib"], 2)));
+    }
+    out.push(String::new());
+    out.push("Paged-out bytes: not measured. Shared GPU memory is system RAM and is not added to the working set.".into());
+    out.push(format!("Process CPU (% of all logical processors, median / peak): {}", stat(&r["run_summary"]["cpu"]["process_pct_of_all_logical"], 1)));
+    let hc = &r["host_context"];
+    out.extend(["".into(), "## Host context (secondary: not the game's usage)".into(), "".into()]);
+    if let Some(a) = hc.get("available_physical_mib") {
+        out.push(format!("- Available physical memory, MiB (median / highest): {}", stat(a, 0)));
+    }
+    if let Some(a) = hc.get("host_cpu_pct") {
+        out.push(format!("- Whole-machine CPU %: {}", stat(a, 1)));
+    }
+    for (k, s) in hc.get("disk_busy_pct").and_then(|v| v.as_object()).into_iter().flatten() {
+        out.push(format!("- {k}: {}", stat(s, 1)));
+    }
+    out.push(format!("- Layer memory-pressure events: {}", py_str(hc.get("layer_memory_pressure_events").unwrap_or(&Value::Null))));
+    let bt = hc.get("before_test").cloned().unwrap_or(Value::Null);
+    if bt.get("samples").map(truthy).unwrap_or(false) {
+        out.push(format!("- Before the test ({} s): available RAM MiB median {}, lowest {}; CPU {} %; GPU memory in use MiB {}", py_str(&bt["window_s"]),
+            py_str(&bt["available_physical_mib"]["median"]), py_str(&bt["available_physical_mib"]["lowest"]), stat(&bt["cpu_total_pct"], 1),
+            stat(&bt["gpu_dedicated_in_use_mib"], 0)));
+    } else {
+        out.push("- Before the test: not measured".into());
+    }
+    out.extend(["".into(), "## Collectors".into(), "".into()]);
+    for c in r.get("collectors").and_then(|v| v.as_array()).into_iter().flatten() {
+        out.push(format!("- {}: {} ({}; {})", py_str(&c["name"]), py_str(&c["status"]), py_str(&c["implementation"]), py_str(&c["source"])));
+    }
+    let vid = &r["recording"]["video"];
+    let mut line = format!("Recording: {}", vid.get("path").filter(|p| truthy(p)).map(py_str).unwrap_or_else(|| "none".into()));
+    if vid.get("sha256").map(truthy).unwrap_or(false) {
+        line += &format!(" (sha256 {}, {} bytes)", sh12(&vid["sha256"]), py_str(&vid["bytes"]));
+    }
+    if !vid.get("present").map(truthy).unwrap_or(false) {
+        line += &format!(" - {}", vid.get("note").map(py_str).unwrap_or_else(|| "not present".into()));
+    }
+    out.push(String::new());
+    out.push(line);
+    out.join("\n") + "\n"
+}
+
+// ---------------------------------------------------------------- compare
+
+pub const FRAME_NOISE_MS: f64 = 2.0;
+pub const FRAME_NOISE_PCT: f64 = 3.0;
+pub const MEM_NOISE_GIB: f64 = 0.5;
+pub const MEM_NOISE_PCT: f64 = 10.0;
+const FRAME_METRICS: [(&str, &str); 6] = [("mean_ms", "lower"), ("median_ms", "lower"), ("p95_ms", "lower"), ("p99_ms", "lower"), ("mean_fps", "higher"), ("low_1pct_fps", "higher")];
+const MEM_METRICS: [(&str, &str); 5] = [("private_commit_gib", "lower"), ("private_working_set_gib", "info"), ("working_set_gib", "info"), ("gpu_dedicated_gib", "lower"), ("gpu_shared_gib", "lower")];
+
+fn verdict(a: Option<f64>, b: Option<f64>, better: &str, abs_floor: f64, pct_floor: f64, fps: bool) -> String {
+    let (Some(a), Some(b)) = (a, b) else { return "n/a".into() };
+    let d = b - a;
+    let pct = if a != 0.0 { 100.0 * d / a } else { 0.0 };
+    let small = if fps {
+        if a == 0.0 || b == 0.0 {
+            return "n/a".into();
+        }
+        let (am, bm) = (1000.0 / a, 1000.0 / b);
+        (bm - am).abs() < abs_floor || (100.0 * (bm - am) / am).abs() < pct_floor
+    } else {
+        d.abs() < abs_floor || pct.abs() < pct_floor
+    };
+    if better == "info" {
+        return "information only".into();
+    }
+    if small {
+        return "within noise".into();
+    }
+    let good = if better == "lower" { d < 0.0 } else { d > 0.0 };
+    if good { "candidate better".into() } else { "candidate worse".into() }
+}
+
+fn row(name: &str, a: &Value, b: &Value, verdict: &str, nd: usize) -> String {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => {
+            let d = y - x;
+            let pct = if x != 0.0 { format!("{:+.1}%", 100.0 * d / x) } else { "n/a".into() };
+            format!("| {name} | {} | {} | {:+.*} | {pct} | {verdict} |", fixed(x, nd), fixed(y, nd), nd, d)
+        }
+        _ => format!("| {name} | {} | {} | n/a | n/a | {verdict} |", if a.is_null() { "n/a".into() } else { py_str(a) }, if b.is_null() { "n/a".into() } else { py_str(b) }),
+    }
+}
+
+pub fn caveats(a: &Value, b: &Value) -> Vec<String> {
+    let mut out = vec![];
+    let (ra, rb) = (&a["run"], &b["run"]);
+    for k in ["scenario", "path", "preset"] {
+        let major = |v: &Value| py_str(v).split('.').next().unwrap_or("").to_string();
+        if ra[k]["id"] != rb[k]["id"] {
+            out.push(format!("different {k}: {} vs {} - not comparable", py_str(&ra[k]["id"]), py_str(&rb[k]["id"])));
+        } else if major(&ra[k]["version"]) != major(&rb[k]["version"]) {
+            out.push(format!("{k} major versions differ ({} vs {}) - not comparable", py_str(&ra[k]["version"]), py_str(&rb[k]["version"])));
+        } else if ra[k]["sha256"] != rb[k]["sha256"] {
+            out.push(format!("{k} files differ (same id and major version)"));
+        }
+    }
+    let (ea, eb) = (&a["provenance"]["effective_settings"], &b["provenance"]["effective_settings"]);
+    let diff: Vec<String> = ea.as_object().into_iter().flatten().filter(|(k, v)| *k != "matches_preset" && *k != "mismatches" && !crate::pyfmt::py_eq(v, eb.get(*k).unwrap_or(&Value::Null)))
+        .map(|(k, v)| format!("{k} {} vs {}", py_repr(v), py_repr(eb.get(k).unwrap_or(&Value::Null)))).collect();
+    if !diff.is_empty() {
+        out.push(format!("effective settings differ: {}", diff.join(", ")));
+    }
+    if !truthy(&a["frame_time_source"]["exact"]) || !truthy(&b["frame_time_source"]["exact"]) {
+        out.push("at least one side has approximate frame times (per-second summaries): compare medians and means only".into());
+    }
+    for (side, r) in [("A", a), ("B", b)] {
+        if !truthy(&r["validity"]["valid"]) {
+            let codes: Vec<String> = r["validity"]["flags"].as_array().into_iter().flatten().filter(|f| f["severity"] == "invalid").map(|f| py_str(&f["code"])).collect();
+            out.push(format!("{side} is flagged INVALID: {}", codes.join(", ")));
+        }
+    }
+    out.push("one run per side: a 'candidate' difference needs repeated alternating runs (A B B A) before it is established".into());
+    out
+}
+
+pub fn compare(a: &Value, b: &Value) -> String {
+    let mut out = vec![format!("# Compare: A {} vs B {}", py_str(&a["run"]["run_id"]), py_str(&b["run"]["run_id"])), "".into(), "## Caveats".into(), "".into()];
+    out.extend(caveats(a, b).into_iter().map(|c| format!("- {c}")));
+    let empty = vec![];
+    let segs_b = b["segments"].as_array().unwrap_or(&empty);
+    let mut pairs: Vec<(String, Value, Option<Value>)> = a["segments"].as_array().unwrap_or(&empty).iter().filter(|s| truthy(&s["measured"]))
+        .map(|s| (py_str(&s["id"]), s.clone(), segs_b.iter().find(|x| x["id"] == s["id"]).cloned())).collect();
+    let rs = |r: &Value| serde_json::json!({"frame_time": r["run_summary"]["frame_time"], "memory": r["run_summary"]["memory"]});
+    pairs.push(("run".into(), rs(a), Some(rs(b))));
+    for (sid, sa, sb) in pairs {
+        out.extend(["".into(), format!("## {sid}"), "".into()]);
+        let Some(sb) = sb else {
+            out.push("missing in B".into());
+            continue;
+        };
+        out.push("| metric | A | B | B-A | % | verdict |".into());
+        out.push("|---|---|---|---|---|---|".into());
+        for (k, better) in FRAME_METRICS {
+            let (va, vb) = (&sa["frame_time"][k], &sb["frame_time"][k]);
+            out.push(row(k, va, vb, &verdict(va.as_f64(), vb.as_f64(), better, FRAME_NOISE_MS, FRAME_NOISE_PCT, k.ends_with("fps")), 2));
+        }
+        for t in ["ge_50ms", "ge_100ms", "ge_250ms"] {
+            let (ha, hb) = (&sa["frame_time"]["hitches"][t], &sb["frame_time"]["hitches"][t]);
+            out.push(format!("| hitches {t} | {} | {} | | | count ({} / {}) |", py_str(&ha["count"]), py_str(&hb["count"]), py_str(&ha["bound"]), py_str(&hb["bound"])));
+        }
+        for (k, better) in MEM_METRICS {
+            let (va, vb) = (&sa["memory"][k]["median"], &sb["memory"][k]["median"]);
+            out.push(row(&format!("{k} median"), va, vb, &verdict(va.as_f64(), vb.as_f64(), better, MEM_NOISE_GIB, MEM_NOISE_PCT, false), 3));
+        }
+    }
+    out.join("\n") + "\n"
+}
