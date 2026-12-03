@@ -17,6 +17,7 @@ static PATHS: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../paths");
 static ADAPTERS: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../adapters");
 static SCHEMAS: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../schema");
 pub const SAVE_MANIFEST_FIRST: &str = include_str!("../../../saves/first.sha256");
+pub const SAVE_MANIFEST_V1_0: &str = include_str!("../../../saves/benchmark-save-v1.0.sha256");
 
 pub const PRESET_SCHEMA: &str = "gtavi-bench/preset/1.0.0";
 pub const SCENARIO_SCHEMA: &str = "gtavi-bench/scenario/1.0.0";
@@ -530,6 +531,7 @@ pub fn plan(path: &Value) -> Vec<TimelineEntry> {
 pub fn save_manifest(name: &str) -> Option<Vec<(String, String)>> {
     let text = match name {
         "first" => SAVE_MANIFEST_FIRST,
+        "benchmark-save-v1.0" => SAVE_MANIFEST_V1_0,
         _ => return None,
     };
     Some(text.lines().filter_map(|l| {

@@ -79,7 +79,8 @@ fn definitions(d: &Path, scale: f64) -> PathBuf {
     write(&root.join("paths/fake-standard.json"), serde_json::to_string_pretty(&p).unwrap());
     let sc = std::fs::read_to_string(format!("{REPO}/scenarios/standard.toml")).unwrap()
         .replace("id = \"standard\"", "id = \"fake-standard\"").replace("path = \"standard\"", "path = \"fake-standard\"")
-        .replace("save = \"first\"", "save = \"fake-save\"");
+        .replace("save = \"benchmark-save-v1.0\"", "save = \"fake-save\"");
+    assert!(sc.contains("save = \"fake-save\""), "the scenario's save line changed");
     let head = sc.split("[navigation]").next().unwrap();
     let sc = format!("{head}[navigation]
 boot_press = [\"a\"]

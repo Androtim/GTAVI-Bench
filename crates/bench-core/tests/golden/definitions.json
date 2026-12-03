@@ -77,8 +77,8 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "0.2.0",
-    "sha256": "47c83afe2f63e072119225e6ade7ab31485603ca02ae6acae662a93724ec265e",
+    "version": "0.3.0",
+    "sha256": "791719cbe139ecd182a1979ca5011090d45fe4134b7314dcb7322f8b74219e4d",
     "status": "partial"
    },
    "plan": [
@@ -15566,13 +15566,13 @@
  "scenario": {
   "ref": {
    "id": "standard",
-   "version": "0.1.0",
-   "sha256": "79f13a2fccb75f15794c87acdab2d6ae6f34f9e747619d7b5b65e70b772599b5",
+   "version": "0.2.0",
+   "sha256": "ca831fb9d6d64ecc7061f5e27dcf10455372f65b7b70d9ac313c68a6e4e191c1",
    "status": "partial"
   },
   "path": "standard",
   "preset": "series-x-default",
-  "save": "first"
+  "save": "benchmark-save-v1.0"
  },
  "profile_names": [
   "blackbebe",

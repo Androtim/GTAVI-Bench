@@ -2,6 +2,8 @@
 """Presets, camera paths, scenarios and layer profiles load; the reference profile maps presets correctly."""
 from pathlib import Path
 
+import pytest
+
 from gtavi_bench.adapter import ProfileAdapter, get
 from gtavi_bench.definitions import (MAX_FIXED_LENGTH_S, ROOT, check_shots, load_path, load_preset, load_scenario, path_shots,
                                      plan, validate_against)
@@ -187,16 +189,59 @@ def test_family_profiles_map_the_default_preset():
     assert map_settings(get_profile("victory-env"), hw).unsupported
 
 
-def test_bundled_save_matches_its_hash_list():
-    """The benchmark save shipped with the tool (saves/first) is byte-identical to saves/first.sha256."""
+@pytest.mark.parametrize("name", ["benchmark-save-v1.0", "first"])
+def test_bundled_save_matches_its_hash_list(name):
+    """The benchmark saves shipped with the tool (saves/<name>) are byte-identical to saves/<name>.sha256."""
     import hashlib
     from gtavi_bench.appdirs import bundled_saves
     root = bundled_saves()
     listed = {}
-    for line in (root / "first.sha256").read_text(encoding="utf-8").splitlines():
-        h, name = line.split(" ", 1)
-        listed[name.lstrip("*")] = h
-    found = {p.relative_to(root / "first").as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-             for p in (root / "first").rglob("*") if p.is_file()}
+    for line in (root / f"{name}.sha256").read_text(encoding="utf-8").splitlines():
+        h, rel = line.split(" ", 1)
+        listed[rel.lstrip("*")] = h
+    found = {p.relative_to(root / name).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in (root / name).rglob("*") if p.is_file()}
     assert found == listed
     assert "7952987A/storage/settings/settings.xml" in found
+
+
+def _joaat(b: bytes, seed: int = 0, skip: tuple[int, int] | None = None) -> int:
+    h = seed
+    for i, v in enumerate(b):
+        if skip and skip[0] <= i < skip[1]:
+            v = 0
+        h = (h + (v - 256 if v > 127 else v)) & 0xFFFFFFFF
+        h = (h + (h << 10)) & 0xFFFFFFFF
+        h ^= h >> 6
+    h = (h + (h << 3)) & 0xFFFFFFFF
+    h ^= h >> 11
+    return (h + (h << 15)) & 0xFFFFFFFF
+
+
+def test_renamed_save_title_and_checksums():
+    """benchmark-save-v1.0 is the original with only the title ("GTAVI-Bench save v1.0") and the fields
+    derived from it changed: the ASAV header checksum, the 32-byte trailer and the menu header's two
+    checksums. The joaat checksums are recomputed here; the trailer needs the game's tables (it was
+    regenerated and authenticated offline with the project's save codec)."""
+    import struct
+    from gtavi_bench.appdirs import bundled_saves
+    slot = "7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v9"
+    root = bundled_saves()
+    old0, old1 = ((root / "first" / slot / f).read_bytes() for f in "01")
+    new0, new1 = ((root / "benchmark-save-v1.0" / slot / f).read_bytes() for f in "01")
+    title = lambda b, at: b[at:at + 0x100].decode("utf-16le").split("\0")[0]
+    assert title(old0, 0x28) == title(old1, 0x24) == "(Auto) Partie de pêche"
+    assert title(new0, 0x28) == title(new1, 0x24) == "GTAVI-Bench save v1.0"
+    end = struct.unpack_from("<Q", new0, 0x168)[0]
+    changed0 = [i for i in range(len(old0)) if old0[i] != new0[i]]
+    assert len(old0) == len(new0) and all(0x28 <= i < 0x128 or 0x160 <= i < 0x164 or end - 32 <= i < end for i in changed0)
+    changed1 = [i for i in range(len(old1)) if old1[i] != new1[i]]
+    assert len(old1) == len(new1) and all(0x24 <= i < 0x124 or 8 <= i < 16 for i in changed1)
+    for b in (old0, new0):  # the ASAV header checksum: signed-byte joaat over 0x170 bytes, field zeroed
+        assert _joaat(b[:0x170], 0x4BF672ED, (0x160, 0x164)) == struct.unpack_from("<I", b, 0x160)[0]
+    for d, m in ((old0, old1), (new0, new1)):  # the menu header: data checksum, then the chained menu checksum
+        assert _joaat(d) == struct.unpack_from("<I", m, 8)[0]
+        h = 0
+        for at, n in ((0x10, 8), (0x24, 0x100), (0x18, 4), (0x1C, 4), (0x20, 4), (8, 4)):
+            h = _joaat(m[at:at + n], h)
+        assert h == struct.unpack_from("<I", m, 0xC)[0]

@@ -3,11 +3,12 @@
 # come before that timeline and are reported separately.
 schema = "gtavi-bench/scenario/1.0.0"
 id = "standard"
-version = "0.1.0"
+version = "0.2.0"
 title = "Standard: indoor static, indoor moving, outdoor static, outdoor moving"
 area = "mixed"
 status = "partial"           # ready | partial (unscouted shots run their slot and are flagged) | unscouted (refused)
-save = "first"               # frozen save, copied from [saves] root/<name> into every run
+save = "benchmark-save-v1.0" # frozen save, copied from [saves] root/<name> into every run (bundled: this one, the
+                             # original renamed "GTAVI-Bench save v1.0"; and "first", the original)
 path = "standard"            # paths/<id>.json
 preset = "series-x-default"  # default; --preset overrides it
 

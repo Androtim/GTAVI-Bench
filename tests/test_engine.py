@@ -76,7 +76,8 @@ def definitions(d: Path, scale: float, scouted: bool) -> Path:
     (root / "paths" / f"{p['id']}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
     sc = (ROOT / "scenarios" / "standard.toml").read_text(encoding="utf-8")
     sc = sc.replace('id = "standard"', 'id = "fake-standard"').replace('path = "standard"', f'path = "{p["id"]}"')
-    sc = sc.replace('save = "first"', 'save = "fake-save"')
+    sc = sc.replace('save = "benchmark-save-v1.0"', 'save = "fake-save"')
+    assert 'save = "fake-save"' in sc
     head, _, _ = sc.partition("[navigation]")
     sc = head + """[navigation]
 boot_press = ["a"]

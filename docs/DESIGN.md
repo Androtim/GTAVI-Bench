@@ -102,7 +102,15 @@ root): never an absolute path. Planning creates no folders.
 ## The benchmark: one scenario, four shots, fixed length
 
 There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
-one frozen save (`first`). The player is never moved or controlled: the save spawns the player in a
+one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundled as the fallback)
+with its menu title renamed to "GTAVI-Bench save v1.0" in both slot files (`SARC0015/v9/0` at 0x28,
+`v9/1` at 0x24, UTF-16LE, same field width). Every value derived from the title was recomputed: the
+ASAV header checksum (signed-byte joaat, seed 0x4bf672ed, field zeroed), the 32-byte integrity
+trailer (which needs tables from the game executable; regenerated and authenticated offline with
+the project's save codec, never by running the game) and the menu header's data and menu checksums
+(signed-byte joaat, seed 0, and six chained calls). The body is byte-identical; `tests/test_definitions.py`
+recomputes the joaat checksums. The renamed save has not been loaded in the game yet. The report's
+`provenance.save` records the name and the hashes. The player is never moved or controlled: the save spawns the player in a
 house, and every shot is a camera placed by the harness (a pinned pose, or a keyframed move),
 independently of the player.
 

@@ -18,10 +18,15 @@ the player in the house and every shot is a camera placed by the harness.
 
 A cold cache with the warm-up pass, then the measured 235 s timeline. Checks, all from the run
 folder: the gates, the menu press reaching the world, the pin at the kitchen pose (`max_abs_dev`
-0, clock flag held), the segment markers within 50 ms of plan, the frame log covering the 45 s
+0, clock flag held, `run.time_of_day` set to 12:00 and still 12:00 at every shot's end, the
+up and forward columns of `camera-hold.csv` plausible), the segment markers within 50 ms of plan, the frame log covering the 45 s
 indoor-static window, a graceful close, the warm-up pass leaving no
 `SHADERS_COMPILED_DURING_MEASUREMENT` in the measured pass. `indoor-static` must come out valid;
-the other three shots run their slots flagged.
+the other three shots run their slots flagged. The bundled save is `benchmark-save-v1.0` (the
+original with its title renamed and every checksum recomputed offline, never loaded in the game
+before): the video must show it loading into the house like the original. If the title rejects it
+(the world is never reached, or the menu shows it as damaged), set the scenario's `save = "first"`
+(the original, still bundled) and report it.
 
 Decision: the native report and the estimated alignment are accepted, or the host-clock column is
 needed first.

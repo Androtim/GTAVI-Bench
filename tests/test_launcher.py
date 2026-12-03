@@ -46,7 +46,7 @@ def fake_victory(root: Path, with_exe=True) -> Path:
 
 def fake_saves_and_map(root: Path) -> tuple[str, str]:
     """A frozen-save folder holding `first/` and a placeholder camera-map file (planning only checks they exist)."""
-    (root / "saves" / "first").mkdir(parents=True)
+    (root / "saves" / "benchmark-save-v1.0").mkdir(parents=True)
     m = root / "camera-map.json"
     m.write_text("{}", encoding="utf-8")
     return str(root / "saves"), str(m)
@@ -163,7 +163,7 @@ def test_plan_blocks_and_degrades():
                                 saves=str(d / "no-saves")), now=NOW)
         assert not p["ready"]
         assert any("victory.exe" in b for b in p["blockers"]) and any("game executable" in b for b in p["blockers"])
-        assert any("frozen save 'first'" in b for b in p["scenarios"][0]["blockers"])
+        assert any("frozen save 'benchmark-save-v1.0'" in b for b in p["scenarios"][0]["blockers"])
         assert any("camera map" in b for b in p["scenarios"][0]["blockers"])
         assert any("path player" in x for x in p["scenarios"][0]["degradations"])     # flagged per shot, not blocked
         unk = d / "unk"

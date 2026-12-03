@@ -98,7 +98,9 @@ Layers:
   (approx)"; unit tests on synthetic memory. Not implemented (today: a local map plus the base address
   from the reference layer's log).
 
-Renamed save (owner: "rename the french save", "add version 1.0 to its title"): write
+Renamed save: **done** (2026-12-03) as `saves/benchmark-save-v1.0`, the default; the original stays
+bundled as `first` (not renamed to `first-original`, to keep existing configs working). See DESIGN.md,
+"Scenario". Original request (owner: "rename the french save", "add version 1.0 to its title"): write
 "GTAVI-Bench save v1.0" over the title in both slot files keeping the field width, recompute any
 identified checksum, leave the body untouched; ship it as default `benchmark-save-v1.0` with the
 original as fallback `first-original`; the report records which one was used and the hashes. Findings

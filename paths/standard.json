@@ -1,12 +1,12 @@
 {
   "schema": "gtavi-bench/camera-path/1.1.0",
   "id": "standard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "status": "partial",
   "title": "Standard run: four shots (indoor static, indoor moving, outdoor static, outdoor moving), fixed 235 s",
   "description": "The one benchmark scenario. Four shots from one frozen save, each an unmeasured settle followed by a measured window, with one fixed unmeasured transition between the indoor and the outdoor halves. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the save's spawn interior is fully streamed, static before moving in each area so the moving shot starts from a resident view, one transition only, and the outdoor moving shot last so its streaming cannot disturb a later shot.",
   "game_build": "1.0.2.1",
-  "save": "first",
+  "save": "benchmark-save-v1.0",
   "area": "mixed",
   "fixed_length_s": 235.0,
   "clock": {

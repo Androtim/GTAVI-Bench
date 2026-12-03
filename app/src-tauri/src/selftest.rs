@@ -89,15 +89,19 @@ pub fn run(svc: &RealService) -> ServiceResult<SelftestResult> {
         Ok(format!("{} valid, summary matches", rep["schema"].as_str().unwrap_or("?")))
     })());
     check("bundled save", (|| {
-        let m = defs::save_manifest("first").ok_or("no manifest")?;
-        let files = crate::saves::files();
-        for (sha, rel) in &m {
-            let data = files.iter().find(|(r, _)| r == rel).map(|(_, d)| *d).ok_or(format!("{rel} not bundled"))?;
-            if bench_win::clues::sha256_hex(data) != *sha {
-                return Err(format!("{rel}: SHA-256 differs from the manifest"));
+        let mut n = 0;
+        for name in crate::saves::NAMES {
+            let m = defs::save_manifest(name).ok_or(format!("no manifest for {name}"))?;
+            let files = crate::saves::files(name);
+            for (sha, rel) in &m {
+                let data = files.iter().find(|(r, _)| r == rel).map(|(_, d)| *d).ok_or(format!("{name}: {rel} not bundled"))?;
+                if bench_win::clues::sha256_hex(data) != *sha {
+                    return Err(format!("{name}: {rel}: SHA-256 differs from the manifest"));
+                }
             }
+            n += m.len();
         }
-        Ok(format!("{} files match the manifest", m.len()))
+        Ok(format!("{} saves, {n} files match their manifests", crate::saves::NAMES.len()))
     })());
     lines.push(format!("selftest: {}", if ok { "all checks passed" } else { "FAILED" }));
     Ok(SelftestResult { ok, lines })
