@@ -30,7 +30,8 @@ game and your own compatibility layer. It has nothing to do with online play.
    - **Results folder**: where reports go. The default is shown in the box.
    - **Show overlay on the game**: a small panel on the game with the shot, the time left and live
      numbers. It is on by default.
-   - **Record video**: saves a recording of the run as `video.mp4` in the run's folder.
+   - **Record a video of the game window**: saves a recording of the game window as `video.mp4` in
+     the run's folder, with a still picture of each shot. It is on by default.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 
@@ -59,8 +60,16 @@ Each run gets its own folder under `Documents\GTAVI-Bench` (or the folder you ch
 results folder** in the launcher opens it. A run folder holds:
 
 - `report.json`: every number, in a documented format (`schema/report.schema.json`).
-- `summary.md`: the same in plain text. Open it in any editor.
-- `video.mp4`, when video was on, and the raw logs the report was built from.
+- `summary.md`: the same in plain text. Open it in any editor. It has
+  a category table (indoor static, indoor moving, outdoor static, outdoor moving, and the whole
+  run) with shots, valid shots, measured seconds, frames, median, p95, p99, fps, 1% low and the
+  count of 50 ms and 100 ms hitches, then one row per shot.
+- When **Record a video of the game window** was on:
+  - `video.mp4`: the game window, H.264.
+  - `video-markers.json`: where each shot starts and ends in the video, so you can jump to it.
+  - `stills\<shot-id>.jpg`: one picture per shot.
+  - `stills\contact.jpg`: all the pictures on one sheet.
+- The raw logs the report was built from.
 
 ## Reading the report
 

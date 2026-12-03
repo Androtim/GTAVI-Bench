@@ -27,7 +27,9 @@ First public release. Set the date when the release is published.
 - Reports with a versioned JSON schema (1.5.0), a Markdown summary, validation and a two-report
   comparison with noise caveats.
 - Shader cache state checks before a run.
-- Video recording of the run, switched with a checkbox in the launcher.
+- Video recording of the game window (checkbox "Record a video of the game window"): `video.mp4`,
+  `video-markers.json`, a still per shot in `stills\` and a contact sheet, `stills\contact.jpg`.
+- `summary.md` has a category table (indoor/outdoor, static/moving) before the per-shot rows.
 - Self-update from GitHub Releases: the new exe must match the release's `SHA256SUMS`, runs once as
   a check, and replaces the old one only then. The old exe can be put back.
 - A release build script that removes build-machine paths from the exe and checks for them, and a

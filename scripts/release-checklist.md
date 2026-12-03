@@ -26,8 +26,9 @@ until you press Publish.
    ```
 6. **Wait for the `release` workflow.** It refuses a tag that differs from `Cargo.toml` or has no
    changelog entry. On success there is a draft release with `GTAVI-Bench.exe` and `SHA256SUMS`.
-   One test, `path_player_on_fake_game_smooth_untorn_and_restored`, measures wall-clock gaps and can
-   fail on a busy machine ("a jump of ... m between reads"). If only that test fails, re-run the job.
+   The test `path_player_on_fake_game_smooth_untorn_and_restored` checks its limits against the
+   write gap it measures, so load does not fail it. On a quiet machine,
+   `GTAVI_BENCH_STRICT_TIMING=1` also checks the nominal 500 writes a second.
 7. **Verify the draft.** Download both assets and check:
    ```
    Get-FileHash .\GTAVI-Bench.exe -Algorithm SHA256
