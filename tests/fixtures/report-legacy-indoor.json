@@ -1,11 +1,11 @@
 {
  "schema": "gtavi-bench/report/1.1.0",
  "report_id": "20261203-063256-s51-integ20-t11/indoor/95fe7195407c",
- "generated_utc": "2026-12-03T09:44:02.974Z",
+ "generated_utc": "2026-12-03T10:02:55.287Z",
  "generator": {
   "name": "gtavi-bench",
   "version": "0.1.0",
-  "git_commit": "56f7bfeebae0b7533720ecd62423f73b2b9340e1",
+  "git_commit": "d760d590cec59673d7ffb27e09643aadd9285849",
   "stats_definitions": "gtavi-bench/stats/1"
  },
  "run": {
@@ -111,6 +111,7 @@
    "launch_to_window_s": 6.8,
    "launch_to_menu_s": 28.062,
    "launch_to_world_s": 77.755,
+   "world_to_ready_s": null,
    "world_to_t0_s": 3.562,
    "t0_to_close_s": 328.683
   },
@@ -119,7 +120,8 @@
    "method": "window close request",
    "graceful_s": 0.5,
    "forced": false
-  }
+  },
+  "readiness": null
  },
  "provenance": {
   "game": {
