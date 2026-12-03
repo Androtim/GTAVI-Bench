@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Data passed between the UI, the CLI and the [`crate::service::Service`].
+//!
+//! Every type serializes to camelCase JSON; the UI (`app/ui/*.js`) reads exactly these field names.
+//! Enumerations serialize as lower-case strings (`"supported"`, `"cold"`, ...).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// An error the UI can show as is: `code` is stable (for logic), `message` is one sentence for people.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceError {
+    pub code: String,
+    pub message: String,
+}
+
+impl ServiceError {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self { code: code.into(), message: message.into() }
+    }
+}
+
+impl std::fmt::Display for ServiceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.message, self.code)
+    }
+}
+
+impl std::error::Error for ServiceError {}
+
+pub type ServiceResult<T> = Result<T, ServiceError>;
+
+// ---------------------------------------------------------------- compat layer detection
+
+/// What the picked path is: a built layer, a source tree, or nothing usable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerKind {
+    Build,
+    Source,
+    Missing,
+}
+
+/// The status pill: green Supported, amber Partial, red Unsupported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SupportLevel {
+    Supported,
+    Partial,
+    Unsupported,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CapabilityState {
+    Works,
+    Degraded,
+    Missing,
+}
+
+/// One row of the layer's capability list (the Details disclosure).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capability {
+    pub name: String,
+    pub state: CapabilityState,
+    /// What it means for a run, e.g. "the report is flagged NO_FRAME_LOG".
+    pub note: String,
+}
+
+/// The indicator under the layer field. `reasons` holds one-line reasons (first one shown inline).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Support {
+    pub level: SupportLevel,
+    pub reasons: Vec<String>,
+    /// A built executable to use instead (source trees): shown as "Use <path> instead".
+    pub suggestion: Option<String>,
+}
+
+/// The detected layer profile. Read-only: the user never picks a profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerDetection {
+    pub path: String,
+    pub kind: LayerKind,
+    pub exe: Option<String>,
+    pub profile_id: String,
+    pub profile_title: String,
+    /// Family name shown to people, e.g. "VIctory".
+    pub family: String,
+    pub confidence: Confidence,
+    pub score: i32,
+    /// The profile's own status word (ready, partial, unverified, stub, ...).
+    pub profile_status: String,
+    pub support: Support,
+    pub capabilities: Vec<Capability>,
+    /// Build facts for Details ("Executable: victory.exe", "Build id: ...").
+    pub facts: Vec<String>,
+    /// Detection clues found (Details, "Clues found").
+    pub evidence: Vec<String>,
+}
+
+// ---------------------------------------------------------------- game folder
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameFolderCheck {
+    pub path: String,
+    pub ok: bool,
+    pub exe: Option<String>,
+    /// One line, shown inline under the field (problem when `ok` is false, else e.g. the build).
+    pub message: String,
+}
+
+// ---------------------------------------------------------------- presets and settings
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetInfo {
+    pub id: String,
+    pub version: String,
+    pub title: String,
+    pub description: String,
+    /// The preset every check run uses.
+    pub default: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    Choice,
+    Integer,
+}
+
+/// One abstract benchmark setting (the Python `settings.SETTINGS` table).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingSpec {
+    pub key: String,
+    pub label: String,
+    pub help: String,
+    pub kind: SettingKind,
+    /// Allowed values for `Choice`; empty for `Integer` (integer >= 0).
+    pub choices: Vec<String>,
+}
+
+/// Per-setting overrides on top of the preset: key -> value, as text (integers as decimal).
+pub type Overrides = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveSetting {
+    pub key: String,
+    pub label: String,
+    pub preset_value: String,
+    pub value: String,
+    pub overridden: bool,
+    /// False when the detected layer cannot apply this setting (the run flags it).
+    pub supported_by_layer: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveSettings {
+    pub preset_id: String,
+    pub preset_version: String,
+    pub settings: Vec<EffectiveSetting>,
+    /// True when at least one override differs from the preset (the "custom" badge).
+    pub custom: bool,
+    /// One line: "Series X profile, 2560x1440, DLSS quality" plus overridden values.
+    pub summary: String,
+}
+
+// ---------------------------------------------------------------- shader cache
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CacheState {
+    Warm,
+    Cold,
+    Stale,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaderCacheCheck {
+    pub state: CacheState,
+    pub message: String,
+    pub notes: Vec<String>,
+}
+
+// ---------------------------------------------------------------- runs
+
+/// What to do about a cache that is not warm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WarmupMode {
+    /// Ask when Run is clicked (UI) / refuse without --warmup or --no-warmup (CLI).
+    #[default]
+    Ask,
+    /// Run a warm-up pass first whenever the cache is not warm (unmeasured, flag WARMUP_PASS).
+    Warm,
+    /// Proceed with a cache that is not warm; the report is flagged SHADER_CACHE_NOT_WARM.
+    Proceed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRequest {
+    pub layer_path: String,
+    pub game_path: String,
+    pub preset_id: String,
+    #[serde(default)]
+    pub overrides: Overrides,
+    pub output_dir: String,
+    #[serde(default = "yes")]
+    pub overlay: bool,
+    /// The decision for this run: `Warm` = warm up first, `Proceed` = run anyway.
+    #[serde(default)]
+    pub warmup: WarmupMode,
+    #[serde(default)]
+    pub advanced: AdvancedSettings,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunPhase {
+    Preflight,
+    Launching,
+    Loading,
+    Warmup,
+    Settling,
+    Measuring,
+    Closing,
+    Reporting,
+}
+
+/// One progress event (Tauri event `run-progress`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunProgress {
+    pub run_id: String,
+    pub phase: RunPhase,
+    pub phase_label: String,
+    /// A second line under the phase, e.g. "checking the computer".
+    pub detail: Option<String>,
+    /// 0-based index into [`crate::service::Service::shots`] while measuring.
+    pub shot_index: Option<u32>,
+    pub shot_count: u32,
+    /// Fraction of the measured timeline, 0..1 (None outside measuring: the bar is indeterminate).
+    pub progress: Option<f64>,
+    /// Seconds until the test ends (measuring only).
+    pub ends_in_s: Option<f64>,
+    /// Seconds before a wait (world entry, readiness) gives up.
+    pub wait_left_s: Option<f64>,
+    pub elapsed_s: f64,
+    pub frame_time_ms: Option<f64>,
+    pub private_commit_gib: Option<f64>,
+    pub working_set_gib: Option<f64>,
+    pub warnings: Vec<String>,
+}
+
+/// One shot of the scenario (for the run view's shot list).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShotInfo {
+    pub id: String,
+    /// indoor | outdoor
+    pub area: String,
+    /// static | moving
+    pub camera: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunStatus {
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShotResult {
+    pub name: String,
+    /// False when a shot is not valid (scene not ready, hitches beyond the limit, ...).
+    pub valid: bool,
+    pub frame_time_median_ms: f64,
+    pub frame_time_p95_ms: f64,
+    pub frame_time_p99_ms: f64,
+    pub fps_mean: f64,
+    pub flags: Vec<String>,
+}
+
+/// The end of a run (Tauri event `run-finished`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResult {
+    pub run_id: String,
+    pub status: RunStatus,
+    pub message: String,
+    pub run_folder: Option<String>,
+    pub report_path: Option<String>,
+    pub shots: Vec<ShotResult>,
+    pub private_commit_peak_gib: Option<f64>,
+    pub working_set_peak_gib: Option<f64>,
+    pub flags: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunHandle {
+    pub run_id: String,
+    pub run_folder: String,
+}
+
+// ---------------------------------------------------------------- updates
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateStatus {
+    Disabled,
+    Current,
+    Available,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Prerelease,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub status: UpdateStatus,
+    pub current: String,
+    pub latest: Option<String>,
+    pub message: String,
+    pub url: Option<String>,
+}
+
+// ---------------------------------------------------------------- user config
+
+/// The Settings view's advanced block.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AdvancedSettings {
+    pub warmup: WarmupMode,
+    /// Empty: PresentMon not used.
+    pub presentmon_path: String,
+    /// Hide the overlay while a shot is measured (off by default).
+    pub overlay_hide_during_measurement: bool,
+    /// Play a sound when a test ends.
+    pub sound_at_end: bool,
+    /// "owner/name" of the GitHub repository whose Releases carry the tool; empty: updates off.
+    pub update_repo: String,
+    /// World entry to ready, seconds.
+    pub readiness_timeout_s: u32,
+    pub update_channel: UpdateChannel,
+}
+
+impl Default for AdvancedSettings {
+    fn default() -> Self {
+        Self {
+            warmup: WarmupMode::Ask,
+            presentmon_path: String::new(),
+            overlay_hide_during_measurement: false,
+            sound_at_end: false,
+            update_repo: String::new(),
+            readiness_timeout_s: 360,
+            update_channel: UpdateChannel::Stable,
+        }
+    }
+}
+
+/// The remembered choices (`%LOCALAPPDATA%\GTAVI-Bench\app-config.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UserConfig {
+    pub layer_path: String,
+    pub game_path: String,
+    pub preset_id: String,
+    pub overrides: Overrides,
+    /// Empty: the default (Documents\GTAVI-Bench).
+    pub output_dir: String,
+    pub overlay: bool,
+    pub advanced: AdvancedSettings,
+}
+
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            layer_path: String::new(),
+            game_path: String::new(),
+            preset_id: String::new(),
+            overrides: Overrides::new(),
+            output_dir: String::new(),
+            overlay: true,
+            advanced: AdvancedSettings::default(),
+        }
+    }
+}
+
+/// Paths and defaults the UI shows before anything is chosen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub version: String,
+    pub default_output_dir: String,
+    pub config_path: String,
+    /// "mock" until the integrator swaps in the real implementation.
+    pub service: String,
+}
+
+// ---------------------------------------------------------------- CLI-only operations
+
+/// Result of `validate` for one report file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidationResult {
+    pub path: String,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelftestResult {
+    pub ok: bool,
+    pub lines: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportFromRunRequest {
+    pub run_dir: String,
+    pub scenario: String,
+    pub preset: Option<String>,
+    pub definitions: Option<String>,
+    pub overrides: Option<Overrides>,
+    pub layer: Option<String>,
+    pub t0: Option<f64>,
+    pub hash_video: bool,
+}
+
+/// A built report: its JSON text and any schema errors (non-empty = exit 1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltReport {
+    pub json: String,
+    pub errors: Vec<String>,
+}

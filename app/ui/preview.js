@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Off-screen preview only: when the page is opened outside the app (no Tauri bridge) with
+// ?preview=<state>, answer the commands with canned data so a headless browser can render it.
+// Inside the app window.__TAURI__ exists and this file does nothing.
+"use strict";
+(function () {
+  if (window.__TAURI__) return;
+  const q = new URLSearchParams(location.search);
+  const mode = q.get("preview");
+  if (!mode) return;
+  const layer = { empty: "", source: "C:\\layers\\my-layer\\src", cold: "C:\\layers\\victory\\victory.exe", partial: "C:\\layers\\victory-xmem\\victory.exe" }[mode]
+    ?? "C:\\layers\\victory\\victory.exe";
+  const game = mode === "empty" ? "" : "D:\\Games\\GTAVI";
+  const det = (p) => {
+    if (p.endsWith("src")) return { path: p, kind: "source", exe: null, profileId: "victory", profileTitle: "VIctory (play front-end, F1 settings menu)", family: "VIctory", confidence: "medium", score: 5, profileStatus: "ready",
+      support: { level: "unsupported", reasons: ["Source code, not a build."], suggestion: p + "\\target\\release\\victory.exe" }, capabilities: [], facts: [], evidence: [] };
+    const partial = p.includes("xmem");
+    return { path: p, kind: "build", exe: p, profileId: partial ? "victory-xmem" : "victory", profileTitle: partial ? "VIctory-xmem (unified-memory build)" : "VIctory (play front-end, F1 settings menu)",
+      family: "VIctory", confidence: partial ? "medium" : "high", score: 9, profileStatus: partial ? "partial" : "ready",
+      support: partial ? { level: "partial", reasons: ["No frame log: frame times come from PresentMon only."], suggestion: null } : { level: "supported", reasons: [], suggestion: null },
+      capabilities: [{ name: "Launch with settings", state: "works", note: "all nine settings applied" }, { name: "Frame log", state: partial ? "missing" : "works", note: partial ? "flagged NO_FRAME_LOG" : "per-frame times from the play log" }],
+      facts: ["Executable: victory.exe"], evidence: ["VICTORY_KEYS_FILE in the executable"] };
+  };
+  const specs = [["console_profile", "Console profile", ["series-x", "series-s"], "series-x"], ["output_resolution", "Resolution", ["1920x1080", "2560x1440", "3840x2160"], "2560x1440"],
+    ["upscaler", "Upscaler", ["dlss", "title", "none"], "dlss"], ["upscaler_mode", "Upscaler mode", ["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"], "quality"],
+    ["frame_generation", "Frame generation", ["off", "2x", "3x", "4x"], "off"], ["frame_generation_type", "Frame generation type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
+    ["ray_tracing", "Ray tracing", ["off", "software", "hardware"], "off"], ["frame_cap_fps", "Frame cap (fps)", [], "0"], ["window_mode", "Window mode", ["windowed", "borderless"], "windowed"]];
+  const overrides = mode === "settings" || mode === "cold" ? { upscaler_mode: "balanced" } : {};
+  const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
+    .map(([id, area, camera]) => ({ id, area, camera }));
+  const listeners = {};
+  const answers = {
+    app_info: () => ({ version: "0.2.0", defaultOutputDir: "C:\\Users\\you\\Documents\\GTAVI-Bench", configPath: "", service: "preview" }),
+    list_presets: () => [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no frame generation", description: "", default: true },
+      { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false }],
+    list_settings: () => specs.map(([key, label, choices]) => ({ key, label, help: "", kind: choices.length ? "choice" : "integer", choices })),
+    shots: () => shots,
+    load_config: () => ({ layerPath: layer, gamePath: game, presetId: "series-x-default", overrides, outputDir: "", overlay: true,
+      advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable" } }),
+    detect_layer: (a) => det(a.path),
+    validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
+    effective_settings: (a) => {
+      const settings = specs.map(([key, label, , pv]) => {
+        const value = a.overrides[key] ?? pv;
+        return { key, label, presetValue: pv, value, overridden: value !== pv, supportedByLayer: true };
+      });
+      return { presetId: a.presetId, presetVersion: "1.0.0", settings, custom: settings.some((s) => s.overridden), summary: "" };
+    },
+    check_shader_cache: () => mode === "cold" ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
+    start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
+  };
+  window.__TAURI__ = {
+    core: { invoke: async (name, args) => (answers[name] ? answers[name](args || {}) : null) },
+    event: { listen: async (name, cb) => { listeners[name] = cb; return () => {}; } },
+  };
+  // Drive the views the screenshot wants once the page is up.
+  const until = () => new Promise((r) => { const t = setInterval(() => { if (window.__ready) { clearInterval(t); r(); } }, 20); });
+  until().then(async () => {
+    if (mode === "settings") document.getElementById("open-settings").click();
+    if (mode === "details") document.querySelector("#layer-status .link").click();
+    if (mode === "missing") { document.getElementById("game").value = ""; }
+    if (mode === "run" || mode === "result") {
+      document.getElementById("run").click();
+      await new Promise((r) => setTimeout(r, 50));
+      listeners["run-progress"]({ payload: { runId: "r1", phase: "measuring", phaseLabel: "Measuring", detail: null, shotIndex: 2, shotCount: 4, progress: 0.58,
+        endsInS: 98, waitLeftS: null, elapsedS: 301, frameTimeMs: 13.7, privateCommitGib: 19.42, workingSetGib: 11.86, warnings: [] } });
+      if (mode === "result") listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Report written.", runFolder: "C:\\out\\r1", reportPath: null,
+        shots: shots.map((s, i) => ({ name: s.id, valid: true, frameTimeMedianMs: 9.8 + 2.3 * i, frameTimeP95Ms: 13 + 3 * i, frameTimeP99Ms: 16.7 + 4 * i, fpsMean: 90 - 12 * i, flags: [] })),
+        privateCommitPeakGib: 21.0, workingSetPeakGib: 12.5, flags: [] } });
+    }
+    window.__shot = true;
+  });
+})();
