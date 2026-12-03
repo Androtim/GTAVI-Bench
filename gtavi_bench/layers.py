@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Compatibility-layer profiles (adapters/*.toml): detection, settings mapping, capabilities.
 
 Detection only reads files in the folder the user points at (names, a few small text files, Git

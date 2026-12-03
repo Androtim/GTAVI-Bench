@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Readers for the per-frame logs layers write, chosen by the adapter profile's [frame_log] kind.
 
 Every reader returns [(epoch seconds of the present, frame time ms)] on the harness clock.

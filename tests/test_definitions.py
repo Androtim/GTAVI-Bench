@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Presets, camera paths, scenarios and layer profiles load; the reference profile maps presets correctly."""
 from pathlib import Path
 

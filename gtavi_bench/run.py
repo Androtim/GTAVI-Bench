@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Plan benchmark runs. Launching is not implemented in this milestone.
 
 `plan_run` resolves everything a launch needs: the layer (detected from its folder, or a profile

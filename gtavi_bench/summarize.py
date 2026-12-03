@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Human-readable Markdown summary of one report."""
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Remove machine-specific details (absolute paths, machine names, user folders) from text."""
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Load presets, camera paths and scenarios from the repository (or another root)."""
 from __future__ import annotations
 

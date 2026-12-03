@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Optional measurement collectors (plugins) and the pre-test host sampler.
 
 Each collector declares its source, default interval and whether it needs an external tool the

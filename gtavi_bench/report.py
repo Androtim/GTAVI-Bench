@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Build a gtavi-bench/report/1.0.0 document from a recorded run and its definitions."""
 from __future__ import annotations
 

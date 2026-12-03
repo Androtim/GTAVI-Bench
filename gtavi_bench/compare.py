@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Compare two reports segment by segment, with the noise caveats spelled out.
 
 A single pair of runs is one sample of each side. Differences below the noise floors here are

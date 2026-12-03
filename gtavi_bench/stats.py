@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Frame-time statistics with fixed, documented definitions.
 
 Every definition here is versioned by ``STATS_DEFINITIONS`` and repeated in docs/DESIGN.md

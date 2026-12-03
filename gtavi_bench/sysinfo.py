@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """System specs for the report: hardware and OS facts, never user names, host names or serial numbers.
 
 Sources, in order of preference: the standard library and Win32 calls through ctypes, the

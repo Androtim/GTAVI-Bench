@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Copy the parts of a recorded legacy run that reports need, without machine-specific details.
 
 Output keeps the legacy file names, so ``report-from-run`` reads it like the original. What is

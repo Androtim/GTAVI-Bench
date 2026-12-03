@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Reports rebuilt from recorded runs: the sanitised legacy fixture and a synthetic per-frame run."""
 import copy
 import json

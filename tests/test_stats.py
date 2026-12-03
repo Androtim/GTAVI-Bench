@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Frame-time metrics on series with hand-computed answers (definitions in docs/DESIGN.md)."""
 import math
 

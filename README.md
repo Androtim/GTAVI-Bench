@@ -66,5 +66,7 @@ those projects. See "Layer profiles" in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Licence
 
-LICENSE-TBD: no licence has been chosen yet. Until one is added, all rights are reserved by the
-author.
+GPL-3.0-or-later. This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. It is distributed WITHOUT ANY
+WARRANTY; see [LICENSE](LICENSE) for the full text.

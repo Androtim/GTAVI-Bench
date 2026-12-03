@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Abstract benchmark settings: a preset plus per-setting overrides.
 
 The launcher and `--set key=value` change individual settings; the report records the base

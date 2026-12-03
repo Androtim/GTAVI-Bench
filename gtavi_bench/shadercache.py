@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Is the layer's shader/pipeline cache warm for this layer build and these settings?
 
 States (never guessed upward: no evidence means "unknown", not "warm"):

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Validate a report against schema/report.schema.json plus the checks a schema cannot express."""
 from __future__ import annotations
 

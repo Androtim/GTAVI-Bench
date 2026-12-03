@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Self-update from GitHub Releases. Off unless [update] repo is set in config.toml.
 
 Release format (see docs/DESIGN.md, "Updates"):

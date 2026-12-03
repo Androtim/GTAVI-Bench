@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The GitHub Releases updater against a mocked API and local archives. No network."""
 import hashlib
 import io

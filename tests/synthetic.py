@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A synthetic gtavi-bench/run/1 folder with known contents (no game data)."""
 import hashlib
 import json

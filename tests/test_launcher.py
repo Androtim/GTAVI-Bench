@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Launcher choices, layer detection, run planning and the refusing Run button. Never opens a window."""
 import os
 import tempfile

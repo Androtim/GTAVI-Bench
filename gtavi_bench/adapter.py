@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The layer adapter: everything the harness needs from a compatibility layer, behind one interface.
 
 An adapter is a data profile (adapters/<family>.toml: detection, launch template, settings

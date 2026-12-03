@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Offline self-test without pytest: runs every test_* function in tests/.
 
     python -m gtavi_bench.selftest      (or: python -m pytest)

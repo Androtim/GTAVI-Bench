@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Shader-cache state classifier on fake cache folders; compile counting from stats lines."""
 import tempfile
 from pathlib import Path

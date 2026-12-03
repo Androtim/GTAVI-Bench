@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The tool's configuration: config.toml next to the tool (git-ignored; copy config.example.toml),
 or the file named by $GTAVI_BENCH_CONFIG. Missing keys take the defaults below."""
 from __future__ import annotations

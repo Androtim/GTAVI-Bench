@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Collector parsers and summaries on synthetic samples (no counters, no tools, no processes)."""
 from gtavi_bench.collectors import REGISTRY, collectors_status, parse_nvidia_smi, summarize_pretest
 from gtavi_bench.config import DEFAULTS

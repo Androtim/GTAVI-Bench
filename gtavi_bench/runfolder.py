@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Read a recorded run folder into one structure the report builder uses.
 
 Two layouts are understood:

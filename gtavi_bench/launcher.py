@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The small launcher: pick the layer, the game, a preset, individual settings, scenarios and an
 output folder; check; run. A tkinter window (`python -m gtavi_bench launcher`) and the same
 choices as command-line flags (`python -m gtavi_bench launch ...`).

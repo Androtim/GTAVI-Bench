@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Per-frame log readers of the layer families, on synthetic files; family detection on fake folders."""
 import tempfile
 from pathlib import Path
