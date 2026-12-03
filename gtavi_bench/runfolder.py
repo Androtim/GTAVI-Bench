@@ -324,13 +324,7 @@ def _load_legacy(folder: Path) -> RunData:
             run.disk.append({k: float(v) for k, v in r.items() if v not in (None, "")})
         except ValueError:
             continue
-    for r in _read_simple_csv(folder / "camera-hold.csv"):
-        try:
-            run.camera.append({"t": float(r["t"]), "max_abs_dev": float(r["max_abs_dev"]), "identical": r["identical"] == "1",
-                               "clock_flag": int(r["clock_flag"]), "clock_hms": r["clock_hms"],
-                               "pos": [float(r["x"]), float(r["y"]), float(r["z"])]})
-        except (KeyError, ValueError):
-            continue
+    _read_camera_hold(run, folder / "camera-hold.csv")
     menu = folder / "victory-settings.txt"
     if menu.is_file():
         for l in menu.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -350,6 +344,18 @@ def _load_legacy(folder: Path) -> RunData:
                 if m:
                     run.provenance.update(game_build_label=m.group(1), game_build_id=m.group(2))
     return run
+
+
+def _read_camera_hold(run: RunData, path: Path) -> None:
+    """camera-hold.csv: the 4 Hz readback of the pinned camera frame and the clock (empty clock_flag: no clock pin)."""
+    for r in _read_simple_csv(path):
+        try:
+            run.camera.append({"t": float(r["t"]), "max_abs_dev": float(r["max_abs_dev"]), "identical": r["identical"] == "1",
+                               "clock_flag": int(r["clock_flag"]) if r.get("clock_flag") else None,
+                               "clock_hms": r.get("clock_hms") or None,
+                               "pos": [float(r["x"]), float(r["y"]), float(r["z"])]})
+        except (KeyError, ValueError):
+            continue
 
 
 def _load_native(folder: Path) -> RunData:
@@ -402,4 +408,5 @@ def _load_native(folder: Path) -> RunData:
                 except (TypeError, ValueError):
                     rec[k] = None
         run.gpu_telemetry.append(rec)
+    _read_camera_hold(run, folder / "camera-hold.csv")
     return run

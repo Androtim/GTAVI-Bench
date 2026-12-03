@@ -75,10 +75,10 @@ def test_family_detection_on_fake_folders():
         osc = fake(d / "osc", {"openscarlett.exe": "", "CMakeLists.txt": "", "src/shims/x.cpp": ""})
         assert detect(osc).profile.id == "openscarlett"
         game = fake(d / "game", {"game_scarlett_master.exe": ""})
-        p = plan_run(RunRequest(layer=str(osc), game=str(game), scenarios=["indoor"], output=str(d / "out")))
+        p = plan_run(RunRequest(layer=str(osc), game=str(game), scenarios=["standard"], output=str(d / "out")))
         assert any("menus and streaming" in b for b in p["blockers"])
         unk = fake(d / "unk", {"mystery.exe": ""})
-        p = plan_run(RunRequest(layer=str(unk / "mystery.exe"), game=str(game), scenarios=["indoor"], output=str(d / "out"),
+        p = plan_run(RunRequest(layer=str(unk / "mystery.exe"), game=str(game), scenarios=["standard"], output=str(d / "out"),
                                 profile="generic", generic_args=["{layer_exe}", "--game", "{game_exe}"], warmup=False))
         sc = p["scenarios"][0]
         assert p["layer"]["profile"] == "generic" and not p["blockers"] and sc["blockers"] == []

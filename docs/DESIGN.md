@@ -6,12 +6,12 @@ save, holds or moves the camera along a fixed path for exact durations, records 
 process memory, CPU and a video, closes the game, and writes a report that follows a versioned
 JSON schema.
 
-Status of this milestone: the definitions (presets, paths, scenarios, layer profiles), the
-report schema, the report builder, validation, summaries, comparisons, the sanitiser, the
-launcher (window and command line), layer detection, run planning, the system-spec and pre-test
-collectors and the updater work offline and are tested. The launch sequence below is designed but
-**not implemented**: the launcher's Run button and `launch --run` plan the run and refuse to
-start anything.
+Status: the definitions, the report schema, the report builder, validation, summaries,
+comparisons, the sanitiser, the launcher, layer detection, run planning, the collectors, the
+updater and the **launch sequence** are implemented. The launch sequence is tested end to end
+against a fake game (`tests/fakegame.py`, a test-only process that imitates the reference layer's
+logs, window, camera and clock); it has not run against the real game yet (see
+`docs/GAME-RUN-PLAN.md`). Run refuses to start anything until the user sets `[run] allow_launch = true`.
 
 ## Pieces
 
@@ -34,7 +34,15 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
 | `gtavi_bench/settings.py` | the abstract settings, their allowed values, preset + per-setting changes resolved into one set |
 | `gtavi_bench/layers.py` | layer profiles (`adapters/*.toml`), detection of a layer folder, settings mapping, capability matrix |
 | `gtavi_bench/adapter.py` | a profile as an adapter: launch command, environment and settings file; effective settings read back |
-| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` refuses in this milestone |
+| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` checks `allow_launch` and hands over to the engine |
+| `gtavi_bench/engine.py` | the launch sequence (below): gates, background start, navigation, pin, fixed timeline, close, report |
+| `gtavi_bench/winproc.py` | background start without focus, window lookup, graceful close of the started PID only, user-listed app closing |
+| `gtavi_bench/audio.py` | per-process mute through Windows Core Audio (no external tool) |
+| `gtavi_bench/gates.py` | preflight gates: memory, other layer processes, quiet disks and CPU |
+| `gtavi_bench/keyfile.py` | menu presses through the layer's key file (never the desktop) |
+| `gtavi_bench/camera.py` | camera and clock pin in the started process's memory, 4 Hz readback, restore |
+| `gtavi_bench/framewatch.py` | world entry and frame-log clock alignment while the game runs |
+| `gtavi_bench/sampler.py` | 1 Hz process memory, process/host CPU, disk, GPU process memory, optional nvidia-smi |
 | `gtavi_bench/launcher.py` | the launcher window (tkinter) and the `launch` command; remembers the last choices |
 | `gtavi_bench/config.py` | `config.toml` with defaults |
 | `gtavi_bench/sysinfo.py` | system specs (no names, hostnames or serials) |
@@ -62,11 +70,11 @@ same choices as flags. Fields:
 - **Game folder** (or executable; the executable name comes from `[game] exe_name`).
 - **Preset** (dropdown) and **per-setting changes**: each setting shows "preset" or a value.
   Flags: `--preset ID`, `--set key=value` (repeatable), `--clear-settings`. `python -m gtavi_bench settings` lists them.
-- **Scenarios:** checkboxes; unscouted ones are labelled.
+- **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
-  needed, asks for confirmation, then (in this milestone) refuses; **Check for updates** queries
+  needed, asks for confirmation, then runs (only with `[run] allow_launch = true`); **Check for updates** queries
   the configured release repository.
 
 The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
@@ -90,28 +98,87 @@ summary, the logs, the samples and the video. The report records `run.output` wi
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
-## Run sequence (planned)
+## The benchmark: one scenario, four shots, fixed length
 
-Every step writes an event with a wall-clock (`time.time()`) and a monotonic (`time.perf_counter_ns()`) stamp to `events.jsonl`.
+There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
+one frozen save (`first`). The player is never moved or controlled: the save spawns the player in a
+house, and every shot is a camera placed by the harness (a pinned pose, or a keyframed move),
+independently of the player.
 
-1. **Config and definitions.** Load `config.toml`, the scenario, its path and the preset (or `--preset`). Refuse an unscouted path, a path whose `requires` the adapter does not cover, or a config without `[run] allow_launch = true`.
-2. **Preflight gates** (scenario `[gates]`), all recorded in the run folder:
+| # | Shot | Camera | Settle | Measured | Starts at |
+|---|---|---|---|---|---|
+| 1 | `indoor-static`: the kitchen | pinned pose (scouted) | 10 s | 45 s | 0 s |
+| 2 | `indoor-moving`: pan through the ground floor | keyframes (unscouted) | 10 s | 45 s | 55 s |
+| - | transition to the street pose | unmeasured | 15 s | - | 110 s |
+| 3 | `outdoor-static`: the street in front of the house | pinned pose (unscouted) | 10 s | 45 s | 125 s |
+| 4 | `outdoor-moving`: dolly along the street | keyframes (unscouted) | 10 s | 45 s | 180 s |
+
+Total **235 s** from the first settle to the end of the last measured window (fixed; the path
+schema refuses more than 240 s), 180 s of it measured. Loading into the world and an optional
+shader warm-up pass come before this timeline and are reported separately (`run.timeline_s`,
+`shader_cache`).
+
+**Order.** Indoor first, while the spawn interior around the player is fully streamed; static
+before moving in each area, so each moving shot starts from a view that is already resident; one
+transition only (indoor to outdoor), with its own unmeasured 15 s so the streaming caused by the
+camera jump is not measured; the outdoor moving shot last, so whatever it streams cannot disturb a
+later shot.
+
+**Fixed durations.** The harness never extends a shot. Every settle, measured window and
+transition starts at its planned time from path t0. A shot whose scene is not ready (the layer's
+stats line inside the measured window shows under 1,000 draws a frame) is flagged `SHOT_NOT_READY`
+and invalid, not waited for. An unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
+(invalid); a moving shot without a path player holds its first keyframe and is flagged
+`CAMERA_PATH_UNAVAILABLE` (invalid). The other shots stay valid.
+
+**Streaming (known limit).** In RAGE titles the streamed area follows the player (the focus), not
+a detached camera. The player stays in the house, so the outdoor shots must be chosen right outside
+it, inside the streaming radius. The only readiness signal the reference layer exposes is draws per
+frame (`SHOT_NOT_READY`); there is no streaming or texture-wait counter. A partly streamed view
+with enough draws is not detected; the recorded video is the check.
+
+**Moving shots** need a path player: something that writes the camera pose once per presented
+frame. A harness-side writer is not synchronised with frames (jitter against the frame clock), so
+the planned design is a small player inside the layer (see `docs/LAYER-WISHLIST.md`). Until one
+exists the moving shots are flagged as above.
+
+**Report.** Each shot has its own section (`shots[]`: planned start, settle, measured window and
+end; validity and flags; frame-time, memory, CPU, GPU and camera-hold statistics of its measured
+window), and `run_summary` adds `shots_total`, `shots_valid`, `fixed_length_s` and `timeline_s`.
+Run (the button or `launch --run`) succeeds when the run completed with a schema-valid report and
+at least one valid shot.
+
+## Run sequence
+
+Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-clock stamp to
+`events.jsonl` (markers to `markers.jsonl`).
+
+1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags. Run then refuses unless `[run] allow_launch = true`.
+2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`.
+3. **Close listed apps.** Only the image names in `[run] close_apps` (empty by default): a normal close request, then forced.
+4. **Preflight gates** (scenario `[gates]`, overridable in `[run]`), written to `gate.json`; any failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
-   - the game exe's SHA-256 matches the config (when set) and the layer exe is hashed into `run.json`;
-   - free physical memory and commit headroom above the scenario's floors;
-   - disk quiet: the run and cache volumes under 10 % busy for `disk_quiet_s` seconds;
-   - host CPU under `max_host_cpu_pct` over the same window;
-   - optional: close the processes listed in `[run] close_apps` (gently, then forced), before the gates.
-   - system specs (`system.json`) and the host state before the test (`pretest.json`, 12 s);
-   - shader cache state per scenario (`run.json` `shader_cache`); a warm-up pass first when chosen (`warmup_before`).
-3. **Run folder.** `<runs>/<stamp>-<scenario>-<preset>/` with a copy of the frozen save (`data/`), an empty key file, an empty live-settings file, the preset's settings-menu file in the harness-owned layer home (`<cache root>/home-<profile>`, rewritten each run), and `run.json` with every input's id, version and SHA-256.
-4. **Launch** through the adapter: no console window, stdin closed (the layer then skips interactive download questions), first window shown without activation and sent to the bottom of the Z-order, game audio muted for the process. The harness records the PID; that PID is the memory scope.
-5. **Load and navigate.** Read the layer's log for the phase (menu, movie, loading, world: at least 1,000 draws a frame for 15 s). One confirm press at the first title screen, then the save loads into the world. Input goes through the key file, which the layer polls with or without focus. Timeouts: window (240 s), world (600 s).
-6. **Pin.** After `world_entry_to_pin_s`, the adapter pins the camera at the first segment's pose and pauses the game clock. This instant is **path t0**; a `t0` marker is written.
-7. **Settle and warm-up.** `settle_s` then `warmup_s` at the first pose, unmeasured (streaming, shader and pipeline caches).
-8. **Segments.** Each segment starts at its planned time from t0 (`segment-start` marker), holds its pose or plays its keyframes, and ends at its planned end. No switch may change inside a measured segment.
-9. **Close.** Restore the camera and clock, post a window close request to the game's own window (no input, no focus change), wait up to `close_graceful_s` for the process to exit (the layer saves its pipeline cache on a graceful exit), then stop it forcibly and record `graceful: false`. Unmute.
-10. **Report.** Write the harness stamp into the cache folder; `report-from-run` on the run folder; the report is validated before it is written, then the Markdown summary is written beside it.
+   - available physical memory and commit headroom above the floors;
+   - disk quiet: the run and cache volumes under `disk_busy_max_pct` busy (PDH `% Idle Time`) for `disk_quiet_s`, with the host CPU under `max_host_cpu_pct` over the same window, within `quiet_timeout_s`;
+   - the layer and game executables hashed (SHA-256, memoised by size and time) into `run.json`.
+5. **Host context.** `system.json` and `pretest.json` (the host before the test).
+6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
+7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher; the video hook (a stub: `VIDEO_MISSING` until Windows Graphics Capture lands).
+8. **Into the world.** One menu confirm press through the layer's key file `boot_press_after_s` after the first frame (no desktop input; the layer reads the file without focus). The player is not driven anywhere. World entry: `world_draws_min` draws a frame for `world_stable_s` (frame log), or the stats line, or a fixed wait for layers with neither.
+9. **Pin.** `world_entry_to_pin_s` after world entry, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv`.
+10. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); at each start the camera is set to the segment's pose (moves: first keyframe without a path player). Nothing waits for the game.
+11. **Close.** Restore the camera code and the clock; post `WM_CLOSE` to the started process's own window (no input, no focus), wait `close_graceful_s`, then stop that PID (and its children) forcibly and record `graceful: false`. Unmute.
+12. **Report.** Copy the play log; write `run.json`; stamp the cache after a graceful run; build, validate and write `report.json` and `summary.md`.
+
+A warm-up pass (when chosen) is the same sequence with its report flagged `WARMUP_PASS`; a failed warm-up skips the measured run.
+
+**Fake game.** `tests/test_engine.py` runs the whole sequence against `tests/fakegame.py` at 1/20
+of the real durations (the full 235 s timeline is opt-in with `GTAVI_BENCH_SLOW=1`): reference
+profile with a warm-up pass, and the generic profile. The fake game writes the reference layer's
+per-frame CSV and play log, keeps a hidden window that answers `WM_CLOSE` by saving its pipeline
+cache, reads the key file, and holds a camera frame, two patchable call sites and a clock flag at
+fixed offsets that the harness patches through a test camera map. No real game or layer is
+involved.
 
 ## Layer profiles, detection and capabilities
 
@@ -183,10 +250,10 @@ Missing capabilities degrade instead of failing:
 | a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
 | a value of a setting the layer does set | blocked: listed as unsupported in the plan (for example DLSS ultra performance on longroad) |
 | `camera_pin` | the run may proceed but is flagged `CAMERA_UNCONTROLLED` (warn) |
-| `camera_path_player` | paths with moving segments are blocked |
+| `camera_path_player` | moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
 | `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
-| `key_file_input` | the save cannot be loaded automatically (degradation in the plan) |
+| `key_file_input` | used only for the menu confirm press that loads the save; without it, a layer that does not reach the world by itself stops at its menu (world entry times out) |
 | `shader_compile_log` | compiles during the run are `not_measured` |
 | `effective_settings_readback` | settings cannot be checked (`CAPABILITY_MISSING`) |
 
@@ -229,7 +296,7 @@ Memory, CPU and recording do not depend on the layer: they read Windows counters
 - Game clock paused for the whole path; the paused time is reported. Weather is not pinned yet (paths that need it are not runnable).
 - Settings come only from the preset's settings file and the adapter's switches; the effective settings are read back and compared (`PRESET_MISMATCH`).
 - Caches: one cache folder per scenario on an SSD, either warm (reused) or restored from a snapshot; the report records which (planned field in `run.json`).
-- Settle and warm-up before any measured segment; two identical holds in the indoor path expose drift within one run.
+- A fixed settle before every measured window; fixed durations, never extended.
 
 ## Shader cache: warm, cold, stale or unknown
 
@@ -348,7 +415,10 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 
 | Code | Severity | Raised when |
 |---|---|---|
-| `PATH_UNSCOUTED` | invalid | the path's poses are placeholders |
+| `PATH_UNSCOUTED` | invalid | the whole path is unscouted (a `partial` path flags its shots instead) |
+| `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
+| `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot ran without a path player (held its first keyframe) |
+| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | the path needs a pin and none happened, or the camera moved |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
@@ -372,7 +442,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |
 
-A report is `valid` when no flag is `invalid`.
+A report is `valid` when no flag is `invalid`. A shot is valid when none of its segments carries an
+invalid flag and no run-wide flag is invalid.
 
 ## Mechanisms carried over from the earlier in-house automation
 
@@ -381,7 +452,7 @@ Described, not copied; the earlier tooling stays where it is.
 - **Launch:** a hash gate on the game exe, a run folder per launch, `play` started without a console and with stdin closed, window shown without activation and pushed to the back, audio muted per process and unmuted at the end, a refusal when another layer process runs.
 - **Frozen saves:** a read-only snapshot of a save copied into each run and passed as the layer's data folder.
 - **Input:** the layer's key file; key names limited to what the layer accepts.
-- **Navigation:** phase from the layer's 5-second stats lines (draws per frame), one confirm press after the title first renders.
+- **Navigation:** phase from the layer's 5-second stats lines (draws per frame), one menu confirm press after the title first renders. No player movement.
 - **Camera and clock pin:** the in-memory patch of the camera publish with readback at 4 Hz into a CSV, restored at the end.
 - **Live switches:** a settings file the layer re-reads; one-switch A/B screens in one launch (used here only between runs, never inside a measured segment).
 - **Memory sampling:** a 1 Hz sampler with `GetProcessMemoryInfo` (working set, private working set, private commit, shared commit), the process's hard-fault count from the system process list, and host counters; GPU process memory from the "GPU Process Memory" performance counters.
@@ -391,6 +462,10 @@ Described, not copied; the earlier tooling stays where it is.
 ## Versioning
 
 - Report schema: `gtavi-bench/report/<major.minor.patch>`; a field removal or meaning change is a major bump.
+  **1.1.0** (minor, additive): `shots[]`, segment `shot` and `role`, `run_summary.shots_total`,
+  `shots_valid`, `fixed_length_s`, `timeline_s`, the shot flags, more profile statuses. Camera paths
+  `1.1.0` add `fixed_length_s`, `shots[]` and segment `shot`/`role`; 1.0.0 paths still load (one
+  implicit shot per measured segment).
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 

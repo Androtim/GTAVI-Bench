@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Plan benchmark runs. Launching is not implemented in this milestone.
+"""Plan benchmark runs, and start them (only when config.toml says `[run] allow_launch = true`).
 
 `plan_run` resolves everything a launch needs: the layer (detected from its folder, or a profile
 chosen by hand), the game executable, the preset plus per-setting changes, each selected scenario
 with its path, the settings mapping, the launch command, the output folder and the state of the
 shader cache. It returns hard blockers (the run cannot happen), degradations (the run could
 happen, with validity flags) and warnings to show on screen (a cold or unknown shader cache).
-It never starts a process and creates no folder. `launch` always refuses in this milestone.
+`plan_run` never starts a process and creates no folder. `launch` checks the plan, the warm-up
+choice, the confirmation and `allow_launch`, then hands over to engine.execute.
 """
 from __future__ import annotations
 
@@ -15,14 +16,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .adapter import ProfileAdapter
-from .definitions import ROOT, load_path, load_preset, load_scenario
+from .definitions import ROOT, load_path, load_preset, load_scenario, path_shots
 from .layers import Detection, detect, expand, get_profile
 from .settings import resolve
 from .shadercache import banner, classify
 
 DEFAULT_OUTPUT = ROOT / "benchmark-output"
 DEFAULT_GAME_EXE = "game_scarlett_master.exe"
-NOT_IMPLEMENTED = "launching is not implemented in this milestone (offline tooling only): nothing was started"
+LAUNCH_OFF = "launching is off: set [run] allow_launch = true in config.toml to let the Run button start the game"
 CAP_MESSAGES = {
     "camera_pin": "camera not controlled: the scenario would run with the game's own camera (flagged CAMERA_UNCONTROLLED)",
     "clock_pin": "game clock not pinned (flagged CLOCK_NOT_PINNED when it moves)",
@@ -36,13 +37,20 @@ class RunRequest:
     game: str                        # game folder or executable
     preset: str = "series-x-default"
     overrides: dict = field(default_factory=dict)
-    scenarios: list = field(default_factory=lambda: ["indoor"])
+    scenarios: list = field(default_factory=lambda: ["standard"])
     output: str = ""                 # empty: DEFAULT_OUTPUT
     game_exe_name: str = DEFAULT_GAME_EXE
     cache: str = ""                  # empty: <output>/cache
     profile: str = ""                # empty: detected; else a profile id chosen by hand (e.g. "generic")
     generic_args: list = field(default_factory=list)   # argument template for the generic profile
     warmup: bool | None = None       # None: not decided; True: warm-up pass first; False: proceed anyway
+    saves: str = ""                  # frozen saves root: <saves>/<save name>/ is copied into each run
+    camera_map: str = ""             # local camera/clock address map for the game build
+    definitions: str = ""            # folder with scenarios/ and paths/ (empty: this repository)
+
+
+def definitions_root(req: RunRequest) -> Path:
+    return Path(req.definitions) if req.definitions else ROOT
 
 
 def output_root(output: str | Path | None) -> tuple[Path, str]:
@@ -107,7 +115,8 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
     game_exe = find_game_exe(req.game, req.game_exe_name) if req.game else None
     if game_exe is None:
         blockers.append(f"game executable {req.game_exe_name} not found in the game folder")
-    preset = load_preset(req.preset)
+    droot = definitions_root(req)
+    preset = load_preset(req.preset, droot)
     resolved = resolve(preset, req.overrides)
     root, label = output_root(req.output)
     cache_root = Path(req.cache) if req.cache else root / "cache"
@@ -127,18 +136,34 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
             run_degr.append("shader compiles during the run cannot be counted (not measured)")
     scenarios, cache_states = [], {}
     for sid in req.scenarios:
-        sc = load_scenario(sid)
-        path = load_path(sc.data["path"])
+        sc = load_scenario(sid, droot)
+        path = load_path(sc.data["path"], droot)
+        shots = path_shots(path.data)
         s_block, s_degr = [], list(run_degr)
-        if sc.data["status"] != "ready" or path.data["status"] != "scouted":
+        if sc.data["status"] == "unscouted" or path.data["status"] in ("unscouted", "retired"):
             s_block.append(f"scenario {sid} is not scouted yet")
+        unscouted = [s["id"] for s in shots if s["status"] != "scouted"]
+        if unscouted and not s_block:
+            s_degr.append("shots not scouted yet: they run their fixed time slot and are flagged SHOT_UNSCOUTED: "
+                          + ", ".join(unscouted))
         if prof is not None:
             for req_cap in path.data.get("requires", []):
                 if not prof.has(req_cap):
                     if req_cap == "camera_path_player":
-                        s_block.append("moving segments need a frame-synchronous path player")
+                        moving = [s["id"] for s in shots if s["camera"] == "moving"]
+                        s_degr.append("no path player in the layer: moving shots hold their first keyframe and are "
+                                      "flagged CAMERA_PATH_UNAVAILABLE: " + ", ".join(moving))
                     else:
                         s_degr.append(CAP_MESSAGES.get(req_cap, f"{req_cap} unavailable (flagged)"))
+            launch_spec = prof.data.get("launch", {})
+            uses_save = any("{save}" in str(v) for v in [*launch_spec.get("env", {}).values(), *launch_spec.get("set", {}).values()])
+            if uses_save and sc.data.get("save"):
+                if not req.saves or not (Path(req.saves) / sc.data["save"]).is_dir():
+                    s_block.append(f"frozen save {sc.data['save']!r} not found: set [saves] root (a folder holding "
+                                   f"{sc.data['save']}/)")
+            if "camera_pin" in path.data.get("requires", []) and prof.has("camera_pin"):
+                if not req.camera_map or not Path(req.camera_map).is_file():
+                    s_block.append("no camera map: set [camera] map to the local camera/clock address map for this game build")
         cache_dir = cache_root / sid
         spec = dict(prof.data.get("shader_cache", {})) if prof else {}
         marks = Path(expand(spec["warm_marks"], {"home": home})) if spec.get("warm_marks") and home else None
@@ -157,6 +182,8 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
                 s_degr.append("settings the layer cannot set, left at its own defaults (flagged SETTINGS_UNCONTROLLED): "
                               + ", ".join(lp.mapping.uncontrolled))
         scenarios.append({"id": sid, "path": path.id, "status": sc.data["status"], "run_folder": folder,
+                          "fixed_length_s": path.data.get("fixed_length_s"),
+                          "shots": [{k: s.get(k) for k in ("id", "area", "camera", "status")} for s in shots],
                           "warmup_first": warmup_first,
                           "warmup_run_folder": run_folder_name(sid, preset.id, resolved.custom, now, warmup=True) if warmup_first else None,
                           "shader_cache": state, "blockers": s_block, "degradations": s_degr,
@@ -185,8 +212,9 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
     }
 
 
-def launch(plan: dict, confirmed: bool = False) -> tuple[bool, str]:
-    """The Run button and `launch --run` end here. Always refuses in this milestone."""
+def launch(plan: dict, confirmed: bool = False, req: RunRequest | None = None, cfg: dict | None = None,
+           opts=None, progress=print) -> tuple[bool, str]:
+    """The Run button and `launch --run` end here. Starts the game only with `[run] allow_launch = true`."""
     if not plan["ready"]:
         return False, "not ready: " + "; ".join(plan["blockers"] + [b for s in plan["scenarios"] for b in s["blockers"]])
     if plan["warmup"]["needed"] and plan["warmup"]["requested"] is None:
@@ -194,4 +222,15 @@ def launch(plan: dict, confirmed: bool = False) -> tuple[bool, str]:
                        + ": choose a warm-up pass first (--warmup) or proceed anyway (--no-warmup)")
     if not confirmed:
         return False, "not confirmed"
-    return False, NOT_IMPLEMENTED
+    if not (cfg or {}).get("run", {}).get("allow_launch"):
+        return False, LAUNCH_OFF
+    if req is None:
+        return False, "no run request"
+    from .engine import execute
+    results = execute(req, plan, cfg, opts, progress=progress)
+    measured = [r for r in results if not r.get("warmup_pass")]
+    ok = bool(measured) and all(r["ok"] for r in measured)
+    lines = [f"{Path(r['run_dir']).name}: {'ok' if r['ok'] else 'failed'}"
+             + (f", {r['shots_valid']}/{r['shots_total']} shots valid" if r.get("shots_total") and not r.get("warmup_pass") else "")
+             + (f" ({r['reason']})" if r.get("reason") else "") for r in results]
+    return ok, "\n".join(lines) or "nothing ran"

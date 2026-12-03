@@ -23,15 +23,23 @@ root = ""                     # empty: <output>/cache. Shader/pipeline caches an
 root = ""                     # <root>/<save name>/ is copied into each run (frozen saves); the user's own saves are never touched
 
 [camera]
-map = ""                      # local camera/clock address map for the game build (not distributed with this repository)
+map = ""                      # local camera/clock map for your game build, JSON "gtavi-bench/camera-map/1" (format in
+                              # docs/DESIGN.md, "Camera map"); not distributed with this repository
 
 [recording]
 video = true
 fps = 10
 
 [run]
-allow_launch = false          # launching is refused unless true (and not implemented in this milestone)
-close_apps = []               # process names to close before a measured run, e.g. ["browser.exe"]
+allow_launch = false          # Run starts the game only when true
+close_apps = []               # image names closed before a run (normal close, then forced), e.g. ["browser.exe"]; empty: none
+# Preflight gate overrides (the scenario's [gates] apply otherwise; see docs/DESIGN.md, "Run sequence"):
+# min_available_physical_gib = 11.0
+# min_commit_headroom_gib = 32.0
+# disk_quiet_s = 15
+# disk_busy_max_pct = 10.0
+# max_host_cpu_pct = 25.0
+# quiet_timeout_s = 180
 
 [collectors]                  # optional data sources; external tools are never bundled, point at your own copy
 host_state = true

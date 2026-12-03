@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gtavi_bench import launcher
 from gtavi_bench.layers import detect
-from gtavi_bench.run import DEFAULT_OUTPUT, NOT_IMPLEMENTED, RunRequest, launch, output_root, plan_run, run_folder_name
+from gtavi_bench.run import DEFAULT_OUTPUT, LAUNCH_OFF, RunRequest, launch, output_root, plan_run, run_folder_name
 
 NOW = 1_780_000_000.0
 
@@ -32,6 +32,14 @@ def fake_victory(root: Path, with_exe=True) -> Path:
         rel.mkdir(parents=True)
         (rel / "victory.exe").write_bytes(b"")     # empty placeholder: never executed
     return layer
+
+
+def fake_saves_and_map(root: Path) -> tuple[str, str]:
+    """A frozen-save folder holding `first/` and a placeholder camera-map file (planning only checks they exist)."""
+    (root / "saves" / "first").mkdir(parents=True)
+    m = root / "camera-map.json"
+    m.write_text("{}", encoding="utf-8")
+    return str(root / "saves"), str(m)
 
 
 def fake_game(root: Path) -> Path:
@@ -80,11 +88,11 @@ def test_state_round_trip_and_config_defaults():
         (d / "config.toml").write_text('[layer]\npath = "L"\n[game]\npath = "G"\n', encoding="utf-8")
         s = launcher.load_state()
         assert s["layer"] == "L" and s["game"] == "G" and s["preset"] == "series-x-default" and s["output"] == ""
-        s.update(preset="series-s", overrides={"frame_cap_fps": "60"}, scenarios=["indoor", "outdoor"], output="out")
+        s.update(preset="series-s", overrides={"frame_cap_fps": "60"}, scenarios=["standard", "retired-one"], output="out")
         f = launcher.save_state(s)
         assert f.parent == d / "user" and f.is_file()
         s2 = launcher.load_state()
-        assert (s2["preset"], s2["overrides"], s2["scenarios"], s2["output"]) == ("series-s", {"frame_cap_fps": "60"}, ["indoor", "outdoor"], "out")
+        assert (s2["preset"], s2["overrides"], s2["scenarios"], s2["output"]) == ("series-s", {"frame_cap_fps": "60"}, ["standard"], "out")
         f.write_text("{not json", encoding="utf-8")
         assert launcher.load_state()["preset"] == "series-x-default"     # a broken file falls back to defaults
 
@@ -100,13 +108,19 @@ def test_output_folder_default_and_naming():
     assert run_folder_name("indoor", "series-x-default", True, NOW).endswith("-custom")
 
 
-def test_plan_ready_indoor_and_refusal():
+def test_plan_ready_standard_and_refusal():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        req = RunRequest(layer=str(fake_victory(d)), game=str(fake_game(d)), scenarios=["indoor"], output=str(d / "out"),
-                         overrides={"frame_generation": "2x"})
+        saves, cmap = fake_saves_and_map(d)
+        req = RunRequest(layer=str(fake_victory(d)), game=str(fake_game(d)), scenarios=["standard"], output=str(d / "out"),
+                         overrides={"frame_generation": "2x"}, saves=saves, camera_map=cmap)
         cold = plan_run(req, now=NOW)
-        assert cold["ready"] and cold["warmup"]["needed"] == ["indoor"] and cold["shader_cache_warning"].startswith("WARNING")
+        assert cold["ready"] and cold["warmup"]["needed"] == ["standard"] and cold["shader_cache_warning"].startswith("WARNING")
+        sc = cold["scenarios"][0]
+        assert sc["fixed_length_s"] == 235.0 and [s["id"] for s in sc["shots"]] == [
+            "indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"]
+        assert any("SHOT_UNSCOUTED" in x and "outdoor-static" in x for x in sc["degradations"])
+        assert any("CAMERA_PATH_UNAVAILABLE" in x and "indoor-moving" in x for x in sc["degradations"])
         assert cold["scenarios"][0]["shader_cache"]["state"] == "cold"
         ok, why = launch(cold, confirmed=True)
         assert not ok and "--warmup" in why                                     # must choose: warm up, or proceed
@@ -118,25 +132,27 @@ def test_plan_ready_indoor_and_refusal():
         assert p["layer"]["profile"] == "victory" and p["layer"]["capabilities"]["camera_pin"]
         assert p["settings"]["custom"] and p["settings"]["resolved"]["frame_generation"] == "2x"
         sc = p["scenarios"][0]
-        assert sc["run_folder"].endswith("-indoor-series-x-default-custom")
+        assert sc["run_folder"].endswith("-standard-series-x-default-custom")
         assert sc["launch"]["settings_file"]["entries"]["VICTORY_MENU_FRAMEGEN"] == "2"
         assert p["output"]["root_label"] == "custom"
         assert launch(p, confirmed=False) == (False, "not confirmed")
-        assert launch(p, confirmed=True) == (False, NOT_IMPLEMENTED)          # never starts anything
+        assert launch(p, confirmed=True) == (False, LAUNCH_OFF)               # off unless config says allow_launch
+        assert launch(p, confirmed=True, req=req, cfg={"run": {"allow_launch": False}}) == (False, LAUNCH_OFF)
         assert not (d / "out").exists(), "planning must not create folders"
 
 
 def test_plan_blocks_and_degrades():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        p = plan_run(RunRequest(layer=str(fake_victory(d, with_exe=False)), game=str(d), scenarios=["outdoor"]), now=NOW)
+        p = plan_run(RunRequest(layer=str(fake_victory(d, with_exe=False)), game=str(d), scenarios=["standard"]), now=NOW)
         assert not p["ready"]
         assert any("victory.exe" in b for b in p["blockers"]) and any("game executable" in b for b in p["blockers"])
-        assert any("not scouted" in b for b in p["scenarios"][0]["blockers"])
-        assert any("path player" in b for b in p["scenarios"][0]["blockers"])
+        assert any("frozen save 'first'" in b for b in p["scenarios"][0]["blockers"])
+        assert any("camera map" in b for b in p["scenarios"][0]["blockers"])
+        assert any("path player" in x for x in p["scenarios"][0]["degradations"])     # flagged per shot, not blocked
         unk = d / "unk"
         unk.mkdir()
-        p = plan_run(RunRequest(layer=str(unk), game=str(fake_game(d)), scenarios=["indoor"]), now=NOW)
+        p = plan_run(RunRequest(layer=str(unk), game=str(fake_game(d)), scenarios=["standard"]), now=NOW)
         assert p["layer"]["profile"] == "unknown" and any("not recognised" in b for b in p["blockers"])
         assert any("camera not controlled" in x for x in p["scenarios"][0]["degradations"])
         ok, why = launch(p, confirmed=True)
@@ -147,7 +163,7 @@ def test_cli_launch_remembers_and_refuses():
     with tempfile.TemporaryDirectory() as d, Env(Path(d)):
         d = Path(d)
         args = types.SimpleNamespace(layer=str(fake_victory(d)), game=str(fake_game(d)), preset=None,
-                                     set=["frame_cap_fps=60"], clear_settings=False, scenario=["indoor"],
+                                     set=["frame_cap_fps=60"], clear_settings=False, scenario=["standard"],
                                      output=str(d / "out"), no_save=False, run=True, yes=True, gui=False)
         import contextlib
         import io

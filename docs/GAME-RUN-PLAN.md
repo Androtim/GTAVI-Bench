@@ -1,58 +1,54 @@
 # Game-run plan (when game runs are allowed again)
 
-Nothing in this milestone has run the game. This plan lists the smallest set of launches that
-turns the offline tooling into validated benchmarks, in order, each with the decision it settles.
-Every launch uses the reference layer profile (`victory`), the default preset (Series X,
-2560x1440, DLSS quality, no frame generation), a warm shader cache, a recorded video, and a
-graceful close.
+Nothing in this repository has run the real game yet: the launch sequence is tested against a fake
+game process only. This plan lists the fewest launches that turn it into a validated benchmark,
+in order, each with the decision it settles. Every launch uses the reference layer profile
+(`victory`), the default preset (Series X, 2560x1440, DLSS quality, no frame generation), the
+bundled save, a recorded video and a graceful close. The player is never moved: the save spawns
+the player in the house and every shot is a camera placed by the harness.
 
 ## 0. Before any launch (no game needed)
 
-- Implement the launch sequence in `gtavi_bench/run.py` (`launch` refuses today): preflight gates,
-  run folder, `system.json`, `pretest.json`, shader-cache check and stamp, adapter launch,
-  key-file navigation, camera/clock pin, markers, samplers, close, report.
-- Ask the reference layer for a host-clock column (QPC or epoch microseconds) in its per-frame CSV,
-  as one renamed fork already has (`unix_us`): it makes segment alignment exact instead of
-  estimated (about one frame).
-- Write the local camera/clock address map for the game build (kept out of the repository).
+- Write the local camera map for the game build (`[camera] map`, format in docs/DESIGN.md).
+- Set `[run] allow_launch = true` in `config.toml`.
+- Optional but valuable: the layer-side items in `docs/LAYER-WISHLIST.md` (a host-clock column
+  makes alignment exact; a path player makes the moving shots measurable).
 
-## 1. Indoor: validate the whole pipeline (1-2 launches, about 10 minutes each)
+## 1. Pipeline and indoor static (1 launch, about 10 minutes)
 
-The indoor path (`paths/indoor-kitchen.json`) is scouted: the kitchen pose from the earlier
-in-house runs, which loaded the same frozen save into the same room many times.
+A cold cache with the warm-up pass, then the measured 235 s timeline. Checks, all from the run
+folder: the gates, the menu press reaching the world, the pin at the kitchen pose (`max_abs_dev`
+0, clock flag held), the segment markers within 50 ms of plan, the frame log covering the 45 s
+indoor-static window, a graceful close, the warm-up pass leaving no
+`SHADERS_COMPILED_DURING_MEASUREMENT` in the measured pass. `indoor-static` must come out valid;
+the other three shots run their slots flagged.
 
-1. One launch with a cold cache and the warm-up option: checks the warm-up pass, the
-   `WARMUP_PASS` flag and that the second (measured) pass shows no `SHADERS_COMPILED_DURING_MEASUREMENT`.
-2. One launch with the warm cache: the report must validate, both holds must be pinned
-   (`max_abs_dev` 0), hold-a and hold-b frame times must agree within noise, and the per-frame
-   CSV must cover each 45 s hold. Compare against the sanitised legacy fixture's report
-   (`tests/fixtures/report-legacy-indoor.json`): same scene, so medians should be close.
+Decision: the native report and the estimated alignment are accepted, or the host-clock column is
+needed first.
 
-Decision: the native report format and the alignment are accepted, or the alignment needs the
-host-clock column first.
+## 2. Scout the other three shots (the same or one more launch)
 
-## 2. Outdoor: scout and pin (1 launch, about 10 minutes)
+While the camera is pinned, poses are set from the camera map and read back at 4 Hz, so scouting
+is a matter of choosing poses and recording them from `camera-hold.csv`:
 
-Candidate: a canal street scene reached from an existing frozen save near the canal; earlier
-in-house captures held the camera there. Scout the pose, record it with the same readback, set
-`status = "scouted"` and replace the placeholder segments with holds (moving segments need the
-path player, below).
+- **Outdoor static:** a street view right outside the house, inside the player's streaming radius
+  (streaming follows the player, who stays indoors). Check the video for missing buildings and
+  the stats line for at least 1,000 draws a frame.
+- **Indoor moving:** start, middle and end poses of a pan through the ground floor.
+- **Outdoor moving:** start and end of a dolly along the street, staying within the streaming radius.
 
-## 3. Busy and empty areas (needs new frozen saves)
+Write the poses into `paths/standard.json`, mark the shots `scouted`, bump the path version.
 
-No earlier run stood in a busy or an empty area. The camera pin only works near the player
-(streaming follows the player), so each needs a frozen save at that spot, or a teleport before the
-pin (the Leonida family has one; the reference layer does not). Scout one launch each.
+## 3. Validate the four shots (1 launch)
 
-## 4. Moving paths (needs a layer change)
+One measured run of the full timeline. Static shots: valid, pinned, ready. Moving shots: valid
+only with a path player in the layer; without one they stay flagged `CAMERA_PATH_UNAVAILABLE`, and
+the decision is whether to accept "harness-timed (approximate)" moves or wait for the layer.
 
-The outdoor, busy and empty paths have move segments in their placeholders. An external process
-cannot update the camera once per frame; a small path player inside the layer (reads the path
-file, writes the pose at present time) is required. Until then those segments stay blocked and
-the scenarios use holds only.
+That is **two or three launches** in all.
 
-## 5. Other layer families
+## 4. Other layer families
 
 The other profiles are `unverified` or `partial`: taken from each layer's documented interface,
-never run by this project. A profile becomes `reference` only after one indoor launch on that
-layer reads back the requested settings and produces a valid report.
+never run by this project. A profile becomes `reference` only after one launch on that layer
+reads back the requested settings and produces a report with valid shots.

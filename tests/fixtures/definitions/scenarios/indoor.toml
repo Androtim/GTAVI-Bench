@@ -1,3 +1,5 @@
+# TEST FIXTURE: the scenario of the earlier in-house kitchen runs (two pinned holds), kept only so the
+# sanitised legacy run in tests/fixtures/legacy-indoor-run still builds a report. Not a benchmark scenario.
 schema = "gtavi-bench/scenario/1.0.0"
 id = "indoor"
 version = "1.0.0"

@@ -17,12 +17,13 @@ from . import synthetic
 HERE = Path(__file__).resolve().parent
 LEGACY = HERE / "fixtures" / "legacy-indoor-run"
 EXPECTED = HERE / "fixtures" / "report-legacy-indoor.json"
+FIX = HERE / "fixtures" / "definitions"     # the legacy kitchen scenario and path (test fixtures only)
 VOLATILE = ("generated_utc",)
 
 
 def report_for(folder: Path) -> dict:
-    sc = load_scenario("indoor")
-    return build(load(folder), sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]))
+    sc = load_scenario("indoor", FIX)
+    return build(load(folder), sc, load_path(sc.data["path"], FIX), load_preset(sc.data["preset"]))
 
 
 def strip(r: dict) -> dict:
@@ -58,7 +59,7 @@ def test_legacy_fixture_report():
 
 
 def test_legacy_report_matches_committed_example():
-    assert EXPECTED.is_file(), "regenerate with: python -m gtavi_bench report-from-run tests/fixtures/legacy-indoor-run --scenario indoor -o tests/fixtures/report-legacy-indoor.json"
+    assert EXPECTED.is_file(), "regenerate with: python -m gtavi_bench report-from-run tests/fixtures/legacy-indoor-run --scenario indoor --definitions tests/fixtures/definitions -o tests/fixtures/report-legacy-indoor.json"
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
     assert validate(expected) == []
     assert strip(report_for(LEGACY)) == strip(expected)
@@ -145,7 +146,7 @@ def test_summary_and_compare_render():
 
 
 def test_custom_settings_unknown_layer_and_dropped_collector():
-    sc = load_scenario("indoor")
+    sc = load_scenario("indoor", FIX)
     with tempfile.TemporaryDirectory() as d:
         folder = synthetic.make(Path(d) / "run")
         meta = json.loads((folder / "run.json").read_text())
@@ -153,8 +154,8 @@ def test_custom_settings_unknown_layer_and_dropped_collector():
         meta["output"] = {"root_label": "benchmark-output", "run_folder": folder.name}
         (folder / "run.json").write_text(json.dumps(meta))
         run = load(folder)
-        r = build(run, sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]), overrides={"frame_cap_fps": 60})
-        u = build(run, sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]), layer="unknown")
+        r = build(run, sc, load_path(sc.data["path"], FIX), load_preset(sc.data["preset"]), overrides={"frame_cap_fps": 60})
+        u = build(run, sc, load_path(sc.data["path"], FIX), load_preset(sc.data["preset"]), layer="unknown")
     assert validate(r) == [] and validate(u) == []
     st = r["run"]["settings"]
     assert st["custom"] is True and st["overrides"] == [{"key": "frame_cap_fps", "preset_value": 0, "value": 60}]
@@ -170,7 +171,7 @@ def test_custom_settings_unknown_layer_and_dropped_collector():
 
 def test_shader_cache_section_and_compile_flags():
     from datetime import datetime, timezone
-    sc = load_scenario("indoor")
+    sc = load_scenario("indoor", FIX)
 
     def stamp(t):
         return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
@@ -189,10 +190,10 @@ def test_shader_cache_section_and_compile_flags():
                                 "notes": ["the cache folder does not exist yet"]}}
         meta["warmup_before"] = False
         (folder / "run.json").write_text(json.dumps(meta))
-        r = build(load(folder), sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]))
+        r = build(load(folder), sc, load_path(sc.data["path"], FIX), load_preset(sc.data["preset"]))
         meta["warmup_pass"] = True
         (folder / "run.json").write_text(json.dumps(meta))
-        w = build(load(folder), sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]))
+        w = build(load(folder), sc, load_path(sc.data["path"], FIX), load_preset(sc.data["preset"]))
     assert validate(r) == [] and validate(w) == []
     flags = {f["code"]: f for f in r["validity"]["flags"]}
     assert flags["SHADERS_COMPILED_DURING_MEASUREMENT"]["segments"] == ["kitchen-hold-a"]

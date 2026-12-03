@@ -1,100 +1,411 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gtavi-bench.invalid/schema/camera-path/1.0.0",
+  "$id": "https://gtavi-bench.invalid/schema/camera-path/1.1.0",
   "title": "gtavi-bench camera path",
-  "description": "A deterministic, time-exact camera path: named poses, then segments played back to back. Times are seconds on the harness's monotonic clock from the moment the camera is first pinned (t = 0). Positions are game world coordinates in metres, z up.",
+  "description": "A deterministic, time-exact camera path: named poses, then segments played back to back. Times are seconds on the harness's monotonic clock from the moment the camera is first pinned (t = 0). Positions are game world coordinates in metres, z up. Version 1.1.0 adds shots: a path is a fixed timeline of shots (an unmeasured settle and a measured window each) and fixed unmeasured transitions; 1.0.0 files (no shots) still load.",
   "type": "object",
-  "required": ["schema", "id", "version", "status", "title", "game_build", "save", "clock", "timing", "poses", "segments"],
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "status",
+    "title",
+    "game_build",
+    "save",
+    "clock",
+    "timing",
+    "poses",
+    "segments"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schema": {"const": "gtavi-bench/camera-path/1.0.0"},
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Bump the major version whenever a pose or a duration changes: results are only comparable within one major version."},
-    "status": {"enum": ["scouted", "unscouted", "retired"], "description": "unscouted: poses are placeholders; the harness refuses to measure it."},
-    "title": {"type": "string"},
-    "description": {"type": "string"},
-    "game_build": {"type": "string", "description": "Game build the poses were captured on."},
-    "save": {"type": "string", "description": "Name of the frozen save the path starts from."},
-    "area": {"enum": ["indoor", "outdoor", "busy", "empty"]},
+    "schema": {
+      "enum": [
+        "gtavi-bench/camera-path/1.0.0",
+        "gtavi-bench/camera-path/1.1.0"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Bump the major version whenever a pose or a duration changes: results are only comparable within one major version."
+    },
+    "status": {
+      "enum": [
+        "scouted",
+        "partial",
+        "unscouted",
+        "retired"
+      ],
+      "description": "scouted: every pose captured; partial: some shots scouted (the others run their fixed time slot and are flagged SHOT_UNSCOUTED); unscouted: the harness refuses it."
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "game_build": {
+      "type": "string",
+      "description": "Game build the poses were captured on."
+    },
+    "save": {
+      "type": "string",
+      "description": "Name of the frozen save the path starts from."
+    },
+    "area": {
+      "enum": [
+        "indoor",
+        "outdoor",
+        "mixed"
+      ]
+    },
     "clock": {
       "type": "object",
-      "required": ["pin_time_of_day", "pin_weather"],
+      "required": [
+        "pin_time_of_day",
+        "pin_weather"
+      ],
       "additionalProperties": false,
       "properties": {
-        "pin_time_of_day": {"type": "boolean", "description": "Pause the game clock for the whole path."},
-        "time_of_day": {"type": ["string", "null"], "pattern": "^\\d{1,2}:\\d{2}(:\\d{2})?$", "description": "Clock value to set before pinning; null keeps the save's own (recorded in the report)."},
-        "pin_weather": {"type": "boolean"},
-        "weather": {"type": ["string", "null"]},
-        "notes": {"type": "string"}
+        "pin_time_of_day": {
+          "type": "boolean",
+          "description": "Pause the game clock for the whole path."
+        },
+        "time_of_day": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d{1,2}:\\d{2}(:\\d{2})?$",
+          "description": "Clock value to set before pinning; null keeps the save's own (recorded in the report)."
+        },
+        "pin_weather": {
+          "type": "boolean"
+        },
+        "weather": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": "string"
+        }
       }
     },
     "timing": {
       "type": "object",
-      "required": ["settle_s", "warmup_s"],
+      "required": [
+        "settle_s",
+        "warmup_s"
+      ],
       "additionalProperties": false,
       "properties": {
-        "world_entry_to_pin_s": {"type": "number", "minimum": 0, "description": "Wait after world entry before the camera is pinned."},
-        "settle_s": {"type": "number", "minimum": 0, "description": "Unmeasured time after pinning, before the first segment."},
-        "warmup_s": {"type": "number", "minimum": 0, "description": "Unmeasured hold after settle, at the first segment's start pose (streaming, shader caches)."},
-        "boundary_rule": {"enum": ["present_time"], "default": "present_time", "description": "A frame belongs to the segment that contains its present timestamp."}
+        "world_entry_to_pin_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Wait after world entry before the camera is pinned."
+        },
+        "settle_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Unmeasured time after pinning, before the first segment."
+        },
+        "warmup_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Unmeasured hold after settle, at the first segment's start pose (streaming, shader caches)."
+        },
+        "boundary_rule": {
+          "enum": [
+            "present_time"
+          ],
+          "default": "present_time",
+          "description": "A frame belongs to the segment that contains its present timestamp."
+        }
       }
     },
-    "requires": {"type": "array", "items": {"enum": ["camera_pin", "clock_pin", "weather_pin", "camera_path_player"]}, "uniqueItems": true},
+    "requires": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "camera_pin",
+          "clock_pin",
+          "weather_pin",
+          "camera_path_player"
+        ]
+      },
+      "uniqueItems": true
+    },
     "poses": {
       "type": "object",
-      "additionalProperties": {"$ref": "#/$defs/pose"}
+      "additionalProperties": {
+        "$ref": "#/$defs/pose"
+      }
     },
     "segments": {
       "type": "array",
       "minItems": 1,
-      "items": {"$ref": "#/$defs/segment"}
+      "items": {
+        "$ref": "#/$defs/segment"
+      }
     },
-    "scouting": {"type": "object", "description": "Unscouted paths: what is needed to scout them."}
+    "scouting": {
+      "type": "object",
+      "description": "Unscouted paths: what is needed to scout them."
+    },
+    "fixed_length_s": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 240,
+      "description": "Total length from the start of the first segment to the end of the last; must equal the sum of the durations. Never extended at run time."
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/shot"
+      }
+    }
   },
   "$defs": {
-    "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "vec3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
     "pose": {
       "type": "object",
-      "required": ["position_m", "forward", "up"],
+      "required": [
+        "position_m",
+        "forward",
+        "up"
+      ],
       "additionalProperties": false,
       "properties": {
-        "position_m": {"oneOf": [{"$ref": "#/$defs/vec3"}, {"type": "null"}]},
-        "forward": {"oneOf": [{"$ref": "#/$defs/vec3"}, {"type": "null"}]},
-        "up": {"oneOf": [{"$ref": "#/$defs/vec3"}, {"type": "null"}]},
-        "right": {"oneOf": [{"$ref": "#/$defs/vec3"}, {"type": "null"}]},
-        "yaw_deg": {"type": ["number", "null"]},
-        "pitch_deg": {"type": ["number", "null"]},
-        "fov_deg": {"type": ["number", "null"], "description": "Informational: the game's own field of view, not set by the harness."},
-        "source": {"type": "string"}
+        "position_m": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/vec3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "forward": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/vec3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "up": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/vec3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/vec3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "yaw_deg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pitch_deg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fov_deg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Informational: the game's own field of view, not set by the harness."
+        },
+        "source": {
+          "type": "string"
+        }
       }
     },
     "keyframe": {
       "type": "object",
-      "required": ["t_s", "pose"],
+      "required": [
+        "t_s",
+        "pose"
+      ],
       "additionalProperties": false,
       "properties": {
-        "t_s": {"type": "number", "minimum": 0, "description": "Seconds from the segment start."},
-        "pose": {"type": "string"}
+        "t_s": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Seconds from the segment start."
+        },
+        "pose": {
+          "type": "string"
+        }
       }
     },
     "segment": {
       "type": "object",
-      "required": ["id", "kind", "measured", "duration_s"],
+      "required": [
+        "id",
+        "kind",
+        "measured",
+        "duration_s"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-        "kind": {"enum": ["hold", "move"]},
-        "measured": {"type": "boolean"},
-        "duration_s": {"type": "number", "exclusiveMinimum": 0},
-        "pose": {"type": "string", "description": "hold: the pose held for the whole segment."},
-        "keyframes": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/keyframe"}},
-        "interpolation": {"enum": ["linear", "catmull_rom"], "description": "Position interpolation; orientation is always spherical-linear between keyframes."},
-        "description": {"type": "string"}
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "kind": {
+          "enum": [
+            "hold",
+            "move"
+          ]
+        },
+        "measured": {
+          "type": "boolean"
+        },
+        "duration_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "pose": {
+          "type": "string",
+          "description": "hold: the pose held for the whole segment."
+        },
+        "keyframes": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/keyframe"
+          }
+        },
+        "interpolation": {
+          "enum": [
+            "linear",
+            "catmull_rom"
+          ],
+          "description": "Position interpolation; orientation is always spherical-linear between keyframes."
+        },
+        "description": {
+          "type": "string"
+        },
+        "shot": {
+          "type": "string",
+          "description": "The shot this segment belongs to (settle or measure); absent for transitions."
+        },
+        "role": {
+          "enum": [
+            "settle",
+            "measure",
+            "transition"
+          ]
+        }
       },
       "allOf": [
-        {"if": {"properties": {"kind": {"const": "hold"}}}, "then": {"required": ["pose"]}},
-        {"if": {"properties": {"kind": {"const": "move"}}}, "then": {"required": ["keyframes", "interpolation"]}}
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "hold"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pose"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "move"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "keyframes",
+              "interpolation"
+            ]
+          }
+        }
       ]
+    },
+    "shot": {
+      "type": "object",
+      "required": [
+        "id",
+        "area",
+        "camera",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "area": {
+          "enum": [
+            "indoor",
+            "outdoor"
+          ]
+        },
+        "camera": {
+          "enum": [
+            "static",
+            "moving"
+          ]
+        },
+        "status": {
+          "enum": [
+            "scouted",
+            "unscouted"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "scouting": {
+          "type": "string"
+        }
+      }
     }
   }
 }

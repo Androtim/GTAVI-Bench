@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build a gtavi-bench/report/1.0.0 document from a recorded run and its definitions."""
+"""Build a gtavi-bench/report/1.1.0 document from a recorded run and its definitions."""
 from __future__ import annotations
 
 import hashlib
@@ -11,13 +11,13 @@ from statistics import median
 from . import __version__
 from .adapter import compare_settings, get as get_adapter
 from .collectors import REGISTRY as COLLECTORS
-from .definitions import ROOT, Loaded, plan
+from .definitions import ROOT, Loaded, path_shots, plan
 from .runfolder import RunData
 from .shadercache import compiles_in
 from .settings import resolve
 from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
 
-SCHEMA_ID = "gtavi-bench/report/1.0.0"
+SCHEMA_ID = "gtavi-bench/report/1.1.0"
 GIB = float(1 << 30)
 
 # Validity thresholds (docs/DESIGN.md, "Validity flags").
@@ -27,6 +27,7 @@ LOG_GAP_S = 2.0                   # a silence in the layer's per-second records 
 SAMPLE_GAP_FACTOR = 3.0           # a memory sample gap longer than 3x the interval counts as dropped
 CAMERA_DEV_EPS = 1e-4
 TIMING_TOLERANCE_S = 0.05
+READY_DRAWS = 1000                # a measured window whose stats lines drop below this many draws is not a ready scene
 
 
 def utc(t: float | None) -> str | None:
@@ -210,7 +211,9 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     if t0 is None:
         raise ValueError("cannot place the path: no camera-pin event, marker or world entry in the run")
 
-    if path.data["status"] != "scouted":
+    shots = path_shots(path.data)
+    shot_of = {s["id"]: s for s in shots}
+    if path.data["status"] not in ("scouted", "partial"):
         flags.add("PATH_UNSCOUTED", "invalid", f"path {path.id} is {path.data['status']}: its poses are placeholders")
 
     # --- frame source
@@ -245,7 +248,20 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         compiles = (compiles_in(run.host_lines, a, b) if profile.capabilities.get("shader_compile_log") else
                     {"status": "not_measured", "lines": None, "lines_with_compiles": None, "max_being_made": None})
         compile_rows.append({"id": seg["id"], "measured": seg["measured"], **compiles})
+        shot = shot_of.get(seg.get("shot") or "")
         if seg["measured"]:
+            if shot and shot["status"] != "scouted" and not shot.get("implicit"):
+                flags.add("SHOT_UNSCOUTED", "invalid", "the shot's poses are placeholders: it ran its time slot unmeasurable",
+                          seg["id"])
+                sflags.append("SHOT_UNSCOUTED")
+            if seg["kind"] == "move" and not profile.has("camera_path_player"):
+                flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", "no path player in the layer: the moving shot held its "
+                          "first keyframe instead of moving", seg["id"])
+                sflags.append("CAMERA_PATH_UNAVAILABLE")
+            if draws and min(draws) < READY_DRAWS:
+                flags.add("SHOT_NOT_READY", "invalid", f"the scene was not ready in the measured window (down to "
+                          f"{min(draws):.0f} draws a frame); the harness never extends a shot", seg["id"])
+                sflags.append("SHOT_NOT_READY")
             if compiles["status"] == "measured" and compiles["lines_with_compiles"]:
                 flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn",
                           f"pipelines were being compiled during measurement ({compiles['lines_with_compiles']} of "
@@ -306,7 +322,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                           seg["id"])
                 sflags.append("LAYER_MEMORY_PRESSURE")
         segments.append({
-            "id": seg["id"], "kind": seg["kind"], "measured": seg["measured"],
+            "id": seg["id"], "kind": seg["kind"], "measured": seg["measured"], "shot": seg.get("shot"),
+            "role": seg.get("role") or ("measure" if seg["measured"] else "settle"),
             "planned_start_s": round(seg["start"], 3), "planned_end_s": round(seg["end"], 3),
             "start_s": None if s_start is None else round(s_start - t0, 3),
             "end_s": None if s_end is None else round(s_end - t0, 3),
@@ -327,7 +344,33 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     wa = min((a for a, _ in measured_windows), default=t0)
     wb = max((b for _, b in measured_windows), default=t0)
     run_mem, _ = memory_block(run, wa, wb)
+    # --- shots: settle + measured window each; results are the measured segment's
+    run_wide_invalid = any(f["severity"] == "invalid" and not f["segments"] for f in flags.items.values())
+    by_id = {s["id"]: s for s in segments}
+    shot_rows = []
+    for sh in shots:
+        mine = [x for x in timeline if x.get("shot") == sh["id"]]
+        meas = next((x for x in mine if x["measured"]), None)
+        seg_ids = {x["id"] for x in mine}
+        codes = sorted({f["code"] for f in flags.items.values() if seg_ids & set(f["segments"])})
+        bad = any(f["severity"] == "invalid" and seg_ids & set(f["segments"]) for f in flags.items.values())
+        m = by_id.get(meas["id"]) if meas else None
+        shot_rows.append({
+            "id": sh["id"], "title": sh.get("title"), "area": sh["area"], "camera": sh["camera"], "status": sh["status"],
+            "planned": {"start_s": round(min(x["start"] for x in mine), 3) if mine else 0.0,
+                        "settle_s": round(sum(x["end"] - x["start"] for x in mine if not x["measured"]), 3),
+                        "measured_s": round(meas["end"] - meas["start"], 3) if meas else 0.0,
+                        "end_s": round(max(x["end"] for x in mine), 3) if mine else 0.0},
+            "measured_segment": meas["id"] if meas else None,
+            "valid": bool(m) and not bad and not run_wide_invalid, "flags": codes,
+            "frame_time": m["frame_time"] if m else empty_stats("exact_per_frame"),
+            "memory": m["memory"] if m else memory_block(run, t0, t0)[0],
+            "cpu": m["cpu"] if m else cpu_block(run, t0, t0), "gpu": m["gpu"] if m else gpu_block(run, t0, t0),
+            "camera_hold": m["camera"] if m else camera_block(run, t0, t0, pinned_needed)})
     summary = {"segments_measured": len(measured_windows), "window_s": round(sum(b - a for a, b in measured_windows), 3),
+               "shots_total": len(shot_rows), "shots_valid": sum(1 for s in shot_rows if s["valid"]),
+               "fixed_length_s": path.data.get("fixed_length_s"),
+               "timeline_s": round(max((x["end"] for x in timeline), default=0.0), 3),
                "frame_time": run_ft, "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb)}
 
@@ -379,6 +422,11 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     if dropped:
         flags.add("COLLECTOR_DROPPED", "warn", f"enabled collectors delivered no data: {', '.join(dropped)}")
 
+    run_wide_invalid = any(f["severity"] == "invalid" and not f["segments"] for f in flags.items.values())
+    for row in shot_rows:              # flags raised after the segments (settings read-back, exit) count too
+        row["valid"] = row["valid"] and not run_wide_invalid
+    summary["shots_valid"] = sum(1 for s in shot_rows if s["valid"])
+
     inputs = json.dumps([run.run_id, scenario.sha256, path.sha256, preset.sha256, [f["sha256"] for f in run.files]])
     report = {
         "schema": SCHEMA_ID,
@@ -429,6 +477,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                           "label": "combined game+layer (the title runs inside the layer's process)",
                           "auxiliary_processes": []},
         "segments": segments,
+        "shots": shot_rows,
         "run_summary": summary,
         "host_context": host,
         "validity": {"valid": not any(f["severity"] == "invalid" for f in flags.items.values()), "flags": flags.out()},

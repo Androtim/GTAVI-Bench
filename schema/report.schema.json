@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gtavi-bench.invalid/schema/report/1.0.0",
+  "$id": "https://gtavi-bench.invalid/schema/report/1.1.0",
   "title": "gtavi-bench performance report",
-  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned).",
+  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned). 1.1.0 (unpublished change): per-shot sections (`shots`), segment `shot`/`role`, run totals for the fixed timeline, flags SHOT_UNSCOUTED, CAMERA_PATH_UNAVAILABLE, SHOT_NOT_READY.",
   "type": "object",
   "required": [
     "schema",
@@ -20,12 +20,13 @@
     "recording",
     "system",
     "collectors",
-    "shader_cache"
+    "shader_cache",
+    "shots"
   ],
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "const": "gtavi-bench/report/1.0.0"
+      "const": "gtavi-bench/report/1.1.0"
     },
     "report_id": {
       "type": "string",
@@ -421,7 +422,11 @@
                   "enum": [
                     "reference",
                     "supported",
+                    "unverified",
+                    "partial",
                     "stub",
+                    "unsupported",
+                    "generic",
                     "fallback"
                   ]
                 }
@@ -688,10 +693,14 @@
         "memory",
         "cpu",
         "gpu",
-        "process_io"
+        "process_io",
+        "shots_total",
+        "shots_valid",
+        "fixed_length_s",
+        "timeline_s"
       ],
       "additionalProperties": false,
-      "description": "All measured segments together (frames pooled, memory over the union of their windows).",
+      "description": "All measured windows together (frames pooled, memory over the span from the first to the last), plus shot counts and the fixed timeline.",
       "properties": {
         "segments_measured": {
           "type": "integer",
@@ -714,6 +723,25 @@
         },
         "process_io": {
           "$ref": "#/$defs/process_io"
+        },
+        "shots_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shots_valid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fixed_length_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The path's fixed timeline length (null for paths without one)."
+        },
+        "timeline_s": {
+          "type": "number",
+          "description": "Planned length of the timeline from t0 to the end of the last segment."
         }
       }
     },
@@ -1111,6 +1139,13 @@
           }
         }
       }
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/shot"
+      },
+      "description": "Per-shot results, in timeline order. Paths without shots (1.0.0) give one shot per measured segment."
     }
   },
   "$defs": {
@@ -1536,7 +1571,9 @@
         "context",
         "flags",
         "gpu",
-        "process_io"
+        "process_io",
+        "shot",
+        "role"
       ],
       "additionalProperties": false,
       "properties": {
@@ -1613,6 +1650,20 @@
         },
         "process_io": {
           "$ref": "#/$defs/process_io"
+        },
+        "shot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The shot this segment belongs to; null for transitions."
+        },
+        "role": {
+          "enum": [
+            "settle",
+            "measure",
+            "transition"
+          ]
         }
       }
     },
@@ -1656,7 +1707,10 @@
             "SETTINGS_UNCONTROLLED",
             "WARMUP_PASS",
             "SHADERS_COMPILED_DURING_MEASUREMENT",
-            "SHADER_CACHE_NOT_WARM"
+            "SHADER_CACHE_NOT_WARM",
+            "SHOT_UNSCOUTED",
+            "CAMERA_PATH_UNAVAILABLE",
+            "SHOT_NOT_READY"
           ]
         },
         "severity": {
@@ -1800,6 +1854,111 @@
         },
         "write_mib_per_s": {
           "$ref": "#/$defs/stat"
+        }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "area",
+        "camera",
+        "status",
+        "planned",
+        "measured_segment",
+        "valid",
+        "flags",
+        "frame_time",
+        "memory",
+        "cpu",
+        "gpu",
+        "camera_hold"
+      ],
+      "description": "One shot: an unmeasured settle and a measured window. Its results are those of its measured segment.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "area": {
+          "enum": [
+            "indoor",
+            "outdoor"
+          ]
+        },
+        "camera": {
+          "enum": [
+            "static",
+            "moving"
+          ]
+        },
+        "status": {
+          "enum": [
+            "scouted",
+            "unscouted"
+          ]
+        },
+        "planned": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start_s",
+            "settle_s",
+            "measured_s",
+            "end_s"
+          ],
+          "properties": {
+            "start_s": {
+              "type": "number"
+            },
+            "settle_s": {
+              "type": "number"
+            },
+            "measured_s": {
+              "type": "number"
+            },
+            "end_s": {
+              "type": "number"
+            }
+          },
+          "description": "Seconds from t0 (the start of the fixed timeline)."
+        },
+        "measured_segment": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "valid": {
+          "type": "boolean",
+          "description": "No invalid flag on this shot's segments and none on the whole run."
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "frame_time": {
+          "$ref": "#/$defs/frameStats"
+        },
+        "memory": {
+          "$ref": "#/$defs/memory"
+        },
+        "cpu": {
+          "$ref": "#/$defs/cpu"
+        },
+        "gpu": {
+          "$ref": "#/$defs/gpu"
+        },
+        "camera_hold": {
+          "$ref": "#/$defs/camera"
         }
       }
     }

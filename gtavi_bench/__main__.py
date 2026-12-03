@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("run_dir", type=Path)
     r.add_argument("--scenario", required=True)
     r.add_argument("--preset", help="default: the scenario's")
+    r.add_argument("--definitions", type=Path, help="folder with scenarios/ and paths/ (default: this repository)")
     r.add_argument("--set", action="append", default=None, metavar="KEY=VALUE", help="per-setting changes the run used")
     r.add_argument("--layer", help="adapter profile id (default: the run's recorded profile, else victory)")
     r.add_argument("--t0", type=float, help="path t0 as epoch seconds (default: the run's camera-pin event)")
@@ -119,14 +120,15 @@ def main(argv: list[str] | None = None) -> int:
         _write(compare(json.loads(a.a.read_text(encoding="utf-8")), json.loads(a.b.read_text(encoding="utf-8"))), a.out)
         return 0
     if a.cmd == "report-from-run":
-        from .definitions import load_path, load_preset, load_scenario
+        from .definitions import ROOT, load_path, load_preset, load_scenario
         from .report import build
         from .runfolder import load
         from .settings import parse_overrides
         from .validate import validate
-        scenario = load_scenario(a.scenario)
-        rep = build(load(a.run_dir, hash_video=not a.no_video_hash), scenario, load_path(scenario.data["path"]),
-                    load_preset(a.preset or scenario.data["preset"]), layer=a.layer, t0=a.t0,
+        droot = a.definitions or ROOT
+        scenario = load_scenario(a.scenario, droot)
+        rep = build(load(a.run_dir, hash_video=not a.no_video_hash), scenario, load_path(scenario.data["path"], droot),
+                    load_preset(a.preset or scenario.data["preset"], droot), layer=a.layer, t0=a.t0,
                     overrides=parse_overrides(a.set) if a.set is not None else None)
         errs = validate(rep)
         _write(json.dumps(rep, indent=1) + "\n", a.out)

@@ -55,6 +55,8 @@ def _find(root: Path, folder: str, ident: str, suffix: str) -> Path:
     if p.suffix == suffix and p.is_file():
         return p
     p = root / folder / f"{ident}{suffix}"
+    if not p.is_file() and root != ROOT:
+        p = ROOT / folder / f"{ident}{suffix}"      # another definitions folder falls back to the repository's
     if not p.is_file():
         raise FileNotFoundError(f"no {folder[:-1]} named {ident!r} ({p})")
     return p
@@ -119,9 +121,78 @@ def check_path_semantics(d: dict) -> list[str]:
         for name, p in poses.items():
             if p.get("position_m") is None or p.get("forward") is None:
                 out.append(f"scouted path with an empty pose {name!r}")
-        if any(s["kind"] == "move" for s in d.get("segments", [])) and "camera_path_player" not in d.get("requires", []):
-            out.append("move segments need 'camera_path_player' in requires")
+    if any(s["kind"] == "move" for s in d.get("segments", [])) and "camera_path_player" not in d.get("requires", []):
+        out.append("move segments need 'camera_path_player' in requires")
+    out += check_shots(d)
     return out
+
+
+MAX_FIXED_LENGTH_S = 240.0
+
+
+def segment_poses(seg: dict) -> list[str]:
+    return [seg["pose"]] if seg["kind"] == "hold" else [k["pose"] for k in seg.get("keyframes", [])]
+
+
+def check_shots(d: dict) -> list[str]:
+    """Shot paths (1.1.0): a fixed total length within MAX_FIXED_LENGTH_S, one measured window per shot,
+    settles and the measure inside their shot, transitions unmeasured, scouted shots with real poses."""
+    out = []
+    segs, shots = d.get("segments", []), d.get("shots")
+    total = sum(s["duration_s"] for s in segs) + d.get("timing", {}).get("settle_s", 0) + d.get("timing", {}).get("warmup_s", 0)
+    if "fixed_length_s" in d:
+        if abs(total - d["fixed_length_s"]) > 1e-6:
+            out.append(f"fixed_length_s is {d['fixed_length_s']:g} but the timeline adds up to {total:g} s")
+        if d["fixed_length_s"] > MAX_FIXED_LENGTH_S:
+            out.append(f"fixed_length_s over {MAX_FIXED_LENGTH_S:g} s")
+    if shots is None:
+        return out
+    if "fixed_length_s" not in d:
+        out.append("a path with shots needs fixed_length_s")
+    ids = [s["id"] for s in shots]
+    if len(set(ids)) != len(ids):
+        out.append("duplicate shot ids")
+    poses = d.get("poses", {})
+    for shot in shots:
+        mine = [s for s in segs if s.get("shot") == shot["id"]]
+        measures = [s for s in mine if s.get("role") == "measure"]
+        if len(measures) != 1:
+            out.append(f"shot {shot['id']}: needs exactly one measure segment (has {len(measures)})")
+            continue
+        m = measures[0]
+        if not m["measured"]:
+            out.append(f"shot {shot['id']}: its measure segment is not measured")
+        if (shot["camera"] == "static") != (m["kind"] == "hold"):
+            out.append(f"shot {shot['id']}: camera {shot['camera']} but its measure segment is a {m['kind']}")
+        if shot["status"] == "scouted":
+            for s in mine:
+                for n in segment_poses(s):
+                    p = poses.get(n, {})
+                    if p.get("position_m") is None or p.get("forward") is None:
+                        out.append(f"scouted shot {shot['id']} uses the empty pose {n!r}")
+    for s in segs:
+        role = s.get("role")
+        if role is None:
+            out.append(f"segment {s['id']}: a path with shots needs a role on every segment")
+        elif role == "transition":
+            if s["measured"] or s.get("shot"):
+                out.append(f"segment {s['id']}: a transition is unmeasured and belongs to no shot")
+        else:
+            if s.get("shot") not in ids:
+                out.append(f"segment {s['id']}: unknown shot {s.get('shot')!r}")
+            if (role == "measure") != bool(s["measured"]):
+                out.append(f"segment {s['id']}: only measure segments are measured")
+    return out
+
+
+def path_shots(d: dict) -> list[dict]:
+    """The path's shots; a path without them (1.0.0) has one implicit shot per measured segment."""
+    if d.get("shots") is not None:
+        return d["shots"]
+    return [{"id": s["id"], "area": d.get("area") if d.get("area") in ("indoor", "outdoor") else "indoor",
+             "camera": "static" if s["kind"] == "hold" else "moving",
+             "status": "scouted" if d.get("status") == "scouted" else "unscouted", "implicit": True}
+            for s in d.get("segments", []) if s["measured"]]
 
 
 def load_scenario(ident: str, root: Path = ROOT) -> Loaded:
@@ -154,10 +225,15 @@ def plan(path: dict) -> list[dict]:
     first_pose = path["segments"][0].get("pose") or path["segments"][0]["keyframes"][0]["pose"]
     for sid, kind, dur in (("settle", "settle", timing["settle_s"]), ("warmup", "warmup", timing["warmup_s"])):
         if dur > 0:
-            out.append({"id": sid, "kind": kind, "measured": False, "start": t, "end": t + dur, "pose": first_pose})
+            out.append({"id": sid, "kind": kind, "measured": False, "start": t, "end": t + dur, "pose": first_pose,
+                        "keyframes": None, "shot": None, "role": "settle"})
             t += dur
+    implicit = path.get("shots") is None
     for seg in path["segments"]:
+        role = seg.get("role") or ("measure" if seg["measured"] else "settle")
+        shot = seg.get("shot") or (seg["id"] if implicit and seg["measured"] else None)
         out.append({"id": seg["id"], "kind": seg["kind"], "measured": seg["measured"], "start": t,
-                    "end": t + seg["duration_s"], "pose": seg.get("pose")})
+                    "end": t + seg["duration_s"], "pose": seg.get("pose") or seg["keyframes"][0]["pose"],
+                    "keyframes": seg.get("keyframes"), "shot": shot, "role": role})
         t += seg["duration_s"]
     return out

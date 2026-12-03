@@ -23,7 +23,7 @@ from .settings import SETTINGS, parse_overrides
 
 STATE_VERSION = 1
 DEFAULT_STATE = {"version": STATE_VERSION, "layer": "", "game": "", "preset": "series-x-default", "overrides": {}, "profile": "",
-                 "scenarios": ["indoor"], "output": ""}
+                 "scenarios": ["standard"], "output": ""}
 
 
 def config_dir() -> Path:
@@ -51,6 +51,8 @@ def load_state() -> dict:
             if k in saved:
                 if saved[k] or not state[k]:
                     state[k] = saved[k]
+    known = {s for s, _ in scenarios()}
+    state["scenarios"] = [s for s in state["scenarios"] if s in known] or list(DEFAULT_STATE["scenarios"])
     return state
 
 
@@ -84,7 +86,7 @@ def request_from_state(state: dict, cfg: dict | None = None, warmup: bool | None
                       overrides=parse_overrides(state.get("overrides") or {}), scenarios=list(state["scenarios"]),
                       output=state.get("output") or "", game_exe_name=cfg["game"]["exe_name"], cache=cfg["cache"]["root"],
                       profile="" if prof == "auto" else prof, generic_args=list(cfg["layer"].get("generic_args") or []),
-                      warmup=warmup)
+                      warmup=warmup, saves=cfg["saves"]["root"], camera_map=cfg["camera"]["map"])
 
 
 def cli(args) -> int:
@@ -109,13 +111,15 @@ def cli(args) -> int:
         state["profile"] = args.profile
     if not args.no_save:
         save_state(state)
-    plan = plan_run(request_from_state(state, warmup=getattr(args, "warmup", None)))
+    cfg = load_config()
+    req = request_from_state(state, cfg, warmup=getattr(args, "warmup", None))
+    plan = plan_run(req)
     print(json.dumps(plan, indent=1, default=str))
     for w in plan["warnings"]:
         print("\n" + w if w.startswith("WARNING") else f"note: {w}", file=sys.stderr)
     if args.run:
-        ok, why = launch(plan, confirmed=args.yes)
-        print(f"run refused: {why}" if not ok else "started")
+        ok, why = launch(plan, confirmed=args.yes, req=req, cfg=cfg, progress=lambda m: print(m, file=sys.stderr))
+        print(why if ok else f"run refused or failed: {why}")
         return 0 if ok else 2
     return 0 if plan["ready"] else 1
 
@@ -224,9 +228,30 @@ def gui() -> int:  # pragma: no cover - opens a window; only when the user asks 
             if choice is None:
                 return
             plan = check(warmup=choice, quiet=True)
-        if messagebox.askyesno("gtavi-bench", "Start the benchmark now? The game will run in the background."):
-            ok, why = launch(plan, confirmed=True)
-            messagebox.showinfo("gtavi-bench", why)
+        if not messagebox.askyesno("gtavi-bench", "Start the benchmark now? The game will run in the background."):
+            return
+        import queue
+        import threading
+        cfg = load_config()
+        req = request_from_state(collect(), cfg, warmup=plan["warmup"]["requested"])
+        msgs: queue.Queue = queue.Queue()
+
+        def work():   # the run takes minutes: off the window's thread; results come back through the queue
+            ok, why = launch(plan, confirmed=True, req=req, cfg=cfg, progress=lambda m: msgs.put(("progress", m)))
+            msgs.put(("done", why))
+
+        def pump():
+            try:
+                while True:
+                    kind, m = msgs.get_nowait()
+                    v_banner.set(m if kind == "progress" else "")
+                    if kind == "done":
+                        messagebox.showinfo("gtavi-bench", m)
+                        return
+            except queue.Empty:
+                root.after(500, pump)
+        threading.Thread(target=work, name="benchmark-run", daemon=True).start()
+        root.after(500, pump)
 
     def updates():
         from .update import check_for_update

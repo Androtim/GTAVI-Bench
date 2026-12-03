@@ -3,7 +3,10 @@
 from pathlib import Path
 
 from gtavi_bench.adapter import ProfileAdapter, get
-from gtavi_bench.definitions import ROOT, load_path, load_preset, load_scenario, plan, validate_against
+from gtavi_bench.definitions import (MAX_FIXED_LENGTH_S, ROOT, check_shots, load_path, load_preset, load_scenario, path_shots,
+                                     plan, validate_against)
+
+FIX = Path(__file__).resolve().parent / "fixtures" / "definitions"
 from gtavi_bench.layers import CAPABILITY_KEYS, get_profile, load_profiles, map_settings
 from gtavi_bench.settings import parse_overrides, resolve
 
@@ -29,7 +32,7 @@ def test_everything_loads():
         s = load_scenario(i)
         load_path(s.data["path"])
         load_preset(s.data["preset"])
-    assert set(all_ids("scenarios", ".toml")) >= {"indoor", "outdoor", "busy", "empty"}
+    assert all_ids("scenarios", ".toml") == ["standard"] and all_ids("paths", ".json") == ["standard"]   # one scenario
     profiles = load_profiles()
     assert set(profiles) == {"victory", "victory-menu", "victory-env", "victory-base", "darner", "sixmoon", "longroad",
                              "blackbebe", "leonida", "jaxe", "generic", "unknown", "vesper", "leila", "victory-bogdy",
@@ -78,15 +81,45 @@ def test_capability_matrices_are_complete():
     assert not u["camera_pin"] and u["launch"] is False
 
 
-def test_indoor_plan_timeline():
-    t = plan(load_path("indoor-kitchen").data)
+def test_standard_is_four_fixed_shots():
+    p = load_path("standard").data
+    assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 240
+    shots = path_shots(p)
+    assert [(s["id"], s["area"], s["camera"]) for s in shots] == [
+        ("indoor-static", "indoor", "static"), ("indoor-moving", "indoor", "moving"),
+        ("outdoor-static", "outdoor", "static"), ("outdoor-moving", "outdoor", "moving")]
+    t = plan(p)
+    assert t[-1]["end"] == p["fixed_length_s"] == 235.0
+    assert sum(x["end"] - x["start"] for x in t if x["measured"]) == 180.0
+    assert [x["role"] for x in t] == ["settle", "measure", "settle", "measure", "transition", "settle", "measure", "settle", "measure"]
+    assert all(x["shot"] for x in t if x["role"] != "transition")
+    assert {s["id"]: s["status"] for s in shots}["indoor-static"] == "scouted"
+    assert {s["status"] for s in shots[1:]} == {"unscouted"}          # until a game run scouts them
+    assert load_scenario("standard").data["path"] == "standard"
+
+
+def test_shot_rules():
+    p = load_path("standard").data
+    assert check_shots(p) == []
+    longer = dict(p, segments=[dict(p["segments"][0], duration_s=15.0), *p["segments"][1:]])
+    assert any("adds up" in x for x in check_shots(longer))
+    over = dict(p, fixed_length_s=300.0)
+    assert any("over 240" in x for x in check_shots(over)) and validate_against(over, "camera-path.schema.json")
+    two = dict(p, segments=[*p["segments"], dict(p["segments"][1], id="indoor-static-2")], fixed_length_s=280.0)
+    assert any("exactly one measure" in x for x in check_shots(two))
+    measured_transition = dict(p, segments=[dict(s, measured=True) if s["role"] == "transition" else s for s in p["segments"]])
+    assert any("transition" in x for x in check_shots(measured_transition))
+
+
+def test_legacy_plan_timeline():
+    t = plan(load_path("indoor-kitchen", FIX).data)
     assert [(s["id"], s["start"], s["end"], s["measured"]) for s in t] == [
         ("settle", 0.0, 10.0, False), ("warmup", 10.0, 30.0, False),
         ("kitchen-hold-a", 30.0, 75.0, True), ("kitchen-hold-b", 75.0, 120.0, True)]
 
 
 def test_path_schema_rejects_bad_paths():
-    d = load_path("indoor-kitchen").data
+    d = load_path("indoor-kitchen", FIX).data
     bad = dict(d, segments=[{"id": "x", "kind": "move", "measured": True, "duration_s": 5}])
     assert validate_against(bad, "camera-path.schema.json")
     assert validate_against(dict(d, status="maybe"), "camera-path.schema.json")

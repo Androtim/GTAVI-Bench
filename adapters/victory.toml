@@ -20,6 +20,7 @@ argv = ["{layer_exe}", "play", "{game_exe}"]
 set_flag = "--set"              # every [launch.set] and mapped "set" entry becomes: --set NAME=VALUE
 settings_file = "{home}/{p}-settings.txt"    # mapped "menu" entries, rewritten before every run; the layer applies them over its command line
 settings_file_format = "name=value"
+play_log_stdout = "Log: "      # `play` prints its play log's path first thing on stdout
 [launch.env]                    # `play` keeps these three from the parent environment
 "{P}_HOME" = "{home}"           # the harness's own home (never the user's): keeps the layer's warm-up marks between runs
 "{P}_CACHE_DIR" = "{cache}"
@@ -29,6 +30,9 @@ settings_file_format = "name=value"
 "{P}_MOUSE_CAPTURE" = "0"       # never grab the cursor
 "{P}_KEYS_FILE" = "{run}/keys.txt"
 "{P}_LIVE_FILE" = "{run}/live.txt"
+
+[camera]                        # used with a local camera map (config [camera] map; not distributed)
+base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+\.dll'   # the title image's base, from the play log
 
 [capabilities]
 settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",

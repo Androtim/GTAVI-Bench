@@ -1,0 +1,270 @@
+{
+  "schema": "gtavi-bench/camera-path/1.1.0",
+  "id": "standard",
+  "version": "0.1.0",
+  "status": "partial",
+  "title": "Standard run: four shots (indoor static, indoor moving, outdoor static, outdoor moving), fixed 235 s",
+  "description": "The one benchmark scenario. Four shots from one frozen save, each an unmeasured settle followed by a measured window, with one fixed unmeasured transition between the indoor and the outdoor halves. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the save's spawn interior is fully streamed, static before moving in each area so the moving shot starts from a resident view, one transition only, and the outdoor moving shot last so its streaming cannot disturb a later shot.",
+  "game_build": "1.0.2.1",
+  "save": "first",
+  "area": "mixed",
+  "fixed_length_s": 235.0,
+  "clock": {
+    "pin_time_of_day": true,
+    "time_of_day": null,
+    "pin_weather": false,
+    "weather": null,
+    "notes": "The clock is paused at the save's own time for the whole run (earlier in-house runs show 08:03:07). Weather is not pinned: the outdoor shots record the save's weather."
+  },
+  "timing": {
+    "world_entry_to_pin_s": 3.0,
+    "settle_s": 0.0,
+    "warmup_s": 0.0,
+    "boundary_rule": "present_time"
+  },
+  "requires": [
+    "camera_pin",
+    "clock_pin",
+    "camera_path_player"
+  ],
+  "shots": [
+    {
+      "id": "indoor-static",
+      "title": "Indoor, static camera: kitchen wall",
+      "area": "indoor",
+      "camera": "static",
+      "status": "scouted",
+      "description": "The kitchen view of the earlier in-house runs (spawn interior of save 'first')."
+    },
+    {
+      "id": "indoor-moving",
+      "title": "Indoor, moving camera: slow pan through the ground floor",
+      "area": "indoor",
+      "camera": "moving",
+      "status": "unscouted",
+      "description": "A deterministic keyframed pan inside the same house.",
+      "scouting": "Capture three poses inside the house (start, middle, end) with the camera readback; needs the layer's path player to be measured."
+    },
+    {
+      "id": "outdoor-static",
+      "title": "Outdoor, static camera: street in front of the house",
+      "area": "outdoor",
+      "camera": "static",
+      "status": "unscouted",
+      "description": "A street view right outside the save's house, close to where the player stays (the player is never moved), so the streamed area around the player covers the view.",
+      "scouting": "Capture a pose just outside the front of the house, inside the player's streaming radius. The player is not moved: if the street is not fully streamed with the player indoors, choose a closer view; a shot whose scene is not ready is flagged SHOT_NOT_READY."
+    },
+    {
+      "id": "outdoor-moving",
+      "title": "Outdoor, moving camera: dolly along the street",
+      "area": "outdoor",
+      "camera": "moving",
+      "status": "unscouted",
+      "description": "A deterministic keyframed dolly along the street in front of the house, staying within the player's streaming radius (the player stays indoors).",
+      "scouting": "Capture start and end poses on the street; needs the layer's path player."
+    }
+  ],
+  "poses": {
+    "kitchen": {
+      "position_m": [
+        -16.6005,
+        -26.4732,
+        7.6043
+      ],
+      "forward": [
+        0.81592,
+        -0.55735,
+        -0.15374
+      ],
+      "up": [
+        0.12537,
+        -0.08903,
+        0.98811
+      ],
+      "right": [
+        -0.56441,
+        -0.82549,
+        -0.00277
+      ],
+      "yaw_deg": 300.0,
+      "pitch_deg": 0.0,
+      "fov_deg": 49.07,
+      "source": "Captured from the rendered camera at the first save's spawn on game build 1.0.2.1 (2026-12-01), then yawed 300 degrees."
+    },
+    "indoor-pan-a": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "source": "not scouted: indoor-moving start"
+    },
+    "indoor-pan-b": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "source": "not scouted: indoor-moving middle"
+    },
+    "indoor-pan-c": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "source": "not scouted: indoor-moving end"
+    },
+    "street": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "source": "not scouted: outdoor-static view"
+    },
+    "street-dolly-a": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "source": "not scouted: outdoor-moving start"
+    },
+    "street-dolly-b": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "source": "not scouted: outdoor-moving end"
+    }
+  },
+  "segments": [
+    {
+      "id": "indoor-static-settle",
+      "shot": "indoor-static",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 10.0,
+      "pose": "kitchen",
+      "description": "Unmeasured: the pinned view settles (streaming, shader work)."
+    },
+    {
+      "id": "indoor-static",
+      "shot": "indoor-static",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 45.0,
+      "pose": "kitchen",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
+      "id": "indoor-moving-settle",
+      "shot": "indoor-moving",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 10.0,
+      "pose": "indoor-pan-a",
+      "description": "Unmeasured: held at the pan's first keyframe."
+    },
+    {
+      "id": "indoor-moving",
+      "shot": "indoor-moving",
+      "role": "measure",
+      "kind": "move",
+      "measured": true,
+      "duration_s": 45.0,
+      "keyframes": [
+        {
+          "t_s": 0.0,
+          "pose": "indoor-pan-a"
+        },
+        {
+          "t_s": 22.5,
+          "pose": "indoor-pan-b"
+        },
+        {
+          "t_s": 45.0,
+          "pose": "indoor-pan-c"
+        }
+      ],
+      "interpolation": "catmull_rom",
+      "description": "Measured: the pan, played by the layer's path player at present time."
+    },
+    {
+      "id": "transition-outdoor",
+      "role": "transition",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 15.0,
+      "pose": "street",
+      "description": "Unmeasured fixed transition: the camera jumps outside and the exterior streams in."
+    },
+    {
+      "id": "outdoor-static-settle",
+      "shot": "outdoor-static",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 10.0,
+      "pose": "street",
+      "description": "Unmeasured settle at the street view."
+    },
+    {
+      "id": "outdoor-static",
+      "shot": "outdoor-static",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 45.0,
+      "pose": "street",
+      "description": "Measured: static street view."
+    },
+    {
+      "id": "outdoor-moving-settle",
+      "shot": "outdoor-moving",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 10.0,
+      "pose": "street-dolly-a",
+      "description": "Unmeasured: held at the dolly's first keyframe."
+    },
+    {
+      "id": "outdoor-moving",
+      "shot": "outdoor-moving",
+      "role": "measure",
+      "kind": "move",
+      "measured": true,
+      "duration_s": 45.0,
+      "keyframes": [
+        {
+          "t_s": 0.0,
+          "pose": "street-dolly-a"
+        },
+        {
+          "t_s": 45.0,
+          "pose": "street-dolly-b"
+        }
+      ],
+      "interpolation": "linear",
+      "description": "Measured: the dolly, played by the layer's path player."
+    }
+  ]
+}
