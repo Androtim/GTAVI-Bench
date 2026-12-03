@@ -232,7 +232,9 @@ fn camera_block(run: &RunData, a: f64, b: f64) -> Value {
     hms.dedup();
     json!({"pinned": cam.iter().all(|c| c.identical), "samples": cam.len(),
            "max_abs_dev": num(cam.iter().map(|c| c.max_abs_dev).fold(f64::MIN, f64::max)),
-           "clock_pinned": cam.iter().all(|c| c.clock_flag == Some(1)) && hms.len() == 1,
+           // no clock data at all (a map without a clock section): unknown, not "moved"
+           "clock_pinned": if cam.iter().all(|c| c.clock_flag.is_none() && c.clock_hms.is_none()) { Value::Null }
+                           else { json!(cam.iter().all(|c| c.clock_flag == Some(1)) && hms.len() == 1) },
            "clock_hms": if hms.len() == 1 { json!(hms[0]) } else { Value::Null }})
 }
 
@@ -386,6 +388,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let live_sets: Vec<f64> = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("live-set")).filter_map(|e| e["t"].as_f64()).collect();
     let pinned_needed = requires.iter().any(|r| r == "camera_pin");
     let clock_needed = requires.iter().any(|r| r == "clock_pin");
+    if clock_needed {
+        if let Some(e) = run.event("clock-pin", &[("pinned", json!(false))]) {
+            flags.add("CLOCK_NOT_PINNED", "warn", format!("the game clock was not paused: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
+        }
+    }
     let compile_lines = run.compile_lines();
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];

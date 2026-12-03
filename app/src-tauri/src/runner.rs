@@ -943,6 +943,27 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             ev.ev(json!({"event": "camera-pin", "pose": first, "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
             pin = Some(p);
         }
+        // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
+        // path; restored with the camera (and by CameraPin's Drop on any other exit path).
+        let clock_wanted = ctx.path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "clock_pin")).unwrap_or(false)
+            && ctx.path.data["clock"]["pin_time_of_day"].as_bool().unwrap_or(false);
+        if clock_wanted {
+            let reason = bench_win::camera::clock_unavailable_reason(cmap.as_ref(), prof.has("clock_pin"), pin.is_some());
+            let outcome = match (reason, pin.as_mut()) {
+                (None, Some(p)) => p.pause_clock().map(|before| (before, p.clock().1)).map_err(|e| format!("the clock flag could not be written: {e}")),
+                (Some(r), _) => Err(r),
+                (None, None) => Err("the camera was not pinned, so the clock was not either".into()),
+            };
+            match outcome {
+                Ok((before, hms)) => {
+                    ev.ev(json!({"event": "clock-pin", "pinned": true, "flag_before": before, "hms": hms}));
+                }
+                Err(reason) => {
+                    pr.warnings.push(format!("Game clock not paused: {reason} (report flag CLOCK_NOT_PINNED)."));
+                    ev.ev(json!({"event": "clock-pin", "pinned": false, "reason": reason}));
+                }
+            }
+        }
         let tz = now();
         t0 = Some(tz);
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
@@ -972,7 +993,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     max_dev = max_dev.max(dev);
                     let g = |i: usize| fl.get(i).copied().unwrap_or(0.0);
                     let t = now();
-                    let _ = writeln!(f, "{t:.3},{:.3},{},{},{},{},{},{},{},,,{dev},{}", t - start, g(12), g(13), g(14), g(8), g(9), g(10), g(15), u8::from(identical));
+                    let (cflag, chms) = rp.clock();
+                    let cflag = cflag.map(|v| v.to_string()).unwrap_or_default();
+                    let chms = chms.unwrap_or_default();
+                    let _ = writeln!(f, "{t:.3},{:.3},{},{},{},{},{},{},{},{cflag},{chms},{dev},{}", t - start, g(12), g(13), g(14), g(8), g(9), g(10), g(15), u8::from(identical));
                     let _ = f.flush();
                     samples += 1;
                     for _ in 0..5 {
@@ -1039,9 +1063,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let r = t.join().unwrap_or(json!({}));
         ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"]}));
     }
-    if let Some(p) = pin.as_mut() {
+    if let Some(mut p) = pin.take() {
         if proc.running() {
-            let _ = p.restore();
+            let clock_held = p.clock_before.is_some();
+            let r = p.restore();
+            if clock_held {
+                let _ = ev.ev(json!({"event": "clock-restored", "ok": r.is_ok(), "flag": p.clock().0, "error": r.err().map(|e| e.to_string())}));
+            }
         }
     }
     mute_stop.store(true, Ordering::SeqCst);

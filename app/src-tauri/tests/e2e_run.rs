@@ -116,6 +116,7 @@ fn camera_map(d: &Path, poses: &[String]) -> PathBuf {
         "frame": {"va": va(0x40), "size": 64},
         "sites": [{"name": "main", "va": va(0x10), "original": "e881d84504", "patch": "0f1f440000"},
                   {"name": "alt", "va": va(0x20), "original": "e8dd0f3305", "patch": "0f1f440000"}],
+        "clock": {"paused_flag_va": va(0x90), "hms_va": va(0xA0)},
         "poses": poses.iter().enumerate().map(|(i, p)| (p.clone(), json!(pose_hex(100.0 + i as f32)))).collect::<serde_json::Map<_, _>>()});
     let f = d.join("camera-map.json");
     write(&f, serde_json::to_string_pretty(&m).unwrap());
@@ -203,7 +204,13 @@ fn start_run_end_to_end_against_the_fake_game() {
     let keys = events.lines().filter(|l| l.contains("\"event\":\"key\"")).count();
     assert_eq!(keys, 1, "exactly one A press per launch");
     assert!(report_path.parent().unwrap().join("summary.md").is_file());
-    assert!(report_path.parent().unwrap().join("camera-hold.csv").is_file());
+    let hold = std::fs::read_to_string(report_path.parent().unwrap().join("camera-hold.csv")).unwrap();
+    // the clock pin: paused for the whole path (flag 1, one h:m:s), restored at the end
+    assert!(events.contains("\"event\":\"clock-pin\",\"pinned\":true") || events.contains("\"pinned\":true"), "{events}");
+    let clocks: Vec<(String, String)> = hold.lines().skip(1).map(|l| { let c: Vec<&str> = l.split(',').collect(); (c[9].to_string(), c[10].to_string()) }).collect();
+    assert!(clocks.len() > 10 && clocks.iter().all(|c| c.0 == "1" && c.1 == clocks[0].1), "{:?}", &clocks[..clocks.len().min(5)]);
+    assert!(events.contains("\"event\":\"clock-restored\""), "{events}");
+    assert!(!rep["validity"]["flags"].to_string().contains("CLOCK_NOT_PINNED"), "{}", rep["validity"]["flags"]);
     let progress = sink.progress.lock().unwrap();
     assert!(progress.iter().any(|p| p.phase == RunPhase::Measuring && p.progress.is_some()));
     assert!(progress.iter().any(|p| p.private_commit_gib.is_some()));

@@ -93,6 +93,15 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   `site_states()`, `pin(pose: Option<&[u8]>)` (refuses on any unexpected site bytes; suspended only
   for the writes), `read_back() -> (bytes, max_abs_dev)`, `restore()`.
   The 4 Hz `camera-hold.csv` loop is left to the caller (bench-core/app) on top of `read_back`.
+- Clock pin (the Python `CameraPin.pin(..., freeze_clock)`): the map's optional `clock`
+  `{paused_flag_va, hms_va, paused_value = 1}` (preferred-base addresses). `pause_clock()` keeps the
+  flag's byte and writes the paused value (suspended), `clock() -> (flag, "h:m:s")` for the hold CSV,
+  `restore_clock()`; `restore()` puts the clock back too, and `Drop` restores sites and clock on any
+  exit path that skipped it. `clock_unavailable_reason(map, profile_has_clock_pin, camera_pinned)`
+  gives the `CLOCK_NOT_PINNED` reason. No driver or external tool is involved: it is one byte in the
+  started process. The run writes `clock-pin` (pinned or the reason) and `clock-restored` events; the
+  report adds a run-level `CLOCK_NOT_PINNED` (warn) with the reason, and a segment's
+  `clock_pinned` is null when the hold CSV has no clock columns (no "clock moved" for a map without a clock).
 
 ### `overlay`
 - `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_text(OverlayText { phase,

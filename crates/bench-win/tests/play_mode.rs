@@ -97,3 +97,73 @@ fn play_mode_menu_world_close_cache() {
     eprintln!("world stats after {world_s:.2} s; {n} CSV rows over {:.1} s ({:.1}/s); close {:?} s", last_ms / 1000.0, n as f64 / (last_ms / 1000.0), r.graceful_s);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The clock pin on the fake game's clock (flag at +0x90, h/m/s at +0xA0 of its camera block):
+/// paused while pinned, put back by `restore` and, on any other exit path, by `Drop`.
+#[test]
+fn clock_pin_pauses_and_every_exit_restores() {
+    use bench_win::camera::{CameraMap, CameraPin};
+    const PREFERRED: u64 = 0x1_4000_0000;
+    let dir = std::env::temp_dir().join(format!("bench-win-clock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let spec = LaunchSpec {
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_fake_game")),
+        args: vec!["run".into(), "x.exe".into()],
+        cwd: Some(dir.clone()),
+        env: [("VICTORY_HOME".to_string(), home.to_string_lossy().into_owned()), ("FAKEGAME_MAX_S".to_string(), "60".to_string())].into(),
+        stdout_path: Some(dir.join("stdout.txt")),
+        ..Default::default()
+    };
+    let p = launch(&spec).unwrap();
+    let t0 = Instant::now();
+    let base = loop {
+        let out = std::fs::read_to_string(dir.join("stdout.txt")).unwrap_or_default();
+        let log = out.lines().next().and_then(|l| l.strip_prefix("Log: ")).map(|l| PathBuf::from(l.trim()));
+        let text = log.and_then(|l| std::fs::read_to_string(l).ok()).unwrap_or_default();
+        if let Some(c) = regex::Regex::new(r"image mapped base=0x([0-9a-f]+)").unwrap().captures(&text) {
+            break u64::from_str_radix(&c[1], 16).unwrap();
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "no base line");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let va = |off: u64| format!("{:#x}", PREFERRED + off);
+    let map: CameraMap = serde_json::from_value(serde_json::json!({"schema": "gtavi-bench/camera-map/1", "game_build": "test",
+        "preferred_base": va(0), "frame": {"va": va(0x40), "size": 64},
+        "sites": [{"name": "main", "va": va(0x10), "original": "e881d84504", "patch": "0f1f440000"}],
+        "clock": {"paused_flag_va": va(0x90), "hms_va": va(0xA0)}})).unwrap();
+    assert_eq!(bench_win::camera::clock_unavailable_reason(Some(&map), true, true), None);
+    let wait_tick = |pin: &CameraPin| {
+        let first = pin.clock().1;
+        let t = Instant::now();
+        while pin.clock().1 == first {
+            assert!(t.elapsed() < Duration::from_secs(4), "the clock does not move");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let mut pin = CameraPin::resolve(&map, p.pid, Some(base)).unwrap();
+    assert_eq!(pin.clock().0, Some(0));
+    wait_tick(&pin);
+    pin.pin(None).unwrap();
+    assert_eq!(pin.pause_clock().unwrap(), 0);
+    let held = pin.clock();
+    assert_eq!(held.0, Some(1));
+    std::thread::sleep(Duration::from_millis(2300));
+    assert_eq!(pin.clock(), held, "paused clock moved");
+    pin.restore().unwrap();
+    assert_eq!(pin.clock().0, Some(0));
+    wait_tick(&pin);
+    // Dropped while paused (an error path or a panic): the flag goes back.
+    let mut pin2 = CameraPin::resolve(&map, p.pid, Some(base)).unwrap();
+    pin2.pin(None).unwrap();
+    pin2.pause_clock().unwrap();
+    drop(pin2);
+    let check = CameraPin::resolve(&map, p.pid, Some(base)).unwrap();
+    assert_eq!(check.clock().0, Some(0));
+    assert!(check.site_states().iter().all(|s| s.1 == bench_win::camera::SiteState::Original));
+    drop(check);
+    let r = close_gracefully(&p, Duration::from_secs(10));
+    assert!(r.graceful, "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

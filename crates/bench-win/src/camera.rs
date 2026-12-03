@@ -310,8 +310,26 @@ pub struct CameraMap {
     pub module: Option<String>,
     pub frame: MapFrame,
     pub sites: Vec<MapSite>,
+    /// The title's time-of-day pause flag (one byte, set to `paused_value` to pause the clock)
+    /// and its hours/minutes/seconds (three i32), at the image's preferred base like `va` sites.
+    #[serde(default)]
+    pub clock: Option<MapClock>,
     #[serde(default)]
     pub poses: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapClock {
+    #[serde(default)]
+    pub paused_flag_va: Option<String>,
+    #[serde(default)]
+    pub hms_va: Option<String>,
+    #[serde(default = "default_paused")]
+    pub paused_value: u8,
+}
+
+fn default_paused() -> u8 {
+    1
 }
 
 pub fn parse_hex_u64(s: &str) -> crate::Result<u64> {
@@ -349,6 +367,13 @@ impl CameraMap {
         if self.frame.va.is_none() && self.frame.site_relative.is_none() {
             p.push("frame needs va or site_relative".into());
         }
+        if let Some(c) = &self.clock {
+            for v in [&c.paused_flag_va, &c.hms_va].into_iter().flatten() {
+                if parse_hex_u64(v).is_err() {
+                    p.push(format!("clock: bad address {v:?}"));
+                }
+            }
+        }
         if p.is_empty() {
             Ok(())
         } else {
@@ -380,6 +405,29 @@ pub struct CameraPin {
     pub frame_size: usize,
     pub compare_skip: Vec<usize>,
     pub reference: Option<Vec<u8>>,
+    /// The clock pause flag and hours/minutes/seconds, when the map has them.
+    pub clock_flag_addr: Option<u64>,
+    pub clock_hms_addr: Option<u64>,
+    pub clock_paused_value: u8,
+    /// The flag's byte before [`CameraPin::pause_clock`]; `Some` while the clock is held.
+    pub clock_before: Option<u8>,
+    /// Sites are patched: [`Drop`] restores them (and the clock) if `restore` was never reached.
+    pinned: bool,
+}
+
+/// Why the clock could not be paused (the report's `CLOCK_NOT_PINNED` reason).
+pub fn clock_unavailable_reason(map: Option<&CameraMap>, profile_has_clock_pin: bool, camera_pinned: bool) -> Option<String> {
+    if !profile_has_clock_pin {
+        return Some("the layer profile has no clock pin".into());
+    }
+    let Some(m) = map else { return Some("no camera map is configured ([camera] map), and the clock flag is in it".into()) };
+    if m.clock.as_ref().and_then(|c| c.paused_flag_va.as_ref()).is_none() {
+        return Some(format!("the camera map for {} has no clock section (clock.paused_flag_va)", if m.game_build.is_empty() { "this build" } else { &m.game_build }));
+    }
+    if !camera_pinned {
+        return Some("the camera was not pinned, so the clock was not either".into());
+    }
+    None
 }
 
 impl CameraPin {
@@ -412,7 +460,50 @@ impl CameraPin {
             (None, Some(off)) => sites[0].addr.wrapping_add(off as u64),
             _ => unreachable!(),
         };
-        Ok(CameraPin { mem, sites, frame_addr, frame_size: map.frame.size, compare_skip: map.frame.compare_skip.clone(), reference: None })
+        let clock_addr = |v: &Option<String>| -> crate::Result<Option<u64>> {
+            v.as_deref().map(|s| rebase(parse_hex_u64(s)?)).transpose()
+        };
+        let (clock_flag_addr, clock_hms_addr, clock_paused_value) = match &map.clock {
+            Some(c) => (clock_addr(&c.paused_flag_va)?, clock_addr(&c.hms_va)?, c.paused_value),
+            None => (None, None, 1),
+        };
+        Ok(CameraPin { mem, sites, frame_addr, frame_size: map.frame.size, compare_skip: map.frame.compare_skip.clone(), reference: None,
+            clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, pinned: false })
+    }
+
+    /// The clock pause flag and "h:m:s" as the title holds them now (None where the map has no address).
+    pub fn clock(&self) -> (Option<u8>, Option<String>) {
+        let flag = self.clock_flag_addr.and_then(|a| self.mem.read(a, 1).ok()).map(|b| b[0]);
+        let hms = self.clock_hms_addr.and_then(|a| self.mem.read(a, 12).ok()).map(|b| {
+            let g = |i: usize| i32::from_le_bytes([b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]]);
+            format!("{}:{}:{}", g(0), g(1), g(2))
+        });
+        (flag, hms)
+    }
+
+    /// Pause the game clock: remember the flag's byte, write the paused value (suspended for the
+    /// write). Restored by [`CameraPin::restore_clock`], [`CameraPin::restore`] or on drop.
+    pub fn pause_clock(&mut self) -> crate::Result<u8> {
+        let a = self.clock_flag_addr.ok_or_else(|| crate::Error("the camera map has no clock flag".into()))?;
+        let before = self.mem.read(a, 1)?[0];
+        {
+            let _s = self.mem.suspend()?;
+            self.mem.write(a, &[self.clock_paused_value], false)?;
+        }
+        if self.clock_before.is_none() {
+            self.clock_before = Some(before);
+        }
+        Ok(before)
+    }
+
+    /// Put the clock flag's original byte back (no-op when the clock was not paused).
+    pub fn restore_clock(&mut self) -> crate::Result<()> {
+        if let (Some(a), Some(b)) = (self.clock_flag_addr, self.clock_before) {
+            let _s = self.mem.suspend()?;
+            self.mem.write(a, &[b], false)?;
+        }
+        self.clock_before = None;
+        Ok(())
     }
 
     pub fn site_states(&self) -> Vec<(String, SiteState)> {
@@ -448,6 +539,7 @@ impl CameraPin {
                     self.mem.write(s.addr, &s.patch, true)?;
                 }
             }
+            self.pinned = true;
             if let Some(p) = pose {
                 self.mem.write(self.frame_addr, p, false)?;
             }
@@ -472,8 +564,10 @@ impl CameraPin {
         Ok((raw, dev))
     }
 
-    /// Put the original bytes back where the patch is (suspended for the writes).
+    /// Put the clock flag and the original bytes back where the patch is (suspended for the writes).
     pub fn restore(&mut self) -> crate::Result<Vec<(String, SiteState)>> {
+        let clock = self.restore_clock();
+        self.pinned = false;
         {
             let _s = self.mem.suspend()?;
             for s in &self.sites {
@@ -483,7 +577,18 @@ impl CameraPin {
             }
         }
         self.reference = None;
+        clock?;
         Ok(self.site_states())
+    }
+}
+
+impl Drop for CameraPin {
+    /// Every exit path (errors, early returns, a panic unwinding the run thread) puts the clock and
+    /// the sites back while the process still exists.
+    fn drop(&mut self) {
+        if self.pinned || self.clock_before.is_some() {
+            let _ = self.restore();
+        }
     }
 }
 
