@@ -385,7 +385,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         }
     }
     if t0.is_none() {
-        if let Some(w) = run.t_world() {
+        if let Some(w) = run.t_first_3d_frame() {
             t0 = Some(w + path.data.pointer("/timing/world_entry_to_pin_s").and_then(|v| v.as_f64()).unwrap_or(0.0));
             t0_source = "world_entry_plus_offset";
             flags.add("T0_FALLBACK", "warn", "no camera-pin event: t0 is world entry plus the path's pin offset", None);
@@ -701,7 +701,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
 
     // --- launch/exit timeline and window state
     let launch = run.t_launch();
-    let world = run.t_world();
+    let world = run.t_first_3d_frame();
     let win = run.event("window", &[]);
     let menu = run.event("screen", &[("phase", json!("menu"))]).or_else(|| run.event("menu", &[]));
     let kill = run.event("kill", &[]);
@@ -801,9 +801,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "timeline_s": {
                 "launch_to_window_s": win.and_then(|w| w.get("after_s")).cloned().unwrap_or(Value::Null),
                 "launch_to_menu_s": match (menu, launch.filter(|l| *l != 0.0)) { (Some(m), Some(l)) => r3(m["t"].as_f64().map(|t| t - l)), _ => Value::Null },
-                "launch_to_world_s": match (world.filter(|w| *w != 0.0), launch.filter(|l| *l != 0.0)) { (Some(w), Some(l)) => r3(Some(w - l)), _ => Value::Null },
-                "world_to_ready_s": match (ready_ev, world.filter(|w| *w != 0.0)) { (Some(r), Some(w)) => r3(r["t"].as_f64().map(|t| t - w)), _ => Value::Null },
-                "world_to_t0_s": match world.filter(|w| *w != 0.0) { Some(w) => r3(Some(t0 - w)), None => Value::Null },
+                "launch_to_first_3d_frame_s": match (world.filter(|w| *w != 0.0), launch.filter(|l| *l != 0.0)) { (Some(w), Some(l)) => r3(Some(w - l)), _ => Value::Null },
+                "first_3d_frame_to_ready_s": match (ready_ev, world.filter(|w| *w != 0.0)) { (Some(r), Some(w)) => r3(r["t"].as_f64().map(|t| t - w)), _ => Value::Null },
+                "first_3d_frame_to_t0_s": match world.filter(|w| *w != 0.0) { Some(w) => r3(Some(t0 - w)), None => Value::Null },
                 "t0_to_close_s": kill.map(|k| r3(k["t"].as_f64().map(|t| t - t0))).unwrap_or(Value::Null),
             },
             "exit": exit,

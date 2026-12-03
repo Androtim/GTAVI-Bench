@@ -347,6 +347,30 @@ fn report_from_run_cli_path() {
 /// 1.3.0: the runner records whether the user's own PresentMon and nvidia-smi ran
 /// (run.json `external_tools`); missing tools give info flags with the reason, and nvidia-smi's
 /// memory column becomes `gpu.memory_used_mib`.
+/// A report built over each shipped path file validates: the standard path's `partial` status once
+/// failed validation on every real run.
+#[test]
+fn every_bundled_path_gives_a_valid_report() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let bundled = Source::dir(repo());
+    let mut ids: Vec<String> = std::fs::read_dir(repo().join("paths")).unwrap().filter_map(|e| {
+        let p = e.ok()?.path();
+        (p.extension()? == "json").then(|| p.file_stem().unwrap().to_string_lossy().into_owned())
+    }).collect();
+    ids.sort();
+    assert!(!ids.is_empty(), "no bundled paths");
+    let run = runfolder::load(&repo().join("tests/fixtures/legacy-indoor-run"), true).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    for id in ids {
+        let path = defs::load_path(&id, &bundled).unwrap();
+        let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+        assert_eq!(r["run"]["path"]["status"], path.data["status"], "{id}");
+        assert_eq!(report::validate(&r), Vec::<String>::new(), "report over path {id} validates");
+    }
+}
+
 #[test]
 fn external_tools_flags_and_gpu_memory() {
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));

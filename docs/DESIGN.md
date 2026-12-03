@@ -251,8 +251,15 @@ A layer with no ready signal starts after `no_detection_wait_s` unless started b
 `READY_NOT_DETECTED` (warn).
 
 The report records `run.readiness` (method `automatic`, `manual` or `fixed-wait`, source, criteria,
-which checks applied) and `run.timeline_s` (`launch_to_menu_s`, `launch_to_world_s`,
-`world_to_ready_s`, `world_to_t0_s`).
+which checks applied) and `run.timeline_s` (`launch_to_menu_s`, `launch_to_first_3d_frame_s`,
+`first_3d_frame_to_ready_s`, `first_3d_frame_to_t0_s`).
+
+The first 3D frame is not the start of play. The `first_3d_frame` event (run.json `clock.first_3d_frame_s`;
+it was called `world`) fires when the draw-count detector first sees a sustained 3D scene. In the bundled
+save that is the scripted intro, about 21 s before the player has control. `ready` (the stats line, or the
+fixed wait) is the measurement gate: nothing is timed from the first 3D frame except the timeline above.
+No threshold changed. Run folders from before the rename have a `world` event and `clock.world_s`; the readers
+accept both, and 1.1.0 to 1.4.0 reports keep `launch_to_world_s`, `world_to_ready_s`, `world_to_t0_s`.
 
 A warm-up pass (when chosen) is the same sequence with its report flagged `WARMUP_PASS`; a failed warm-up skips the measured run.
 
@@ -594,6 +601,9 @@ Described, not copied; the earlier tooling stays where it is.
   `frame_generation` (segments, shots, `run_summary`) and the settings `framegen`/`framegen_type`
   replace `frame_generation`/`frame_generation_type` (owner: "frame generation should be shortened
   to framegen"); `run.preset` gains `kind`, `name`, `settings_hash` and `based_on` (see "Presets").
+  Also in 1.5.0 (still unpublished): `run.timeline_s` names `launch_to_first_3d_frame_s`,
+  `first_3d_frame_to_ready_s` and `first_3d_frame_to_t0_s` replace the `world` names (the event fires at the first
+  3D frame, not when the player has control), and the run-level path `status` may be `partial`.
   1.1.0 to 1.4.0 reports still validate against `schema/report-1.4.schema.json` (the validators
   pick the file by `schema`), and summarize/compare read both names.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.

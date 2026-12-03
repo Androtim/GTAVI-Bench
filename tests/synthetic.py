@@ -47,7 +47,7 @@ def make(folder: Path, hold_b_marker_offset: float = 0.0, present_trace: bool = 
     (folder / "host.csv").write_text("\n".join(host) + "\n", encoding="utf-8")
     events = [{"t": T0 - 100, "event": "launch", "pid": 4242}, {"t": T0 - 95, "event": "window", "after_s": 5.0,
               "info": {"minimized": False, "foreground": False}},
-              {"t": T0 - 3, "event": "world"}, {"t": T0, "event": "camera-pinned"},
+              {"t": T0 - 3, "event": "first_3d_frame"}, {"t": T0, "event": "camera-pinned"},
               {"t": T0 + 126, "event": "kill", "close_via": "game_window", "graceful": True, "graceful_s": 1.5}]
     (folder / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
     markers = [{"t": T0, "event": "t0"}, {"t": T0 + 30, "event": "segment-start", "id": "kitchen-hold-a"},

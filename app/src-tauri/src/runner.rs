@@ -629,10 +629,6 @@ struct Progress<'a> {
     overlay_target: Option<(winproc::WindowInfo, std::cell::Cell<Instant>)>,
 }
 
-/// The progress overlay's box on the game window (top-right corner), px.
-const OVERLAY_W: i32 = 360;
-const OVERLAY_H: i32 = 64;
-
 impl Progress<'_> {
     #[allow(clippy::too_many_arguments)]
     fn send(&self, phase: RunPhase, label: &str, detail: Option<String>, shot: Option<u32>, progress: Option<f64>, ends_in: Option<f64>, wait_left: Option<f64>) {
@@ -647,7 +643,7 @@ impl Progress<'_> {
             // follow moves and resizes of the game window (the overlay's own thread only paints)
             if let Some((h, last)) = self.overlay_target.as_ref().filter(|t| t.1.get().elapsed() >= Duration::from_secs(1)) {
                 last.set(Instant::now());
-                o.follow(winproc::hwnd_of(h), OVERLAY_W, OVERLAY_H);
+                o.follow(winproc::hwnd_of(h));
             }
             o.set_text(bench_win::overlay::OverlayText {
                 phase: format!("GTAVI-Bench: {label}"),
@@ -980,7 +976,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
                 Ok(o) => {
-                    o.follow(hwnd, OVERLAY_W, OVERLAY_H);
+                    o.follow(hwnd);
                     pr.overlay_target = Some((win.clone(), std::cell::Cell::new(Instant::now())));
                     o.show(true);
                     pr.overlay = Some(o);
@@ -1169,7 +1165,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     world_t = Some(wt);
                     let src_name = w.source().map(|s| s.2).unwrap_or("");
                     ready_info["world_source"] = json!(src_name);
-                    ev.ev(json!({"event": "world", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
+                    ev.ev(json!({"event": "first_3d_frame", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
                     let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
                     let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
                     let rt = loop {
@@ -1482,7 +1478,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let alignment = frames_watch.map(|f| serde_json::to_value(f.alignment()).unwrap_or(json!({}))).unwrap_or(json!({}));
     let mut clock = alignment.as_object().cloned().unwrap_or_default();
     clock.insert("t0_s".into(), json!(t0));
-    clock.insert("world_s".into(), json!(world_t));
+    clock.insert("first_3d_frame_s".into(), json!(world_t));
     clock.insert("ready_s".into(), json!(ready_t));
     let has_play = watch.as_ref().map(|w| w.play.is_some()).unwrap_or(false);
     let collectors_enabled: Vec<String> = collectors::registry().into_iter().filter(|c| {

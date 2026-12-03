@@ -72,7 +72,7 @@ pub fn run(svc: &RealService) -> ServiceResult<SelftestResult> {
             d.feed(t, if i < 50 { 20.0 } else { 3000.0 }, Some(16.0));
         }
         match (d.world_t, d.ready_t) {
-            (Some(w), Some(r)) if r >= w => Ok(format!("world at {w:.2} s, ready at {r:.2} s")),
+            (Some(w), Some(r)) if r >= w => Ok(format!("first 3D frame at {w:.2} s, ready at {r:.2} s")),
             other => Err(format!("not ready: {other:?}")),
         }
     })());

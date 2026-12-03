@@ -448,7 +448,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
                 ev(event="ready", t=ready_t, method="manual", note=f"{START_NOW} found before world entry was detected")
             else:
                 world_t = src.world_t
-                ev(event="world", t=world_t, detected_at=time.time(), source=f"{src_name} draws")
+                ev(event="first_3d_frame", t=world_t, detected_at=time.time(), source=f"{src_name} draws")
                 LIVE.set("settling", watch=src, detail="in the world: waiting for shaders and frame times to settle",
                          wait_deadline=time.time() + tmo["ready_s"])
                 det = src.det
@@ -574,7 +574,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         "output": {"root_label": ctx.out_label, "run_folder": run_dir.name},
         "menu": menu,
         "frame_log": fl,
-        "clock": {**(watch.alignment() if watch else {}), "t0_s": t0, "world_s": world_t, "ready_s": ready_t},
+        "clock": {**(watch.alignment() if watch else {}), "t0_s": t0, "first_3d_frame_s": world_t, "ready_s": ready_t},
         "readiness": ready_info or None,
         "overlay": {"enabled": bool(ctx.req.overlay),
                     "visible_during_measurement": bool(ctx.req.overlay) and not ctx.req.overlay_hide_during_measurement},

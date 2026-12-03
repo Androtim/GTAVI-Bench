@@ -1,11 +1,11 @@
 {
  "schema": "gtavi-bench/report/1.5.0",
  "report_id": "20261203-063256-s51-integ20-t11/indoor/88a949b766dd",
- "generated_utc": "2026-12-03T12:32:52.707Z",
+ "generated_utc": "2026-12-03T14:20:33.022Z",
  "generator": {
   "name": "gtavi-bench",
   "version": "0.1.0",
-  "git_commit": "e445f41bb2a83a3aa94a3e1607aeab630f03246b",
+  "git_commit": "2ff386b1f08a33f16ea824e0dce9560a273b5746",
   "stats_definitions": "gtavi-bench/stats/1"
  },
  "run": {
@@ -113,9 +113,9 @@
   "timeline_s": {
    "launch_to_window_s": 6.8,
    "launch_to_menu_s": 28.062,
-   "launch_to_world_s": 77.755,
-   "world_to_ready_s": null,
-   "world_to_t0_s": 3.562,
+   "launch_to_first_3d_frame_s": 77.755,
+   "first_3d_frame_to_ready_s": null,
+   "first_3d_frame_to_t0_s": 3.562,
    "t0_to_close_s": 328.683
   },
   "exit": {

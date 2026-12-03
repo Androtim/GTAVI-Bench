@@ -4,6 +4,12 @@
 //! window's client rectangle. Text: phase, shot n/N, countdown. It runs its own UI thread; it is
 //! created hidden and only appears on `show(true)`.
 //!
+//! The window is sized from the text: on every text change (and every `follow`, and a DPI change)
+//! the overlay thread measures the text with `DT_CALCRECT` using the very font and flags it paints
+//! with, adds the padding, and re-anchors the box in the target's top-right corner. A line is
+//! never clipped: the width is capped at [`MAX_WIDTH_PERCENT`] of the target's client width and
+//! longer lines wrap. The font and padding scale with the window's DPI.
+//!
 //! Every window operation runs on the overlay's own thread: the caller only posts messages, so a
 //! stuck or dead overlay thread can never block the run (a cross-thread `SetWindowPos` waits for
 //! the window's thread). The window procedure never lets a Rust panic cross into user32: a panic
@@ -19,8 +25,8 @@ use serde::{Deserialize, Serialize};
 use windows::core::w;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect, SelectObject,
-    SetBkMode, SetTextColor, ValidateRect, DT_NOPREFIX, DT_RIGHT, DT_TOP, DT_WORDBREAK, HGDIOBJ, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, ClientToScreen, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC, InvalidateRect, ReleaseDC, SelectObject,
+    SetBkMode, SetTextColor, ValidateRect, DT_CALCRECT, DT_NOPREFIX, DT_RIGHT, DT_TOP, DT_WORDBREAK, HDC, HGDIOBJ, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -37,6 +43,27 @@ pub fn top_right(client_w: i32, client_h: i32, width: i32, height: i32) -> (i32,
     let x = (client_w - w - MARGIN).max(0);
     let y = MARGIN.min((client_h - h).max(0));
     (x, y, w, h)
+}
+
+/// The widest the overlay may grow, as a percentage of the target's client width.
+pub const MAX_WIDTH_PERCENT: i32 = 45;
+
+/// Font height (px) at a DPI: 20 px at 96.
+pub fn font_px(dpi: u32) -> i32 {
+    (20 * dpi as i32 + 48) / 96
+}
+
+/// Padding (px) around the text at a DPI: 12 px at 96.
+pub fn pad_px(dpi: u32) -> i32 {
+    (12 * dpi as i32 + 48) / 96
+}
+
+const DRAW_FLAGS: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT = windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT(DT_RIGHT.0 | DT_TOP.0 | DT_WORDBREAK.0 | DT_NOPREFIX.0);
+
+/// The widest text box (px) the overlay allows in a client `client_w` wide: the
+/// [`MAX_WIDTH_PERCENT`] cap minus the padding (never narrower than one glyph's height).
+pub fn max_text_width(client_w: i32, dpi: u32) -> i32 {
+    (client_w * MAX_WIDTH_PERCENT / 100 - 2 * pad_px(dpi)).max(font_px(dpi))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -69,9 +96,25 @@ const MSG_PLACE: u32 = WM_APP + 1; // wparam: x | y << 32, lparam: w | h << 32
 const MSG_SHOW: u32 = WM_APP + 2; // wparam: 1 show, 0 hide
 const MSG_REDRAW: u32 = WM_APP + 3;
 
+const MSG_LAYOUT: u32 = WM_APP + 4;
+
+/// Where the box is anchored: the target's client origin on screen and the client size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Anchor {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
 #[derive(Default)]
 struct Shared {
     text: OverlayText,
+    anchor: Option<Anchor>,
+    /// Tests: pretend the window is at this DPI.
+    dpi_override: Option<u32>,
+    /// The last window rectangle the layout chose (screen px: x, y, w, h).
+    laid_out: Option<(i32, i32, i32, i32)>,
     /// Why the overlay stopped working (a panic in its window procedure, its thread ending).
     failure: Option<String>,
     paints: u64,
@@ -96,12 +139,54 @@ fn draw_buffer(text: &str) -> Option<Vec<u16>> {
     (!v.is_empty()).then_some(v)
 }
 
-unsafe fn paint(h: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let dc = BeginPaint(h, &mut ps);
-    if dc.is_invalid() {
-        return;
+fn dpi_of(h: HWND) -> u32 {
+    if let Some(d) = shared_of(h).and_then(|s| lock(&s).dpi_override) {
+        return d.max(24);
     }
+    unsafe { GetDpiForWindow(h) }.max(96)
+}
+
+/// Select the overlay font (bold Segoe UI, [`font_px`] high) into `dc`; returns what to undo with
+/// [`unselect_font`]. Painting and measuring both go through here, so they cannot disagree.
+unsafe fn select_font(dc: HDC, dpi: u32) -> (windows::Win32::Graphics::Gdi::HFONT, Option<HGDIOBJ>) {
+    let font = CreateFontW(-font_px(dpi), 0, 0, 0, 700, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, w!("Segoe UI"));
+    let old = (!font.is_invalid()).then(|| SelectObject(dc, font.into()));
+    (font, old)
+}
+
+unsafe fn unselect_font(dc: HDC, f: (windows::Win32::Graphics::Gdi::HFONT, Option<HGDIOBJ>)) {
+    if let Some(o) = f.1 {
+        SelectObject(dc, o);
+        let _ = DeleteObject(f.0.into());
+    }
+}
+
+/// The size (w, h) `text` takes when wrapped at `max_w`, measured with the paint font and flags.
+/// `None` for empty text.
+unsafe fn measure_in(dc: HDC, dpi: u32, text: &str, max_w: i32) -> Option<(i32, i32)> {
+    let mut wtext = draw_buffer(text)?;
+    let f = select_font(dc, dpi);
+    let mut r = RECT { left: 0, top: 0, right: max_w.max(1), bottom: 0 };
+    DrawTextW(dc, &mut wtext, &mut r, DRAW_FLAGS | DT_CALCRECT);
+    unselect_font(dc, f);
+    Some((r.right - r.left, r.bottom - r.top))
+}
+
+/// Measure text at a DPI against the screen DC of the calling thread's desktop (tests, tools).
+pub fn measure(text: &str, dpi: u32, max_w: i32) -> Option<(i32, i32)> {
+    unsafe {
+        let dc = GetDC(None);
+        if dc.is_invalid() {
+            return None;
+        }
+        let r = measure_in(dc, dpi, text, max_w);
+        ReleaseDC(None, dc);
+        r
+    }
+}
+
+/// Fill the window's client area and draw the text, right-aligned inside the padding.
+unsafe fn draw(h: HWND, dc: HDC, shared: &Option<Arc<Mutex<Shared>>>) {
     let mut rc = RECT::default();
     let _ = GetClientRect(h, &mut rc);
     let bg = CreateSolidBrush(KEY);
@@ -109,26 +194,65 @@ unsafe fn paint(h: HWND) {
         FillRect(dc, &rc, bg);
         let _ = DeleteObject(bg.into());
     }
-    let shared = shared_of(h);
     let text = shared.as_ref().map(|s| lock(s).text.render()).unwrap_or_default();
     if let Some(mut wtext) = draw_buffer(&text) {
-        let dpi = GetDpiForWindow(h).max(96) as i32;
-        let font = CreateFontW(-(20 * dpi / 96), 0, 0, 0, 700, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, w!("Segoe UI"));
-        let old: Option<HGDIOBJ> = (!font.is_invalid()).then(|| SelectObject(dc, font.into()));
+        let dpi = dpi_of(h);
+        let f = select_font(dc, dpi);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(0x00ffffff));
-        let pad = 12 * dpi / 96;
+        let pad = pad_px(dpi);
         let mut r = RECT { left: rc.left + pad, top: rc.top + pad, right: rc.right - pad, bottom: rc.bottom - pad };
-        DrawTextW(dc, &mut wtext, &mut r, DT_RIGHT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
-        if let Some(o) = old {
-            SelectObject(dc, o);
-            let _ = DeleteObject(font.into());
-        }
+        DrawTextW(dc, &mut wtext, &mut r, DRAW_FLAGS);
+        unselect_font(dc, f);
     }
+}
+
+unsafe fn paint(h: HWND) {
+    let mut ps = PAINTSTRUCT::default();
+    let dc = BeginPaint(h, &mut ps);
+    if dc.is_invalid() {
+        return;
+    }
+    let shared = shared_of(h);
+    draw(h, dc, &shared);
     let _ = EndPaint(h, &ps);
     if let Some(s) = shared {
         lock(&s).paints += 1;
     }
+}
+
+/// The window size for `text` at `dpi` in a client `client_w` wide: measured text plus padding.
+unsafe fn size_for(h: HWND, text: &str, dpi: u32, client_w: i32) -> (i32, i32) {
+    let pad = pad_px(dpi);
+    let dc = GetDC(Some(h));
+    let m = if dc.is_invalid() { None } else { measure_in(dc, dpi, text, max_text_width(client_w, dpi)) };
+    if !dc.is_invalid() {
+        ReleaseDC(Some(h), dc);
+    }
+    let (tw, th) = m.unwrap_or((0, 0));
+    (tw + 2 * pad, th + 2 * pad)
+}
+
+/// Size the window to the current text and put it in the anchor's top-right corner. Runs on the
+/// overlay thread. Done twice when the move changed the window's DPI (a monitor with another scale).
+unsafe fn layout(h: HWND) {
+    let Some(sh) = shared_of(h) else { return };
+    let (text, anchor) = {
+        let g = lock(&sh);
+        (g.text.render(), g.anchor)
+    };
+    let Some(a) = anchor else { return };
+    for _ in 0..2 {
+        let dpi = dpi_of(h);
+        let (w, hh) = size_for(h, &text, dpi, a.w);
+        let (x, y, w, hh) = top_right(a.w, a.h, w, hh);
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), a.x + x, a.y + y, w, hh, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        lock(&sh).laid_out = Some((a.x + x, a.y + y, w, hh));
+        if dpi_of(h) == dpi {
+            break;
+        }
+    }
+    let _ = InvalidateRect(Some(h), None, true);
 }
 
 unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -149,8 +273,18 @@ unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let _ = ShowWindow(h, if wp.0 != 0 { SW_SHOWNOACTIVATE } else { SW_HIDE });
             LRESULT(0)
         }
-        MSG_REDRAW => {
+        MSG_REDRAW | MSG_LAYOUT => {
+            layout(h);
             let _ = InvalidateRect(Some(h), None, true);
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            layout(h);
+            LRESULT(0)
+        }
+        WM_PRINTCLIENT => {
+            // PrintWindow-style capture (tests): draw into the caller's DC
+            draw(h, HDC(wp.0 as *mut _), &shared_of(h));
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -261,9 +395,55 @@ impl Overlay {
         ok
     }
 
+    /// Set the text; the overlay thread re-measures, resizes and repaints (posted).
     pub fn set_text(&self, t: OverlayText) {
         lock(&self.shared).text = t;
         self.post(MSG_REDRAW, 0, 0);
+    }
+
+    /// Tests: lay out as if the window were at this DPI (None: the real one).
+    pub fn set_dpi_override(&self, dpi: Option<u32>) {
+        lock(&self.shared).dpi_override = dpi;
+        self.post(MSG_LAYOUT, 0, 0);
+    }
+
+    /// The window DPI the overlay uses now.
+    pub fn dpi(&self) -> u32 {
+        dpi_of(self.hwnd())
+    }
+
+    /// The window rectangle the last layout chose (screen px: x, y, w, h).
+    pub fn laid_out(&self) -> Option<(i32, i32, i32, i32)> {
+        lock(&self.shared).laid_out
+    }
+
+    /// Tests: the overlay's pixels as the window draws them (WM_PRINTCLIENT into a memory bitmap,
+    /// so nothing depends on what the screen shows): (w, h, 0x00BBGGRR pixels row by row). The
+    /// background is the key colour `0x00ff00ff`. Blocks on the overlay thread.
+    pub fn capture(&self) -> Option<(i32, i32, Vec<u32>)> {
+        use windows::Win32::Graphics::Gdi::{CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, GetPixel};
+        unsafe {
+            let h = self.hwnd();
+            let mut rc = RECT::default();
+            GetClientRect(h, &mut rc).ok()?;
+            let (w, hh) = (rc.right, rc.bottom);
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            let bmp = CreateCompatibleBitmap(screen, w.max(1), hh.max(1));
+            let old = SelectObject(dc, bmp.into());
+            SendMessageW(h, WM_PRINTCLIENT, Some(WPARAM(dc.0 as usize)), Some(LPARAM(0)));
+            let mut px = Vec::with_capacity((w * hh) as usize);
+            for y in 0..hh {
+                for x in 0..w {
+                    px.push(GetPixel(dc, x, y).0);
+                }
+            }
+            SelectObject(dc, old);
+            let _ = DeleteObject(bmp.into());
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, screen);
+            Some((w, hh, px))
+        }
     }
 
     pub fn text(&self) -> OverlayText {
@@ -278,10 +458,10 @@ impl Overlay {
         self.post(MSG_PLACE, wp as usize, lp as isize);
     }
 
-    /// Place a `width` x `height` px box (0: the whole client width or height) in the top-right
-    /// corner of the target window's client area, [`MARGIN`] px in from its edges (owner: "the
-    /// bench text should be in the topright"). Called again to follow moves and resizes.
-    pub fn follow(&self, target: HWND, width: i32, height: i32) -> bool {
+    /// Anchor the overlay in the top-right corner of the target window's client area, [`MARGIN`]
+    /// px in from its edges (owner: "the bench text should be in the topright"). Its size comes
+    /// from the text (see the module docs). Called again to follow moves and resizes.
+    pub fn follow(&self, target: HWND) -> bool {
         unsafe {
             let mut rc = RECT::default();
             if GetClientRect(target, &mut rc).is_err() {
@@ -291,9 +471,8 @@ impl Overlay {
             if !ClientToScreen(target, &mut pt).as_bool() {
                 return false;
             }
-            let (x, y, w, h) = top_right(rc.right, rc.bottom, width, height);
-            self.place(pt.x + x, pt.y + y, w, h);
-            true
+            lock(&self.shared).anchor = Some(Anchor { x: pt.x, y: pt.y, w: rc.right, h: rc.bottom });
+            self.post(MSG_LAYOUT, 0, 0)
         }
     }
 

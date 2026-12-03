@@ -1,6 +1,6 @@
 {
  "schema": "gtavi-bench/report/1.5.0",
- "report_id": "synthetic-native/indoor/7bda75971c80",
+ "report_id": "synthetic-native/indoor/4aba862b77a4",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
   "name": "gtavi-bench",
@@ -44,8 +44,8 @@
    },
    {
     "name": "events.jsonl",
-    "bytes": 331,
-    "sha256": "52fd8379a92191b42cc4db871415ba926ef281f02e882c9ec13f2dcfc7facf0d"
+    "bytes": 340,
+    "sha256": "9feb9ce03c3c2a799e712c1bfaf54cef82eaf61ab24e014aff4f39bc42aaec4b"
    },
    {
     "name": "present-trace.csv",
@@ -108,9 +108,9 @@
   "timeline_s": {
    "launch_to_window_s": 5.0,
    "launch_to_menu_s": null,
-   "launch_to_world_s": 97.0,
-   "world_to_ready_s": null,
-   "world_to_t0_s": 3.0,
+   "launch_to_first_3d_frame_s": 97.0,
+   "first_3d_frame_to_ready_s": null,
+   "first_3d_frame_to_t0_s": 3.0,
    "t0_to_close_s": 126.0
   },
   "exit": {

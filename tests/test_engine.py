@@ -197,7 +197,7 @@ def test_reference_profile_end_to_end_with_warmup():
         assert rd["method"] == "automatic" and rd["source"] == "frame log", rd
         assert rd["checks"]["no_compiles"] == "applied" and rd["checks"]["frame_time_stable"] == "applied", rd
         tl = r["run"]["timeline_s"]
-        assert tl["launch_to_world_s"] > 0 and tl["world_to_ready_s"] >= 1.0 and tl["world_to_t0_s"] > tl["world_to_ready_s"], tl
+        assert tl["launch_to_first_3d_frame_s"] > 0 and tl["first_3d_frame_to_ready_s"] >= 1.0 and tl["first_3d_frame_to_t0_s"] > tl["first_3d_frame_to_ready_s"], tl
         assert "MANUAL_START" not in codes
         assert meta["clock"]["frames_epoch_origin_s"] and meta["clock"]["observations"] > 100
         assert r["frame_time_source"]["kind"] == "per_frame_csv" and r["frame_time_source"]["exact"]

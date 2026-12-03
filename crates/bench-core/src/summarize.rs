@@ -95,7 +95,7 @@ pub fn summarize(r: &Value) -> String {
     let tl = &run["timeline_s"];
     let ex = &run["exit"];
     let gr = match ex["graceful"] { Value::Bool(true) => "graceful", Value::Bool(false) => "NOT graceful", _ => if truthy(&ex["graceful"]) { "graceful" } else { "unknown" } };
-    out.push(format!("- Launch to world {} s; exit {} ({} s)", f(&tl["launch_to_world_s"], 1), gr, f(&ex["graceful_s"], 1)));
+    out.push(format!("- Launch to first 3D frame {} s; exit {} ({} s)", f(if tl.get("launch_to_first_3d_frame_s").is_some() { &tl["launch_to_first_3d_frame_s"] } else { &tl["launch_to_world_s"] }, 1), gr, f(&ex["graceful_s"], 1)));
     let src = &r["frame_time_source"];
     out.push(format!("- Frame times: {} ({})", py_str(&src["kind"]), if truthy(&src["exact"]) { "exact" } else { "approximate" }));
     if let Some(fg) = r["run_summary"].get("framegen").or_else(|| r["run_summary"].get("frame_generation")).filter(|v| truthy(v)) {

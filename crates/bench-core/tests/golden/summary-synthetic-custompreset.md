@@ -2,12 +2,12 @@
 
 > **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
 
-- Report `synthetic-native/indoor/7bda75971c80` (gtavi-bench/report/1.5.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Report `synthetic-native/indoor/4aba862b77a4` (gtavi-bench/report/1.5.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
 - Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset fg-test v2 (custom from series-x-default 1.1.0, settings 53dc42f10f9a)
 - Settings used: series-x, 2560x1440, dlss quality, framegen off, cap none, windowed (DIFFERS: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless')
 - Layer profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
 - System specs: not recorded for this run
-- Launch to world 97.0 s; exit graceful (1.5 s)
+- Launch to first 3D frame 97.0 s; exit graceful (1.5 s)
 - Frame times: per_frame_csv (exact)
 - Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
 - Validity: **INVALID**

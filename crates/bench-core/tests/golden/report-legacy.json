@@ -113,9 +113,9 @@
   "timeline_s": {
    "launch_to_window_s": 6.8,
    "launch_to_menu_s": 28.062,
-   "launch_to_world_s": 77.755,
-   "world_to_ready_s": null,
-   "world_to_t0_s": 3.562,
+   "launch_to_first_3d_frame_s": 77.755,
+   "first_3d_frame_to_ready_s": null,
+   "first_3d_frame_to_t0_s": 3.562,
    "t0_to_close_s": 328.683
   },
   "exit": {

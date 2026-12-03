@@ -139,6 +139,7 @@
                   "enum": [
                     "scouted",
                     "unscouted",
+                    "partial",
                     "retired"
                   ]
                 }
@@ -172,8 +173,8 @@
           "additionalProperties": false,
           "required": [
             "launch_to_window_s",
-            "launch_to_world_s",
-            "world_to_t0_s",
+            "launch_to_first_3d_frame_s",
+            "first_3d_frame_to_t0_s",
             "t0_to_close_s"
           ],
           "properties": {
@@ -183,13 +184,13 @@
                 "null"
               ]
             },
-            "launch_to_world_s": {
+            "launch_to_first_3d_frame_s": {
               "type": [
                 "number",
                 "null"
               ]
             },
-            "world_to_t0_s": {
+            "first_3d_frame_to_t0_s": {
               "type": [
                 "number",
                 "null"
@@ -207,7 +208,7 @@
                 "null"
               ]
             },
-            "world_to_ready_s": {
+            "first_3d_frame_to_ready_s": {
               "type": [
                 "number",
                 "null"

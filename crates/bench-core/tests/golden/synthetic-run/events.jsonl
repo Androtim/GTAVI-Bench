@@ -1,5 +1,5 @@
 {"t": 999900.0, "event": "launch", "pid": 4242}
 {"t": 999905.0, "event": "window", "after_s": 5.0, "info": {"minimized": false, "foreground": false}}
-{"t": 999997.0, "event": "world"}
+{"t": 999997.0, "event": "first_3d_frame"}
 {"t": 1000000.0, "event": "camera-pinned"}
 {"t": 1000126.0, "event": "kill", "close_via": "game_window", "graceful": true, "graceful_s": 1.5}

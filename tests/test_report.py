@@ -278,3 +278,16 @@ def test_dlss_unavailable_flag():
         assert validate(r) == []
         f = next(f for f in r["validity"]["flags"] if f["code"] == "DLSS_UNAVAILABLE")
         assert f["severity"] == sev and "sl.interposer.dll" in f["detail"]
+
+
+def test_every_bundled_path_gives_a_valid_report():
+    """A report built over each shipped path file validates (a path's `partial` status once failed every real run)."""
+    from gtavi_bench.definitions import ROOT
+    ids = sorted(p.stem for p in (ROOT / "paths").glob("*.json"))
+    assert ids, "no bundled paths"
+    sc = load_scenario("indoor", FIX)
+    for ident in ids:
+        path = load_path(ident, ROOT)
+        r = build(load(LEGACY), sc, path, load_preset(sc.data["preset"]))
+        assert r["run"]["path"]["status"] == path.data["status"]
+        assert validate(r) == [], (ident, validate(r))

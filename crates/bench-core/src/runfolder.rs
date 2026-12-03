@@ -140,8 +140,8 @@ impl RunData {
     pub fn t_launch(&self) -> Option<f64> {
         self.event("launch", &[]).and_then(|e| e["t"].as_f64())
     }
-    pub fn t_world(&self) -> Option<f64> {
-        if let Some(e) = self.event("nav-done", &[]).or_else(|| self.event("world", &[])) {
+    pub fn t_first_3d_frame(&self) -> Option<f64> {
+        if let Some(e) = self.event("nav-done", &[]).or_else(|| self.event("first_3d_frame", &[])).or_else(|| self.event("world", &[])) /* "world": run folders before the rename */ {
             return e["t"].as_f64();
         }
         self.host_lines.iter().find(|h| h.draws >= WORLD_DRAWS).map(|h| h.t)

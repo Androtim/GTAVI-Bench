@@ -260,8 +260,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             m = next((m for m in run.markers if m.get("event") == "t0"), None)
             if m:
                 t0, t0_source = m["t"], "markers"
-    if t0 is None and run.t_world is not None:
-        t0 = run.t_world + path.data["timing"].get("world_entry_to_pin_s", 0.0)
+    if t0 is None and run.t_first_3d_frame is not None:
+        t0 = run.t_first_3d_frame + path.data["timing"].get("world_entry_to_pin_s", 0.0)
         t0_source = "world_entry_plus_offset"
         flags.add("T0_FALLBACK", "warn", "no camera-pin event: t0 is world entry plus the path's pin offset")
     if t0 is None:
@@ -509,7 +509,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         flags.add("LAYER_COMMIT_UNKNOWN", "info", "the run folder does not record the layer's source commit")
 
     # --- launch/exit timeline and window state
-    launch, world = run.t_launch, run.t_world
+    launch, world = run.t_launch, run.t_first_3d_frame
     win = run.event("window")
     menu = run.event("screen", phase="menu") or run.event("menu")
     kill = run.event("kill")
@@ -570,9 +570,9 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "timeline_s": {
                 "launch_to_window_s": win.get("after_s") if win else None,
                 "launch_to_menu_s": round(menu["t"] - launch, 3) if menu and launch else None,
-                "launch_to_world_s": round(world - launch, 3) if world and launch else None,
-                "world_to_ready_s": round(ready_ev["t"] - world, 3) if ready_ev and world else None,
-                "world_to_t0_s": round(t0 - world, 3) if world else None,
+                "launch_to_first_3d_frame_s": round(world - launch, 3) if world and launch else None,
+                "first_3d_frame_to_ready_s": round(ready_ev["t"] - world, 3) if ready_ev and world else None,
+                "first_3d_frame_to_t0_s": round(t0 - world, 3) if world else None,
                 "t0_to_close_s": round(kill["t"] - t0, 3) if kill else None,
             },
             "exit": exit_,

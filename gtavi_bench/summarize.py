@@ -75,7 +75,7 @@ def summarize(r: dict) -> str:
     else:
         out.append("- System specs: not recorded for this run")
     tl = run["timeline_s"]
-    out.append(f"- Launch to world {_f(tl['launch_to_world_s'])} s; exit "
+    out.append(f"- Launch to first 3D frame {_f(tl.get('launch_to_first_3d_frame_s', tl.get('launch_to_world_s')))} s; exit "
                f"{'graceful' if run['exit']['graceful'] else 'NOT graceful' if run['exit']['graceful'] is False else 'unknown'}"
                f" ({_f(run['exit']['graceful_s'])} s)")
     src = r["frame_time_source"]

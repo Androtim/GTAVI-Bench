@@ -104,8 +104,8 @@ class RunData:
         return e["t"] if e else None
 
     @property
-    def t_world(self) -> float | None:
-        e = self.event("nav-done") or self.event("world")
+    def t_first_3d_frame(self) -> float | None:
+        e = self.event("nav-done") or self.event("first_3d_frame") or self.event("world")  # "world": run folders before the rename
         if e:
             return e["t"]
         for h in self.host_lines:

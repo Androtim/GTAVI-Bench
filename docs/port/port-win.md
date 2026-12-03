@@ -126,10 +126,16 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 
 ### `overlay`
 - `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_text(OverlayText { phase,
-  shot: Option<(n, of)>, countdown_s })`, `follow(target_hwnd, width, height)` (a box in the
+  shot: Option<(n, of)>, countdown_s })`, `follow(target_hwnd)` (anchors a box in the
   top-right corner of the target's client area, `MARGIN` = 12 px in from its top and right edges;
   `top_right(client_w, client_h, w, h)` is the pure placement; the runner calls `follow` again every
-  second so the box tracks moves and resizes), `place(x, y, w, h)`, `show(bool)` (SW_SHOWNOACTIVATE),
+  second so the box tracks moves and resizes). The size is never fixed: on every text change, `follow`
+  and DPI change the overlay thread measures the text with `DrawTextW(DT_CALCRECT)` using the paint
+  font and flags, adds the padding (`pad_px`, 12 px at 96 dpi; font `font_px`, 20 px at 96 dpi, both
+  scaled by the window's `GetDpiForWindow`), caps the width at `MAX_WIDTH_PERCENT` = 45 % of the client
+  width (longer lines wrap) and re-anchors from the new size. The first fixed 64 px box cut off the
+  second line (owner: "text is clearly cut off"); `capture()` (WM_PRINTCLIENT into a bitmap) and
+  `set_dpi_override` serve the private-desktop test, `place(x, y, w, h)`, `show(bool)` (SW_SHOWNOACTIVATE),
   `close()`, `failure()`, `paints()`. Text is right-aligned. Every window operation is posted to the
   overlay's own thread (no cross-thread `SetWindowPos`); empty text is never handed to `DrawTextW`;
   the window procedure catches panics and a failure turns the overlay off. Styles: layered,
