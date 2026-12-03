@@ -1,0 +1,543 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The run's status in plain words: one pure text builder, [`overlay_lines`], used by both the
+//! in-game overlay and the launcher's progress view (owner: "MORE DETAILS, MORE CLEAR / TOTAL TIME
+//! LEFT: N"). Every line is labelled; times are m:ss. The second line is always the time until the
+//! game closes on its own, once it can be computed ("about" while it is an estimate).
+
+use serde::{Deserialize, Serialize};
+
+/// How a line is drawn: the header and the total time left are bigger and bold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    Header,
+    Big,
+    #[default]
+    Normal,
+    Warn,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Line {
+    pub text: String,
+    pub style: Style,
+}
+
+impl Line {
+    pub fn new(style: Style, text: impl Into<String>) -> Line {
+        Line { text: text.into(), style }
+    }
+}
+
+/// Where the run is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stage {
+    #[default]
+    Preparing,
+    /// The process is starting; waiting for its window.
+    Launching,
+    /// Waiting for the title screen to appear.
+    TitleWait,
+    /// On the title screen, pressing A.
+    Title,
+    /// Loading into the world.
+    WaitingWorld,
+    /// In the world, waiting for the scene to settle (no pipelines made, steady frame time).
+    Settling,
+    /// The timed shot timeline.
+    Measuring,
+    /// The opt-in scouting survey after the shots.
+    Scouting,
+    Closing,
+    Reporting,
+    Done,
+    Failed,
+}
+
+/// One segment of the timed part.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Segment {
+    /// 1-based shot number and the shot count (None: a settle or transition segment).
+    pub shot: Option<(u32, u32)>,
+    /// e.g. "Outdoor, static camera".
+    pub shot_name: String,
+    pub measured: bool,
+    /// "settle", "transition", "measure", ...
+    pub role: String,
+    /// The segment's id (shown for unmeasured segments).
+    pub id: String,
+    pub left_s: f64,
+    pub len_s: f64,
+    /// The camera moves along the path in this segment.
+    pub moving: bool,
+    /// Unmeasured segments: the next shot (1-based number, count), its name, and when it starts.
+    pub next_shot: Option<(u32, u32)>,
+    pub next_name: String,
+    pub next_in_s: f64,
+}
+
+/// The scouting survey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Scout {
+    /// 1-based spot number and the spot count.
+    pub n: u32,
+    pub of: u32,
+    /// Where it looks, e.g. "15 m north, looking back".
+    pub what: String,
+    /// Seconds left in the whole survey.
+    pub left_s: f64,
+}
+
+/// Everything the status lines are built from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub stage: Stage,
+    /// The unmeasured warm-up pass (a second, measured launch follows).
+    pub warmup_pass: bool,
+    /// Seconds until the game closes on its own.
+    pub total_left_s: Option<f64>,
+    /// `total_left_s` is an estimate (before the timed part): shown with "about".
+    pub total_estimated: bool,
+    /// What is being waited on, in plain words ("the world", "the computer to be quiet").
+    pub waiting_for: Option<String>,
+    pub wait_so_far_s: Option<f64>,
+    /// When the wait gives up (seconds since it started).
+    pub wait_limit_s: Option<f64>,
+    pub title_presses: u32,
+    pub title_max_presses: u32,
+    pub segment: Option<Segment>,
+    pub scout: Option<Scout>,
+    pub frame_ms: Option<f64>,
+    /// "pinned", "moving (path)", "free (not pinned)".
+    pub camera: Option<String>,
+    /// e.g. "12:00 held".
+    pub time_of_day: Option<String>,
+    pub warnings: Vec<String>,
+    /// Done/Failed: the message after "DONE: " / "FAILED: ".
+    pub result: Option<String>,
+}
+
+/// m:ss (h:mm:ss past an hour); never negative.
+pub fn clock(s: f64) -> String {
+    let t = if s.is_finite() { s.max(0.0).ceil() as u64 } else { 0 };
+    if t >= 3600 {
+        format!("{}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
+    } else {
+        format!("{}:{:02}", t / 60, t % 60)
+    }
+}
+
+/// The header's phase in capitals.
+pub fn stage_title(s: &Status) -> String {
+    let t = match s.stage {
+        Stage::Preparing => "PREPARING",
+        Stage::Launching | Stage::TitleWait => "LOADING",
+        Stage::Title => "TITLE SCREEN",
+        Stage::WaitingWorld => "WAITING FOR THE WORLD",
+        Stage::Settling => "SETTLING",
+        Stage::Measuring => match &s.segment {
+            Some(g) if !g.measured => "SETTLING",
+            _ => "MEASURING",
+        },
+        Stage::Scouting => "SCOUTING",
+        Stage::Closing => "CLOSING",
+        Stage::Reporting => "WRITING REPORT",
+        Stage::Done => "DONE",
+        Stage::Failed => "FAILED",
+    };
+    let before_world = matches!(s.stage, Stage::Preparing | Stage::Launching | Stage::TitleWait | Stage::Title | Stage::WaitingWorld);
+    if s.warmup_pass && !before_world && !matches!(s.stage, Stage::Closing | Stage::Reporting | Stage::Done | Stage::Failed) {
+        "WARM-UP PASS (not measured)".into()
+    } else if s.warmup_pass {
+        format!("{t} (warm-up pass)")
+    } else {
+        t.into()
+    }
+}
+
+/// A wait line: "Waiting for the world: 1:12 so far (gives up at 10:00)".
+fn wait_line(what: &str, s: &Status) -> String {
+    let mut l = what.to_string();
+    if let Some(so_far) = s.wait_so_far_s {
+        l.push_str(&format!(": {} so far", clock(so_far)));
+    }
+    if let Some(lim) = s.wait_limit_s {
+        l.push_str(&format!(" (gives up at {})", clock(lim)));
+    }
+    l
+}
+
+fn first_upper(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c).collect(),
+        None => String::new(),
+    }
+}
+
+/// The status as labelled lines, header first. At most two warnings are spelled out.
+pub fn overlay_lines(s: &Status) -> Vec<Line> {
+    let mut out = vec![Line::new(Style::Header, format!("GTAVI-Bench  {}", stage_title(s)))];
+    match (s.stage, &s.result) {
+        (Stage::Done, r) => out.push(Line::new(Style::Big, format!("DONE: {}", r.as_deref().unwrap_or("the test is finished. The game will close now.")))),
+        (Stage::Failed, r) => out.push(Line::new(Style::Big, format!("FAILED: {}", r.as_deref().unwrap_or("the test stopped.")))),
+        _ => {
+            if let Some(t) = s.total_left_s {
+                let about = if s.total_estimated { "about " } else { "" };
+                out.push(Line::new(Style::Big, format!("TOTAL TIME LEFT: {about}{}", clock(t))));
+            }
+        }
+    }
+    // what is happening now
+    match s.stage {
+        Stage::Preparing => out.push(Line::new(Style::Normal, format!("Preparing: {}", s.waiting_for.as_deref().unwrap_or("the run folder and the save")))),
+        Stage::Launching => out.push(Line::new(Style::Normal, wait_line("Starting the game, waiting for its window", s))),
+        Stage::TitleWait => out.push(Line::new(Style::Normal, wait_line("Waiting for the title screen", s))),
+        Stage::Title => {
+            let what = if s.title_presses == 0 {
+                "Title screen: found, pressing A soon".to_string()
+            } else {
+                format!("Title screen: pressed A ({} of {})", s.title_presses, s.title_max_presses.max(s.title_presses))
+            };
+            out.push(Line::new(Style::Normal, what));
+        }
+        Stage::WaitingWorld => out.push(Line::new(Style::Normal, wait_line("Waiting for the world", s))),
+        Stage::Settling => {
+            out.push(Line::new(Style::Normal, wait_line("Waiting for the scene to settle", s)));
+            out.push(Line::new(Style::Normal, "Settled = no shaders being made and a steady frame time"));
+        }
+        Stage::Measuring => {
+            if let Some(g) = &s.segment {
+                match g.shot {
+                    Some((n, of)) if g.measured => {
+                        out.push(Line::new(Style::Normal, format!("Shot {n} of {of}: {}", g.shot_name)));
+                        out.push(Line::new(Style::Normal, format!("This shot: {} left of {} (measured)", clock(g.left_s), clock(g.len_s))));
+                    }
+                    _ => {
+                        let what = match g.role.as_str() {
+                            "settle" if g.id == "warmup" => "Warm-up before the shots".to_string(),
+                            "settle" => "Camera settling before the shots".to_string(),
+                            "transition" => "Camera moving to the next shot".to_string(),
+                            r => format!("{} ({r})", first_upper(&g.id)),
+                        };
+                        out.push(Line::new(Style::Normal, format!("{what}: {} left of {}, not measured", clock(g.left_s), clock(g.len_s))));
+                        if let Some((n, of)) = g.next_shot {
+                            let name = if g.next_name.is_empty() { String::new() } else { format!(": {}", g.next_name) };
+                            out.push(Line::new(Style::Normal, format!("Next: Shot {n} of {of}{name}, in {}", clock(g.next_in_s))));
+                        }
+                    }
+                }
+            }
+        }
+        Stage::Scouting => {
+            if let Some(c) = &s.scout {
+                out.push(Line::new(Style::Normal, format!("Spot {} of {}: {}", c.n, c.of, c.what)));
+                out.push(Line::new(Style::Normal, format!("Scouting: {} left (not measured)", clock(c.left_s))));
+            }
+        }
+        Stage::Closing => out.push(Line::new(Style::Normal, wait_line("Closing the game", s))),
+        Stage::Reporting => out.push(Line::new(Style::Normal, "Writing the report from the recorded frames")),
+        Stage::Done | Stage::Failed => {}
+    }
+    // live status
+    let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::Measuring | Stage::Scouting);
+    if live_stage {
+        if let Some(ms) = s.frame_ms.filter(|m| *m > 0.0 && m.is_finite()) {
+            out.push(Line::new(Style::Normal, format!("Now: {:.0} fps, {:.0} ms per frame", 1000.0 / ms, ms)));
+        }
+    }
+    if matches!(s.stage, Stage::Measuring | Stage::Scouting) {
+        let mut parts = vec![];
+        if let Some(c) = &s.camera {
+            parts.push(format!("Camera: {c}"));
+        }
+        if let Some(t) = &s.time_of_day {
+            parts.push(format!("Time of day: {t}"));
+        }
+        if !parts.is_empty() {
+            out.push(Line::new(Style::Normal, parts.join("   ")));
+        }
+    }
+    for w in s.warnings.iter().take(2) {
+        out.push(Line::new(Style::Warn, format!("Warning: {w}")));
+    }
+    if s.warnings.len() > 2 {
+        out.push(Line::new(Style::Warn, format!("(and {} more warnings in the launcher)", s.warnings.len() - 2)));
+    }
+    out
+}
+
+/// The lines as plain text, one per line (logs, tests).
+pub fn plain(lines: &[Line]) -> String {
+    lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// Typical durations of the waits before the timed part, for the "about" estimate. Overridable
+/// in the config's `[overlay]` table (`typical_title_s`, `typical_world_s`, `typical_settle_s`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Typical {
+    /// Launch to the title screen.
+    pub title_s: f64,
+    /// Title screen (first press) to the world.
+    pub world_s: f64,
+    /// World entry to settled.
+    pub settle_s: f64,
+}
+
+impl Default for Typical {
+    fn default() -> Self {
+        Typical { title_s: 60.0, world_s: 90.0, settle_s: 30.0 }
+    }
+}
+
+impl Typical {
+    pub fn from_config(v: &serde_json::Value) -> Typical {
+        let d = Typical::default();
+        let g = |k: &str, def: f64| v.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(def);
+        Typical { title_s: g("typical_title_s", d.title_s), world_s: g("typical_world_s", d.world_s), settle_s: g("typical_settle_s", d.settle_s) }
+    }
+}
+
+/// The estimated time until the game closes, before the timed part starts: what is typically left
+/// of the current wait (at least a little: a wait past its typical length is not over), the later
+/// waits, and `timed_s` (pin offset plus the timeline, scouting included). None once timed.
+pub fn estimate_total_left(stage: Stage, wait_so_far_s: f64, t: Typical, timed_s: f64) -> Option<f64> {
+    let rest = |typ: f64, floor: f64| (typ - wait_so_far_s).max(floor);
+    let before = match stage {
+        Stage::Preparing => t.title_s + t.world_s + t.settle_s,
+        Stage::Launching | Stage::TitleWait => rest(t.title_s, 10.0) + t.world_s + t.settle_s,
+        Stage::Title => t.world_s + t.settle_s,
+        Stage::WaitingWorld => rest(t.world_s, 15.0) + t.settle_s,
+        Stage::Settling => rest(t.settle_s, 5.0),
+        _ => return None,
+    };
+    Some(before + timed_s.max(0.0))
+}
+
+/// "Outdoor, static camera" from a shot definition's `area` and `camera`.
+pub fn shot_name(area: &str, camera: &str) -> String {
+    let a = match area {
+        "indoor" => "Indoor",
+        "outdoor" => "Outdoor",
+        "" => "Shot",
+        o => return format!("{}, {} camera", first_upper(o), if camera == "moving" { "moving" } else { "static" }),
+    };
+    format!("{a}, {} camera", if camera == "moving" { "moving" } else { "static" })
+}
+
+/// A shot's human name from its definition (one entry of `defs::path_shots`): its own `name`,
+/// `label` or `title` when the path gives one ("Kitchen, slow pan"), else area and camera.
+pub fn shot_label(shot: &serde_json::Value) -> String {
+    for k in ["name", "label", "title"] {
+        if let Some(n) = shot.get(k).and_then(|v| v.as_str()).map(str::trim).filter(|n| !n.is_empty()) {
+            return n.to_string();
+        }
+    }
+    let g = |k: &str| shot.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    shot_name(&g("area"), &g("camera"))
+}
+
+/// A scouting entry's id in plain words: "scout-d15-az090-back" is "15 m north, looking back at
+/// the start"; "scout-move-outdoor-orbit-a" is "moving: outdoor orbit a". Azimuth 0 is world +X
+/// (east in RAGE's world frame), counter-clockwise.
+pub fn scout_what(id: &str) -> String {
+    if let Some(m) = id.strip_prefix("scout-move-") {
+        return format!("moving: {}", m.replace('-', " "));
+    }
+    let parts: Vec<&str> = id.strip_prefix("scout-").unwrap_or(id).split('-').collect();
+    let d = parts.iter().find_map(|p| p.strip_prefix('d').and_then(|x| x.parse::<i64>().ok()));
+    let az = parts.iter().find_map(|p| p.strip_prefix("az").and_then(|x| x.parse::<i64>().ok()));
+    let look = parts.last().copied().unwrap_or("");
+    match (d, az) {
+        (Some(d), Some(az)) => {
+            const DIRS: [&str; 8] = ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"];
+            let dir = DIRS[(((az.rem_euclid(360) as f64) / 45.0).round() as usize) % 8];
+            let looking = match look {
+                "back" => "looking back at the start",
+                "out" => "looking outward",
+                o => o,
+            };
+            format!("{d} m {dir}, {looking}")
+        }
+        _ => id.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(s: &Status) -> Vec<String> {
+        overlay_lines(s).into_iter().map(|l| l.text).collect()
+    }
+
+    #[test]
+    fn clock_format() {
+        assert_eq!(clock(0.0), "0:00");
+        assert_eq!(clock(38.2), "0:39");
+        assert_eq!(clock(370.0), "6:10");
+        assert_eq!(clock(-5.0), "0:00");
+        assert_eq!(clock(f64::NAN), "0:00");
+        assert_eq!(clock(3725.0), "1:02:05");
+    }
+
+    #[test]
+    fn preparing() {
+        let s = Status { stage: Stage::Preparing, waiting_for: Some("checking the computer is quiet".into()), total_left_s: Some(370.0), total_estimated: true, ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  PREPARING", "TOTAL TIME LEFT: about 6:10", "Preparing: checking the computer is quiet"]);
+        assert_eq!(overlay_lines(&s)[0].style, Style::Header);
+        assert_eq!(overlay_lines(&s)[1].style, Style::Big);
+    }
+
+    #[test]
+    fn launching_and_title_wait() {
+        let s = Status { stage: Stage::Launching, wait_so_far_s: Some(4.0), wait_limit_s: Some(60.0), total_left_s: Some(400.0), total_estimated: true, ..Default::default() };
+        assert_eq!(texts(&s)[2], "Starting the game, waiting for its window: 0:04 so far (gives up at 1:00)");
+        let s = Status { stage: Stage::TitleWait, wait_so_far_s: Some(20.0), wait_limit_s: Some(120.0), ..s };
+        assert_eq!(texts(&s)[0], "GTAVI-Bench  LOADING");
+        assert_eq!(texts(&s)[2], "Waiting for the title screen: 0:20 so far (gives up at 2:00)");
+    }
+
+    #[test]
+    fn title_screen() {
+        let s = Status { stage: Stage::Title, title_presses: 1, title_max_presses: 3, total_left_s: Some(330.0), total_estimated: true, ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  TITLE SCREEN", "TOTAL TIME LEFT: about 5:30", "Title screen: pressed A (1 of 3)"]);
+        let s = Status { title_presses: 0, ..s };
+        assert_eq!(texts(&s)[2], "Title screen: found, pressing A soon");
+    }
+
+    #[test]
+    fn waiting_for_the_world_has_the_estimate_and_the_limit() {
+        let s = Status { stage: Stage::WaitingWorld, wait_so_far_s: Some(72.0), wait_limit_s: Some(600.0), total_left_s: Some(290.0), total_estimated: true,
+            frame_ms: Some(16.0), ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  WAITING FOR THE WORLD", "TOTAL TIME LEFT: about 4:50", "Waiting for the world: 1:12 so far (gives up at 10:00)",
+            "Now: 62 fps, 16 ms per frame"]);
+    }
+
+    #[test]
+    fn settling() {
+        let s = Status { stage: Stage::Settling, wait_so_far_s: Some(10.0), wait_limit_s: Some(360.0), total_left_s: Some(260.0), total_estimated: true, ..Default::default() };
+        let t = texts(&s);
+        assert_eq!(t[0], "GTAVI-Bench  SETTLING");
+        assert_eq!(t[2], "Waiting for the scene to settle: 0:10 so far (gives up at 6:00)");
+    }
+
+    #[test]
+    fn measuring_a_shot() {
+        let s = Status { stage: Stage::Measuring, total_left_s: Some(125.0),
+            segment: Some(Segment { shot: Some((3, 4)), shot_name: "Outdoor, static camera".into(), measured: true, role: "measure".into(), id: "out-static".into(),
+                left_s: 37.4, len_s: 55.0, moving: false, ..Default::default() }),
+            frame_ms: Some(43.0), camera: Some("pinned".into()), time_of_day: Some("12:00 held".into()),
+            warnings: vec!["shaders not warm, results flagged".into()], ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  MEASURING", "TOTAL TIME LEFT: 2:05", "Shot 3 of 4: Outdoor, static camera", "This shot: 0:38 left of 0:55 (measured)",
+            "Now: 23 fps, 43 ms per frame", "Camera: pinned   Time of day: 12:00 held", "Warning: shaders not warm, results flagged"]);
+        assert_eq!(overlay_lines(&s)[6].style, Style::Warn);
+    }
+
+    #[test]
+    fn measuring_an_unmeasured_segment() {
+        let s = Status { stage: Stage::Measuring, total_left_s: Some(200.0),
+            segment: Some(Segment { shot: None, measured: false, role: "settle".into(), id: "settle".into(), left_s: 8.0, len_s: 10.0, ..Default::default() }),
+            ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  SETTLING", "TOTAL TIME LEFT: 3:20", "Camera settling before the shots: 0:08 left of 0:10, not measured"]);
+        let s = Status { segment: Some(Segment { role: "transition".into(), id: "to-garden".into(), left_s: 3.0, len_s: 5.0, ..Default::default() }), ..s };
+        assert_eq!(texts(&s)[2], "Camera moving to the next shot: 0:03 left of 0:05, not measured");
+    }
+
+    #[test]
+    fn warmup_pass_header() {
+        let s = Status { stage: Stage::Measuring, warmup_pass: true, total_left_s: Some(60.0),
+            segment: Some(Segment { shot: Some((1, 4)), measured: true, shot_name: "Indoor, static camera".into(), left_s: 5.0, len_s: 10.0, ..Default::default() }),
+            ..Default::default() };
+        assert_eq!(texts(&s)[0], "GTAVI-Bench  WARM-UP PASS (not measured)");
+        let s = Status { stage: Stage::WaitingWorld, ..s };
+        assert_eq!(texts(&s)[0], "GTAVI-Bench  WAITING FOR THE WORLD (warm-up pass)");
+    }
+
+    #[test]
+    fn scouting() {
+        let s = Status { stage: Stage::Scouting, total_left_s: Some(100.0),
+            scout: Some(Scout { n: 12, of: 36, what: scout_what("scout-d15-az090-back"), left_s: 100.0 }), camera: Some("moving (path)".into()), ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  SCOUTING", "TOTAL TIME LEFT: 1:40", "Spot 12 of 36: 15 m north, looking back at the start",
+            "Scouting: 1:40 left (not measured)", "Camera: moving (path)"]);
+        // scouting is never a shot
+        assert!(texts(&s).iter().all(|l| !l.contains("Shot")));
+    }
+
+    #[test]
+    fn an_18_shot_path_counts_its_real_shots_and_names_the_next() {
+        let shots: Vec<serde_json::Value> = (1..=18).map(|i| if i == 8 { serde_json::json!({"id": "kitchen-pan", "name": "Kitchen, slow pan", "area": "indoor", "camera": "moving"}) }
+            else { serde_json::json!({"id": format!("s{i}"), "area": "outdoor", "camera": "static"}) }).collect();
+        let of = shots.len() as u32;
+        let s = Status { stage: Stage::Measuring, total_left_s: Some(150.0),
+            segment: Some(Segment { shot: Some((8, of)), shot_name: shot_label(&shots[7]), measured: true, role: "measure".into(), id: "kitchen-pan".into(),
+                left_s: 9.2, len_s: 12.0, moving: true, ..Default::default() }), ..Default::default() };
+        assert_eq!(texts(&s)[2..4], ["Shot 8 of 18: Kitchen, slow pan", "This shot: 0:10 left of 0:12 (measured)"]);
+        // between shots: what comes next and when
+        let s = Status { segment: Some(Segment { shot: None, measured: false, role: "transition".into(), id: "to-kitchen".into(), left_s: 1.6, len_s: 2.0,
+            next_shot: Some((8, of)), next_name: shot_label(&shots[7]), next_in_s: 1.6, ..Default::default() }), ..s };
+        assert_eq!(texts(&s)[2..4], ["Camera moving to the next shot: 0:02 left of 0:02, not measured", "Next: Shot 8 of 18: Kitchen, slow pan, in 0:02"]);
+        assert_eq!(shot_label(&shots[0]), "Outdoor, static camera");
+    }
+
+    #[test]
+    fn closing_reporting_done_failed() {
+        let s = Status { stage: Stage::Closing, wait_so_far_s: None, wait_limit_s: Some(30.0), ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  CLOSING", "Closing the game (gives up at 0:30)"]);
+        let s = Status { stage: Stage::Reporting, ..Default::default() };
+        assert_eq!(texts(&s)[0], "GTAVI-Bench  WRITING REPORT");
+        let s = Status { stage: Stage::Done, result: Some("1 of 4 shots valid. The game will close now.".into()), ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  DONE", "DONE: 1 of 4 shots valid. The game will close now."]);
+        let s = Status { stage: Stage::Failed, result: Some("the world was not reached within 10:00".into()), ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  FAILED", "FAILED: the world was not reached within 10:00"]);
+        assert_eq!(overlay_lines(&s)[1].style, Style::Big);
+    }
+
+    #[test]
+    fn no_bare_number_and_warnings_capped() {
+        let s = Status { stage: Stage::Measuring, total_left_s: Some(5.0), warnings: vec!["a".into(), "b".into(), "c".into(), "d".into()], ..Default::default() };
+        let t = texts(&s);
+        assert_eq!(&t[t.len() - 3..], ["Warning: a", "Warning: b", "(and 2 more warnings in the launcher)"]);
+        // every line has a label: none is just a number or a time
+        for st in [Stage::Preparing, Stage::Launching, Stage::TitleWait, Stage::Title, Stage::WaitingWorld, Stage::Settling, Stage::Measuring, Stage::Scouting, Stage::Closing] {
+            let s = Status { stage: st, total_left_s: Some(61.0), wait_so_far_s: Some(3.0), wait_limit_s: Some(9.0), ..Default::default() };
+            for l in overlay_lines(&s) {
+                assert!(l.text.chars().any(|c| c.is_alphabetic()), "{st:?}: {:?}", l.text);
+            }
+        }
+    }
+
+    #[test]
+    fn estimate() {
+        let t = Typical::default();
+        assert_eq!(estimate_total_left(Stage::Preparing, 0.0, t, 200.0), Some(380.0));
+        assert_eq!(estimate_total_left(Stage::Title, 0.0, t, 200.0), Some(320.0));
+        assert_eq!(estimate_total_left(Stage::WaitingWorld, 30.0, t, 200.0), Some(60.0 + 30.0 + 200.0));
+        // past the typical length: a floor, never zero
+        assert_eq!(estimate_total_left(Stage::WaitingWorld, 300.0, t, 200.0), Some(15.0 + 30.0 + 200.0));
+        assert_eq!(estimate_total_left(Stage::Settling, 40.0, t, 200.0), Some(205.0));
+        assert_eq!(estimate_total_left(Stage::Measuring, 0.0, t, 200.0), None);
+        let c = Typical::from_config(&serde_json::json!({"typical_world_s": 120.0, "typical_settle_s": -1}));
+        assert_eq!((c.world_s, c.settle_s), (120.0, 30.0));
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(shot_name("outdoor", "static"), "Outdoor, static camera");
+        assert_eq!(shot_name("indoor", "moving"), "Indoor, moving camera");
+        assert_eq!(scout_what("scout-d35-az225-out"), "35 m south-west, looking outward");
+        assert_eq!(scout_what("scout-d15-az000-back"), "15 m east, looking back at the start");
+        assert_eq!(scout_what("scout-move-outdoor-orbit-a"), "moving: outdoor orbit a");
+        assert_eq!(scout_what("odd"), "odd");
+    }
+
+    #[test]
+    fn serde_shape() {
+        let l = Line::new(Style::Big, "x");
+        assert_eq!(serde_json::to_value(&l).unwrap(), serde_json::json!({"text": "x", "style": "big"}));
+    }
+}

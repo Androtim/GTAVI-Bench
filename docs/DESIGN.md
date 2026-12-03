@@ -276,7 +276,20 @@ graceful wait), and `run.json` is written with status `tool-fatal` (a provisiona
 from launch). The kill-on-close Job stays the last resort. **Progress overlay**
 (`crates/bench-win/src/overlay.rs`): a click-through, no-activate box in the top-right corner of
 the game window's client area (12 px in), re-placed every second to follow moves and resizes; any
-failure turns it off (`OVERLAY_FAILED`). Its visible behaviour is tested only on a private,
+failure turns it off (`OVERLAY_FAILED`). It is one dark, rounded, 86 %-opaque panel with an amber
+border and a header band (per-pixel alpha, grayscale-antialiased text), and it shows the lines of
+`bench_core::status::overlay_lines`, the same lines the launcher's run view shows: a header with the
+phase in capitals (PREPARING, LOADING, TITLE SCREEN, WAITING FOR THE WORLD, SETTLING, MEASURING,
+SCOUTING, WARM-UP PASS (not measured), CLOSING, WRITING REPORT), then **TOTAL TIME LEFT: m:ss**, the
+time until the game closes on its own (before the timed part an estimate shown as "about", from the
+typical waits in `[overlay] typical_title_s / typical_world_s / typical_settle_s`, defaults 60/90/30 s,
+plus the pin offset, the timeline and the scouting survey), then what is happening ("Waiting for the
+world: 1:12 so far (gives up at 10:00)", "Title screen: pressed A (1 of 3)", "Shot 3 of 18: Kitchen,
+slow pan" from the path's real shots, "This shot: 0:09 left of 0:12 (measured)", "Next: Shot 8 of 18 ...
+in 0:02" during unmeasured segments, "Spot 12 of 36: 15 m north, looking back at the start" while
+scouting, which is never counted as a shot), the live frame rate, the camera and time-of-day state,
+and up to two warnings; at the end "DONE: ..." or "FAILED: ..." until the game has closed. It
+updates every 250 ms while timed. Its visible behaviour is tested only on a private,
 never-switched-to desktop (`crates/bench-win/src/desktop.rs`), never on the user's screen.
 
 ### When the test starts

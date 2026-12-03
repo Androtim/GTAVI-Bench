@@ -39,6 +39,11 @@ enabled = false               # true: after the four shots, hold candidate poses
 # moves = true
 # move_s = 8
 
+[overlay]                     # the in-game status panel's "TOTAL TIME LEFT: about m:ss" before the timed part starts:
+# typical_title_s = 60        # typical seconds from launch to the title screen
+# typical_world_s = 90        # from the title screen to the world
+# typical_settle_s = 30       # from world entry to settled
+
 [recording]
 video = true
 fps = 10

@@ -569,6 +569,23 @@ impl RunThread {
                     private_commit_gib: in_game.then_some(commit),
                     working_set_gib: in_game.then_some(ws),
                     warnings: warnings.clone(),
+                    lines: {
+                        use bench_core::status as st;
+                        let stage = match phase {
+                            RunPhase::Preflight => st::Stage::Preparing,
+                            RunPhase::Launching => st::Stage::Launching,
+                            RunPhase::Loading => st::Stage::WaitingWorld,
+                            RunPhase::Warmup | RunPhase::Settling => st::Stage::Settling,
+                            RunPhase::Measuring => st::Stage::Measuring,
+                            RunPhase::Closing => st::Stage::Closing,
+                            RunPhase::Reporting => st::Stage::Reporting,
+                        };
+                        st::overlay_lines(&st::Status { stage, total_left_s: Some(if measuring { TIMELINE_S - s } else { TIMELINE_S + 60.0 }), total_estimated: !measuring,
+                            wait_so_far_s: (!measuring).then_some(s), frame_ms: in_game.then_some(base), warnings: warnings.clone(),
+                            segment: measuring.then(|| st::Segment { shot: Some((i as u32 + 1, 4)), shot_name: SHOTS[i].0.to_string(), measured: true,
+                                role: "measure".into(), left_s: 0.0, len_s: 0.0, ..Default::default() }),
+                            camera: measuring.then(|| "pinned".to_string()), ..Default::default() })
+                    },
                 });
                 std::thread::sleep(Duration::from_secs_f64(tick * self.scale));
                 s += tick;

@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A status overlay over the game window: layered, click-through, top-most, no-activate tool window
 //! (never takes focus, never receives input), per-monitor DPI aware, positioned over a target
-//! window's client rectangle. Text: phase, shot n/N, countdown. It runs its own UI thread; it is
-//! created hidden and only appears on `show(true)`.
+//! window's client rectangle. Its lines come from [`bench_core::status::overlay_lines`] (the same
+//! lines the launcher shows). It runs its own UI thread; it is created hidden and only appears on
+//! `show(true)`.
 //!
-//! The window is sized from the text: on every text change (and every `follow`, and a DPI change)
-//! the overlay thread measures the text with `DT_CALCRECT` using the very font and flags it paints
-//! with, adds the padding, and re-anchors the box in the target's top-right corner. A line is
-//! never clipped: the width is capped at [`MAX_WIDTH_PERCENT`] of the target's client width and
-//! longer lines wrap. The font and padding scale with the window's DPI.
+//! **The panel.** Owner: "AND A FUCKING BACKDROP". The overlay is one panel drawn with per-pixel
+//! alpha (`UpdateLayeredWindow`, premultiplied BGRA): a near-black rounded rectangle at
+//! [`PANEL_ALPHA`] opacity, a slightly lighter header band, a thin amber accent border, and the
+//! text fully opaque on top. The text is drawn with grayscale antialiasing (`ANTIALIASED_QUALITY`,
+//! never ClearType, whose colour fringes do not survive alpha), onto the opaque panel colour, so
+//! its edge pixels are real blends of text and panel. It reads on bright sky, white walls and night.
+//!
+//! **Sizing.** The panel is sized from its lines: on every text change (and every `follow`, and a
+//! DPI change) the overlay thread measures each line with `DT_CALCRECT` in the very font and flags
+//! it paints with, stacks them with DPI-scaled gaps, adds the padding, and anchors the panel in the
+//! target's top-right corner, [`MARGIN`] px in. A line is never clipped: the width is capped at
+//! [`MAX_WIDTH_PERCENT`] of the target's client width and longer lines wrap; when the wrapped panel
+//! would be taller than the client, the cap widens and then the type shrinks until it fits. The
+//! scale is the window's DPI, or the client height relative to 1080 px when that is larger (a 4K
+//! game at 100 % scaling still gets readable type).
 //!
 //! Every window operation runs on the overlay's own thread: the caller only posts messages, so a
 //! stuck or dead overlay thread can never block the run (a cross-thread `SetWindowPos` waits for
@@ -21,12 +32,13 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde::{Deserialize, Serialize};
+use bench_core::status::{Line, Style};
 use windows::core::w;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC, InvalidateRect, ReleaseDC, SelectObject,
-    SetBkMode, SetTextColor, ValidateRect, DT_CALCRECT, DT_NOPREFIX, DT_RIGHT, DT_TOP, DT_WORDBREAK, HDC, HGDIOBJ, PAINTSTRUCT, TRANSPARENT,
+    ClientToScreen, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, GdiFlush, GetDC,
+    ReleaseDC, SelectObject, SetBkMode, SetTextColor, ValidateRect, AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    BLENDFUNCTION, DIB_RGB_COLORS, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_TOP, DT_WORDBREAK, HDC, HFONT, HGDIOBJ, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -34,6 +46,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Gap between the overlay and the game's client edges, px.
 pub const MARGIN: i32 = 12;
+
+/// The panel's opacity (0-255): about 86 %. Text pixels are fully opaque.
+pub const PANEL_ALPHA: u8 = 220;
+
+/// Panel colours (0x00RRGGBB): body, header band, accent border.
+pub const PANEL_RGB: u32 = 0x0010_1318;
+pub const HEADER_RGB: u32 = 0x0024_2a35;
+pub const ACCENT_RGB: u32 = 0x00f5_b52e;
 
 /// The overlay box in client coordinates: (x, y, w, h), top-right with [`MARGIN`], clamped to the
 /// client area (a client smaller than the box gets the whole client).
@@ -45,57 +65,85 @@ pub fn top_right(client_w: i32, client_h: i32, width: i32, height: i32) -> (i32,
     (x, y, w, h)
 }
 
-/// The widest the overlay may grow, as a percentage of the target's client width.
+/// The widest the overlay may grow, as a percentage of the target's client width (before the
+/// fit-to-height fallback widens it).
 pub const MAX_WIDTH_PERCENT: i32 = 45;
 
-/// Font height (px) at a DPI: 20 px at 96.
-pub fn font_px(dpi: u32) -> i32 {
-    (20 * dpi as i32 + 48) / 96
+fn scaled(px: i32, dpi: u32) -> i32 {
+    (px * dpi as i32 + 48) / 96
 }
 
-/// Padding (px) around the text at a DPI: 12 px at 96.
-pub fn pad_px(dpi: u32) -> i32 {
-    (12 * dpi as i32 + 48) / 96
+/// The scale (as a DPI) for a window DPI and the target's client height: the DPI, or the client
+/// height relative to 1080 px at 96 when larger.
+pub fn effective_dpi(dpi: u32, client_h: i32) -> u32 {
+    dpi.max((client_h.max(0) as u32 * 96) / 1080).max(24)
 }
 
-const DRAW_FLAGS: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT = windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT(DT_RIGHT.0 | DT_TOP.0 | DT_WORDBREAK.0 | DT_NOPREFIX.0);
-
-/// The widest text box (px) the overlay allows in a client `client_w` wide: the
-/// [`MAX_WIDTH_PERCENT`] cap minus the padding (never narrower than one glyph's height).
-pub fn max_text_width(client_w: i32, dpi: u32) -> i32 {
-    (client_w * MAX_WIDTH_PERCENT / 100 - 2 * pad_px(dpi)).max(font_px(dpi))
+/// Font height (px) of a line style at a DPI (at 96: header 21, total time left 25, others 18).
+pub fn font_px(style: Style, dpi: u32) -> i32 {
+    scaled(match style {
+        Style::Header => 21,
+        Style::Big => 25,
+        Style::Normal | Style::Warn => 18,
+    }, dpi)
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct OverlayText {
-    pub phase: String,
-    /// (n, of): "shot n/of".
-    pub shot: Option<(u32, u32)>,
-    pub countdown_s: Option<f64>,
-}
-
-impl OverlayText {
-    /// The lines the overlay draws.
-    pub fn render(&self) -> String {
-        let mut s = self.phase.clone();
-        if let Some((n, of)) = self.shot {
-            s.push_str(&format!("\nshot {n}/{of}"));
-        }
-        if let Some(c) = self.countdown_s {
-            s.push_str(&format!("\n{:.0} s", c.max(0.0).ceil()));
-        }
-        s
+fn weight(style: Style) -> i32 {
+    match style {
+        Style::Header | Style::Big => 800,
+        Style::Warn => 700,
+        Style::Normal => 500,
     }
+}
+
+/// Text colour (0x00RRGGBB) of a line style.
+pub fn text_rgb(style: Style) -> u32 {
+    match style {
+        Style::Header => 0x00ff_ffff,
+        Style::Big => 0x00ff_d160,
+        Style::Normal => 0x00e6_e9ee,
+        Style::Warn => 0x00ff_8f6b,
+    }
+}
+
+/// Padding (px) around the text at a DPI: 14 px at 96.
+pub fn pad_px(dpi: u32) -> i32 {
+    scaled(14, dpi)
+}
+
+/// Vertical gap between lines (px): 4 at 96; 9 below the header band.
+pub fn gap_px(dpi: u32) -> i32 {
+    scaled(4, dpi)
+}
+
+/// Accent border width (px): 2 at 96.
+pub fn border_px(dpi: u32) -> i32 {
+    scaled(2, dpi).max(1)
+}
+
+/// Corner radius (px): 8 at 96.
+pub fn radius_px(dpi: u32) -> i32 {
+    scaled(8, dpi)
+}
+
+const DRAW_FLAGS: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT = windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT(DT_LEFT.0 | DT_TOP.0 | DT_WORDBREAK.0 | DT_NOPREFIX.0);
+
+/// The widest text box (px) the overlay allows in a client `client_w` wide at `percent` of it,
+/// minus the padding (never narrower than a line's height).
+pub fn max_text_width(client_w: i32, dpi: u32) -> i32 {
+    text_width_at(client_w, dpi, MAX_WIDTH_PERCENT)
+}
+
+fn text_width_at(client_w: i32, dpi: u32, percent: i32) -> i32 {
+    (client_w * percent / 100 - 2 * pad_px(dpi)).max(font_px(Style::Big, dpi))
 }
 
 pub const EX_STYLE: WINDOW_EX_STYLE =
     WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0 | WS_EX_TOPMOST.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0);
-const KEY: COLORREF = COLORREF(0x00ff00ff); // magenta: transparent
 
 const MSG_PLACE: u32 = WM_APP + 1; // wparam: x | y << 32, lparam: w | h << 32
 const MSG_SHOW: u32 = WM_APP + 2; // wparam: 1 show, 0 hide
 const MSG_REDRAW: u32 = WM_APP + 3;
-
 const MSG_LAYOUT: u32 = WM_APP + 4;
 
 /// Where the box is anchored: the target's client origin on screen and the client size.
@@ -107,14 +155,53 @@ struct Anchor {
     h: i32,
 }
 
+/// A rendered panel: premultiplied BGRA pixels (`0xAARRGGBB`), row by row, top-down, and where
+/// each line's text box is (x, y, w, h, panel px).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rendered {
+    pub w: i32,
+    pub h: i32,
+    pub px: Vec<u32>,
+    pub boxes: Vec<(i32, i32, i32, i32)>,
+    /// The scale used (after any shrink to fit).
+    pub dpi: u32,
+    /// The bottom of the header band (px).
+    pub header_bottom: i32,
+    /// The lines drawn.
+    pub lines: Vec<Line>,
+}
+
+impl Rendered {
+    pub fn at(&self, x: i32, y: i32) -> u32 {
+        self.px[(y * self.w + x) as usize]
+    }
+
+    /// Composite over an opaque background colour (0x00RRGGBB): what the screen shows (previews).
+    pub fn over(&self, bg: impl Fn(i32, i32) -> u32) -> Vec<u32> {
+        let mut out = Vec::with_capacity(self.px.len());
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let s = self.at(x, y);
+                let a = s >> 24;
+                let b = bg(x, y);
+                let ch = |sh: u32| ((s >> sh) & 0xff) + (((b >> sh) & 0xff) * (255 - a) + 127) / 255;
+                out.push((ch(16).min(255) << 16) | (ch(8).min(255) << 8) | ch(0).min(255));
+            }
+        }
+        out
+    }
+}
+
 #[derive(Default)]
 struct Shared {
-    text: OverlayText,
+    lines: Vec<Line>,
     anchor: Option<Anchor>,
     /// Tests: pretend the window is at this DPI.
     dpi_override: Option<u32>,
     /// The last window rectangle the layout chose (screen px: x, y, w, h).
     laid_out: Option<(i32, i32, i32, i32)>,
+    /// The last panel handed to UpdateLayeredWindow.
+    last: Option<Rendered>,
     /// Why the overlay stopped working (a panic in its window procedure, its thread ending).
     failure: Option<String>,
     paints: u64,
@@ -146,113 +233,251 @@ fn dpi_of(h: HWND) -> u32 {
     unsafe { GetDpiForWindow(h) }.max(96)
 }
 
-/// Select the overlay font (bold Segoe UI, [`font_px`] high) into `dc`; returns what to undo with
-/// [`unselect_font`]. Painting and measuring both go through here, so they cannot disagree.
-unsafe fn select_font(dc: HDC, dpi: u32) -> (windows::Win32::Graphics::Gdi::HFONT, Option<HGDIOBJ>) {
-    let font = CreateFontW(-font_px(dpi), 0, 0, 0, 700, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, w!("Segoe UI"));
+/// Select a line style's font (Segoe UI, grayscale antialiased) into `dc`; returns what to undo
+/// with [`unselect_font`]. Painting and measuring both go through here, so they cannot disagree.
+unsafe fn select_font(dc: HDC, style: Style, dpi: u32) -> (HFONT, Option<HGDIOBJ>) {
+    let font = CreateFontW(-font_px(style, dpi), 0, 0, 0, weight(style), 0, 0, 0, Default::default(), Default::default(), Default::default(), ANTIALIASED_QUALITY, 0, w!("Segoe UI"));
     let old = (!font.is_invalid()).then(|| SelectObject(dc, font.into()));
     (font, old)
 }
 
-unsafe fn unselect_font(dc: HDC, f: (windows::Win32::Graphics::Gdi::HFONT, Option<HGDIOBJ>)) {
+unsafe fn unselect_font(dc: HDC, f: (HFONT, Option<HGDIOBJ>)) {
     if let Some(o) = f.1 {
         SelectObject(dc, o);
         let _ = DeleteObject(f.0.into());
     }
 }
 
-/// The size (w, h) `text` takes when wrapped at `max_w`, measured with the paint font and flags.
+/// The size (w, h) a line takes when wrapped at `max_w`, measured with the paint font and flags.
 /// `None` for empty text.
-unsafe fn measure_in(dc: HDC, dpi: u32, text: &str, max_w: i32) -> Option<(i32, i32)> {
-    let mut wtext = draw_buffer(text)?;
-    let f = select_font(dc, dpi);
+unsafe fn measure_in(dc: HDC, line: &Line, dpi: u32, max_w: i32) -> Option<(i32, i32)> {
+    let mut wtext = draw_buffer(&line.text)?;
+    let f = select_font(dc, line.style, dpi);
     let mut r = RECT { left: 0, top: 0, right: max_w.max(1), bottom: 0 };
     DrawTextW(dc, &mut wtext, &mut r, DRAW_FLAGS | DT_CALCRECT);
     unselect_font(dc, f);
     Some((r.right - r.left, r.bottom - r.top))
 }
 
-/// Measure text at a DPI against the screen DC of the calling thread's desktop (tests, tools).
-pub fn measure(text: &str, dpi: u32, max_w: i32) -> Option<(i32, i32)> {
+/// Measure a line at a DPI on a memory DC (tests, tools).
+pub fn measure(line: &Line, dpi: u32, max_w: i32) -> Option<(i32, i32)> {
     unsafe {
-        let dc = GetDC(None);
+        let dc = CreateCompatibleDC(None);
         if dc.is_invalid() {
             return None;
         }
-        let r = measure_in(dc, dpi, text, max_w);
-        ReleaseDC(None, dc);
+        let r = measure_in(dc, line, dpi, max_w);
+        let _ = DeleteDC(dc);
         r
     }
 }
 
-/// Fill the window's client area and draw the text, right-aligned inside the padding.
-unsafe fn draw(h: HWND, dc: HDC, shared: &Option<Arc<Mutex<Shared>>>) {
-    let mut rc = RECT::default();
-    let _ = GetClientRect(h, &mut rc);
-    let bg = CreateSolidBrush(KEY);
-    if !bg.is_invalid() {
-        FillRect(dc, &rc, bg);
-        let _ = DeleteObject(bg.into());
-    }
-    let text = shared.as_ref().map(|s| lock(s).text.render()).unwrap_or_default();
-    if let Some(mut wtext) = draw_buffer(&text) {
-        let dpi = dpi_of(h);
-        let f = select_font(dc, dpi);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, COLORREF(0x00ffffff));
-        let pad = pad_px(dpi);
-        let mut r = RECT { left: rc.left + pad, top: rc.top + pad, right: rc.right - pad, bottom: rc.bottom - pad };
-        DrawTextW(dc, &mut wtext, &mut r, DRAW_FLAGS);
-        unselect_font(dc, f);
-    }
-}
-
-unsafe fn paint(h: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let dc = BeginPaint(h, &mut ps);
-    if dc.is_invalid() {
-        return;
-    }
-    let shared = shared_of(h);
-    draw(h, dc, &shared);
-    let _ = EndPaint(h, &ps);
-    if let Some(s) = shared {
-        lock(&s).paints += 1;
-    }
-}
-
-/// The window size for `text` at `dpi` in a client `client_w` wide: measured text plus padding.
-unsafe fn size_for(h: HWND, text: &str, dpi: u32, client_w: i32) -> (i32, i32) {
+/// The text boxes of `lines` at `dpi`, wrapped at `max_w`: (x, y, w, h) inside the panel, the
+/// panel size, and the header band's bottom. Empty lines take no room.
+unsafe fn layout_boxes(dc: HDC, lines: &[Line], dpi: u32, max_w: i32) -> (Vec<(usize, (i32, i32, i32, i32))>, i32, i32, i32) {
     let pad = pad_px(dpi);
-    let dc = GetDC(Some(h));
-    let m = if dc.is_invalid() { None } else { measure_in(dc, dpi, text, max_text_width(client_w, dpi)) };
-    if !dc.is_invalid() {
-        ReleaseDC(Some(h), dc);
+    let gap = gap_px(dpi);
+    let mut y = pad;
+    let mut boxes = vec![];
+    let mut width = 0;
+    let mut header_bottom = 0;
+    for (i, l) in lines.iter().enumerate() {
+        let Some((w, h)) = measure_in(dc, l, dpi, max_w) else { continue };
+        if !boxes.is_empty() {
+            y += gap;
+        }
+        boxes.push((i, (pad, y, w, h)));
+        width = width.max(w);
+        y += h;
+        if l.style == Style::Header && boxes.len() == 1 {
+            // the band ends half a padding below the header; the next line starts a padding below
+            header_bottom = y + pad / 2;
+            y += pad - gap;
+        }
     }
-    let (tw, th) = m.unwrap_or((0, 0));
-    (tw + 2 * pad, th + 2 * pad)
+    if boxes.is_empty() {
+        return (boxes, 0, 0, 0);
+    }
+    (boxes, width + 2 * pad, y + pad, header_bottom)
 }
 
-/// Size the window to the current text and put it in the anchor's top-right corner. Runs on the
-/// overlay thread. Done twice when the move changed the window's DPI (a monitor with another scale).
+/// Signed distance (px) from a pixel centre to the edge of a w x h rounded rectangle of radius r
+/// (negative inside).
+fn rounded_dist(x: i32, y: i32, w: i32, h: i32, r: i32) -> f64 {
+    let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+    let (hw, hh, r) = (w as f64 / 2.0, h as f64 / 2.0, (r as f64).min(w as f64 / 2.0).min(h as f64 / 2.0));
+    let qx = (px - hw).abs() - (hw - r);
+    let qy = (py - hh).abs() - (hh - r);
+    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    outside + qx.max(qy).min(0.0) - r
+}
+
+/// Render `lines` as the panel for a client `client_w` x `client_h` at window DPI `dpi`. Fits
+/// the client: the width cap widens (45, 60, 75, 95 %) and then the type shrinks before any line
+/// could be cut. `None` when there is nothing to draw (no non-empty line).
+pub fn render(lines: &[Line], dpi: u32, client_w: i32, client_h: i32) -> Option<Rendered> {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        if dc.is_invalid() {
+            return None;
+        }
+        let r = render_in(dc, lines, effective_dpi(dpi, client_h), client_w, client_h);
+        let _ = DeleteDC(dc);
+        r
+    }
+}
+
+unsafe fn render_in(dc: HDC, lines: &[Line], dpi0: u32, client_w: i32, client_h: i32) -> Option<Rendered> {
+    let avail_h = (client_h - 2 * MARGIN).max(1);
+    let avail_w = (client_w - 2 * MARGIN).max(1);
+    let mut dpi = dpi0;
+    let (boxes, w, h, header_bottom) = 'fit: loop {
+        let mut last = None;
+        for pct in [MAX_WIDTH_PERCENT, 60, 75, 95] {
+            let max_w = text_width_at(client_w, dpi, pct);
+            let l = layout_boxes(dc, lines, dpi, max_w);
+            if l.1 == 0 {
+                return None;
+            }
+            if l.2 <= avail_h && l.1 <= avail_w {
+                break 'fit l;
+            }
+            last = Some(l);
+        }
+        if dpi <= dpi0 * 3 / 5 || dpi <= 30 {
+            break 'fit last.unwrap();
+        }
+        dpi = (dpi * 9 / 10).max(24);
+    };
+    // a 32-bit top-down DIB
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+        ..Default::default()
+    };
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    let bmp = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+    if bits.is_null() {
+        let _ = DeleteObject(bmp.into());
+        return None;
+    }
+    let old = SelectObject(dc, bmp.into());
+    let n = (w * h) as usize;
+    let buf = std::slice::from_raw_parts_mut(bits as *mut u32, n);
+    // backgrounds: body, header band
+    for (i, p) in buf.iter_mut().enumerate() {
+        let y = i as i32 / w;
+        *p = if y < header_bottom { HEADER_RGB } else { PANEL_RGB };
+    }
+    let before: Vec<u32> = buf.to_vec();
+    // text
+    SetBkMode(dc, TRANSPARENT);
+    for (i, (x, y, bw, bh)) in &boxes {
+        let l = &lines[*i];
+        if let Some(mut wtext) = draw_buffer(&l.text) {
+            let f = select_font(dc, l.style, dpi);
+            let c = text_rgb(l.style);
+            SetTextColor(dc, COLORREF(((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff)));
+            let mut r = RECT { left: *x, top: *y, right: x + bw, bottom: y + bh };
+            DrawTextW(dc, &mut wtext, &mut r, DRAW_FLAGS);
+            unselect_font(dc, f);
+        }
+    }
+    let _ = GdiFlush();
+    // alpha: rounded panel at PANEL_ALPHA, text opaque, accent border, outside transparent;
+    // premultiplied
+    let (rad, bw) = (radius_px(dpi), border_px(dpi) as f64);
+    let mut px = Vec::with_capacity(n);
+    for i in 0..n {
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let d = rounded_dist(x, y, w, h, rad);
+        let cover = (0.5 - d).clamp(0.0, 1.0);
+        if cover <= 0.0 {
+            px.push(0);
+            continue;
+        }
+        let text = (buf[i] & 0x00ff_ffff) != (before[i] & 0x00ff_ffff);
+        let (rgb, a) = if d > -bw {
+            (ACCENT_RGB, 255.0)
+        } else if text {
+            (buf[i] & 0x00ff_ffff, 255.0)
+        } else {
+            (before[i] & 0x00ff_ffff, PANEL_ALPHA as f64)
+        };
+        let a = (a * cover).round() as u32;
+        let pm = |sh: u32| (((rgb >> sh) & 0xff) * a + 127) / 255;
+        px.push((a << 24) | (pm(16) << 16) | (pm(8) << 8) | pm(0));
+    }
+    SelectObject(dc, old);
+    let _ = DeleteObject(bmp.into());
+    Some(Rendered { w, h, px, boxes: boxes.into_iter().map(|b| b.1).collect(), dpi, header_bottom, lines: lines.to_vec() })
+}
+
+/// Hand a rendered panel to the window at (x, y) screen px (UpdateLayeredWindow, per-pixel alpha).
+unsafe fn present(h: HWND, r: &Rendered, x: i32, y: i32) -> bool {
+    let dc = CreateCompatibleDC(None);
+    if dc.is_invalid() {
+        return false;
+    }
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: r.w, biHeight: -r.h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+        ..Default::default()
+    };
+    let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+    let Ok(bmp) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
+        let _ = DeleteDC(dc);
+        return false;
+    };
+    let mut ok = false;
+    if !bits.is_null() {
+        std::ptr::copy_nonoverlapping(r.px.as_ptr(), bits as *mut u32, r.px.len());
+        let old = SelectObject(dc, bmp.into());
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let screen = GetDC(None);
+        ok = UpdateLayeredWindow(h, Some(screen), Some(&POINT { x, y }), Some(&SIZE { cx: r.w, cy: r.h }), Some(dc), Some(&POINT { x: 0, y: 0 }), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok();
+        ReleaseDC(None, screen);
+        SelectObject(dc, old);
+    }
+    let _ = DeleteObject(bmp.into());
+    let _ = DeleteDC(dc);
+    ok
+}
+
+/// Render the current lines, size the window to the panel and put it in the anchor's top-right
+/// corner. Runs on the overlay thread. Done twice when the move changed the window's DPI (a
+/// monitor with another scale).
 unsafe fn layout(h: HWND) {
     let Some(sh) = shared_of(h) else { return };
-    let (text, anchor) = {
+    let (lines, anchor) = {
         let g = lock(&sh);
-        (g.text.render(), g.anchor)
+        (g.lines.clone(), g.anchor)
     };
     let Some(a) = anchor else { return };
     for _ in 0..2 {
         let dpi = dpi_of(h);
-        let (w, hh) = size_for(h, &text, dpi, a.w);
-        let (x, y, w, hh) = top_right(a.w, a.h, w, hh);
+        let Some(r) = render(&lines, dpi, a.w, a.h) else {
+            // nothing to draw: an empty, fully transparent 1x1 panel
+            let empty = Rendered { w: 1, h: 1, px: vec![0], dpi, ..Default::default() };
+            let (x, y, _, _) = top_right(a.w, a.h, 1, 1);
+            if present(h, &empty, a.x + x, a.y + y) {
+                let mut g = lock(&sh);
+                g.paints += 1;
+                g.laid_out = Some((a.x + x, a.y + y, 1, 1));
+                g.last = Some(empty);
+            }
+            return;
+        };
+        let (x, y, w, hh) = top_right(a.w, a.h, r.w, r.h);
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), a.x + x, a.y + y, w, hh, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        lock(&sh).laid_out = Some((a.x + x, a.y + y, w, hh));
+        if present(h, &r, a.x + x, a.y + y) {
+            let mut g = lock(&sh);
+            g.paints += 1;
+            g.laid_out = Some((a.x + x, a.y + y, w, hh));
+            g.last = Some(r);
+        }
         if dpi_of(h) == dpi {
             break;
         }
     }
-    let _ = InvalidateRect(Some(h), None, true);
 }
 
 unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -260,7 +485,8 @@ unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_NCHITTEST => LRESULT(-1),    // HTTRANSPARENT: clicks pass through
         WM_MOUSEACTIVATE => LRESULT(3), // MA_NOACTIVATE
         WM_PAINT => {
-            paint(h);
+            // an UpdateLayeredWindow window keeps its own bitmap: nothing to paint
+            let _ = ValidateRect(Some(h), None);
             LRESULT(0)
         }
         MSG_PLACE => {
@@ -273,18 +499,8 @@ unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let _ = ShowWindow(h, if wp.0 != 0 { SW_SHOWNOACTIVATE } else { SW_HIDE });
             LRESULT(0)
         }
-        MSG_REDRAW | MSG_LAYOUT => {
+        MSG_REDRAW | MSG_LAYOUT | WM_DPICHANGED => {
             layout(h);
-            let _ = InvalidateRect(Some(h), None, true);
-            LRESULT(0)
-        }
-        WM_DPICHANGED => {
-            layout(h);
-            LRESULT(0)
-        }
-        WM_PRINTCLIENT => {
-            // PrintWindow-style capture (tests): draw into the caller's DC
-            draw(h, HDC(wp.0 as *mut _), &shared_of(h));
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -349,7 +565,6 @@ impl Overlay {
                     Err(e) => return drop(tx.send(Err(e.into()))),
                 };
                 lock(&STATE).get_or_insert_with(HashMap::new).insert(h.0 as isize, sh.clone());
-                let _ = SetLayeredWindowAttributes(h, KEY, 230, LWA_COLORKEY | LWA_ALPHA);
                 let _ = tx.send(Ok(h.0 as isize));
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -382,7 +597,7 @@ impl Overlay {
         None
     }
 
-    /// WM_PAINTs handled so far (tests).
+    /// Panels handed to the window so far (tests).
     pub fn paints(&self) -> u64 {
         lock(&self.shared).paints
     }
@@ -395,9 +610,16 @@ impl Overlay {
         ok
     }
 
-    /// Set the text; the overlay thread re-measures, resizes and repaints (posted).
-    pub fn set_text(&self, t: OverlayText) {
-        lock(&self.shared).text = t;
+    /// Set the lines; the overlay thread re-renders, resizes and presents (posted). Unchanged
+    /// lines cost nothing.
+    pub fn set_lines(&self, lines: Vec<Line>) {
+        {
+            let mut g = lock(&self.shared);
+            if g.lines == lines && g.paints > 0 {
+                return;
+            }
+            g.lines = lines;
+        }
         self.post(MSG_REDRAW, 0, 0);
     }
 
@@ -417,37 +639,13 @@ impl Overlay {
         lock(&self.shared).laid_out
     }
 
-    /// Tests: the overlay's pixels as the window draws them (WM_PRINTCLIENT into a memory bitmap,
-    /// so nothing depends on what the screen shows): (w, h, 0x00BBGGRR pixels row by row). The
-    /// background is the key colour `0x00ff00ff`. Blocks on the overlay thread.
-    pub fn capture(&self) -> Option<(i32, i32, Vec<u32>)> {
-        use windows::Win32::Graphics::Gdi::{CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, GetPixel};
-        unsafe {
-            let h = self.hwnd();
-            let mut rc = RECT::default();
-            GetClientRect(h, &mut rc).ok()?;
-            let (w, hh) = (rc.right, rc.bottom);
-            let screen = GetDC(None);
-            let dc = CreateCompatibleDC(Some(screen));
-            let bmp = CreateCompatibleBitmap(screen, w.max(1), hh.max(1));
-            let old = SelectObject(dc, bmp.into());
-            SendMessageW(h, WM_PRINTCLIENT, Some(WPARAM(dc.0 as usize)), Some(LPARAM(0)));
-            let mut px = Vec::with_capacity((w * hh) as usize);
-            for y in 0..hh {
-                for x in 0..w {
-                    px.push(GetPixel(dc, x, y).0);
-                }
-            }
-            SelectObject(dc, old);
-            let _ = DeleteObject(bmp.into());
-            let _ = DeleteDC(dc);
-            ReleaseDC(None, screen);
-            Some((w, hh, px))
-        }
+    /// The last panel handed to the window: its exact premultiplied pixels and line boxes.
+    pub fn capture(&self) -> Option<Rendered> {
+        lock(&self.shared).last.clone()
     }
 
-    pub fn text(&self) -> OverlayText {
-        lock(&self.shared).text.clone()
+    pub fn lines(&self) -> Vec<Line> {
+        lock(&self.shared).lines.clone()
     }
 
     /// Place at screen coordinates (physical pixels), top-most, without activation (posted: does
@@ -471,7 +669,14 @@ impl Overlay {
             if !ClientToScreen(target, &mut pt).as_bool() {
                 return false;
             }
-            lock(&self.shared).anchor = Some(Anchor { x: pt.x, y: pt.y, w: rc.right, h: rc.bottom });
+            let a = Some(Anchor { x: pt.x, y: pt.y, w: rc.right, h: rc.bottom });
+            {
+                let mut g = lock(&self.shared);
+                if g.anchor == a && g.paints > 0 {
+                    return true;
+                }
+                g.anchor = a;
+            }
             self.post(MSG_LAYOUT, 0, 0)
         }
     }
@@ -513,20 +718,68 @@ pub fn caught_panics() -> u64 {
     PANICS.load(Ordering::SeqCst)
 }
 
+/// A minimal PNG (RGB, 8 bit, stored deflate blocks) of 0x00RRGGBB pixels: preview images.
+pub fn png_rgb(w: u32, h: u32, px: &[u32]) -> Vec<u8> {
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c = 0xffff_ffffu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut c = kind.to_vec();
+        c.extend_from_slice(data);
+        out.extend_from_slice(&c);
+        out.extend_from_slice(&crc32(&c).to_be_bytes());
+    }
+    let mut raw = Vec::with_capacity((w * 3 + 1) as usize * h as usize);
+    for y in 0..h {
+        raw.push(0);
+        for x in 0..w {
+            let p = px[(y * w + x) as usize];
+            raw.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
+        }
+    }
+    let mut z = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(65535).collect();
+    for (i, b) in blocks.iter().enumerate() {
+        z.push((i + 1 == blocks.len()) as u8);
+        z.extend_from_slice(&(b.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(!(b.len() as u16)).to_le_bytes());
+        z.extend_from_slice(b);
+    }
+    let (mut a, mut bsum) = (1u32, 0u32);
+    for &x in &raw {
+        a = (a + x as u32) % 65521;
+        bsum = (bsum + a) % 65521;
+    }
+    z.extend_from_slice(&((bsum << 16) | a).to_be_bytes());
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let mut ihdr = vec![];
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn text_render() {
-        let t = OverlayText { phase: "Measuring".into(), shot: Some((2, 4)), countdown_s: Some(12.2) };
-        assert_eq!(t.render(), "Measuring\nshot 2/4\n13 s");
-    }
-
-    #[test]
     fn empty_text_is_never_handed_to_drawtext() {
         assert!(draw_buffer("").is_none());
         assert_eq!(draw_buffer("ab").unwrap(), vec![b'a' as u16, b'b' as u16]);
+        assert!(render(&[Line::new(Style::Header, "")], 96, 1920, 1080).is_none());
+        assert!(render(&[], 96, 1920, 1080).is_none());
     }
 
     fn wait_for(mut f: impl FnMut() -> bool) -> bool {
@@ -548,6 +801,29 @@ mod tests {
     }
 
     #[test]
+    fn scale_follows_dpi_and_big_clients() {
+        assert_eq!(effective_dpi(96, 1080), 96);
+        assert_eq!(effective_dpi(96, 2160), 192);
+        assert_eq!(effective_dpi(144, 1080), 144);
+        assert!(font_px(Style::Big, 96) > font_px(Style::Normal, 96));
+        assert!(font_px(Style::Header, 96) > font_px(Style::Normal, 96));
+    }
+
+    #[test]
+    fn rounded_corners() {
+        assert!(rounded_dist(0, 0, 100, 40, 8) > 0.0, "the very corner is outside");
+        assert!(rounded_dist(50, 20, 100, 40, 8) < -10.0);
+        assert!(rounded_dist(0, 20, 100, 40, 8) < 0.0, "the left edge's middle is inside");
+    }
+
+    #[test]
+    fn png_header() {
+        let p = png_rgb(2, 1, &[0x00ff0000, 0x0000ff00]);
+        assert_eq!(&p[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+        assert_eq!(&p[12..16], b"IHDR");
+    }
+
+    #[test]
     fn hidden_overlay_styles_and_placement() {
         let o = Overlay::start().unwrap();
         let h = o.hwnd();
@@ -558,8 +834,8 @@ mod tests {
             }
             assert!(!IsWindowVisible(h).as_bool(), "never shown in tests");
         }
-        o.set_text(OverlayText { phase: "Loading".into(), ..Default::default() });
-        assert_eq!(o.text().phase, "Loading");
+        o.set_lines(vec![Line::new(Style::Header, "GTAVI-Bench  LOADING")]);
+        assert_eq!(o.lines()[0].text, "GTAVI-Bench  LOADING");
         o.place(-30000, -30000, 200, 80); // off-screen
         let mut rc = RECT::default();
         assert!(wait_for(|| {
@@ -581,7 +857,7 @@ mod tests {
         let t0 = std::time::Instant::now();
         o.place(0, 0, 10, 10);
         o.show(false);
-        o.set_text(OverlayText::default());
+        o.set_lines(vec![]);
         assert!(t0.elapsed() < std::time::Duration::from_millis(500));
         o.close();
     }

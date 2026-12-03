@@ -74,7 +74,7 @@ does nothing inside the app.
 
 Events: `run-progress` (`RunProgress {runId, phase, phaseLabel, detail, shotIndex (0-based), shotCount,
 progress (0..1 of the measured timeline, null outside measuring), endsInS, waitLeftS, elapsedS,
-frameTimeMs, privateCommitGib, workingSetGib, warnings}`) and `run-finished` (`RunResult {runId,
+frameTimeMs, privateCommitGib, workingSetGib, warnings, lines[{text, style}]}`: `lines` are the in-game overlay's labelled lines, shown as the run view's heading and details) and `run-finished` (`RunResult {runId,
 status: completed/cancelled/failed, message, runFolder, reportPath, shots[{name, valid,
 frameTimeMedianMs, frameTimeP95Ms, frameTimeP99Ms, fpsMean, flags}], privateCommitPeakGib,
 workingSetPeakGib, flags}`). Phases: preflight, launching, loading, warmup, settling, measuring,

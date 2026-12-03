@@ -76,7 +76,10 @@
       document.getElementById("run").click();
       await new Promise((r) => setTimeout(r, 50));
       listeners["run-progress"]({ payload: { runId: "r1", phase: "measuring", phaseLabel: "Measuring", detail: null, shotIndex: 2, shotCount: 4, progress: 0.58,
-        endsInS: 98, waitLeftS: null, elapsedS: 301, frameTimeMs: 13.7, privateCommitGib: 19.42, workingSetGib: 11.86, warnings: [] } });
+        endsInS: 98, waitLeftS: null, elapsedS: 301, frameTimeMs: 13.7, privateCommitGib: 19.42, workingSetGib: 11.86, warnings: [],
+        lines: [{ text: "GTAVI-Bench  MEASURING", style: "header" }, { text: "TOTAL TIME LEFT: 1:38", style: "big" },
+          { text: "Shot 3 of 4: Outdoor, static camera", style: "normal" }, { text: "This shot: 0:38 left of 0:55 (measured)", style: "normal" },
+          { text: "Now: 73 fps, 14 ms per frame", style: "normal" }, { text: "Camera: pinned   Time of day: 12:00 held", style: "normal" }] } });
       if (mode === "result") listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Report written.", runFolder: "C:\\out\\r1", reportPath: null,
         shots: shots.map((s, i) => ({ name: s.id, valid: true, frameTimeMedianMs: 9.8 + 2.3 * i, frameTimeP95Ms: 13 + 3 * i, frameTimeP99Ms: 16.7 + 4 * i, fpsMean: 90 - 12 * i, flags: [] })),
         privateCommitPeakGib: 21.0, workingSetPeakGib: 12.5, flags: [] } });

@@ -193,3 +193,8 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .preset-head .note { color: var(--muted); font-size: 12px; flex-basis: 100%; }
 .preset-head .msg { color: var(--red); font-size: 12px; flex-basis: 100%; }
 .preset-head input { width: 220px; }
+
+/* the run status lines (same text as the in-game overlay) */
+.status-big { font-size: 1.35em; font-weight: 800; color: var(--text, inherit); margin: 2px 0 4px; }
+.status-normal { color: inherit; }
+.status-warn { color: #d9480f; font-weight: 600; }

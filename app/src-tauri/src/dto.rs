@@ -307,6 +307,10 @@ pub struct RunProgress {
     pub private_commit_gib: Option<f64>,
     pub working_set_gib: Option<f64>,
     pub warnings: Vec<String>,
+    /// The status in labelled lines (header, TOTAL TIME LEFT, details, live status, warnings):
+    /// the very lines the in-game overlay draws ([`bench_core::status::overlay_lines`]).
+    #[serde(default)]
+    pub lines: Vec<bench_core::status::Line>,
 }
 
 /// One shot of the scenario (for the run view's shot list).

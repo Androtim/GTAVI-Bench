@@ -128,21 +128,25 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   from the project's own static analysis, not part of this repository.
 
 ### `overlay`
-- `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_text(OverlayText { phase,
-  shot: Option<(n, of)>, countdown_s })`, `follow(target_hwnd)` (anchors a box in the
-  top-right corner of the target's client area, `MARGIN` = 12 px in from its top and right edges;
-  `top_right(client_w, client_h, w, h)` is the pure placement; the runner calls `follow` again every
-  second so the box tracks moves and resizes). The size is never fixed: on every text change, `follow`
-  and DPI change the overlay thread measures the text with `DrawTextW(DT_CALCRECT)` using the paint
-  font and flags, adds the padding (`pad_px`, 12 px at 96 dpi; font `font_px`, 20 px at 96 dpi, both
-  scaled by the window's `GetDpiForWindow`), caps the width at `MAX_WIDTH_PERCENT` = 45 % of the client
-  width (longer lines wrap) and re-anchors from the new size. The first fixed 64 px box cut off the
-  second line (owner: "text is clearly cut off"); `capture()` (WM_PRINTCLIENT into a bitmap) and
-  `set_dpi_override` serve the private-desktop test, `place(x, y, w, h)`, `show(bool)` (SW_SHOWNOACTIVATE),
-  `close()`, `failure()`, `paints()`. Text is right-aligned. Every window operation is posted to the
-  overlay's own thread (no cross-thread `SetWindowPos`); empty text is never handed to `DrawTextW`;
-  the window procedure catches panics and a failure turns the overlay off. Styles: layered,
-  transparent (click-through), top-most, no-activate, tool window. One overlay per process.
+- `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_lines(Vec<bench_core::status::Line>)`
+  (the lines of `bench_core::status::overlay_lines`; styles header, big, normal, warn; unchanged lines
+  cost nothing), `follow(target_hwnd)` (anchors the panel in the top-right corner of the target's
+  client area, `MARGIN` = 12 px in; `top_right` is the pure placement; the runner calls `follow` again
+  every second). The panel is drawn with per-pixel alpha (`UpdateLayeredWindow`, premultiplied BGRA):
+  a near-black rounded rectangle at `PANEL_ALPHA` (220/255), a lighter header band, a 2 px amber
+  `ACCENT_RGB` border, text opaque and grayscale antialiased (owner: "AND A FUCKING BACKDROP").
+  `render(lines, dpi, client_w, client_h)` is the pure renderer (memory DC): each line is measured
+  with `DrawTextW(DT_CALCRECT)` in its own font (Segoe UI; 21/25/18 px at 96 for header/big/details),
+  stacked with gaps, padded (`pad_px`, 14 px at 96), wrapped at `MAX_WIDTH_PERCENT` = 45 % of the
+  client width; when the panel would be taller than the client the cap widens (60/75/95 %) and then
+  the type shrinks, so no line is ever cut. The scale is `effective_dpi`: the window DPI or the
+  client height relative to 1080 px, whichever is larger. `capture()` returns the last `Rendered`
+  panel (pixels, line boxes, lines) for the private-desktop tests; `Rendered::over` and `png_rgb`
+  make preview images. Also `set_dpi_override`, `place`, `show(bool)` (SW_SHOWNOACTIVATE), `close()`,
+  `failure()`, `paints()` (panels presented). Every window operation is posted to the overlay's own
+  thread; empty text is never handed to `DrawTextW`; the window procedure catches panics and a
+  failure turns the overlay off. Styles: layered, transparent (click-through), top-most,
+  no-activate, tool window. One overlay per process.
 
 ### `desktop`
 - `current_thread_desktop()`, `attach_thread(desk)` (move a fresh thread before it owns a window),

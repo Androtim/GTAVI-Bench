@@ -24,6 +24,7 @@ use crate::real::{vstr, RealService, RunCtl};
 use crate::service::RunSink;
 use bench_core::defs::{self, Loaded};
 use bench_core::{campath, layers, report, runfolder, shadercache, summarize};
+use bench_core::status as st;
 use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
@@ -627,17 +628,48 @@ struct Progress<'a> {
     overlay: Option<bench_win::overlay::Overlay>,
     /// The game window the overlay follows, and when it was last placed.
     overlay_target: Option<(winproc::WindowInfo, std::cell::Cell<Instant>)>,
+    /// The unmeasured warm-up pass.
+    warmup: bool,
+    /// Typical waits before the timed part (the "about" estimate), from `[overlay]`.
+    typical: st::Typical,
+    /// Seconds from ready to the game closing on its own: pin offset plus the timeline (scouting included).
+    timed_s: std::cell::Cell<f64>,
+    /// The camera is pinned (the path player owns it).
+    pinned: std::cell::Cell<bool>,
+    /// "12:00 held", "paused" (None: not held).
+    time_of_day: std::cell::RefCell<Option<String>>,
+    /// Human shot names, by shot index (from the path definition).
+    shot_names: Vec<String>,
 }
 
 impl Progress<'_> {
     #[allow(clippy::too_many_arguments)]
-    fn send(&self, phase: RunPhase, label: &str, detail: Option<String>, shot: Option<u32>, progress: Option<f64>, ends_in: Option<f64>, wait_left: Option<f64>) {
+    fn send(&self, phase: RunPhase, label: &str, detail: Option<String>, shot: Option<u32>, progress: Option<f64>, ends_in: Option<f64>, wait_left: Option<f64>,
+            mut s: st::Status) {
         let l = self.live.lock().unwrap();
+        s.warmup_pass = self.warmup;
+        s.frame_ms = l.frame_ms;
+        s.warnings = self.warnings.clone();
+        if s.total_left_s.is_none() {
+            s.total_left_s = st::estimate_total_left(s.stage, s.wait_so_far_s.unwrap_or(0.0), self.typical, self.timed_s.get());
+            s.total_estimated = s.total_left_s.is_some();
+        }
+        if matches!(s.stage, st::Stage::Measuring | st::Stage::Scouting) {
+            let moving = s.stage == st::Stage::Scouting && s.scout.as_ref().map(|c| c.what.starts_with("moving")).unwrap_or(false)
+                || s.segment.as_ref().map(|g| g.moving).unwrap_or(false);
+            s.camera = Some(match (self.pinned.get(), moving) {
+                (true, true) => "moving (path)".into(),
+                (true, false) => "pinned".into(),
+                (false, _) => "not pinned (the game's own camera)".into(),
+            });
+            s.time_of_day = self.time_of_day.borrow().clone();
+        }
+        let lines = st::overlay_lines(&s);
         self.sink.progress(&RunProgress {
             run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
             progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
             frame_time_ms: l.frame_ms, private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
-            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(),
+            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(), lines: lines.clone(),
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
             // follow moves and resizes of the game window (the overlay's own thread only paints)
@@ -645,11 +677,7 @@ impl Progress<'_> {
                 last.set(Instant::now());
                 o.follow(winproc::hwnd_of(h));
             }
-            o.set_text(bench_win::overlay::OverlayText {
-                phase: format!("GTAVI-Bench: {label}"),
-                shot: shot.map(|s| (s + 1, self.shot_count)),
-                countdown_s: ends_in.or(wait_left).map(|v| v.max(0.0).round()),
-            });
+            o.set_lines(lines);
         }
     }
 }
@@ -659,9 +687,24 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let caps = prof.capabilities().clone();
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
-    let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None };
+    let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
+        warmup: warmup_pass, typical: st::Typical::from_config(&ctx.cfg["overlay"]), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
+        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect() };
+    {
+        // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run
+        let tl = defs::plan(&ctx.path.data);
+        let fixed = tl.last().map(|s| s.end).unwrap_or(0.0);
+        let scout_planned = ctx.cfg["scout"]["enabled"].as_bool().unwrap_or(false) && ctx.camera_map.is_some() && !warmup_pass;
+        let scout_s = if scout_planned {
+            campath::scout_survey(&campath::ScoutParams::from_config(&ctx.cfg["scout"]), fixed).0.last().map(|e| e.end - fixed).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        pr.timed_s.set(ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0) + fixed + scout_s);
+    }
     let warm_label = if warmup_pass { " (warm-up pass, not measured)" } else { "" };
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("the run folder and the save".into()), None, None, None, None);
+    let prep = |what: &str| st::Status { stage: st::Stage::Preparing, waiting_for: Some(what.into()), ..Default::default() };
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("the run folder and the save".into()), None, None, None, None, prep("the run folder and the save"));
 
     let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
                          "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0,
@@ -791,7 +834,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     };
 
     // ---- preflight: the owner's apps, gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None);
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None,
+        prep("closing listed programs and checking the computer is quiet"));
     let close: Vec<String> = ctx.cfg["run"]["close_apps"].as_array().into_iter().flatten().map(vstr).filter(|s| !s.is_empty()).collect();
     let closed = if close.is_empty() { vec![] } else { winproc::close_apps(&close, Duration::from_secs(5)) };
     ev.ev(json!({"event": "apps-closed", "names": closed}));
@@ -831,7 +875,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     }
 
     // ---- start
-    pr.send(RunPhase::Launching, &format!("Starting the game{warm_label}"), Some("in the background, muted".into()), None, None, None, Some(f(&tmo, "window_s")));
+    pr.send(RunPhase::Launching, &format!("Starting the game{warm_label}"), Some("in the background, muted".into()), None, None, None, Some(f(&tmo, "window_s")),
+        st::Status { stage: st::Stage::Launching, wait_limit_s: Some(f(&tmo, "window_s")), ..Default::default() });
     let mut argv = lp.argv.clone();
     if let Some(prefix) = &ctx.spawn_prefix {
         argv = prefix.iter().cloned().chain(argv.into_iter().skip(1)).collect();
@@ -1035,7 +1080,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
-            Some(f(&tmo, "world_entry_s")));
+            Some(f(&tmo, "world_entry_s")), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
 
         // ---- the title gate, through the key file: wait for the title screen (draws held at its level
         // for title_settle_s), press A, press again when the draws have not left the title's level
@@ -1124,8 +1169,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                         return Err("cancelled".into());
                     }
                     let what = if w.nav.title.detected_t.is_some() { "On the title screen" } else { "Waiting for the title screen" };
+                    let on_title = w.nav.title.detected_t.is_some();
                     pr.send(RunPhase::Loading, &format!("{what}{warm_label}"), Some(format!("{} press(es) sent", title_presses.len())), None, None, None,
-                        Some((first_frame + w.nav.title.crit.timeout_s - t).max(0.0)));
+                        Some((first_frame + w.nav.title.crit.timeout_s - t).max(0.0)),
+                        st::Status { stage: if on_title { st::Stage::Title } else { st::Stage::TitleWait }, wait_so_far_s: Some((t - first_frame).max(0.0)),
+                            wait_limit_s: Some(w.nav.title.crit.timeout_s), title_presses: title_presses.len() as u32,
+                            title_max_presses: w.nav.title.crit.max_presses as u32, ..Default::default() });
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
@@ -1154,7 +1203,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     return Err(format!("the world was not reached within {} s", f(&tmo, "world_entry_s")));
                 }
                 let left = (deadline - Instant::now()).as_secs_f64();
-                pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None, Some(left));
+                let limit = f(&tmo, "world_entry_s");
+                pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None, Some(left),
+                    st::Status { stage: st::Stage::WaitingWorld, wait_so_far_s: Some(limit - left), wait_limit_s: Some(limit), ..Default::default() });
                 std::thread::sleep(Duration::from_millis(100));
             };
             match hit {
@@ -1191,8 +1242,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                             return Err(format!("the scene did not settle within {} s after world entry{lw}", f(&tmo, "ready_s")));
                         }
                         let left = (deadline - Instant::now()).as_secs_f64();
+                        let limit = f(&tmo, "ready_s");
                         pr.send(phase, if warmup_pass { "Warming up shaders" } else { "Waiting for the scene to settle" },
-                            Some("no pipelines being made, frame time stable".into()), None, None, None, Some(left));
+                            Some("no pipelines being made, frame time stable".into()), None, None, None, Some(left),
+                            st::Status { stage: st::Stage::Settling, wait_so_far_s: Some(limit - left), wait_limit_s: Some(limit), ..Default::default() });
                         std::thread::sleep(Duration::from_millis(100));
                     };
                     ready_t = Some(rt.0);
@@ -1267,6 +1320,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             ev.ev(json!({"event": "camera-pin", "pose": first, "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
             *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
             pin = Some(p);
+            pr.pinned.set(true);
         }
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
         // path; restored with the camera (and by CameraPin's Drop on any other exit path).
@@ -1282,6 +1336,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             };
             match outcome {
                 Ok((before, hms)) => {
+                    *pr.time_of_day.borrow_mut() = Some(hms.as_deref().map(|h| format!("{h} held")).unwrap_or_else(|| "held".into()));
                     ev.ev(json!({"event": "clock-pin", "pinned": true, "flag_before": before, "hms": hms}));
                 }
                 Err(reason) => {
@@ -1309,7 +1364,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     })),
             };
             match &res {
-                Ok(obs) => ev.ev(json!({"event": "time-of-day", "requested": req, "set": true, "observed": obs})),
+                Ok(obs) => {
+                    *pr.time_of_day.borrow_mut() = Some(format!("{req} held"));
+                    ev.ev(json!({"event": "time-of-day", "requested": req, "set": true, "observed": obs}))
+                }
                 Err(reason) => {
                     pr.warnings.push(format!("Time of day not set to {req}: {reason} (report flag TIME_OF_DAY_NOT_SET)."));
                     ev.ev(json!({"event": "time-of-day", "requested": req, "set": false, "reason": reason,
@@ -1380,7 +1438,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             o.show(!ctx.overlay_hide || !window_visible);
         }
         for seg in &timeline {
-            if wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, warmup_pass).is_err() {
+            if wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass).is_err() {
                 return Err(if cancelled() { "cancelled".into() } else { format!("the process exited before segment {}", seg.id) });
             }
             if pin.is_some() {
@@ -1401,7 +1459,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                 }
             }
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
-            if wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, warmup_pass).is_err() {
+            if wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass).is_err() {
                 ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
                 return Err(if cancelled() { "cancelled".into() } else { format!("the process exited during segment {}", seg.id) });
             }
@@ -1421,15 +1479,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     ev.ev(json!({"event": "measure-end", "failure": failure}));
 
     // ---- close (always: keep the evidence)
-    pr.send(RunPhase::Closing, "Closing the game", Some("asking the game to close".into()), None, None, None, Some(f(&tmo, "close_graceful_s")));
-    if let Some(o) = pr.overlay.take() {
-        if let Some(e) = o.failure() {
-            overlay_status = "failed".into();
-            ev.ev(json!({"event": "overlay", "status": "failed", "error": e, "note": "turned off; the run went on without it"}));
-            pr.warnings.push(format!("the overlay failed and was turned off: {e}"));
-            overlay_error = Some(e);
-        }
-        o.close();
+    {
+        let n = pr.shot_count;
+        let final_status = match &failure {
+            None if warmup_pass => st::Status { stage: st::Stage::Done, result: Some("warm-up pass finished. The game closes now and starts again for the measured pass.".into()), ..Default::default() },
+            None => st::Status { stage: st::Stage::Done, result: Some(format!("all {n} shot{} recorded. The game will close now.", if n == 1 { "" } else { "s" })), ..Default::default() },
+            Some(e) if e == "cancelled" => st::Status { stage: st::Stage::Failed, result: Some("cancelled. The game will close now.".into()), ..Default::default() },
+            Some(e) => st::Status { stage: st::Stage::Failed, result: Some(format!("{e}. The game will close now.")), ..Default::default() },
+        };
+        pr.send(RunPhase::Closing, "Closing the game", Some("asking the game to close".into()), None, None, None, Some(f(&tmo, "close_graceful_s")), final_status);
     }
     let (external_tools, present_trace) = match ext_tools.take() {
         Some(x) => {
@@ -1468,6 +1526,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         ev.ev(json!({"event": "mute", "muted_sessions": m.0, "attempts": m.1, "unmuted_sessions": unmute.sessions, "error": m.2.clone().or(unmute.error.clone())}));
     }
     let close = winproc::close_gracefully(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")));
+    // the overlay showed the final message until the game closed
+    if let Some(o) = pr.overlay.take() {
+        if let Some(e) = o.failure() {
+            overlay_status = "failed".into();
+            ev.ev(json!({"event": "overlay", "status": "failed", "error": e, "note": "turned off; the run went on without it"}));
+            pr.warnings.push(format!("the overlay failed and was turned off: {e}"));
+            overlay_error = Some(e);
+        }
+        o.close();
+    }
     let mut kill = serde_json::to_value(&close).unwrap_or(json!({}));
     kill["event"] = json!("kill");
     ev.ev(kill);
@@ -1482,7 +1550,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     }
 
     // ---- collect and record
-    pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None);
+    pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None, st::Status { stage: st::Stage::Reporting, ..Default::default() });
     if let Some(p) = play_log.as_ref().filter(|p| p.is_file()) {
         let _ = std::fs::copy(p, run_dir.join("play-log.log"));
     }
@@ -1597,7 +1665,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
 
 #[allow(clippy::too_many_arguments)]
 fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool, pr: &Progress, t0: f64, fixed_end: f64,
-                      seg: &defs::TimelineEntry, shot_ids: &[String], warmup: bool) -> Result<(), ()> {
+                      seg: &defs::TimelineEntry, shot_ids: &[String], timeline: &[defs::TimelineEntry], warmup: bool) -> Result<(), ()> {
     let mut last = Instant::now() - Duration::from_secs(2);
     loop {
         let left = until - now();
@@ -1607,16 +1675,41 @@ fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn()
         if !proc.running() || cancelled() {
             return Err(());
         }
-        if last.elapsed() >= Duration::from_millis(500) {
+        if last.elapsed() >= Duration::from_millis(250) {
             last = Instant::now();
             let el = now() - t0;
             let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
+            let status = segment_status(el, fixed_end, seg, shot, shot_ids, timeline, &pr.shot_names);
             pr.send(RunPhase::Measuring, if warmup { "Warm-up pass (not measured)" } else { "Measuring" },
                 Some(format!("{} ({})", seg.id, if seg.measured { "measured" } else { seg.role.as_str() })), shot,
-                Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)), Some((fixed_end - el).max(0.0)), None);
+                Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)), Some((fixed_end - el).max(0.0)), None, status);
         }
         std::thread::sleep(Duration::from_secs_f64(left.min(0.05)));
     }
+}
+
+/// The overlay status of the timed part at `el` s after t0: a shot, an unmeasured segment (with
+/// the next shot), or the scouting survey (never counted as a shot).
+fn segment_status(el: f64, fixed_end: f64, seg: &defs::TimelineEntry, shot: Option<u32>, shot_ids: &[String], timeline: &[defs::TimelineEntry],
+                  names: &[String]) -> st::Status {
+    let n = shot_ids.len() as u32;
+    let total = Some((fixed_end - el).max(0.0));
+    if seg.role == "scout" {
+        let scouts: Vec<&defs::TimelineEntry> = timeline.iter().filter(|e| e.role == "scout").collect();
+        let i = scouts.iter().position(|e| e.id == seg.id && e.start == seg.start).unwrap_or(0);
+        let scout_end = scouts.last().map(|e| e.end).unwrap_or(fixed_end);
+        return st::Status { stage: st::Stage::Scouting, total_left_s: total,
+            scout: Some(st::Scout { n: i as u32 + 1, of: scouts.len() as u32, what: st::scout_what(&seg.id), left_s: (scout_end - el).max(0.0) }), ..Default::default() };
+    }
+    let name = |i: u32| names.get(i as usize).cloned().unwrap_or_default();
+    let next = (!seg.measured).then(|| timeline.iter().find(|e| e.start >= seg.start && e.measured && e.role != "scout")
+        .and_then(|e| e.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| (i as u32, e.start)))).flatten();
+    st::Status { stage: st::Stage::Measuring, total_left_s: total, segment: Some(st::Segment {
+        shot: shot.filter(|_| seg.measured).map(|i| (i + 1, n)), shot_name: shot.map(name).unwrap_or_default(), measured: seg.measured,
+        role: seg.role.clone(), id: seg.id.clone(), left_s: (seg.end - el).max(0.0), len_s: seg.end - seg.start,
+        moving: seg.kind == "move" || seg.keyframes.is_some(),
+        next_shot: next.map(|(i, _)| (i + 1, n)), next_name: next.map(|(i, _)| name(i)).unwrap_or_default(), next_in_s: next.map(|(_, s)| (s - el).max(0.0)).unwrap_or(0.0),
+    }), ..Default::default() }
 }
 
 fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -> Result<(), ()> {

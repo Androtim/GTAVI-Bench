@@ -393,6 +393,11 @@
     $("run-elapsed").textContent = `Elapsed ${L.fmt.clock(s.elapsedS)}`;
     $("run-warnings").replaceChildren(...(s.warnings || []).map((w) => el("li", {}, w)));
     $("start-now").hidden = !["loading", "settling"].includes(s.phase);
+    // the same labelled lines as the in-game overlay (header, TOTAL TIME LEFT, details, live status)
+    if (s.lines && s.lines.length) {
+      $("run-phase").textContent = s.lines[0].text;
+      $("run-detail").replaceChildren(...s.lines.slice(1).map((l) => el("div", { class: `status-${l.style}` }, l.text)));
+    }
   }
 
   function onFinished(r) {
