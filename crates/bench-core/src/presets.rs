@@ -5,7 +5,7 @@
 //! read-only: nothing changes their settings at run time, and a preset in a local definitions
 //! folder whose name matches a base preset (ignoring case) is rejected. **Custom presets** are made
 //! by duplicating a base preset; they live apart from the base presets (the app keeps them in
-//! `%LOCALAPPDATA%\GTAVI-Bench\presets\<name>.toml`), record the base they came from (`based_on`:
+//! `%LOCALAPPDATA%\GTAVI-Bench\app\presets\<name>.toml`), record the base they came from (`based_on`:
 //! name, version and settings hash at creation) and may be edited, renamed and deleted.
 //!
 //! The **settings hash** is the SHA-256 (lower-case hex) of the canonical form of the effective

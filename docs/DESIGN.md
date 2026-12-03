@@ -97,7 +97,7 @@ possible but dont allow changing base presets".
   settings view, or `GTAVI-Bench preset create <name> --from <base> [--set KEY=VALUE ...]`). The
   name is 1 to 40 letters, digits, `-` or `_`, starting with a letter or digit, unique ignoring
   case and never a base preset's name. They live apart from the base presets in
-  `%LOCALAPPDATA%\GTAVI-Bench\presets\<name>.toml` (the preset TOML format, plus
+  `%LOCALAPPDATA%\GTAVI-Bench\app\presets\<name>.toml` (the preset TOML format, plus
   `[based_on] name, version, settings_hash` recorded at creation), and can be edited (each change
   bumps the integer `version`, the revision), renamed and deleted (`preset edit|rename|delete`,
   `preset list`, `preset show`). A run names a custom preset like a base one (`--preset <name>`).

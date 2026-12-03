@@ -24,7 +24,7 @@ Offline use only. This tool has nothing to do with online play.
    Base presets are locked so runs stay comparable; to change settings, open **Settings... >
    Presets** and **Create custom preset from ...** (or `GTAVI-Bench.exe preset create <name> --from
    series-x-default --set framegen=2x`). Custom presets are kept in
-   `%LOCALAPPDATA%\GTAVI-Bench\presets\` and the report names the base preset they came from.
+   `%LOCALAPPDATA%\GTAVI-Bench\app\presets\` and the report names the base preset they came from.
    (Running is off until you set `allow_launch = true` under `[run]` in your
    `%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`; the launcher tells you when it is needed.)
 4. Results go to `Documents\GTAVI-Bench\` (changeable in the launcher): one folder per run with

@@ -51,7 +51,7 @@ env = "{P}_STREAMLINE_DIR"
 file = "sl.interposer.dll"
 search = ["{parent_env}", "{localappdata}/{p}/nvidia-sdk/Streamline/bin/x64", "{layer}/nvidia-sdk/Streamline/bin/x64", "{layer}"]
 flag = "DLSS_UNAVAILABLE"
-wanted_when = [{ upscaler = "dlss" }, { frame_generation = ["2x", "3x", "4x", "5x", "6x"], frame_generation_type = ["auto", "dlss"] }]
+wanted_when = [{ upscaler = "dlss" }, { framegen = ["2x", "3x", "4x", "5x", "6x"], framegen_type = ["auto", "dlss"] }]
 [launch.set]
 "{P}_WARMUP_RESTART" = "0"      # no self-restart (it would change the PID)
 "{P}_MOUSE_CAPTURE" = "0"       # never grab the cursor

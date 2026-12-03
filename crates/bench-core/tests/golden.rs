@@ -463,8 +463,8 @@ fn layer_runtime_found_where_the_user_keeps_it() {
     assert!(rt.dir.is_none() && rt.reason.as_deref().unwrap().contains("sl.interposer.dll") && rt.flag == "DLSS_UNAVAILABLE");
     settings.insert("upscaler".to_string(), serde_json::json!("title"));
     assert!(!layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &none).unwrap().wanted);
-    settings.insert("frame_generation".to_string(), serde_json::json!("2x"));
-    settings.insert("frame_generation_type".to_string(), serde_json::json!("auto"));
+    settings.insert("framegen".to_string(), serde_json::json!("2x"));
+    settings.insert("framegen_type".to_string(), serde_json::json!("auto"));
     assert!(layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &none).unwrap().wanted);
 }
 

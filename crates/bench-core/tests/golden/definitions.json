@@ -3742,14 +3742,14 @@
         "upscaler": "dlss"
        },
        {
-        "frame_generation": [
+        "framegen": [
          "2x",
          "3x",
          "4x",
          "5x",
          "6x"
         ],
-        "frame_generation_type": [
+        "framegen_type": [
          "auto",
          "dlss"
         ]
@@ -4121,14 +4121,14 @@
         "upscaler": "dlss"
        },
        {
-        "frame_generation": [
+        "framegen": [
          "2x",
          "3x",
          "4x",
          "5x",
          "6x"
         ],
-        "frame_generation_type": [
+        "framegen_type": [
          "auto",
          "dlss"
         ]
