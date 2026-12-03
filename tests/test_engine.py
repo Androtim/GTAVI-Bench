@@ -83,11 +83,13 @@ boot_press = ["a"]
 boot_press_after_s = 0.3
 world_draws_min = 1000
 world_stable_s = 1.0
+ready_quiet_s = 0.5
 no_detection_wait_s = 1.0
 
 [timeouts]
 window_s = 30
 world_entry_s = 30
+ready_s = 30
 close_graceful_s = 15
 
 [gates]
@@ -189,6 +191,13 @@ def test_reference_profile_end_to_end_with_warmup():
         assert r["run"]["exit"]["graceful"] is True and r["run"]["exit"]["forced"] is False
         assert any(e["event"] == "mute" and e["attempts"] >= 1 for e in events)
         meta = json.loads((meas / "run.json").read_text())
+        # the timeline started when the ready detector said so (world, then quiet), recorded in the report
+        rd = r["run"]["readiness"]
+        assert rd["method"] == "automatic" and rd["source"] == "frame log", rd
+        assert rd["checks"]["no_compiles"] == "applied" and rd["checks"]["frame_time_stable"] == "applied", rd
+        tl = r["run"]["timeline_s"]
+        assert tl["launch_to_world_s"] > 0 and tl["world_to_ready_s"] >= 1.0 and tl["world_to_t0_s"] > tl["world_to_ready_s"], tl
+        assert "MANUAL_START" not in codes
         assert meta["clock"]["frames_epoch_origin_s"] and meta["clock"]["observations"] > 100
         assert r["frame_time_source"]["kind"] == "per_frame_csv" and r["frame_time_source"]["exact"]
         assert r["recording"]["video"]["present"] is False and "VIDEO_MISSING" in codes      # the video hook is a stub
@@ -212,6 +221,7 @@ def test_generic_profile_end_to_end():
         assert r["run"]["exit"]["graceful"] is True
         assert r["run_summary"]["memory"]["private_commit_gib"]["status"] == "measured"
         assert r["run_summary"]["shots_total"] == 4 and r["run_summary"]["shots_valid"] == 0
+        assert r["run"]["readiness"]["method"] == "fixed-wait" and "READY_NOT_DETECTED" in codes
         assert not ok
 
 

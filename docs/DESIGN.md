@@ -41,7 +41,8 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
 | `gtavi_bench/gates.py` | preflight gates: memory, other layer processes, quiet disks and CPU |
 | `gtavi_bench/keyfile.py` | menu presses through the layer's key file (never the desktop) |
 | `gtavi_bench/camera.py` | camera and clock pin in the started process's memory, 4 Hz readback, restore |
-| `gtavi_bench/framewatch.py` | world entry and frame-log clock alignment while the game runs |
+| `gtavi_bench/framewatch.py` | follows the frame log and stats line while the game runs; frame-log clock alignment |
+| `gtavi_bench/ready.py` | the ready detector: in the world, then quiet (no compiles, stable frame time) |
 | `gtavi_bench/sampler.py` | 1 Hz process memory, process/host CPU, disk, GPU process memory, optional nvidia-smi |
 | `gtavi_bench/launcher.py` | the launcher window (tkinter) and the `launch` command; remembers the last choices |
 | `gtavi_bench/config.py` | `config.toml` with defaults |
@@ -164,11 +165,43 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 5. **Host context.** `system.json` and `pretest.json` (the host before the test).
 6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
 7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher; the video hook (a stub: `VIDEO_MISSING` until Windows Graphics Capture lands).
-8. **Into the world.** One menu confirm press through the layer's key file `boot_press_after_s` after the first frame (no desktop input; the layer reads the file without focus). The player is not driven anywhere. World entry: `world_draws_min` draws a frame for `world_stable_s` (frame log), or the stats line, or a fixed wait for layers with neither.
-9. **Pin.** `world_entry_to_pin_s` after world entry, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv`.
-10. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); at each start the camera is set to the segment's pose (moves: first keyframe without a path player). Nothing waits for the game.
-11. **Close.** Restore the camera code and the clock; post `WM_CLOSE` to the started process's own window (no input, no focus), wait `close_graceful_s`, then stop that PID (and its children) forcibly and record `graceful: false`. Unmute.
-12. **Report.** Copy the play log; write `run.json`; stamp the cache after a graceful run; build, validate and write `report.json` and `summary.md`.
+8. **Into the world.** One menu confirm press through the layer's key file `boot_press_after_s` after the first frame (no desktop input; the layer reads the file without focus). The player is not driven anywhere.
+9. **In the world, then ready** (`gtavi_bench/ready.py`; "When the test starts" below).
+10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv`.
+11. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); at each start the camera is set to the segment's pose (moves: first keyframe without a path player). Nothing waits for the game.
+12. **Close.** Restore the camera code and the clock; post `WM_CLOSE` to the started process's own window (no input, no focus), wait `close_graceful_s`, then stop that PID (and its children) forcibly and record `graceful: false`. Unmute.
+13. **Report.** Copy the play log; write `run.json`; stamp the cache after a graceful run; build, validate and write `report.json` and `summary.md`.
+
+### When the test starts
+
+The fixed timeline starts only when the game is in the world **and** the scene has settled:
+
+1. **In the world:** at least `world_draws_min` (1,000) draws a frame without a break for
+   `world_stable_s` (15 s). Menus, movies and loading screens draw far less. A drop below the
+   threshold before the scene is ready starts the search again.
+2. **Ready (quiet):** then, over the last `ready_quiet_s` (5 s): still in the world; the latest
+   compile reading is 0 ("`(<n> being made)`" in the stats line); and the median frame time
+   within `ready_frame_time_tolerance` (15 %) of the median of the 5 s before.
+
+| Profile family | Source of the signal |
+|---|---|
+| VIctory-derived with a per-frame CSV (`draws` column) | draws and frame time per frame; compiles from the stats line |
+| VIctory-derived, stats line only | the 5 s stats line (draws, ms/frame, compiles) |
+| others (no frame log with draws, no stats line) | none: see the fallbacks |
+
+Checks without data are recorded as `not available` and do not hold the run back. Timeouts:
+`world_entry_s` (600 s, launch to world) and `ready_s` (360 s, world to ready); either aborts the
+run with the reason (for example "the scene did not settle within 360 s after world entry (2
+pipelines being made)").
+
+**Fallbacks.** "Start test now" in the launcher, or a file named `start.now` created in the run
+folder (no keypress, no focus needed), starts the timeline at once: flag `MANUAL_START` (warn).
+A layer with no ready signal starts after `no_detection_wait_s` unless started by hand: flag
+`READY_NOT_DETECTED` (warn).
+
+The report records `run.readiness` (method `automatic`, `manual` or `fixed-wait`, source, criteria,
+which checks applied) and `run.timeline_s` (`launch_to_menu_s`, `launch_to_world_s`,
+`world_to_ready_s`, `world_to_t0_s`).
 
 A warm-up pass (when chosen) is the same sequence with its report flagged `WARMUP_PASS`; a failed warm-up skips the measured run.
 
@@ -419,6 +452,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
 | `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot ran without a path player (held its first keyframe) |
 | `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
+| `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
+| `READY_NOT_DETECTED` | warn | the layer gives no ready signal: the timeline started after a fixed wait |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | the path needs a pin and none happened, or the camera moved |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |

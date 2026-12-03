@@ -401,6 +401,12 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     win = run.event("window")
     menu = run.event("screen", phase="menu") or run.event("menu")
     kill = run.event("kill")
+    ready_ev = run.event("ready")
+    readiness = meta.get("readiness") or None
+    if ready_ev and ready_ev.get("method") == "manual":
+        flags.add("MANUAL_START", "warn", "the timeline was started by hand (start.now), not by the ready detector")
+    elif ready_ev and ready_ev.get("method") == "fixed-wait":
+        flags.add("READY_NOT_DETECTED", "warn", "the layer gives no ready signal: the timeline started after a fixed wait")
     info = (win or {}).get("info", {})
     if info.get("minimized"):
         flags.add("WINDOW_MINIMIZED", "invalid", "the game window was minimised (presents may be throttled)")
@@ -445,10 +451,12 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 "launch_to_window_s": win.get("after_s") if win else None,
                 "launch_to_menu_s": round(menu["t"] - launch, 3) if menu and launch else None,
                 "launch_to_world_s": round(world - launch, 3) if world and launch else None,
+                "world_to_ready_s": round(ready_ev["t"] - world, 3) if ready_ev and world else None,
                 "world_to_t0_s": round(t0 - world, 3) if world else None,
                 "t0_to_close_s": round(kill["t"] - t0, 3) if kill else None,
             },
             "exit": exit_,
+            "readiness": readiness,
         },
         "provenance": {
             "game": {"exe_sha256": run.provenance.get("game_exe_sha256"),

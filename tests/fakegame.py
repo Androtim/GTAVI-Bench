@@ -154,8 +154,10 @@ class Game:
                 self.clock_tick()
             if now >= next_stats:
                 next_stats = now + 1.0
+                # pipelines are still being made during the first 2 s in the world (the ready detector waits)
+                making = 2 if entered_at is not None and now - entered_at < 2.5 else 0
                 self.line(f"victory_gpu::host: 60.0 fps, {frame_ms:.1f} ms/frame (cpu 1.0 ms), {draws} draws/frame, "
-                          "dropped 300 draws or dispatches (0 being made)")
+                          f"dropped 300 draws or dispatches ({making} being made)")
         if out:
             out.close()
 

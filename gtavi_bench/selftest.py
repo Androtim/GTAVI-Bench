@@ -13,7 +13,7 @@ import traceback
 from .definitions import ROOT
 
 MODULES = ("tests.test_stats", "tests.test_definitions", "tests.test_report", "tests.test_launcher",
-           "tests.test_update", "tests.test_collectors", "tests.test_shadercache", "tests.test_framelogs")
+           "tests.test_update", "tests.test_collectors", "tests.test_shadercache", "tests.test_framelogs", "tests.test_ready")
 
 
 def main() -> int:

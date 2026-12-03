@@ -18,11 +18,14 @@ boot_press = ["a"]           # pad names, sent once
 boot_press_after_s = 3.0     # after the layer's first frame
 world_draws_min = 1000       # a frame with at least this many draws is a 3D scene
 world_stable_s = 15          # ... for this long without a break: the world is up
+ready_quiet_s = 5            # then ready when, over this long: no pipelines being made, frame time stable
+ready_frame_time_tolerance = 0.15   # median frame time within 15 % of the median of the window before
 no_detection_wait_s = 240    # layers with no frame log or stats line: start the path this long after the window
 
 [timeouts]
 window_s = 240               # launch to the game's window
 world_entry_s = 600          # launch to world entry (first-start shader work can be long)
+ready_s = 360                # world entry to ready (quiet); a start.now file in the run folder starts at once
 close_graceful_s = 90        # close request to process exit before a forced stop
 
 [gates]                      # preflight: all must hold before launch, else the run is refused

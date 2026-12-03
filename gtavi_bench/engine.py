@@ -33,6 +33,7 @@ from .adapter import ProfileAdapter
 from .camera import CameraPin, base_from_log, load_map
 from .definitions import ROOT, Loaded, load_path, load_preset, load_scenario, plan as path_timeline
 from .framewatch import FrameWatch, PlayLogWatch
+from .ready import Criteria
 from .keyfile import KeyFile
 from .layers import expand
 from .runfolder import NATIVE_SCHEMA
@@ -43,8 +44,24 @@ from .summarize import summarize
 from .validate import validate as validate_report
 
 NAV_DEFAULTS = {"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0,
-                "world_stable_s": 15.0, "no_detection_wait_s": 240.0}
-TIMEOUT_DEFAULTS = {"window_s": 240.0, "world_entry_s": 600.0, "close_graceful_s": 90.0, "play_log_s": 30.0}
+                "world_stable_s": 15.0, "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15,
+                "no_detection_wait_s": 240.0}
+TIMEOUT_DEFAULTS = {"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0,
+                    "play_log_s": 30.0}
+START_NOW = "start.now"     # created in the run folder (by the launcher's "Start test now", or by hand): start now
+ACTIVE_RUN_DIRS: set[Path] = set()   # run folders waiting for or running their timeline (the launcher's button)
+
+
+def request_manual_start() -> list[str]:
+    """The launcher's "Start test now": create start.now in every active run folder."""
+    done = []
+    for d in list(ACTIVE_RUN_DIRS):
+        try:
+            (d / START_NOW).write_text("manual start\n", encoding="utf-8")
+            done.append(str(d))
+        except OSError:
+            pass
+    return done
 
 
 @dataclass
@@ -313,7 +330,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
 
     sampler = watch = plw = pin = recorder = None
     failure = None
-    t0 = world_t = None
+    t0 = world_t = ready_t = None
+    ready_info: dict = {}
     play_log = None
     try:
         hwnd = _wait(lambda: winproc.game_window(proc.pid, ctx.opts.require_visible_window), tmo["window_s"], proc, 0.25)
@@ -348,10 +366,12 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         frames_path = None
         if caps.get("frame_log") == "csv-header" and fl_spec.get("switch"):
             frames_path = lp.files.get(fl_spec["switch"].lower())
+        crit = Criteria(float(nav["world_draws_min"]), float(nav["world_stable_s"]), float(nav["ready_quiet_s"]),
+                        float(nav["ready_frame_time_tolerance"]))
         if frames_path:
-            watch = FrameWatch(Path(frames_path), fl_spec, nav["world_draws_min"], nav["world_stable_s"]).start()
+            watch = FrameWatch(Path(frames_path), fl_spec, crit).start()
         if play_log and caps.get("frame_log_summary") in ("stats-line-5s", "victory-play-log"):
-            plw = PlayLogWatch(play_log, nav["world_draws_min"], windows=max(1, int(round(nav["world_stable_s"] / 5.0))))
+            plw = PlayLogWatch(play_log, crit)
 
         # ---- into the world
         keys = KeyFile(keys_path, log=ev) if keys_path and caps.get("key_file_input") else None
@@ -363,33 +383,73 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             time.sleep(float(nav["boot_press_after_s"]))
             keys.press(*nav["boot_press"], why="boot press")
 
-        def world():
+        # ---- in the world, then ready (quiet); a start.now file in the run folder starts at once
+        manual_file = run_dir / START_NOW
+        ACTIVE_RUN_DIRS.add(run_dir)
+
+        def source():
             if watch and watch.has_draws:
-                return watch.world_t
+                return watch, "frame log"
+            if plw:
+                return plw, "stats line"
+            return None, None
+
+        def poll():
             if plw:
                 plw.poll()
-                return plw.world_t
-            return None
+                if watch:
+                    for te, n in plw.take_readings():
+                        watch.compiling_at_epoch(te, n)
+            return source()[0]
+
+        def manual():
+            return time.time() if manual_file.exists() else None
+
+        ready_info = {"criteria": crit.describe()}
         detectable = bool(watch) or bool(plw)
         if detectable:
-            world_t = _wait(world, tmo["world_entry_s"], proc, 0.1)
-            if world_t is None:
+            progress_note = f"waiting for the world (create {START_NOW} in the run folder to start now)"
+            ev(event="waiting", note=progress_note)
+            hit = _wait(lambda: manual() or (lambda s: s.world_t if s else None)(poll()), tmo["world_entry_s"], proc, 0.1)
+            if hit is None:
                 failure = "the world was not reached" + (" (the process exited)" if proc.poll() is not None
                                                          else f" within {tmo['world_entry_s']:g} s")
                 raise RuntimeError(failure)
-            ev(event="world", t=world_t, detected_at=time.time(),
-               source="frame log draws" if watch and watch.has_draws else "stats line draws")
+            src, src_name = source()
+            if manual_file.exists():
+                world_t = ready_t = hit
+                ready_info.update(method="manual", source=None)
+                ev(event="ready", t=ready_t, method="manual", note=f"{START_NOW} found before world entry was detected")
+            else:
+                world_t = src.world_t
+                ev(event="world", t=world_t, detected_at=time.time(), source=f"{src_name} draws")
+                det = src.det
+                ready_t = _wait(lambda: manual() or (lambda s: s.ready_t if s else None)(poll()), tmo["ready_s"], proc, 0.1)
+                if ready_t is None:
+                    failure = (f"the scene did not settle within {tmo['ready_s']:g} s after world entry"
+                               + (f" ({det.last_wait})" if det.last_wait else "")
+                               + (" (the process exited)" if proc.poll() is not None else ""))
+                    raise RuntimeError(failure)
+                method = "manual" if manual_file.exists() and src.ready_t is None else "automatic"
+                ready_info.update(method=method, source=src_name, checks=det.checks(), resets=det.resets)
+                ev(event="ready", t=ready_t, method=method, source=src_name, checks=det.checks(), criteria=crit.describe())
         else:
             wait = float(nav["no_detection_wait_s"])
-            if not _sleep_until(time.time() + wait, proc):
+            ev(event="waiting", note=f"no ready signal from this layer: fixed wait of {wait:g} s or {START_NOW}")
+            hit = _wait(manual, wait, proc, 0.2)
+            if proc.poll() is not None:
                 failure = "the process exited while waiting for the world"
                 raise RuntimeError(failure)
-            world_t = time.time()
-            ev(event="world-assumed", t=world_t, after_s=wait,
-               note="no frame log or stats line to see world entry: assumed after a fixed wait")
+            world_t = ready_t = hit or time.time()
+            method = "manual" if manual_file.exists() else "fixed-wait"
+            ready_info.update(method=method, source=None)
+            ev(event="world-assumed", t=world_t, after_s=round(world_t - t_launch, 3),
+               note="no frame log or stats line to see world entry: " + ("started by hand" if method == "manual"
+                                                                         else "assumed after a fixed wait"))
+            ev(event="ready", t=ready_t, method=method)
 
         # ---- the path
-        t_pin = world_t + float(path.data["timing"].get("world_entry_to_pin_s", 0.0))
+        t_pin = ready_t + float(path.data["timing"].get("world_entry_to_pin_s", 0.0))
         if not _sleep_until(t_pin, proc):
             failure = "the process exited before the path started"
             raise RuntimeError(failure)
@@ -433,6 +493,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         failure = f"harness error: {e!r}"
         ev(event="failed", reason=failure)
     finally:
+        ACTIVE_RUN_DIRS.discard(run_dir)
         if pin is not None:
             ev(event="camera-readback", **pin.stop_readback())
             if proc.poll() is None:
@@ -478,7 +539,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         "output": {"root_label": ctx.out_label, "run_folder": run_dir.name},
         "menu": menu,
         "frame_log": fl,
-        "clock": {**(watch.alignment() if watch else {}), "t0_s": t0, "world_s": world_t},
+        "clock": {**(watch.alignment() if watch else {}), "t0_s": t0, "world_s": world_t, "ready_s": ready_t},
+        "readiness": ready_info or None,
         "shader_cache": cache_state,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
         "collectors_enabled": enabled_names,

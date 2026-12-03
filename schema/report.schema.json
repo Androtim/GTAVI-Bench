@@ -205,6 +205,12 @@
                 "number",
                 "null"
               ]
+            },
+            "world_to_ready_s": {
+              "type": [
+                "number",
+                "null"
+              ]
             }
           }
         },
@@ -311,6 +317,37 @@
               "additionalProperties": {
                 "type": "string"
               }
+            }
+          }
+        },
+        "readiness": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "how the start of the fixed timeline was decided: automatic (ready detector), manual (start.now) or fixed-wait",
+          "properties": {
+            "method": {
+              "enum": [
+                "automatic",
+                "manual",
+                "fixed-wait"
+              ]
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "criteria": {
+              "type": "object"
+            },
+            "checks": {
+              "type": "object"
+            },
+            "resets": {
+              "type": "integer"
             }
           }
         }
@@ -1710,7 +1747,9 @@
             "SHADER_CACHE_NOT_WARM",
             "SHOT_UNSCOUTED",
             "CAMERA_PATH_UNAVAILABLE",
-            "SHOT_NOT_READY"
+            "SHOT_NOT_READY",
+            "MANUAL_START",
+            "READY_NOT_DETECTED"
           ]
         },
         "severity": {

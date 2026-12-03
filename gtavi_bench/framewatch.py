@@ -3,16 +3,17 @@
 
 `FrameWatch` tails a per-frame CSV (adapter `[frame_log]` kind `csv-header`). Two results:
 
-- **World entry**: the first frame of an unbroken stretch of at least `stable_s` seconds in which
-  every frame has at least `draws_min` draws (a 3D scene rather than menus or loading screens).
+- **World entry and readiness**: `gtavi_bench.ready.ReadyDetector` fed with each frame's draws and
+  frame time on the layer's own clock (`elapsed_ms`), turned into epoch seconds with the alignment.
 - **Alignment** (when the CSV has no host-clock column): each time a new row is seen, the harness
   notes `seen_at - elapsed_ms / 1000`. A row is always seen after its frame was presented, so each
   value is an upper bound of the epoch of `elapsed_ms = 0`; the smallest one is kept. Its error is
   the delay of the quickest observation: about the polling interval (0.05 s) when the layer writes
   each row promptly, more when it buffers. `bound_s` reports the spread of the smallest values.
 
-`PlayLogWatch` does the same world detection from the layer's 5 s stats line, for layers without
-a per-frame log.
+`PlayLogWatch` feeds the same detector from the layer's 5 s stats line (draws, ms/frame and the
+"being made" compile gauge), for layers without a per-frame log; its compile readings also reach
+the frame watcher's detector.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ import time
 from pathlib import Path
 
 from .framelogs import parse_stats_line
+from .ready import Criteria, ReadyDetector
 from .runfolder import _log_ts
 
 
@@ -47,22 +49,21 @@ class _Tail:
 
 
 class FrameWatch:
-    def __init__(self, path: Path, spec: dict, draws_min: float = 1000, stable_s: float = 15.0, poll_s: float = 0.05):
+    def __init__(self, path: Path, spec: dict, crit: Criteria | None = None, poll_s: float = 0.05):
         self.tail = _Tail(path)
         cols = spec.get("columns", {})
         self.c_ms = cols.get("frame_ms", "frame_ms")
         self.c_el = cols.get("elapsed_ms", "elapsed_ms")
         self.c_ep = cols.get("epoch_us")
         self.c_dr = cols.get("draws", "draws")
-        self.draws_min, self.stable_s, self.poll_s = draws_min, stable_s, poll_s
+        self.det = ReadyDetector(crit or Criteria())
+        self.poll_s = poll_s
         self.header: list[str] | None = None
         self.rows = 0
         self.first_seen: float | None = None
         self.origin: float | None = None          # epoch of elapsed_ms = 0 (smallest upper bound)
         self._origins: list[float] = []
         self.last_el: float | None = None
-        self._run_start_el: float | None = None
-        self.world_el: float | None = None
         self.has_draws = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -103,18 +104,13 @@ class FrameWatch:
                 if self.origin is None or cand < self.origin:
                     self.origin = cand
             self.last_el = el
-            if self.has_draws and self.world_el is None:
+            if self.has_draws:
                 try:
                     d = float(r[self.c_dr])
+                    ms = float(r[self.c_ms]) if r.get(self.c_ms) not in (None, "") else None
                 except ValueError:
                     continue
-                if d >= self.draws_min:
-                    if self._run_start_el is None:
-                        self._run_start_el = el
-                    elif (el - self._run_start_el) / 1000.0 >= self.stable_s:
-                        self.world_el = self._run_start_el
-                else:
-                    self._run_start_el = None
+                self.det.feed(el / 1000.0, d, ms)
 
     def poll(self) -> None:
         lines = self.tail.lines()
@@ -137,13 +133,23 @@ class FrameWatch:
             self._thread.join(timeout=5)
         self.poll()
 
+    def _epoch(self, s: float | None) -> float | None:
+        with self.lock:
+            return None if s is None or self.origin is None else self.origin + s
+
     @property
     def world_t(self) -> float | None:
         """Epoch of the first frame of the stable world stretch."""
+        return self._epoch(self.det.world_t)
+
+    @property
+    def ready_t(self) -> float | None:
+        return self._epoch(self.det.ready_t)
+
+    def compiling_at_epoch(self, t: float, n: int | None) -> None:
         with self.lock:
-            if self.world_el is None or self.origin is None:
-                return None
-            return self.origin + self.world_el / 1000.0
+            if self.origin is not None:
+                self.det.compiling(t - self.origin, n)
 
     def alignment(self) -> dict:
         with self.lock:
@@ -158,12 +164,11 @@ class FrameWatch:
 class PlayLogWatch:
     """World entry from the layer's 5 s stats line (`<fps> fps, <ms> ms/frame (...), <n> draws/frame`)."""
 
-    def __init__(self, path: Path, draws_min: float = 1000, windows: int = 3):
+    def __init__(self, path: Path, crit: Criteria | None = None):
         self.tail = _Tail(path)
-        self.draws_min, self.windows = draws_min, windows
-        self.recent: list[tuple[float, float]] = []
-        self.world_t: float | None = None
+        self.det = ReadyDetector(crit or Criteria())
         self.lines_seen = 0
+        self.readings: list[tuple[float, int | None]] = []     # (epoch, pipelines being made) since the last take
 
     def poll(self) -> None:
         for line in self.tail.lines():
@@ -172,6 +177,18 @@ class PlayLogWatch:
                 continue
             t = _log_ts(line) or time.time()
             self.lines_seen += 1
-            self.recent = (self.recent + [(t, float(h["draws"]))])[-self.windows:]
-            if self.world_t is None and len(self.recent) == self.windows and all(d >= self.draws_min for _, d in self.recent):
-                self.world_t = self.recent[0][0]
+            self.det.compiling(t, h["making"])
+            self.det.feed(t, float(h["draws"]), float(h["ms"]))
+            self.readings.append((t, h["making"]))
+
+    def take_readings(self) -> list[tuple[float, int | None]]:
+        r, self.readings = self.readings, []
+        return r
+
+    @property
+    def world_t(self) -> float | None:
+        return self.det.world_t
+
+    @property
+    def ready_t(self) -> float | None:
+        return self.det.ready_t
