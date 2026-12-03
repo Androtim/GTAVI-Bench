@@ -43,7 +43,7 @@ fn ipc_commands_answer_with_camel_case_json() {
     let (_app, w) = app(tmp.path());
 
     let info = invoke(&w, "app_info", json!({})).unwrap();
-    assert_eq!(info["version"], "0.2.0");
+    assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info["service"], "mock");
 
     let det = invoke(&w, "detect_layer", json!({"path": "C:\\layers\\victory\\victory.exe"})).unwrap();
@@ -236,5 +236,5 @@ fn ui_assets_are_embedded_in_the_binary() {
         let bytes = ctx.assets().get(&f.into()).unwrap_or_else(|| panic!("{f} is not embedded"));
         assert!(!bytes.is_empty());
     }
-    assert_eq!(ctx.config().version.as_deref(), Some("0.2.0"));
+    assert_eq!(ctx.config().version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
 }

@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
+`[workspace.package] version` in `Cargo.toml`.
+
+## [0.3.0] - Unreleased
+
+First public release. Set the date when the release is published.
+
+### Added
+
+- A Rust and Tauri program: one `GTAVI-Bench.exe` with a launcher window and a command line
+  (replaces the Python prototype as the released program).
+- Layer detection from the layer's own files: family, version, confidence and what it can do
+  (settings, camera, frame log, ready signal). The launcher shows the result as a coloured label.
+- Locked base presets and custom presets made from them. A report names the base preset and holds
+  a hash of the settings, so results stay comparable.
+- Frame generation settings and counts (rendered, displayed and generated frames), using PresentMon
+  when you have it installed.
+- Time of day: the path sets the time (noon) and holds the game clock for the whole run.
+- The standard benchmark: 16 unique camera shots, indoor and outdoor, still and moving, 226 seconds
+  in all, with per-category summaries. A path player moves the camera for the moving shots.
+- A status overlay on the game: shot name, time left, and live numbers.
+- Process memory (private commit, working set), CPU, GPU and disk collectors; `nvidia-smi` and
+  PresentMon are used when installed.
+- Reports with a versioned JSON schema (1.5.0), a Markdown summary, validation and a two-report
+  comparison with noise caveats.
+- Shader cache state checks before a run.
+- Video recording of the run, switched with a checkbox in the launcher.
+- Self-update from GitHub Releases: the new exe must match the release's `SHA256SUMS`, runs once as
+  a check, and replaces the old one only then. The old exe can be put back.
+- A release build script that removes build-machine paths from the exe and checks for them, and a
+  GitHub Actions workflow that tests, builds and drafts a release on a version tag.
+
+### Notes
+
+- The exe is not signed. Windows SmartScreen may warn: choose **More info**, then **Run anyway**.
+- Starting the game is off until `allow_launch = true` is set under `[run]` in the config file.
+- Profiles for layer families other than VIctory and its forks are taken from each layer's
+  documented interface and are marked unverified or partial.

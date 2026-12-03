@@ -1,54 +1,74 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# On a v* tag: run the self-test, build the one-file GTAVI-Bench.exe, check it, and attach the exe,
-# the source zip and SHA256SUMS (the updater's format: "<sha256>  <asset name>") to the release.
+# On a v* tag: run every test, build GTAVI-Bench.exe with scripts/build-release.ps1 (build-machine
+# paths remapped, then scanned for), and create a DRAFT release with the exe and SHA256SUMS (the
+# format the exe's self-update reads). Nothing is published: the maintainer checks the draft and
+# publishes it by hand (scripts/release-checklist.md). Needs no secret beyond GITHUB_TOKEN.
 name: release
 on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  build:
+  release:
     runs-on: windows-latest
+    permissions:
+      contents: write   # create the draft release
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Self-test (source)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Rust toolchain (stable)
         shell: pwsh
         run: |
-          python -m pip install --disable-pip-version-check -r requirements.txt
-          python -m gtavi_bench selftest
-      - name: Build the exe
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+      - name: Tag must match the version in Cargo.toml
         shell: pwsh
-        run: .\scripts\build_exe.ps1
+        run: |
+          $manifest = Get-Content -Raw Cargo.toml
+          if ($manifest -notmatch '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') { throw "no workspace version in Cargo.toml" }
+          if ("v$($Matches[1])" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME does not match Cargo.toml version $($Matches[1])" }
+          if (-not (Select-String -Path CHANGELOG.md -Pattern ("^## \[" + [regex]::Escape($Matches[1]) + "\]") -Quiet)) { throw "CHANGELOG.md has no entry for $($Matches[1])" }
+      - name: Rust tests
+        run: cargo test --workspace --release --locked
+      - name: Node tests
+        run: node --test app/tests
+      - name: Python tests
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt pytest
+          python -m pytest -q
+      - name: Build (paths remapped, scrub check)
+        shell: pwsh
+        run: .\scripts\build-release.ps1
       # Code signing: none for now (the exe is published unsigned; README explains SmartScreen).
-      # - name: Sign
-      #   shell: pwsh
-      #   run: signtool sign /fd SHA256 /tr <timestamp url> /td SHA256 /f <certificate> dist\GTAVI-Bench.exe
-      - name: Self-test (exe) and hidden GUI smoke test
+      - name: Exe self-test
         shell: pwsh
         run: |
           $env:GTAVI_BENCH_HOME = Join-Path $env:RUNNER_TEMP "gtavi-bench-home"
           $p = Start-Process -FilePath dist\GTAVI-Bench.exe -ArgumentList "selftest" -Wait -NoNewWindow -PassThru -RedirectStandardOutput selftest.txt
           Get-Content selftest.txt -Tail 3
           if ($p.ExitCode -ne 0) { throw "exe selftest failed" }
-          $p = Start-Process -FilePath dist\GTAVI-Bench.exe -ArgumentList "gui-selftest" -Wait -NoNewWindow -PassThru -RedirectStandardOutput gui.txt
-          if ($p.ExitCode -ne 0) { throw "exe gui-selftest failed" }
-      - name: Source zip and SHA256SUMS
+      - name: Draft release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $v = "${{ github.ref_name }}".TrimStart("v")
-          $top = "gtavi-bench-$v"
-          git archive --format=zip --prefix="$top/" -o "dist\$top.zip" HEAD
-          $lines = foreach ($f in @("GTAVI-Bench.exe", "$top.zip")) {
-            "$((Get-FileHash -Algorithm SHA256 "dist\$f").Hash.ToLower())  $f"
-          }
-          [IO.File]::WriteAllText("dist\SHA256SUMS", ($lines -join "`n") + "`n")
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/GTAVI-Bench.exe
-            dist/gtavi-bench-*.zip
-            dist/SHA256SUMS
+          $ver = $env:GITHUB_REF_NAME.TrimStart("v")
+          $text = Get-Content -Raw CHANGELOG.md
+          $m = [regex]::Match($text, "(?ms)^## \[" + [regex]::Escape($ver) + "\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "See CHANGELOG.md." }
+          $notesFile = Join-Path $env:RUNNER_TEMP "notes.md"
+          [IO.File]::WriteAllText($notesFile, $notes + "`n")
+          $ghArgs = @("release", "create", $env:GITHUB_REF_NAME, "dist/GTAVI-Bench.exe", "dist/SHA256SUMS",
+                    "--draft", "--verify-tag", "--title", "GTAVI-Bench $ver", "--notes-file", $notesFile)
+          if ($ver.Contains("-")) { $ghArgs += "--prerelease" }
+          & gh @ghArgs
+          if ($LASTEXITCODE) { throw "gh release create failed" }

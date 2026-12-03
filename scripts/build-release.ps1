@@ -1,10 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Release build of dist\GTAVI-Bench.exe without build-machine paths inside it.
-#   .\scripts\build-release.ps1
+#   .\scripts\build-release.ps1 [-Jobs 4]
+# Runs the same way on a developer machine and on a GitHub Actions windows runner (pwsh or
+# Windows PowerShell 5.1).
 # Remaps the repository root, the cargo home (registry, git checkouts), the rustup toolchain and the
 # user profile to neutral prefixes (--remap-path-prefix), computed from the environment at build
 # time. Builds into the workspace's own target\ folder, copies the exe to dist\, prints its SHA-256
-# and fails if the exe still contains the user-profile path (ASCII, either slash form, or UTF-16).
+# and fails if the exe still contains one of those build-machine paths (ASCII or UTF-16, either
+# slash form, either letter case: Windows paths ignore case). It also writes dist\SHA256SUMS
+# ("<sha256>  <name>", LF line ends: the format the exe's self-update reads) and checks that the
+# exe reports the version in Cargo.toml. Builds with --locked, so Cargo.lock must be current.
+param([int]$Jobs = 0)
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 $userProfile = $env:USERPROFILE
@@ -13,11 +19,11 @@ $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $userP
 $sysroot = (& rustc --print sysroot).Trim()
 if ($LASTEXITCODE) { throw "rustc --print sysroot failed" }
 
-# Longest prefixes first: rustc applies the last matching mapping, so order from general to specific.
+# Longest prefixes last: rustc applies the last matching mapping, so order from general to specific.
 $maps = New-Object System.Collections.Generic.List[string]
 function Add-Map([string]$from, [string]$to) {
     if (-not $from) { return }
-    foreach ($f in @($from, $from.Replace('\','/'))) {
+    foreach ($f in @($from, $from.Replace('\', '/'))) {
         $maps.Add("--remap-path-prefix=$f=$to")
     }
 }
@@ -36,7 +42,9 @@ Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
 
 Push-Location $repo
 try {
-    & cargo build --release
+    $cargoArgs = @("build", "--release", "--locked", "-p", "gtavi-bench-app")
+    if ($Jobs -gt 0) { $cargoArgs += @("-j", "$Jobs") }
+    & cargo @cargoArgs
     if ($LASTEXITCODE) { throw "cargo build --release failed" }
 } finally { Pop-Location }
 
@@ -61,12 +69,37 @@ function Test-Contains([byte[]]$hay, [byte[]]$needle) {
     return $false
 }
 $leaks = @()
-foreach ($form in @($userProfile, $userProfile.Replace('\','/'))) {
-    foreach ($enc in @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode)) {
-        if (Test-Contains $bytes $enc.GetBytes($form)) { $leaks += "$form ($($enc.WebName))" }
+$checked = New-Object System.Collections.Generic.List[string]
+foreach ($base in @($userProfile, $cargoHome, $rustupHome, $repo)) {
+    if (-not $base -or $base.Length -lt 8) { continue }
+    $lower = $base.ToLowerInvariant()
+    foreach ($form in @($base, $base.Replace('\', '/'), $lower, $lower.Replace('\', '/'))) {
+        if ($checked.Contains($form)) { continue }
+        $checked.Add($form)
+        foreach ($enc in @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode)) {
+            if (Test-Contains $bytes $enc.GetBytes($form)) { $leaks += "$form ($($enc.WebName))" }
+        }
     }
 }
 $hash = (Get-FileHash -Algorithm SHA256 $dst).Hash.ToLower()
 "{0}  GTAVI-Bench.exe  ({1} bytes)" -f $hash, $bytes.Length
-if ($leaks.Count) { throw "exe still contains the user-profile path: $($leaks -join '; ')" }
-Write-Host "scrub check: no user-profile path found (UTF-8 and UTF-16, both slash forms)"
+if ($leaks.Count) { throw "exe still contains a build-machine path: $($leaks -join '; ')" }
+Write-Host "scrub check: no user-profile, cargo, rustup or repository path found (UTF-8 and UTF-16, both slash forms, either case)"
+
+# SHA256SUMS in the self-update's format; LF only, no byte-order mark.
+$sums = Join-Path $dist "SHA256SUMS"
+[System.IO.File]::WriteAllText($sums, "$hash  GTAVI-Bench.exe`n", (New-Object System.Text.UTF8Encoding($false)))
+
+# The exe must report the version in Cargo.toml (the single source of truth). It is a windowed
+# program, so its output is asked for through a file.
+$manifest = Get-Content -Raw (Join-Path $repo "Cargo.toml")
+if ($manifest -notmatch '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') { throw "no workspace version in Cargo.toml" }
+$want = $Matches[1]
+$probe = Join-Path ([System.IO.Path]::GetTempPath()) ("gtavi-bench-version-" + [guid]::NewGuid().ToString("N") + ".txt")
+try {
+    $p = Start-Process -FilePath $dst -ArgumentList "--version" -Wait -NoNewWindow -PassThru -RedirectStandardOutput $probe
+    $said = Get-Content -Raw $probe
+    if ($p.ExitCode -ne 0 -or $said -notmatch [regex]::Escape($want)) { throw "the exe does not report version ${want}: $said" }
+    Write-Host "version check: $($said.Trim())"
+} finally { Remove-Item -Force $probe -ErrorAction SilentlyContinue }
+Write-Host "wrote $dst and $sums"

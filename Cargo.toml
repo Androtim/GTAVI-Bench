@@ -3,6 +3,9 @@
 resolver = "2"
 members = ["crates/bench-core", "crates/bench-win", "app/src-tauri"]
 
+[workspace.package]
+version = "0.3.0"
+
 [profile.release]
 strip = true
 codegen-units = 4

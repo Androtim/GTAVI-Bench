@@ -1,6 +1,6 @@
 [package]
 name = "bench-win"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "GTAVI-Bench Windows platform layer: detection clues, host and process counters, process control, audio mute, camera pin, overlay, updater."

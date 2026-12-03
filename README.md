@@ -1,110 +1,118 @@
-# gtavi-bench
+# GTAVI-Bench
 
-An offline, automated benchmark harness for a console game running on Windows under a
-compatibility layer. It starts the game with a settings preset (a locked base preset, or a custom preset made from one),
-runs one fixed benchmark of 16 unique camera shots (inside and around the house, static and
-moving; 226 s in all), samples frame times, process memory, CPU, GPU and disk, and writes a
-report that follows a versioned JSON schema, per shot and for the run, with a Markdown summary and
-comparisons.
+GTAVI-Bench is an offline benchmark for compatibility layers that run the Xbox Series build of
+GTA VI on Windows. It starts the game with a settings preset, films 16 camera shots in the same
+house and street every time, and writes a report with frame times, memory use and a video. Two
+runs of the same preset can then be compared fairly.
 
-**Status:** the whole tool is implemented and tested offline, including the launch sequence,
-which is tested end to end against a fake game process. It has not yet been validated against the
-real game: only the indoor static shot is scouted, and the moving shots need a camera path player
-in the layer. Run is refused until you set `[run] allow_launch = true` in `config.toml`. See
-[docs/DESIGN.md](docs/DESIGN.md) and [docs/GAME-RUN-PLAN.md](docs/GAME-RUN-PLAN.md).
+The program contains no game files and does not download any. You bring your own copy of the
+game and your own compatibility layer. It has nothing to do with online play.
 
-Offline use only. This tool has nothing to do with online play.
+## What you need
 
-## For users
+- Windows 10 or 11, 64-bit.
+- Microsoft Edge WebView2 Runtime. It is already part of Windows 11 and of current Windows 10.
+- Your own copy of the game and a compatibility layer to test.
+- A GPU that the layer supports. Optional: `nvidia-smi` (it comes with the NVIDIA driver) for GPU
+  counters, and your own PresentMon for frame generation counts.
 
-1. Download `GTAVI-Bench.exe` from the repository's **Releases** page. It is one file: nothing
-   else is needed beside it.
+## Quick start
+
+1. Download `GTAVI-Bench.exe` from the **Releases** page. It is one file. Nothing else is needed.
 2. Double-click it. The launcher opens.
-3. Pick your compatibility layer's folder, your game folder and a preset, then **Run**.
-   Base presets are locked so runs stay comparable; to change settings, open **Settings... >
-   Presets** and **Create custom preset from ...** (or `GTAVI-Bench.exe preset create <name> --from
-   series-x-default --set framegen=2x`). Custom presets are kept in
-   `%LOCALAPPDATA%\GTAVI-Bench\app\presets\` and the report names the base preset they came from.
-   (Running is off until you set `allow_launch = true` under `[run]` in your
-   `%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`; the launcher tells you when it is needed.)
-4. Results go to `Documents\GTAVI-Bench\` (changeable in the launcher): one folder per run with
-   `report.json` and `summary.md`. **Open results folder** opens it.
+3. Set these, top to bottom:
+   - **Compat layer**: the layer's folder or its `.exe`. A coloured label tells you whether the
+     layer is recognised and supported.
+   - **Game folder**: the folder that holds `game_scarlett_master.exe`.
+   - **Preset**: the settings the run uses. The built-in presets are locked, so runs stay
+     comparable. To change a setting, press **Change...**, then make a custom preset from a locked
+     one. Reports name the preset it came from.
+   - **Results folder**: where reports go. The default is shown in the box.
+   - **Show overlay on the game**: a small panel on the game with the shot, the time left and live
+     numbers. It is on by default.
+   - **Record video**: saves a recording of the run as `video.mp4` in the run's folder.
+4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
+   the title screen needs, and nothing else.
 
-The benchmark save is built in; the tool copies it into each run and never touches your own saves.
-Your settings, remembered choices and caches live in `%LOCALAPPDATA%\GTAVI-Bench\app\` (moved there from `%LOCALAPPDATA%\GTAVI-Bench\` on first start).
+Starting the game is off until you allow it once. If **Run** says launching is off, open
+`%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`, and under `[run]` set `allow_launch = true`.
 
-**The exe is not signed.** Windows SmartScreen may say "Windows protected your PC": click
-**More info**, then **Run anyway**. To check that your download is the released file, compare its
-hash with the release's `SHA256SUMS` asset:
+The benchmark save is built in. The tool copies it into each run. It never touches your own saves.
+
+## What a run does
+
+1. It checks the machine (free memory, other heavy programs) and closes only the programs you
+   listed in `close_apps` in the config. The list is empty by default.
+2. It starts the game through the layer in the background, muted, and presses the button on the
+   title screen once.
+3. When the world has loaded, it plays the benchmark: **16 shots**, 226 seconds in all. There are
+   indoor and outdoor shots, still and moving ones, with the time of day fixed at noon. Each shot
+   is measured for 12 seconds after a short settling time. Loading takes as long as the game takes
+   to load. The benchmark itself takes about 4 minutes.
+4. It closes the game, builds the report and prints where it is.
+
+The player never moves. Only the camera does.
+
+## Where the results go
+
+Each run gets its own folder under `Documents\GTAVI-Bench` (or the folder you chose). **Open
+results folder** in the launcher opens it. A run folder holds:
+
+- `report.json`: every number, in a documented format (`schema/report.schema.json`).
+- `summary.md`: the same in plain text. Open it in any editor.
+- `video.mp4`, when video was on, and the raw logs the report was built from.
+
+## Reading the report
+
+- **Validity** comes first. A report is valid when nothing invalidated it. A flag such as
+  `HOST_LOAD` (the PC was busy) or `SHADER_CACHE_NOT_WARM` explains why a result may be off. An
+  invalid shot is marked, and the other shots still count.
+- **Frame times** are given per shot and for the whole run: median, 1% and 0.1% lows, percentiles
+  and how many frames took 50, 100, 250 and 1000 ms or more. Stutter is counted separately.
+- **Memory** is the game's own process (private commit, working set), with the layer counted in it.
+  Machine-wide numbers are listed apart as context and never as the game's use.
+- **Compare two runs** with `GTAVI-Bench.exe compare base\report.json candidate\report.json`. It
+  prints a per-shot table and warns when the difference is within normal noise.
+
+## Windows warns about the exe
+
+The exe is not signed. Windows SmartScreen may say "Windows protected your PC". Click
+**More info**, then **Run anyway**.
+
+To check that your download is the released file, compare its hash with the line for
+`GTAVI-Bench.exe` in the release's `SHA256SUMS` file:
 
 ```
 Get-FileHash .\GTAVI-Bench.exe -Algorithm SHA256
 ```
 
-The hash printed must equal the line for `GTAVI-Bench.exe` in `SHA256SUMS`.
+## Updates
 
-The same exe runs the command line: `GTAVI-Bench.exe selftest`, `GTAVI-Bench.exe validate report.json`,
-`GTAVI-Bench.exe launch ...` (all commands below, without `python -m gtavi_bench`). It is a windowed
-program, so the shell does not wait for it: in PowerShell use
-`Start-Process -Wait -NoNewWindow .\GTAVI-Bench.exe selftest`, in cmd `start /wait GTAVI-Bench.exe selftest`.
+**Check for updates** in the launcher asks GitHub for the newest release. If you say yes, it
+downloads `GTAVI-Bench.exe`, checks it against `SHA256SUMS`, starts it once to make sure it runs,
+and only then replaces the old file (kept as `GTAVI-Bench.exe.old` until the next start). Nothing
+is installed without your answer.
 
-## From source
+## Privacy
 
-### Requirements
+Nothing is uploaded. The tool has no accounts and no telemetry. The only network use is the
+update check, and it talks to GitHub only. Reports hold no user name and no computer name. Check a
+report before you share it anyway.
 
-- Windows 10/11 (the collectors use Windows APIs; the report tools run anywhere), Python 3.11+
-- `pip install -r requirements.txt` (one dependency: `jsonschema`)
-- Your own copy of the game and of a compatibility layer. None are included, and none are downloaded.
+## Command line
 
-### Quick start
+The same exe runs commands: `GTAVI-Bench.exe selftest`, `validate report.json`,
+`summarize report.json`, `compare a.json b.json`, `detect <layer folder>`, and more (`--help`).
+It is a windowed program, so a shell does not wait for it. In PowerShell use
+`Start-Process -Wait -NoNewWindow .\GTAVI-Bench.exe selftest`. In cmd use
+`start /wait GTAVI-Bench.exe selftest`.
 
-```
-python -m gtavi_bench selftest                 # offline self-test: no game, no network
-python -m gtavi_bench launcher                 # the launcher window
-python -m gtavi_bench launch --layer <layer folder> --game <game folder> --preset series-x-default \
-    --set frame_cap_fps=60 --output <folder>          # the same from the command line
-python -m gtavi_bench detect <layer folder>    # which layer family, version, capability matrix
-python -m gtavi_bench settings                 # the settings a custom preset can change
-python -m gtavi_bench sysinfo                  # system specs (no names, hostnames or serials)
-python -m gtavi_bench pretest --seconds 12     # host state before a test
-python -m gtavi_bench report-from-run <run folder> --scenario standard -o report.json
-python -m gtavi_bench validate report.json
-python -m gtavi_bench summarize report.json
-python -m gtavi_bench compare base.json candidate.json
-python -m gtavi_bench update --check           # GitHub Releases, off until [update] repo is set
-```
+## For developers
 
-Copy `config.example.toml` to `config.toml` for machine-specific settings (it is git-ignored).
-The launcher remembers its last choices in your user config folder, not in the repository.
-Results go to `benchmark-output/` (git-ignored) unless you choose another folder: one timestamped
-folder per run.
-
-### Building the exe
-
-`.\scripts\build_exe.ps1` builds `dist\GTAVI-Bench.exe` (PyInstaller, pinned in
-`requirements-build.txt`, in a project-local `.venv-build`; nothing installed globally) and
-`dist\SHA256SUMS`. A `v*` tag builds the same on GitHub Actions and attaches both to the release
-(`.github/workflows/release.yml`).
-
-## Layout
-
-| Path | What |
-|---|---|
-| `presets/` | settings presets; the default is the Series X profile, 2560x1440, DLSS quality, no framegen |
-| `paths/standard.json` | the 16 shots' camera path and fixed timeline (JSON, `schema/camera-path.schema.json`) |
-| `scenarios/standard.toml` | the one scenario: path + preset + save + navigation + gates |
-| `adapters/` | layer profiles: detection, launch, settings mapping, capability matrix, per family (data only) |
-| `schema/report.schema.json` | the report schema, `gtavi-bench/report/1.5.0` (`report-1.4.schema.json` checks 1.1.0 to 1.4.0 reports) |
-| `gtavi_bench/` | the tool |
-| `tests/` | tests, a fake game process for the launch tests, a sanitised fixture from an earlier recorded run |
-
-## Layer support
-
-Profiles exist for the VIctory family (the reference) and its forks, renamed forks, the
-Leonida/jaxe lineage, a generic profile for anything else, and recognised-but-unsupported layers.
-Profiles other than the reference are taken from each layer's documented interface and are
-marked `unverified` or `partial`. Profiles contain interface names and formats only, no code from
-those projects. See "Layer profiles" in [docs/DESIGN.md](docs/DESIGN.md).
+Building from source, the project layout and the layer profiles are in
+[docs/DEVELOPING.md](docs/DEVELOPING.md). The design is in [docs/DESIGN.md](docs/DESIGN.md). To make
+a release, follow [scripts/release-checklist.md](scripts/release-checklist.md). Changes are listed
+in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
