@@ -19,6 +19,8 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+bench-core = { path = "../../crates/bench-core" }
+bench-win = { path = "../../crates/bench-win" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
@@ -44,7 +46,3 @@ default = ["custom-protocol"]
 # Embeds app/ui in the executable and serves it from tauri:// (production mode, no dev server).
 custom-protocol = ["tauri/custom-protocol"]
 
-[profile.release]
-strip = true
-codegen-units = 4
-opt-level = "s"
