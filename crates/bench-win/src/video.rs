@@ -879,7 +879,22 @@ fn wic() -> Result<IWICImagingFactory> {
 }
 
 /// A JPEG of `px` (BGR when `bpp` is 3, BGRA ignored alpha when 4), top-down.
+///
+/// The JPEG encoder takes 24 bpp BGR only: asked for 32 bpp, `SetPixelFormat` quietly answers
+/// 24 bpp and then reads the 32 bpp rows as 24 bpp ones (defect 19: the contact sheet came out
+/// grey and striped, its fourth column cut off). 4 bpp input is packed to 24 bpp here, and a
+/// format the encoder will not take is an error, never a misread.
 fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Result<()> {
+    let packed;
+    let px = if bpp == 4 {
+        packed = px.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect::<Vec<u8>>();
+        &packed[..]
+    } else {
+        px
+    };
+    if px.len() != (w * h * 3) as usize {
+        return Err(format!("JPEG: {} bytes for {w}x{h} at 24 bpp", px.len()).into());
+    }
     unsafe {
         let f = wic()?;
         let stream = f.CreateStream()?;
@@ -893,9 +908,12 @@ fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Result<()> {
         let frame = frame.ok_or("no JPEG frame")?;
         frame.Initialize(props.as_ref())?;
         frame.SetSize(w, h)?;
-        let mut fmt = if bpp == 3 { GUID_WICPixelFormat24bppBGR } else { GUID_WICPixelFormat32bppBGR };
+        let mut fmt = GUID_WICPixelFormat24bppBGR;
         frame.SetPixelFormat(&mut fmt)?;
-        frame.WritePixels(h, w * bpp, px)?;
+        if fmt != GUID_WICPixelFormat24bppBGR {
+            return Err("the JPEG encoder does not take 24 bpp BGR".into());
+        }
+        frame.WritePixels(h, w * 3, px)?;
         frame.Commit()?;
         enc.Commit()?;
     }
@@ -1072,6 +1090,75 @@ mod tests {
         let mut g = vec![235u8; 4 * 2 * 3 / 2];
         g[8..].fill(128);
         assert!(nv12_to_bgr(&g, 4, 2).iter().all(|&v| v >= 254));
+    }
+
+    /// A decoded image as 24 bpp BGR (WIC), for the tests.
+    fn read_bgr(path: &Path) -> (u32, u32, Vec<u8>) {
+        unsafe {
+            let f = wic().unwrap();
+            let wp = wide(&path.to_string_lossy());
+            let dec = f.CreateDecoderFromFilename(PCWSTR(wp.as_ptr()), None, windows::Win32::Foundation::GENERIC_READ, WICDecodeMetadataCacheOnDemand).unwrap();
+            let fr = dec.GetFrame(0).unwrap();
+            let conv = f.CreateFormatConverter().unwrap();
+            conv.Initialize(&fr, &GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).unwrap();
+            let (mut w, mut h) = (0, 0);
+            conv.GetSize(&mut w, &mut h).unwrap();
+            let mut px = vec![0u8; (w * h * 3) as usize];
+            conv.CopyPixels(std::ptr::null(), w * 3, &mut px).unwrap();
+            (w, h, px)
+        }
+    }
+
+    /// Defect 19: 16 stills shaped like the real ones (1280x704) make a 4x4 sheet whose every tile
+    /// is its still, scaled (the 4th column was missing and every tile grey and striped).
+    #[test]
+    fn the_contact_sheet_holds_every_still() {
+        let _com = ComGuard::init();
+        let (w, h) = (1280usize, 704usize);
+        // a different colour per still, a horizontal and a vertical ramp: a stride or channel
+        // mix-up shows as wrong colours, a shift as wrong ramps
+        let still = |i: usize| -> Vec<u8> {
+            let mut v = vec![0u8; w * h * 3];
+            for y in 0..h {
+                for x in 0..w {
+                    let p = (y * w + x) * 3;
+                    v[p] = (40 + (i * 13) % 180) as u8;
+                    v[p + 1] = (20 + x * 200 / w) as u8;
+                    v[p + 2] = (30 + y * 200 / h) as u8;
+                }
+            }
+            v
+        };
+        let stills: Vec<(String, Vec<u8>)> = (0..16).map(|i| (format!("Shot {}", i + 1), still(i))).collect();
+        let dir = std::env::temp_dir().join(format!("bench-win-contact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("contact.jpg");
+        contact_sheet(&p, &stills, w as u32, h as u32).unwrap();
+        let (sw, sh, px) = read_bgr(&p);
+        let (tw, th, label, pad) = (320usize, 176usize, 22usize, 6usize);
+        assert_eq!((sw as usize, sh as usize), (pad + 4 * (tw + pad), pad + 4 * (th + label + pad)));
+        let mut tiles = 0;
+        for (i, (_, src)) in stills.iter().enumerate() {
+            let (ox, oy) = (pad + (i % 4) * (tw + pad), pad + (i / 4) * (th + label + pad));
+            let mut diff = 0u64;
+            let mut n = 0u64;
+            // the tile's inside (JPEG blocks at its edges blend with the background)
+            for ty in (8..th - 8).step_by(3) {
+                for tx in (8..tw - 8).step_by(3) {
+                    let s = ((ty * h / th) * w + tx * w / tw) * 3;
+                    let d = ((oy + ty) * sw as usize + ox + tx) * 3;
+                    for c in 0..3 {
+                        diff += (px[d + c] as i64 - src[s + c] as i64).unsigned_abs();
+                        n += 1;
+                    }
+                }
+            }
+            let mean = diff as f64 / n as f64;
+            assert!(mean < 4.0, "tile {i}: mean difference {mean:.1} from its still");
+            tiles += 1;
+        }
+        assert_eq!(tiles, 16);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

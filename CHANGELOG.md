@@ -42,6 +42,8 @@ First public release. Set the date when the release is published.
   of the last second of frames, labelled "(last second)". When no new frames arrive for more than
   2 seconds it says "Now: no new frames for N s" instead of an old number. Reports are unchanged:
   the live value reads the frame log on its own.
+- `stills\contact.jpg` was grey and striped and lost its fourth column: the JPEG encoder takes
+  24-bit pixels only and misread the sheet's 32-bit rows. The sheet is converted before encoding.
 
 ### Notes
 
