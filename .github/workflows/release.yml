@@ -39,7 +39,7 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace --release --locked
       - name: Node tests
-        run: node --test app/tests
+        run: node --test "app/tests/**/*.test.js"
       - name: Python tests
         shell: pwsh
         run: |

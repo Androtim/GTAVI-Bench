@@ -13,7 +13,7 @@ until you press Publish.
 4. **Test locally.**
    ```
    cargo test --workspace --release
-   node --test app/tests
+   node --test "app/tests/**/*.test.js"
    python -m pytest -q
    .\scripts\build-release.ps1
    ```
