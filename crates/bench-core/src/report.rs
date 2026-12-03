@@ -424,6 +424,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
         }
     }
+    // A runtime the layer loads from its home (DLSS) was not found for the harness's layer home:
+    // a warning when the settings ask for it, else information.
+    for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("layer-runtime") && e["found"] == json!(false)) {
+        let wanted = e["wanted"] == json!(true);
+        flags.add(e["flag"].as_str().unwrap_or("DLSS_UNAVAILABLE"), if wanted { "warn" } else { "info" },
+            format!("{}: {}", if wanted { "the settings ask for DLSS, but its runtime is unavailable" } else { "DLSS's runtime is unavailable" },
+                e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
     // 1.4.0: the path's fixed time of day (and weather), set straight after the pause; requested
     // and observed at pin and at the end of each measured segment. TIME_OF_DAY_NOT_SET replaces
     // CLOCK_NOT_PINNED when the path names a time.

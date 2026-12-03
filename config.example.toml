@@ -33,7 +33,9 @@ fps = 10
 [run]
 allow_launch = false          # Run starts the game only when true
 close_apps = []               # image names closed before a run (normal close, then forced), e.g. ["browser.exe"]; empty: none
-# Preflight gate overrides (the scenario's [gates] apply otherwise; see docs/DESIGN.md, "Run sequence"):
+
+[gates]                       # preflight gate overrides (the scenario's [gates] apply otherwise; see docs/DESIGN.md,
+                              # "Run sequence"). The same keys under [run] are still read; [gates] wins.
 # min_available_physical_gib = 11.0
 # min_commit_headroom_gib = 32.0
 # disk_quiet_s = 15

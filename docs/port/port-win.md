@@ -92,7 +92,14 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 - `CameraPin::resolve(&map, pid, base: Option<u64>)` (a signature must match exactly once),
   `site_states()`, `pin(pose: Option<&[u8]>)` (refuses on any unexpected site bytes; suspended only
   for the writes), `read_back() -> (bytes, max_abs_dev)`, `restore()`.
-  The 4 Hz `camera-hold.csv` loop is left to the caller (bench-core/app) on top of `read_back`.
+  The 4 Hz `camera-hold.csv` loop is left to the caller (bench-core/app) on top of `read_back`;
+  `hold_row(raw, reference)` formats one row of `HOLD_HEADER`
+  (`t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz`). The frame
+  is rows right/forward/up plus position: `frame.position_floats` (default 12..14),
+  `forward_floats` (4..6) and `up_floats` (8..10) pick the columns, `compare_skip` (default `[15]`,
+  the position's w with the sector words) is left out of `max_abs_dev`, and the FOV, which is not in
+  the frame, comes from the map's optional `fov_va` (f32; blank without it). The up columns are
+  appended at the end so older readers keep their columns.
 - Clock pin (the Python `CameraPin.pin(..., freeze_clock)`): the map's optional `clock`
   `{paused_flag_va, hms_va, paused_value = 1}` (preferred-base addresses). `pause_clock()` keeps the
   flag's byte and writes the paused value (suspended), `clock() -> (flag, "h:m:s")` for the hold CSV,

@@ -6,15 +6,56 @@ use std::path::PathBuf;
 pub const APP: &str = "GTAVI-Bench";
 pub const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
-/// `%LOCALAPPDATA%\GTAVI-Bench` (config, remembered choices, caches, logs); `$GTAVI_BENCH_HOME` replaces it.
+/// `%LOCALAPPDATA%\GTAVI-Bench\app` (config, remembered choices, caches, logs); `$GTAVI_BENCH_HOME`
+/// replaces it. The tool keeps to its own `app` subfolder: Windows folder names ignore case, so
+/// `%LOCALAPPDATA%\GTAVI-Bench` is also the folder other tools of the project use as `GTAVI-bench`.
 pub fn user_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("GTAVI_BENCH_HOME").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
     }
-    if let Some(p) = std::env::var_os("LOCALAPPDATA").filter(|p| !p.is_empty()) {
-        return PathBuf::from(p).join(APP);
+    legacy_user_dir().join("app")
+}
+
+/// Where versions up to 0.2 kept the tool's files (`%LOCALAPPDATA%\GTAVI-Bench`).
+pub fn legacy_user_dir() -> PathBuf {
+    match std::env::var_os("LOCALAPPDATA").filter(|p| !p.is_empty()) {
+        Some(p) => PathBuf::from(p).join(APP),
+        None => std::env::temp_dir().join(APP),
     }
-    std::env::temp_dir().join(APP)
+}
+
+/// The tool's own files that move from the legacy folder into `app\` (relative paths).
+pub const MIGRATED_FILES: &[&str] = &["app-config.json", "config.toml", "launcher.json", "last-command.txt", "cache/exe-scan.json"];
+
+/// Moves the tool's own files from `old` into `new` once: a file already in `new` wins and the old
+/// copy is left alone. Nothing else in `old` is touched. Returns the files moved.
+pub fn migrate_user_files(old: &std::path::Path, new: &std::path::Path) -> Vec<String> {
+    let mut moved = vec![];
+    for rel in MIGRATED_FILES {
+        let (from, to) = (old.join(rel), new.join(rel));
+        if !from.is_file() || to.exists() {
+            continue;
+        }
+        if let Some(parent) = to.parent() {
+            if std::fs::create_dir_all(parent).is_err() {
+                continue;
+            }
+        }
+        let ok = std::fs::rename(&from, &to).is_ok()
+            || (std::fs::copy(&from, &to).is_ok() && std::fs::remove_file(&from).map(|_| true).unwrap_or(true));
+        if ok {
+            moved.push(rel.to_string());
+        }
+    }
+    moved
+}
+
+/// At start: the legacy folder's files into `app\` (not when `$GTAVI_BENCH_HOME` names the folder).
+pub fn migrate_legacy_user_dir() -> Vec<String> {
+    if std::env::var_os("GTAVI_BENCH_HOME").filter(|p| !p.is_empty()).is_some() {
+        return vec![];
+    }
+    migrate_user_files(&legacy_user_dir(), &user_dir())
 }
 
 /// The user's Documents folder (Known Folder API), else `%USERPROFILE%\Documents`.
@@ -107,4 +148,34 @@ pub fn webview2_missing_text() -> String {
          Get the Evergreen runtime from Microsoft:\n{WEBVIEW2_URL}\n\n\
          The command line works without it: run GTAVI-Bench.exe --help from a terminal."
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_files_move_into_app_once() {
+        let root = std::env::temp_dir().join(format!("gtavi-bench-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, new) = (root.clone(), root.join("app"));
+        std::fs::create_dir_all(old.join("cache")).unwrap();
+        std::fs::write(old.join("app-config.json"), "{\"a\":1}").unwrap();
+        std::fs::write(old.join("launcher.json"), "{}").unwrap();
+        std::fs::write(old.join("cache/exe-scan.json"), "[]").unwrap();
+        std::fs::write(old.join("target-test.txt"), "another tool's file").unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("config.toml"), "new").unwrap();
+        std::fs::write(old.join("config.toml"), "old").unwrap();
+        let mut moved = migrate_user_files(&old, &new);
+        moved.sort();
+        assert_eq!(moved, ["app-config.json", "cache/exe-scan.json", "launcher.json"]);
+        assert_eq!(std::fs::read_to_string(new.join("app-config.json")).unwrap(), "{\"a\":1}");
+        assert!(new.join("cache/exe-scan.json").is_file() && !old.join("cache/exe-scan.json").exists());
+        // the newer copy wins; the old one and other tools' files stay
+        assert_eq!(std::fs::read_to_string(new.join("config.toml")).unwrap(), "new");
+        assert!(old.join("config.toml").is_file() && old.join("target-test.txt").is_file());
+        assert!(migrate_user_files(&old, &new).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

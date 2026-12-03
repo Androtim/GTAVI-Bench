@@ -35,7 +35,7 @@ from pathlib import Path
 
 MAP_SCHEMA = "gtavi-bench/camera-map/1"
 ACCESS = 0x0008 | 0x0010 | 0x0020 | 0x0400 | 0x0800   # VM_OPERATION|VM_READ|VM_WRITE|QUERY_INFORMATION|SUSPEND_RESUME
-HOLD_HEADER = "t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical"
+HOLD_HEADER = "t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz"
 
 
 def _hex(v) -> int:
@@ -145,7 +145,9 @@ class CameraPin:
         fr = cmap["frame"]
         self.frame_va, self.frame_size = _hex(fr["va"]), int(fr.get("size", 64))
         self.pos_idx = fr.get("position_floats", [12, 13, 14])
-        self.fwd_idx = fr.get("forward_floats", [4, 5, 6])
+        self.fwd_idx = fr.get("forward_floats", [4, 5, 6])   # rows right/forward/up, then position
+        self.up_idx = fr.get("up_floats", [8, 9, 10])
+        self.fov_va = _hex(cmap["fov_va"]) if cmap.get("fov_va") else None   # the FOV is not in the frame
         self.skip = set(fr.get("compare_skip", [15]))
         self.sites = [(s["name"], _hex(s["va"]), bytes.fromhex(s["original"]), bytes.fromhex(s["patch"])) for s in cmap["sites"]]
         ck = cmap.get("clock") or {}
@@ -228,6 +230,7 @@ class CameraPin:
                         with self.mem.lock:
                             raw = self.mem.read(self.a(self.frame_va), self.frame_size)
                             flag, hms = self.clock()
+                            fov = struct.unpack("<f", self.mem.read(self.a(self.fov_va), 4))[0] if self.fov_va else None
                             ref = self.ref
                     except OSError:
                         break
@@ -240,8 +243,10 @@ class CameraPin:
                     now = time.time()
                     pos = [fa[i] for i in self.pos_idx]
                     fwd = [fa[i] for i in self.fwd_idx]
+                    up = [fa[i] for i in self.up_idx]
                     f.write(f"{now:.3f},{now - t0:.2f},{pos[0]:.4f},{pos[1]:.4f},{pos[2]:.4f},{fwd[0]:.5f},{fwd[1]:.5f},"
-                            f"{fwd[2]:.5f},,{'' if flag is None else flag},{hms},{dev:.6g},{int(same)}\n")
+                            f"{fwd[2]:.5f},{'' if fov is None else f'{fov:.4f}'},{'' if flag is None else flag},{hms},"
+                            f"{dev:.6g},{int(same)},{up[0]:.5f},{up[1]:.5f},{up[2]:.5f}\n")
                     f.flush()
                     self._stop.wait(interval)
         self._thread = threading.Thread(target=loop, name="camera-readback", daemon=True)

@@ -501,6 +501,59 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
     LaunchPlan { supported: true, argv, env, settings_file, files, mapping }
 }
 
+/// A runtime the layer loads from its home (`[launch.runtime]`: NVIDIA's DLSS files for VIctory),
+/// looked for where the user keeps it, because the harness gives the layer its own empty home.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RuntimeLookup {
+    /// The switch that names the folder (e.g. `VICTORY_STREAMLINE_DIR`).
+    pub env: String,
+    /// The folder found, if any.
+    pub dir: Option<String>,
+    /// Which search entry matched (the template, e.g. `{layer}/nvidia-sdk/...`).
+    pub how: Option<String>,
+    /// Why it is unavailable (none found).
+    pub reason: Option<String>,
+    /// The settings ask for it (`wanted_when`): a missing runtime is then a warning.
+    pub wanted: bool,
+    pub flag: String,
+}
+
+/// `[launch.runtime]` against the settings, the layer exe and the environment. `getenv` reads the
+/// harness's environment; `is_file` checks a path (tests use fakes). None: the profile has no such runtime.
+pub fn find_runtime(p: &Profile, settings: &IndexMap<String, Value>, layer_exe: &str, getenv: &dyn Fn(&str) -> Option<String>,
+                    is_file: &dyn Fn(&std::path::Path) -> bool) -> Option<RuntimeLookup> {
+    let rt = p.data.get("launch").and_then(|l| l.get("runtime")).filter(|r| r.is_object())?;
+    let env = str_of(rt, "env").unwrap_or("").to_string();
+    let file = str_of(rt, "file").unwrap_or("").to_string();
+    let flag = str_of(rt, "flag").unwrap_or("RUNTIME_UNAVAILABLE").to_string();
+    let matches = |when: &Value| when.as_object().map(|o| o.iter().all(|(k, want)| {
+        let have = settings.get(k).map(py_str).unwrap_or_default();
+        match want {
+            Value::Array(a) => a.iter().any(|w| py_str(w) == have),
+            w => py_str(w) == have,
+        }
+    })).unwrap_or(false);
+    let wanted = rt.get("wanted_when").and_then(|w| w.as_array()).map(|a| a.iter().any(matches)).unwrap_or(false);
+    let layer_dir = std::path::Path::new(layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut vals = IndexMap::new();
+    vals.insert("layer".to_string(), layer_dir);
+    vals.insert("localappdata".to_string(), getenv("LOCALAPPDATA").unwrap_or_default());
+    let mut searched = vec![];
+    for t in rt.get("search").and_then(|s| s.as_array()).into_iter().flatten().map(py_str) {
+        let dir = if t == "{parent_env}" { getenv(&env).unwrap_or_default() } else { expand(&t, &vals) };
+        if dir.is_empty() || (t.contains("{localappdata}") && vals["localappdata"].is_empty()) {
+            continue;
+        }
+        let dir = dir.replace('/', "\\");
+        if !file.is_empty() && is_file(&std::path::Path::new(&dir).join(&file)) {
+            return Some(RuntimeLookup { env, dir: Some(dir), how: Some(t), reason: None, wanted, flag });
+        }
+        searched.push(t);
+    }
+    let reason = format!("no {file} found ({env} unset; looked in {})", if searched.is_empty() { "nothing".into() } else { searched.join(", ") });
+    Some(RuntimeLookup { env, dir: None, how: None, reason: Some(reason), wanted, flag })
+}
+
 /// The switch through which the layer reads its save folder, if known.
 pub fn save_env(p: &Profile) -> Option<String> {
     if let Some(s) = p.data.get("save").and_then(|s| str_of(s, "data_env")).filter(|s| !s.is_empty()) {

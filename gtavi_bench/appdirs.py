@@ -10,7 +10,7 @@ owns is outside it:
 
 | What | Where |
 |---|---|
-| config (`config.toml`), remembered launcher choices, user-added definitions, caches, logs | `%LOCALAPPDATA%\\GTAVI-Bench\\` |
+| config (`config.toml`), remembered launcher choices, user-added definitions, caches, logs | `%LOCALAPPDATA%\\GTAVI-Bench\\app\\` |
 | results (one folder per run) | `Documents\\GTAVI-Bench\\` (changeable in the launcher and config) |
 
 `$GTAVI_BENCH_HOME` replaces the user folder (tests, portable use).
@@ -41,7 +41,8 @@ def user_dir() -> Path:
     if env:
         return Path(env)
     if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
-        return Path(os.environ["LOCALAPPDATA"]) / APP
+        # its own subfolder: folder names ignore case, and the project's tools use %LOCALAPPDATA%/GTAVI-bench
+        return Path(os.environ["LOCALAPPDATA"]) / APP / "app"
     return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / APP
 
 

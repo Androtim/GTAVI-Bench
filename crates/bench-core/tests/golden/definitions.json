@@ -3727,6 +3727,35 @@
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}"
      },
+     "runtime": {
+      "env": "VICTORY_STREAMLINE_DIR",
+      "file": "sl.interposer.dll",
+      "search": [
+       "{parent_env}",
+       "{localappdata}/victory/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/nvidia-sdk/Streamline/bin/x64",
+       "{layer}"
+      ],
+      "flag": "DLSS_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "dlss"
+       },
+       {
+        "frame_generation": [
+         "2x",
+         "3x",
+         "4x",
+         "5x",
+         "6x"
+        ],
+        "frame_generation_type": [
+         "auto",
+         "dlss"
+        ]
+       }
+      ]
+     },
      "set": {
       "VICTORY_WARMUP_RESTART": "0",
       "VICTORY_MOUSE_CAPTURE": "0",
@@ -4076,6 +4105,35 @@
       "VICTORY_HOME": "{home}",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}"
+     },
+     "runtime": {
+      "env": "VICTORY_STREAMLINE_DIR",
+      "file": "sl.interposer.dll",
+      "search": [
+       "{parent_env}",
+       "{localappdata}/victory/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/nvidia-sdk/Streamline/bin/x64",
+       "{layer}"
+      ],
+      "flag": "DLSS_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "dlss"
+       },
+       {
+        "frame_generation": [
+         "2x",
+         "3x",
+         "4x",
+         "5x",
+         "6x"
+        ],
+        "frame_generation_type": [
+         "auto",
+         "dlss"
+        ]
+       }
+      ]
      },
      "set": {
       "VICTORY_WARMUP_RESTART": "0",

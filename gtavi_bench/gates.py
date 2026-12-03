@@ -94,12 +94,15 @@ def quiet_gate(g: dict, vols: list[str], sleep=time.sleep) -> dict:
         pdh.close()
 
 
-def merged(scenario_gates: dict, run_cfg: dict, overrides: dict | None = None) -> dict:
+def merged(scenario_gates: dict, run_cfg: dict, overrides: dict | None = None, gates_cfg: dict | None = None) -> dict:
+    """Defaults, then the scenario's [gates], then config [run] (older place), then config [gates]
+    (preferred), then explicit overrides."""
     g = dict(DEFAULTS)
     g.update({k: v for k, v in (scenario_gates or {}).items()})
-    for k in DEFAULTS:
-        if k in (run_cfg or {}):
-            g[k] = run_cfg[k]
+    for cfg in (run_cfg, gates_cfg):
+        for k in DEFAULTS:
+            if k in (cfg or {}):
+                g[k] = cfg[k]
     g.update(overrides or {})
     return g
 

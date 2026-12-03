@@ -238,3 +238,11 @@ def test_full_length_standard_timeline():
         assert r["run_summary"]["timeline_s"] == 235.0 and r["run_summary"]["window_s"] == 180.0
         shots = {s["id"]: s for s in r["shots"]}
         assert shots["indoor-static"]["valid"] and "SHOT_UNSCOUTED" in shots["outdoor-static"]["flags"]
+
+
+def test_gate_overrides_run_and_gates_sections():
+    from gtavi_bench import gates
+    scen = {"min_available_physical_gib": 8.0}
+    assert gates.merged(scen, {"min_available_physical_gib": 11})["min_available_physical_gib"] == 11
+    g = gates.merged(scen, {"min_available_physical_gib": 11}, None, {"min_available_physical_gib": 12.5})
+    assert g["min_available_physical_gib"] == 12.5

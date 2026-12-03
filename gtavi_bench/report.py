@@ -299,6 +299,13 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             measured = t.get("status") == "measured" and (tool != "presentmon" or bool(getattr(run, "presents", None)))
             if not measured:
                 flags.add(code, "info", f"{what}: {t.get('reason') or t.get('status', '')}", None)
+    # a runtime the layer loads from its home (DLSS) not found for the harness's layer home
+    for e in run.events:
+        if e.get("event") == "layer-runtime" and e.get("found") is False:
+            wanted = e.get("wanted") is True
+            what = "the settings ask for DLSS, but its runtime is unavailable" if wanted else "DLSS's runtime is unavailable"
+            flags.add(e.get("flag") or "DLSS_UNAVAILABLE", "warn" if wanted else "info",
+                      f"{what}: {e.get('reason') or 'no reason recorded'}", None)
     # 1.4.0: the path's fixed time of day (and weather), set straight after the pause; it replaces
     # CLOCK_NOT_PINNED with TIME_OF_DAY_NOT_SET when the path names a time.
     tod = time_of_day_request(path.data)

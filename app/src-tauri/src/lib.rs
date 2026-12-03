@@ -66,6 +66,8 @@ pub fn main_entry() -> i32 {
     if let Ok(exe) = std::env::current_exe() {
         let _ = bench_win::updater::finish_update(&exe, env!("CARGO_PKG_VERSION"));
     }
+    // Up to 0.2 the tool's files sat directly in %LOCALAPPDATA%\GTAVI-Bench: move them into app\.
+    let _ = platform::migrate_legacy_user_dir();
     let svc = default_service();
     if args.is_empty() {
         return run_gui(svc);

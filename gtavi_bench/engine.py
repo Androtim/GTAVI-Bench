@@ -309,7 +309,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
     # ---- preflight
     closed = winproc.close_apps(list(ctx.cfg.get("run", {}).get("close_apps") or []))
     ev(event="apps-closed", names=closed)
-    g = gates.merged(sc.data.get("gates", {}), ctx.cfg.get("run", {}), ctx.opts.gate_overrides)
+    g = gates.merged(sc.data.get("gates", {}), ctx.cfg.get("run", {}), ctx.opts.gate_overrides, ctx.cfg.get("gates", {}))
     image_names = list(prof.data.get("detect", {}).get("exe_names", [])) or [ctx.layer_exe.name]
     gate = gates.run_gates(g, image_names, gates.volumes([run_dir, ctx.cache_dir]), ctx.game_exe,
                            ctx.cfg.get("game", {}).get("exe_sha256", ""),

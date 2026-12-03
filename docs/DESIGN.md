@@ -157,7 +157,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags. Run then refuses unless `[run] allow_launch = true`.
 2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`.
 3. **Close listed apps.** Only the image names in `[run] close_apps` (empty by default): a normal close request, then forced.
-4. **Preflight gates** (scenario `[gates]`, overridable in `[run]`), written to `gate.json`; any failure refuses the run:
+4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; any failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
    - available physical memory and commit headroom above the floors;
    - disk quiet: the run and cache volumes under `disk_busy_max_pct` busy (PDH `% Idle Time`) for `disk_quiet_s`, with the host CPU under `max_host_cpu_pct` over the same window, within `quiet_timeout_s`;
@@ -167,7 +167,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 7. **Collect.** The sampler (1 Hz), the frame-log watcher, the play-log watcher; the video hook (a stub: `VIDEO_MISSING` until Windows Graphics Capture lands).
 8. **Into the world.** One menu confirm press through the layer's key file `boot_press_after_s` after the first frame (no desktop input; the layer reads the file without focus). The player is not driven anywhere.
 9. **In the world, then ready** (`gtavi_bench/ready.py`; "When the test starts" below).
-10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv`.
+10. **Pin.** `world_entry_to_pin_s` after the ready time, the camera is pinned at the first pose and the clock paused: **path t0** (marker `t0`). A 4 Hz readback writes `camera-hold.csv` (position, forward row, FOV from the map's `fov_va` when mapped, clock, deviation, then the up row).
 11. **Timeline.** Each segment starts at its planned time from t0 (markers `segment-start`/`segment-end`); at each start the camera is set to the segment's pose (moves: first keyframe without a path player). Nothing waits for the game.
 12. **Close.** Restore the camera code and the clock; post `WM_CLOSE` to the started process's own window (no input, no focus), wait `close_graceful_s`, then stop that PID (and its children) forcibly and record `graceful: false`. Unmute.
 13. **Report.** Copy the play log; write `run.json`; stamp the cache after a graceful run; build, validate and write `report.json` and `summary.md`.
@@ -522,6 +522,12 @@ Described, not copied; the earlier tooling stays where it is.
   no map, write failed, readback mismatch, drifted) replaces `CLOCK_NOT_PINNED` when the path names
   a time. Everything written is restored on every exit. The Python engine reports these fields but
   does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
+  Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS frame generation,
+  else info). The harness gives the layer its own home, which has no NVIDIA runtime; a profile's
+  `[launch.runtime]` names the switch (`VICTORY_STREAMLINE_DIR`), the file (`sl.interposer.dll`) and
+  where to look: a folder already named in the harness's environment, the user's usual layer home
+  (`%LOCALAPPDATA%\victory\nvidia-sdk\Streamline\bin\x64`), beside the layer exe. The run records
+  a `layer-runtime` event; nothing is copied.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 
@@ -536,11 +542,11 @@ reports carry as `generator.git_commit`. Nothing is shipped or written beside th
 - **GUI and command line in one file.** No arguments: the launcher window, no console. With
   arguments: the same commands as `python -m gtavi_bench`. A windowed program has no console of
   its own, so it attaches to the console of the shell it was started from (or keeps writing to a
-  file or pipe it was given; with neither, to `%LOCALAPPDATA%\GTAVI-Bench\logs\last-command.txt`).
+  file or pipe it was given; with neither, to `%LOCALAPPDATA%\GTAVI-Bench\app\last-command.txt`).
   The shell does not wait for a windowed program: use `start /wait` (cmd) or
   `Start-Process -Wait -NoNewWindow` (PowerShell) for the exit code.
 - **User data** (`gtavi_bench/appdirs.py`): config, remembered choices, caches and logs in
-  `%LOCALAPPDATA%\GTAVI-Bench\`, created on first use; results in `Documents\GTAVI-Bench\` by
+  `%LOCALAPPDATA%\GTAVI-Bench\app\`, created on first use (its own subfolder: Windows folder names ignore case, and the project's tools use `%LOCALAPPDATA%\GTAVI-bench`; files from older versions move there on first start); results in `Documents\GTAVI-Bench\` by
   default (shown and changeable in the launcher). `GTAVI_BENCH_HOME` relocates the user folder
   (tests, portable use). From a source checkout nothing moves (config.toml and benchmark-output/
   beside the code).

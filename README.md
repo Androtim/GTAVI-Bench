@@ -22,12 +22,12 @@ Offline use only. This tool has nothing to do with online play.
 2. Double-click it. The launcher opens.
 3. Pick your compatibility layer's folder, your game folder and a preset, then **Run**.
    (Running is off until you set `allow_launch = true` under `[run]` in your
-   `%LOCALAPPDATA%\GTAVI-Bench\config.toml`; the launcher tells you when it is needed.)
+   `%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`; the launcher tells you when it is needed.)
 4. Results go to `Documents\GTAVI-Bench\` (changeable in the launcher): one folder per run with
    `report.json` and `summary.md`. **Open results folder** opens it.
 
 The benchmark save is built in; the tool copies it into each run and never touches your own saves.
-Your settings, remembered choices and caches live in `%LOCALAPPDATA%\GTAVI-Bench\`.
+Your settings, remembered choices and caches live in `%LOCALAPPDATA%\GTAVI-Bench\app\` (moved there from `%LOCALAPPDATA%\GTAVI-Bench\` on first start).
 
 **The exe is not signed.** Windows SmartScreen may say "Windows protected your PC": click
 **More info**, then **Run anyway**. To check that your download is the released file, compare its

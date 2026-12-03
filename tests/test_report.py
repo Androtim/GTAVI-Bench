@@ -256,3 +256,17 @@ def test_time_of_day_not_set_and_drift():
     assert r["run"]["time_of_day"]["observed_at_pin"] == "12:0:0"
     f = next(f for f in r["validity"]["flags"] if f["code"] == "TIME_OF_DAY_NOT_SET")
     assert "drifted" in f["detail"] and measured[-1] in f["segments"]
+
+
+def test_dlss_unavailable_flag():
+    """A layer runtime (DLSS) the harness could not find: warn when the settings ask for it, else info."""
+    sc = load_scenario("indoor", FIX)
+    path = load_path(sc.data["path"], FIX)
+    for wanted, sev in ((True, "warn"), (False, "info")):
+        run = load(LEGACY)
+        run.events.append({"event": "layer-runtime", "env": "VICTORY_STREAMLINE_DIR", "found": False, "wanted": wanted,
+                           "flag": "DLSS_UNAVAILABLE", "reason": "no sl.interposer.dll found"})
+        r = build(run, sc, path, load_preset(sc.data["preset"]))
+        assert validate(r) == []
+        f = next(f for f in r["validity"]["flags"] if f["code"] == "DLSS_UNAVAILABLE")
+        assert f["severity"] == sev and "sl.interposer.dll" in f["detail"]

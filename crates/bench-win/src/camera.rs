@@ -290,13 +290,38 @@ pub struct MapFrame {
     pub site_relative: Option<i64>,
     #[serde(default = "default_frame")]
     pub size: usize,
-    #[serde(default)]
+    /// Floats left out of the comparison; default the position's w (the title keeps sector words
+    /// there), as in the Python tool.
+    #[serde(default = "default_skip")]
     pub compare_skip: Vec<usize>,
+    /// Float indices of the position and of the forward and up rows in the frame (a 4x4 of rows
+    /// right, forward, up, position; for camera-hold.csv).
+    #[serde(default = "default_position")]
+    pub position_floats: [usize; 3],
+    #[serde(default = "default_forward")]
+    pub forward_floats: [usize; 3],
+    #[serde(default = "default_up")]
+    pub up_floats: [usize; 3],
 }
 
 fn default_frame() -> usize {
     64
 }
+fn default_skip() -> Vec<usize> {
+    vec![15]
+}
+fn default_position() -> [usize; 3] {
+    [12, 13, 14]
+}
+fn default_forward() -> [usize; 3] {
+    [4, 5, 6]
+}
+fn default_up() -> [usize; 3] {
+    [8, 9, 10]
+}
+
+/// camera-hold.csv's header (the Python tool writes the same columns).
+pub const HOLD_HEADER: &str = "t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CameraMap {
@@ -309,6 +334,9 @@ pub struct CameraMap {
     #[serde(default)]
     pub module: Option<String>,
     pub frame: MapFrame,
+    /// The rendered field of view (f32), outside the frame; camera-hold.csv leaves it blank without.
+    #[serde(default)]
+    pub fov_va: Option<String>,
     pub sites: Vec<MapSite>,
     /// The title's time-of-day pause flag (one byte, set to `paused_value` to pause the clock)
     /// and its hours/minutes/seconds (three i32), at the image's preferred base like `va` sites.
@@ -495,6 +523,10 @@ pub struct CameraPin {
     pub frame_size: usize,
     pub compare_skip: Vec<usize>,
     pub reference: Option<Vec<u8>>,
+    pub position_floats: [usize; 3],
+    pub forward_floats: [usize; 3],
+    pub up_floats: [usize; 3],
+    pub fov_addr: Option<u64>,
     /// The clock pause flag and hours/minutes/seconds, when the map has them.
     pub clock_flag_addr: Option<u64>,
     pub clock_hms_addr: Option<u64>,
@@ -581,7 +613,9 @@ impl CameraPin {
                 weather_values.insert(name.clone(), m);
             }
         }
+        let fov_addr = clock_addr(&map.fov_va)?;
         Ok(CameraPin { mem, sites, frame_addr, frame_size: map.frame.size, compare_skip: map.frame.compare_skip.clone(), reference: None,
+            position_floats: map.frame.position_floats, forward_floats: map.frame.forward_floats, up_floats: map.frame.up_floats, fov_addr,
             clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, clock_fields, weather_fields, weather_values,
             saved: vec![], pinned: false })
     }
@@ -594,6 +628,24 @@ impl CameraPin {
             saved.push((addr, orig));
         }
         mem.write(addr, data, false)
+    }
+
+    /// One camera-hold.csv row after `t,elapsed,` (columns of [`HOLD_HEADER`]) from a frame read
+    /// and its reference: position, forward row, FOV (own address, blank when unmapped), clock,
+    /// the largest deviation outside `compare_skip`, identical, up row. Returns (row, deviation).
+    pub fn hold_row(&self, raw: &[u8], reference: &[u8]) -> (String, f32) {
+        let floats = |b: &[u8]| -> Vec<f32> { b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+        let (fl, rf) = (floats(raw), floats(reference));
+        let dev = fl.iter().zip(rf.iter()).enumerate().filter(|(i, _)| !self.compare_skip.contains(i))
+            .map(|(_, (a, b))| (a - b).abs()).fold(0f32, f32::max);
+        let g = |i: usize| fl.get(i).copied().unwrap_or(0.0);
+        let three = |ix: [usize; 3], prec: usize| ix.iter().map(|&i| format!("{:.*}", prec, g(i))).collect::<Vec<_>>().join(",");
+        let fov = self.fov_addr.and_then(|a| self.mem.read(a, 4).ok()).map(|b| format!("{:.4}", f32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+            .unwrap_or_default();
+        let (cflag, chms) = self.clock();
+        let row = format!("{},{},{fov},{},{},{dev},{},{}", three(self.position_floats, 4), three(self.forward_floats, 5),
+            cflag.map(|v| v.to_string()).unwrap_or_default(), chms.unwrap_or_default(), u8::from(raw == reference), three(self.up_floats, 5));
+        (row, dev)
     }
 
     /// Set the time of day: h/m/s and every `set_fields` entry, in one suspension, then read back.
@@ -785,6 +837,45 @@ impl Drop for CameraPin {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn hold_row_uses_forward_up_position_and_own_fov() {
+        // a frame of rows right / forward / up / position; float 15 holds sector words (skipped)
+        let mut f = [0f32; 16];
+        f[..4].copy_from_slice(&[1.0, 0.0, 0.0, 0.0]);
+        f[4..8].copy_from_slice(&[0.0, 1.0, 0.0, 0.0]);
+        f[8..12].copy_from_slice(&[0.0, 0.0, 1.0, 0.0]);
+        f[12..16].copy_from_slice(&[10.5, -20.25, 30.0, 7.0]);
+        let raw: Vec<u8> = f.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut moved = f;
+        moved[15] = 99.0; // only the skipped float differs
+        let moved: Vec<u8> = moved.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let fov: Box<f32> = Box::new(0.8125);
+        let mem = ProcessMemory::open(std::process::id()).unwrap();
+        let mut pin = CameraPin { mem, sites: vec![], frame_addr: 0, frame_size: 64, compare_skip: vec![15], reference: None,
+            position_floats: [12, 13, 14], forward_floats: [4, 5, 6], up_floats: [8, 9, 10],
+            fov_addr: Some(&*fov as *const f32 as u64), clock_flag_addr: None, clock_hms_addr: None, clock_paused_value: 1,
+            clock_before: None, clock_fields: vec![], weather_fields: vec![], weather_values: Default::default(), saved: vec![], pinned: false };
+        let (row, dev) = pin.hold_row(&moved, &raw);
+        assert_eq!(dev, 0.0);
+        let cols: Vec<&str> = HOLD_HEADER.split(',').skip(2).collect();
+        let vals: Vec<&str> = row.split(',').collect();
+        assert_eq!(cols.len(), vals.len());
+        let get = |c: &str| vals[cols.iter().position(|x| *x == c).unwrap()];
+        assert_eq!((get("x"), get("y"), get("z")), ("10.5000", "-20.2500", "30.0000"));
+        assert_eq!((get("fx"), get("fy"), get("fz")), ("0.00000", "1.00000", "0.00000"));
+        assert_eq!((get("ux"), get("uy"), get("uz")), ("0.00000", "0.00000", "1.00000"));
+        assert_eq!(get("fov"), "0.8125");
+        assert_eq!(get("identical"), "0");
+        pin.fov_addr = None;
+        assert_eq!(get_col(&pin.hold_row(&raw, &raw).0, "fov"), "");
+        assert_eq!(get_col(&pin.hold_row(&raw, &raw).0, "identical"), "1");
+    }
+
+    fn get_col(row: &str, col: &str) -> String {
+        let cols: Vec<&str> = HOLD_HEADER.split(',').skip(2).collect();
+        row.split(',').nth(cols.iter().position(|x| *x == col).unwrap()).unwrap().to_string()
+    }
     use super::*;
 
     #[test]

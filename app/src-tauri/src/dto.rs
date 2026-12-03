@@ -402,7 +402,7 @@ impl Default for AdvancedSettings {
     }
 }
 
-/// The remembered choices (`%LOCALAPPDATA%\GTAVI-Bench\app-config.json`).
+/// The remembered choices (`%LOCALAPPDATA%\GTAVI-Bench\app\app-config.json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UserConfig {

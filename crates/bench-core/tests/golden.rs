@@ -396,3 +396,54 @@ fn time_of_day_requested_set_and_drift() {
         assert!(drift.is_none());
     }
 }
+
+#[test]
+fn layer_runtime_found_where_the_user_keeps_it() {
+    let src = Source::embedded();
+    let all = layers::load_profiles(&src).unwrap();
+    let p = all.values().find(|p| p.data.pointer("/launch/runtime").is_some()).expect("a profile with [launch.runtime]");
+    let mut settings = indexmap::IndexMap::new();
+    settings.insert("upscaler".to_string(), serde_json::json!("dlss"));
+    let env = |k: &str| (k == "LOCALAPPDATA").then(|| r"C:\LA".to_string());
+    // in the user's usual layer home
+    let usual = |f: &std::path::Path| f.to_string_lossy().replace('/', "\\").starts_with(r"C:\LA\victory\nvidia-sdk\Streamline\bin\x64\sl.interposer.dll");
+    let rt = layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &usual).unwrap();
+    assert_eq!(rt.env, "VICTORY_STREAMLINE_DIR");
+    assert_eq!(rt.dir.as_deref(), Some(r"C:\LA\victory\nvidia-sdk\Streamline\bin\x64"));
+    assert!(rt.wanted && rt.reason.is_none());
+    // beside the layer exe
+    let beside = |f: &std::path::Path| f.to_string_lossy().replace('/', "\\") == r"D:\layer\sl.interposer.dll";
+    assert_eq!(layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &beside).unwrap().dir.as_deref(), Some(r"D:\layer"));
+    // a folder the user already named wins
+    let named = |k: &str| (k == "VICTORY_STREAMLINE_DIR").then(|| r"E:\sl".to_string());
+    let any = |_: &std::path::Path| true;
+    assert_eq!(layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &named, &any).unwrap().dir.as_deref(), Some(r"E:\sl"));
+    // none: a reason, and wanted only when the settings ask for DLSS
+    let none = |_: &std::path::Path| false;
+    let rt = layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &none).unwrap();
+    assert!(rt.dir.is_none() && rt.reason.as_deref().unwrap().contains("sl.interposer.dll") && rt.flag == "DLSS_UNAVAILABLE");
+    settings.insert("upscaler".to_string(), serde_json::json!("title"));
+    assert!(!layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &none).unwrap().wanted);
+    settings.insert("frame_generation".to_string(), serde_json::json!("2x"));
+    settings.insert("frame_generation_type".to_string(), serde_json::json!("auto"));
+    assert!(layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &none).unwrap().wanted);
+}
+
+#[test]
+fn dlss_unavailable_flag_from_layer_runtime_event() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    for (wanted, sev) in [(true, "warn"), (false, "info")] {
+        let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        run.events.push(json!({"event": "layer-runtime", "env": "VICTORY_STREAMLINE_DIR", "found": false, "wanted": wanted,
+                               "flag": "DLSS_UNAVAILABLE", "reason": "no sl.interposer.dll found"}));
+        let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+        assert_eq!(report::validate(&r), Vec::<String>::new());
+        let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "DLSS_UNAVAILABLE").expect("flag");
+        assert_eq!(f["severity"], sev);
+        assert!(f["detail"].as_str().unwrap().contains("sl.interposer.dll"));
+    }
+}

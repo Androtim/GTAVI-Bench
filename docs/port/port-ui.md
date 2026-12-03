@@ -118,7 +118,7 @@ Contract notes:
 - The real `start_run` must also honour `[run] allow_launch`, the owner app closing, gates and the
   readiness timeout (`req.advanced.readinessTimeoutS`); progress `privateCommitGib`/`workingSetGib` are
   the game process's own values (project memory-reporting rule).
-- `UserConfig` is the launcher's remembered choices (mock: `%LOCALAPPDATA%\GTAVI-Bench\app-config.json`,
+- `UserConfig` is the launcher's remembered choices (mock: `%LOCALAPPDATA%\GTAVI-Bench\app\app-config.json`,
   `$GTAVI_BENCH_HOME` overrides). The Python tool keeps `config.toml` for the tool configuration
   (collectors, update repo, allow_launch); merge or map as the integrator sees fit.
 - `open_folder` in the mock records the path and opens nothing.
@@ -144,7 +144,7 @@ the app refers to the mock. `cli.rs` and `commands.rs` use only `dyn Service`.
 
 `default_service()` now returns `real::RealService` (bench-core + bench-win); `MockService` stays for
 the UI tests. Tool configuration: `config.toml` beside `app-config.json` in the user folder
-(`%LOCALAPPDATA%\GTAVI-Bench`, `$GTAVI_BENCH_HOME`), same sections as the Python `config.example.toml`;
+(`%LOCALAPPDATA%\GTAVI-Bench\app`, `$GTAVI_BENCH_HOME`), same sections as the Python `config.example.toml`;
 `[run] allow_launch` is false by default and `[run] close_apps` defaults to an empty list (nothing is closed;
 set e.g. `close_apps = ["firefox.exe", "Spotify.exe"]` in `config.toml` to close those image names, normal close then forced). Extra CLI commands: `sysinfo`,
 `layers`, `settings`, `check-definitions`; without a console the CLI output goes to

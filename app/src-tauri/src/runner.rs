@@ -657,8 +657,21 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let save_dir = run_dir.join("data");
     let s = |p: &Path| p.to_string_lossy().into_owned();
     let (le, ge, rd, cd, sd, hd) = (s(&ctx.layer_exe), s(&ctx.game_exe), s(&run_dir), s(&ctx.cache_dir), s(&save_dir), s(&ctx.home));
-    let lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
+    let mut lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
         save_dir: Some(&sd), home_dir: Some(&hd) }, None);
+    // A runtime the layer loads from its home (DLSS for VIctory): the harness's home has none, so
+    // the user's own copy is named through the layer's switch; none found -> a warning and a flag.
+    if let Some(rt) = layers::find_runtime(prof, &ctx.settings, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
+        match &rt.dir {
+            Some(dir) => {
+                lp.env.entry(rt.env.clone()).or_insert_with(|| dir.clone());
+            }
+            None if rt.wanted => pr.warnings.push(format!("DLSS unavailable: {} (report flag {}).", rt.reason.clone().unwrap_or_default(), rt.flag)),
+            None => {}
+        }
+        ev.ev(json!({"event": "layer-runtime", "env": rt.env, "found": rt.dir.is_some(), "dir": rt.dir.as_ref().map(|d| rel.apply(d)),
+                     "how": rt.how, "reason": rt.reason, "wanted": rt.wanted, "flag": rt.flag}));
+    }
     let mut vals = IndexMap::new();
     vals.insert("home".to_string(), hd.clone());
     vals.insert("run".to_string(), rd.clone());
@@ -738,23 +751,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let close: Vec<String> = ctx.cfg["run"]["close_apps"].as_array().into_iter().flatten().map(vstr).filter(|s| !s.is_empty()).collect();
     let closed = if close.is_empty() { vec![] } else { winproc::close_apps(&close, Duration::from_secs(5)) };
     ev.ev(json!({"event": "apps-closed", "names": closed}));
-    let mut g = gates::Gates::default();
-    let mut gv = serde_json::to_value(&g).unwrap_or(json!({}));
-    for src in [ctx.scenario.data.get("gates"), ctx.cfg.get("gates")] {
-        for (k, v) in src.and_then(|x| x.as_object()).into_iter().flatten() {
-            if gv.get(k).is_some() {
-                gv[k] = v.clone();
-            }
-        }
-    }
-    for k in ["disk_quiet_s", "min_available_physical_gib", "min_commit_headroom_gib", "quiet_timeout_s"] {
-        if let Some(v) = gv.get(k).and_then(|v| v.as_i64()) {
-            gv[k] = json!(v as f64);
-        }
-    }
-    if let Ok(parsed) = serde_json::from_value::<gates::Gates>(gv.clone()) {
-        g = parsed;
-    }
+    let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect())
         .filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| vec![ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
     let mut checks = vec![gates::memory_gate(&g), gates::process_gate(&g, &image_names)];
@@ -1149,27 +1146,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             readback = std::thread::Builder::new().name("camera-hold".into()).spawn(move || {
                 let Ok(rp) = bench_win::camera::CameraPin::resolve(&m, pid, base) else { return json!({"samples": 0, "error": "resolve failed"}) };
                 let Ok(mut f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
-                let _ = writeln!(f, "t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical");
+                let _ = writeln!(f, "{}", bench_win::camera::HOLD_HEADER);
                 let (mut samples, mut changed, mut max_dev) = (0u64, 0u64, 0f32);
                 let start = now();
                 let mut reference: Option<Vec<u8>> = None;
                 while !stop.load(Ordering::SeqCst) {
                     let Ok(raw) = rp.mem.read(rp.frame_addr, rp.frame_size) else { break };
-                    let fl: Vec<f32> = raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-                    let r = reference.get_or_insert_with(|| raw.clone());
-                    let rf: Vec<f32> = r.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-                    let dev = fl.iter().zip(rf.iter()).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
-                    let identical = raw == *r;
-                    if !identical {
+                    let r = reference.get_or_insert_with(|| raw.clone()).clone();
+                    let (row, dev) = rp.hold_row(&raw, &r);
+                    if raw != r {
                         changed += 1;
                     }
                     max_dev = max_dev.max(dev);
-                    let g = |i: usize| fl.get(i).copied().unwrap_or(0.0);
                     let t = now();
-                    let (cflag, chms) = rp.clock();
-                    let cflag = cflag.map(|v| v.to_string()).unwrap_or_default();
-                    let chms = chms.unwrap_or_default();
-                    let _ = writeln!(f, "{t:.3},{:.3},{},{},{},{},{},{},{},{cflag},{chms},{dev},{}", t - start, g(12), g(13), g(14), g(8), g(9), g(10), g(15), u8::from(identical));
+                    let _ = writeln!(f, "{t:.3},{:.3},{row}", t - start);
                     let _ = f.flush();
                     samples += 1;
                     for _ in 0..5 {
@@ -1541,4 +1531,42 @@ fn pretest_summary(seconds: f64) -> Value {
         "top_processes_cpu_pct": top(&|s| &s.top_cpu, 1),
         "top_processes_private_ws_mib": top(&|s| &s.top_private_ws_mib, 0),
     })
+}
+
+/// The preflight gates: defaults, the scenario's `[gates]`, then config `[run]` (where older
+/// examples put them), then config `[gates]` (preferred). Unknown keys are ignored.
+pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gates {
+    let g = gates::Gates::default();
+    let mut gv = serde_json::to_value(&g).unwrap_or(json!({}));
+    for src in [scenario, cfg.get("run"), cfg.get("gates")] {
+        for (k, v) in src.and_then(|x| x.as_object()).into_iter().flatten() {
+            if gv.get(k).is_some() {
+                gv[k] = v.clone();
+            }
+        }
+    }
+    for k in ["disk_quiet_s", "min_available_physical_gib", "min_commit_headroom_gib", "quiet_timeout_s", "disk_busy_max_pct", "max_host_cpu_pct"] {
+        if let Some(v) = gv.get(k).and_then(|v| v.as_i64()) {
+            gv[k] = json!(v as f64);
+        }
+    }
+    serde_json::from_value::<gates::Gates>(gv).unwrap_or(g)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gate_overrides_from_run_and_gates_sections() {
+        let scen = json!({"min_available_physical_gib": 8.0, "disk_quiet_s": 30});
+        let g = merged_gates(Some(&scen), &json!({}));
+        assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (8.0, 30.0));
+        // [run] (older examples) still read
+        let g = merged_gates(Some(&scen), &json!({"run": {"allow_launch": true, "min_available_physical_gib": 11}}));
+        assert_eq!(g.min_available_physical_gib, 11.0);
+        // [gates] wins over [run]
+        let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}, "gates": {"min_available_physical_gib": 12.5, "disk_quiet_s": 15}}));
+        assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (12.5, 15.0));
+    }
 }

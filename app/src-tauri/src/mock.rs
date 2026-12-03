@@ -40,7 +40,7 @@ pub struct MockService {
 }
 
 impl MockService {
-    /// Config in `%LOCALAPPDATA%\GTAVI-Bench` (or `$GTAVI_BENCH_HOME`), runs at 10x speed.
+    /// Config in `%LOCALAPPDATA%\GTAVI-Bench\app` (or `$GTAVI_BENCH_HOME`), runs at 10x speed.
     pub fn new() -> Self {
         Self::with(platform::user_dir(), 0.1)
     }
