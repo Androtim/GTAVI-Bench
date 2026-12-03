@@ -276,7 +276,6 @@ impl Relabel {
 /// Live values shared between the sampler, the watchers and the progress reporter.
 #[derive(Default)]
 struct Live {
-    frame_ms: Option<f64>,
     commit_gib: Option<f64>,
     ws_gib: Option<f64>,
     commit_peak: Option<f64>,
@@ -585,18 +584,21 @@ fn log_ts(line: &str) -> Option<f64> {
 }
 
 impl Watch {
-    fn poll(&mut self, live: &Mutex<Live>) {
+    fn poll(&mut self) {
+        self.poll_at(now());
+    }
+
+    /// Read what is new in the logs, seen at host time `seen_at` (the clock alignment's sample).
+    fn poll_at(&mut self, seen_at: f64) {
         if let Some(ft) = self.frames.as_mut() {
-            let rows = ft.poll();
+            let lines = ft.tail.lines();
+            let rows = if lines.is_empty() { vec![] } else { ft.feed(&lines, seen_at) };
             if !self.nav.frames_has_draws && ft.has_column(&ft.cols.draws.clone()) {
                 self.nav.frames_has_draws = true;
             }
             self.nav.set_frames_origin(ft.origin);
             for r in &rows {
                 self.nav.frame_row(r.elapsed_ms / 1000.0, r.seen_at, r.draws, r.frame_ms);
-            }
-            if let Some(ms) = rows.last().and_then(|r| r.frame_ms) {
-                live.lock().unwrap().frame_ms = Some(ms);
             }
         }
         if let Some(t) = self.play.as_mut() {
@@ -605,11 +607,8 @@ impl Watch {
                     continue;
                 }
                 let Some(h) = bench_core::framelogs::parse_stats_line(&line) else { continue };
-                let te = log_ts(&line).unwrap_or_else(now);
+                let te = log_ts(&line).unwrap_or(seen_at);
                 self.nav.stats_line(te, h.draws, h.ms, h.making);
-                if self.frames.is_none() {
-                    live.lock().unwrap().frame_ms = Some(h.ms);
-                }
             }
         }
     }
@@ -620,6 +619,53 @@ impl Watch {
 
     fn first_seen(&self) -> Option<f64> {
         self.frames.as_ref().and_then(|f| f.first_seen)
+    }
+}
+
+/// The status line's "Now" value, from its own tail of the per-frame log (or of the play log's
+/// average line when there is no per-frame log). Separate from [`Watch`] on purpose: refreshing it
+/// while measuring never consumes Watch's rows or adds clock-alignment samples, so the report
+/// (which reads the frame log file with Watch's alignment) is the same with or without it.
+struct NowSource {
+    frames: Option<framewatch::FrameTail>,
+    play: Option<framewatch::Tail>,
+    acc: st::NowFrames,
+    last_poll: Option<Instant>,
+}
+
+impl NowSource {
+    /// The overlay refresh is 4 times a second: read the tail at most this often.
+    const POLL_EVERY: Duration = Duration::from_millis(200);
+
+    fn new(frames: Option<framewatch::FrameTail>, play: Option<framewatch::Tail>) -> NowSource {
+        NowSource { frames, play, acc: Default::default(), last_poll: None }
+    }
+
+    /// Read what is new, seen at host time `host_s`.
+    fn poll_at(&mut self, host_s: f64) {
+        if let Some(ft) = self.frames.as_mut() {
+            let lines = ft.tail.lines();
+            if !lines.is_empty() {
+                let rows: Vec<(f64, f64)> = ft.feed(&lines, host_s).iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
+                self.acc.push_frames(&rows, host_s);
+            }
+        } else if let Some(t) = self.play.as_mut() {
+            for line in t.lines().iter().filter(|l| l.contains("draws/frame")) {
+                if let Some(h) = bench_core::framelogs::parse_stats_line(line) {
+                    self.acc.push_average(h.ms, host_s);
+                }
+            }
+        }
+    }
+
+    /// Refresh (throttled) and fill the status's Now fields.
+    fn refresh(&mut self, s: &mut st::Status) {
+        let host = now();
+        if self.last_poll.is_none_or(|t| t.elapsed() >= Self::POLL_EVERY) {
+            self.last_poll = Some(Instant::now());
+            self.poll_at(host);
+        }
+        self.acc.apply(host, s);
     }
 }
 
@@ -645,6 +691,8 @@ struct Progress<'a> {
     time_of_day: std::cell::RefCell<Option<String>>,
     /// Human shot names, by shot index (from the path definition).
     shot_names: Vec<String>,
+    /// The "Now" frame time (set once the logs are known).
+    now_src: std::cell::RefCell<Option<NowSource>>,
 }
 
 impl Progress<'_> {
@@ -653,7 +701,9 @@ impl Progress<'_> {
             mut s: st::Status) {
         let l = self.live.lock().unwrap();
         s.warmup_pass = self.warmup;
-        s.frame_ms = l.frame_ms;
+        if let Some(ns) = self.now_src.borrow_mut().as_mut() {
+            ns.refresh(&mut s);
+        }
         s.warnings = self.warnings.clone();
         if s.total_left_s.is_none() {
             s.total_left_s = st::estimate_total_left(s.stage, s.wait_so_far_s.unwrap_or(0.0), self.typical, self.timed_s.get());
@@ -673,7 +723,7 @@ impl Progress<'_> {
         self.sink.progress(&RunProgress {
             run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
             progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
-            frame_time_ms: l.frame_ms, private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
+            frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(), lines: lines.clone(),
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
@@ -694,7 +744,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let live = Arc::new(Mutex::new(Live::default()));
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
         warmup: warmup_pass, typical: st::Typical::from_config(&ctx.cfg["overlay"]), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
-        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect() };
+        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None) };
     {
         // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run
         let tl = defs::plan(&ctx.path.data);
@@ -1100,6 +1150,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let summary_kind = vstr(&caps["frame_log_summary"]);
         let use_play = play_log.is_some() && (summary_kind == "stats-line-5s" || summary_kind == "victory-play-log");
         frames_file = frames_path.as_ref().map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        *pr.now_src.borrow_mut() = Some(NowSource::new(frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols.clone())),
+            if use_play && frames_path.is_none() { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None }));
         watch = Some(Watch {
             frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
@@ -1122,7 +1174,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         if let (Some(k), false) = (&keys, boot.is_empty()) {
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
             loop {
-                w.poll(&live);
+                w.poll();
                 let first = if w.frames.is_some() { w.first_seen().is_some() } else { true };
                 if first {
                     break;
@@ -1156,7 +1208,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                 use bench_core::title::Action;
                 let mut detected_logged = false;
                 loop {
-                    w.poll(&live);
+                    w.poll();
                     if manual() || w.source().and_then(|s| s.0).is_some() {
                         break;
                     }
@@ -1214,7 +1266,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             ev.ev(json!({"event": "waiting", "note": format!("waiting for the world (create {START_NOW} in the run folder to start now)")}));
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
             let hit = loop {
-                w.poll(&live);
+                w.poll();
                 if manual() {
                     break Some((now(), true));
                 }
@@ -1252,7 +1304,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
                     let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
                     let rt = loop {
-                        w.poll(&live);
+                        w.poll();
                         if let Some((_, Some(rt), _, _)) = w.source() {
                             break (rt, false);
                         }
@@ -1606,7 +1658,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"], "collectors": r["collectors"]}));
     }
     if let Some(w) = watch.as_mut() {
-        w.poll(&live);
+        w.poll();
     }
 
     // ---- collect and record
@@ -1984,5 +2036,100 @@ mod sampler_tests {
         assert!(f["samples"].as_u64().unwrap() >= 6, "{f}");
         assert!(s["late_ticks"].as_u64().unwrap() >= 3, "{s}");
         assert!(s["max_collect_ms"].as_f64().unwrap() >= 650.0, "{s}");
+    }
+}
+
+#[cfg(test)]
+mod now_tests {
+    use super::*;
+
+    /// The layer's per-frame log, written as the game would (layer clock origin at host `origin`).
+    struct Log {
+        path: PathBuf,
+        el: f64,
+        n: u64,
+    }
+
+    impl Log {
+        fn add(&mut self, count: usize, ms: impl Fn(u64) -> f64) {
+            let mut f = std::fs::OpenOptions::new().append(true).open(&self.path).unwrap();
+            for _ in 0..count {
+                self.n += 1;
+                let m = ms(self.n);
+                self.el += m;
+                writeln!(f, "{},{:.3},{m:.3},3000", self.n, self.el).unwrap();
+            }
+        }
+    }
+
+    fn watch(p: &Path) -> Watch {
+        let crit = bench_core::nav::NavCriteria::from_navigation(&json!({}));
+        Watch { frames: Some(framewatch::FrameTail::new(p, framewatch::FrameColumns::default())), play: None,
+                nav: bench_core::nav::NavDetectors::new(&crit, true, false) }
+    }
+
+    /// What the report reads: the frame log file placed with Watch's clock alignment (run.json
+    /// `clock`), the measured window's frames, their statistics.
+    fn report_frames(p: &Path, w: &Watch, t0: f64, t1: f64) -> (Value, bench_core::stats::FrameStats) {
+        let al = w.frames.as_ref().unwrap().alignment();
+        let rows = bench_core::framelogs::read_csv_header(&std::fs::read_to_string(p).unwrap(), "frame_ms", None, "elapsed_ms", al.frames_epoch_origin_s).unwrap();
+        let ms: Vec<f64> = rows.iter().filter(|r| r.0 >= t0 && r.0 <= t1).map(|r| r.1).collect();
+        (serde_json::to_value(&al).unwrap(), bench_core::stats::frame_stats(&ms))
+    }
+
+    #[test]
+    fn the_now_value_refreshed_mid_run_leaves_the_report_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("frames.csv");
+        std::fs::write(&p, "frame,elapsed_ms,frame_ms,draws\n").unwrap();
+        let origin = 1000.0;
+        let mut log = Log { path: p.clone(), el: 0.0, n: 0 };
+        // A: the runner before the fix (no polling while measuring); B: the same plus the Now value
+        // refreshed through the whole measurement; C: a naive fix that polls Watch itself mid-run
+        let (mut a, mut b, mut c) = (watch(&p), watch(&p), watch(&p));
+        let mut now_b = NowSource::new(Some(framewatch::FrameTail::new(&p, framewatch::FrameColumns::default())), None);
+        // waiting for the world and settling: polled 50 ms after the rows are written
+        for _ in 0..5 {
+            log.add(30, |_| 16.667);
+            let t = origin + log.el / 1000.0 + 0.05;
+            for w in [&mut a, &mut b, &mut c] {
+                w.poll_at(t);
+            }
+            now_b.poll_at(t);
+        }
+        let t0 = origin + log.el / 1000.0;
+        // measuring: 60 fps-ish, then 25 fps; the Now value is refreshed 10 ms after each batch
+        for i in 0..20 {
+            log.add(15, |n| if i < 10 { 16.0 + (n % 5) as f64 } else { 40.0 });
+            let t = origin + log.el / 1000.0 + 0.01;
+            now_b.poll_at(t);
+            c.poll_at(t);
+            let v = now_b.acc.value(t);
+            if i == 9 {
+                assert_eq!(v, st::NowValue::Frames { ms: 18.0, basis: "last second" });
+            }
+            if i == 19 {
+                assert_eq!(v, st::NowValue::Frames { ms: 40.0, basis: "last second" });
+            }
+        }
+        let t1 = origin + log.el / 1000.0;
+        let tf = t1 + 0.5;
+        for w in [&mut a, &mut b, &mut c] {
+            w.poll_at(tf);
+        }
+        let (al_a, st_a) = report_frames(&p, &a, t0, t1);
+        let (al_b, st_b) = report_frames(&p, &b, t0, t1);
+        assert_eq!(al_a, al_b, "the clock alignment the report uses");
+        assert_eq!(st_a, st_b, "the measured window's frame statistics");
+        assert!((295..=305).contains(&st_a.frames), "{st_a:?}");
+        assert_eq!(a.frames.as_ref().unwrap().rows, b.frames.as_ref().unwrap().rows);
+        // the control: polling Watch's own tail mid-run would have moved the report's clock
+        let (al_c, _) = report_frames(&p, &c, t0, t1);
+        assert_ne!(al_c["frames_epoch_origin_s"], al_a["frames_epoch_origin_s"], "{al_c} vs {al_a}");
+        // after the game stops writing: no stale number
+        match now_b.acc.value(t1 + 3.0) {
+            st::NowValue::Stale { for_s } => assert!((for_s - 2.99).abs() < 1e-6, "{for_s}"),
+            v => panic!("{v:?}"),
+        }
     }
 }

@@ -582,7 +582,7 @@ impl RunThread {
                             RunPhase::Reporting => st::Stage::Reporting,
                         };
                         st::overlay_lines(&st::Status { stage, total_left_s: Some(if measuring { TIMELINE_S - s } else { TIMELINE_S + 60.0 }), total_estimated: !measuring,
-                            wait_so_far_s: (!measuring).then_some(s), frame_ms: in_game.then_some(base), warnings: warnings.clone(),
+                            wait_so_far_s: (!measuring).then_some(s), frame_ms: in_game.then_some(base), frame_basis: in_game.then(|| "last second".to_string()), warnings: warnings.clone(),
                             segment: measuring.then(|| st::Segment { shot: Some((i as u32 + 1, 4)), shot_name: SHOTS[i].0.to_string(), measured: true,
                                 role: "measure".into(), left_s: 0.0, len_s: 0.0, ..Default::default() }),
                             camera: measuring.then(|| "pinned".to_string()), ..Default::default() })

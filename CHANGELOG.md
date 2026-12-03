@@ -35,6 +35,14 @@ First public release. Set the date when the release is published.
 - A release build script that removes build-machine paths from the exe and checks for them, and a
   GitHub Actions workflow that tests, builds and drafts a release on a version tag.
 
+### Fixed
+
+- The status line "Now: N fps, M ms per frame" froze at its value from before the measurement and
+  showed a single frame. It now updates during the shots (four times a second) and shows the median
+  of the last second of frames, labelled "(last second)". When no new frames arrive for more than
+  2 seconds it says "Now: no new frames for N s" instead of an old number. Reports are unchanged:
+  the live value reads the frame log on its own.
+
 ### Notes
 
 - The exe is not signed. Windows SmartScreen may warn: choose **More info**, then **Run anyway**.

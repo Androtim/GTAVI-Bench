@@ -31,6 +31,8 @@
 //! lost, then the title; default 0), `ignore_presses` (the title ignores this many Enter lines;
 //! default 0), `world_low_every` (in the world every Nth frame draws 95: the interleaved low-draw
 //! frames of a real layer; 0 = none). The stats line keeps the world's level, like the layer's.
+//! A `fake-frame-ms.txt` next to the game exe (read every 100 ms; a number of ms) sets the frame
+//! interval from then on (default 16.667): a test changes the frame rate mid-run with it.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -358,16 +360,19 @@ mod play {
         (console, sw, size)
     }
 
-    #[derive(Default, Clone, Copy)]
+    #[derive(Default, Clone)]
     struct Boot {
         title_after_s: f64,
         ignore_presses: u32,
         world_low_every: u64,
+        /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
+        frame_ms_file: Option<PathBuf>,
     }
 
     fn boot_mode(game_exe: Option<&String>) -> Boot {
         let mut b = Boot::default();
         let Some(dir) = game_exe.and_then(|g| Path::new(g).parent().map(Path::to_path_buf)) else { return b };
+        b.frame_ms_file = Some(dir.join("fake-frame-ms.txt"));
         for l in std::fs::read_to_string(dir.join("fake-game.txt")).unwrap_or_default().lines() {
             let Some((k, v)) = l.split_once('=') else { continue };
             let v = v.trim();
@@ -393,8 +398,15 @@ mod play {
         let mut last = t_first;
         let (mut next_stats, mut next_clock, mut next_keys) = (t_first, t_first, t_first);
         let mut next_frame = t_first;
+        let (mut interval_us, mut next_interval) = (16_667u64, t_first);
         while !STOP.load(Ordering::SeqCst) {
-            next_frame += Duration::from_micros(16_667);
+            if let Some(f) = boot.frame_ms_file.as_ref().filter(|_| Instant::now() >= next_interval) {
+                next_interval = Instant::now() + Duration::from_millis(100);
+                if let Some(ms) = std::fs::read_to_string(f).ok().and_then(|t| t.trim().parse::<f64>().ok()).filter(|m| *m > 0.0 && *m < 10_000.0) {
+                    interval_us = (ms * 1000.0).round() as u64;
+                }
+            }
+            next_frame += Duration::from_micros(interval_us);
             let now = Instant::now();
             if next_frame > now {
                 std::thread::sleep(next_frame - now);

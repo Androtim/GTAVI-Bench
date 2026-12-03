@@ -111,7 +111,12 @@ pub struct Status {
     pub title_max_presses: u32,
     pub segment: Option<Segment>,
     pub scout: Option<Scout>,
+    /// The "Now" frame time: the median of the last second of frames (see [`NowFrames`]).
     pub frame_ms: Option<f64>,
+    /// What `frame_ms` covers, in plain words ("last second"), shown after the value.
+    pub frame_basis: Option<String>,
+    /// No new frames for this long (seconds): the line says so instead of a stale number.
+    pub frames_stale_s: Option<f64>,
     /// "pinned", "moving (path)", "free (not pinned)".
     pub camera: Option<String>,
     /// e.g. "12:00 held".
@@ -119,6 +124,90 @@ pub struct Status {
     pub warnings: Vec<String>,
     /// Done/Failed: the message after "DONE: " / "FAILED: ".
     pub result: Option<String>,
+}
+
+/// The "Now" value of the status line, fed while the game runs: the median frame time of the last
+/// second of per-frame rows (layer clock), or the layer's own average line when it has no per-frame
+/// log. It never reads or changes what the report reads: the runner feeds it from its own tail of
+/// the logs. When nothing new has arrived for a while it reports the gap instead of a stale value.
+#[derive(Debug, Clone, Default)]
+pub struct NowFrames {
+    /// (layer clock ms, frame ms) of the last [`NowFrames::WINDOW_MS`] of frames.
+    recent: std::collections::VecDeque<(f64, f64)>,
+    /// The layer's average line (no per-frame log): its frame time.
+    average: Option<f64>,
+    /// Host time (s) new frames (or a new average line) last arrived.
+    last_new_s: Option<f64>,
+}
+
+/// What the "Now" line shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NowValue {
+    /// Nothing seen yet: no line.
+    Unknown,
+    /// The frame time and what it covers ("last second").
+    Frames { ms: f64, basis: &'static str },
+    /// No new frames for this many seconds.
+    Stale { for_s: f64 },
+}
+
+impl NowFrames {
+    /// The rolling window of per-frame rows, layer clock.
+    pub const WINDOW_MS: f64 = 1000.0;
+    /// Per-frame rows: no new row for longer than this (host seconds) is "no new frames".
+    pub const STALE_S: f64 = 2.0;
+    /// The average line comes every few seconds: stale only after this.
+    pub const STALE_AVERAGE_S: f64 = 12.0;
+
+    /// New per-frame rows `(layer clock ms, frame ms)` seen at host time `host_s`.
+    pub fn push_frames(&mut self, rows: &[(f64, f64)], host_s: f64) {
+        let rows: Vec<(f64, f64)> = rows.iter().copied().filter(|r| r.0.is_finite() && r.1.is_finite() && r.1 > 0.0).collect();
+        if rows.is_empty() {
+            return;
+        }
+        self.recent.extend(rows);
+        let newest = self.recent.iter().map(|r| r.0).fold(f64::MIN, f64::max);
+        self.recent.retain(|r| r.0 > newest - Self::WINDOW_MS);
+        self.last_new_s = Some(host_s);
+    }
+
+    /// A new average line (frame time `ms`) seen at host time `host_s`.
+    pub fn push_average(&mut self, ms: f64, host_s: f64) {
+        if ms.is_finite() && ms > 0.0 {
+            self.average = Some(ms);
+            self.last_new_s = Some(host_s);
+        }
+    }
+
+    pub fn value(&self, host_s: f64) -> NowValue {
+        let Some(last) = self.last_new_s else { return NowValue::Unknown };
+        let per_frame = !self.recent.is_empty();
+        let gap = (host_s - last).max(0.0);
+        if gap > if per_frame { Self::STALE_S } else { Self::STALE_AVERAGE_S } {
+            return NowValue::Stale { for_s: gap };
+        }
+        if per_frame {
+            let mut v: Vec<f64> = self.recent.iter().map(|r| r.1).collect();
+            v.sort_by(|a, b| a.total_cmp(b));
+            let n = v.len();
+            let ms = if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 };
+            NowValue::Frames { ms, basis: "last second" }
+        } else {
+            NowValue::Frames { ms: self.average.unwrap_or(0.0), basis: "layer's recent average" }
+        }
+    }
+
+    /// Fill a status's `frame_ms`, `frame_basis` and `frames_stale_s`.
+    pub fn apply(&self, host_s: f64, s: &mut Status) {
+        match self.value(host_s) {
+            NowValue::Unknown => {}
+            NowValue::Frames { ms, basis } => {
+                s.frame_ms = Some(ms);
+                s.frame_basis = Some(basis.into());
+            }
+            NowValue::Stale { for_s } => s.frames_stale_s = Some(for_s),
+        }
+    }
 }
 
 /// m:ss (h:mm:ss past an hour); never negative.
@@ -246,8 +335,11 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
     // live status
     let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::Measuring | Stage::Scouting);
     if live_stage {
-        if let Some(ms) = s.frame_ms.filter(|m| *m > 0.0 && m.is_finite()) {
-            out.push(Line::new(Style::Normal, format!("Now: {:.0} fps, {:.0} ms per frame", 1000.0 / ms, ms)));
+        if let Some(gap) = s.frames_stale_s.filter(|g| g.is_finite()) {
+            out.push(Line::new(Style::Normal, format!("Now: no new frames for {:.0} s", gap.floor())));
+        } else if let Some(ms) = s.frame_ms.filter(|m| *m > 0.0 && m.is_finite()) {
+            let basis = s.frame_basis.as_deref().map(|b| format!(" ({b})")).unwrap_or_default();
+            out.push(Line::new(Style::Normal, format!("Now: {:.0} fps, {:.0} ms per frame{basis}", 1000.0 / ms, ms)));
         }
     }
     if matches!(s.stage, Stage::Measuring | Stage::Scouting) {
@@ -416,6 +508,58 @@ mod tests {
             frame_ms: Some(16.0), ..Default::default() };
         assert_eq!(texts(&s), ["GTAVI-Bench  WAITING FOR THE WORLD", "TOTAL TIME LEFT: about 4:50", "Waiting for the world: 1:12 so far (gives up at 10:00)",
             "Now: 62 fps, 16 ms per frame"]);
+    }
+
+    #[test]
+    fn now_line_labels_its_basis_and_says_when_frames_stop() {
+        let base = Status { stage: Stage::Measuring, segment: Some(Segment { shot: Some((1, 4)), measured: true, shot_name: "a".into(), left_s: 5.0, len_s: 10.0,
+            ..Default::default() }), ..Default::default() };
+        let mut nf = NowFrames::default();
+        let mut s = base.clone();
+        nf.apply(100.0, &mut s);
+        assert!(!texts(&s).iter().any(|t| t.starts_with("Now:")), "nothing seen yet: no line");
+        // 2 s of 60 fps then 0.6 s of 25 fps: the median of the last second follows within the second
+        let mut t = 0.0;
+        let mut rows = vec![];
+        while t < 2000.0 {
+            t += 16.667;
+            rows.push((t, 16.667));
+        }
+        nf.push_frames(&rows, 100.0);
+        let mut s = base.clone();
+        nf.apply(100.1, &mut s);
+        assert!(texts(&s).contains(&"Now: 60 fps, 17 ms per frame (last second)".to_string()), "{:?}", texts(&s));
+        let mut rows = vec![];
+        for _ in 0..24 {
+            t += 40.0;
+            rows.push((t, 40.0));
+        }
+        nf.push_frames(&rows, 101.0);
+        let mut s = base.clone();
+        nf.apply(101.0, &mut s);
+        assert!(texts(&s).contains(&"Now: 25 fps, 40 ms per frame (last second)".to_string()), "{:?}", texts(&s));
+        // only the last second is kept
+        assert!(nf.recent.iter().all(|r| r.0 > t - NowFrames::WINDOW_MS) && nf.recent.len() < 50, "{}", nf.recent.len());
+        // nothing new: the value holds for 2 s, then the line says so
+        let mut s = base.clone();
+        nf.apply(102.9, &mut s);
+        assert!(texts(&s).iter().any(|t| t.starts_with("Now: 25 fps")), "{:?}", texts(&s));
+        let mut s = base.clone();
+        nf.apply(105.4, &mut s);
+        assert!(texts(&s).contains(&"Now: no new frames for 4 s".to_string()), "{:?}", texts(&s));
+        // frames again: the number comes back
+        nf.push_frames(&[(t + 16.0, 16.0)], 106.0);
+        let mut s = base.clone();
+        nf.apply(106.0, &mut s);
+        assert!(texts(&s).iter().any(|t| t.starts_with("Now: ") && t.ends_with("(last second)")), "{:?}", texts(&s));
+    }
+
+    #[test]
+    fn now_from_the_layers_average_line() {
+        let mut nf = NowFrames::default();
+        nf.push_average(20.0, 50.0);
+        assert_eq!(nf.value(55.0), NowValue::Frames { ms: 20.0, basis: "layer's recent average" });
+        assert_eq!(nf.value(63.0), NowValue::Stale { for_s: 13.0 });
     }
 
     #[test]
