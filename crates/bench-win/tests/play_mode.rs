@@ -167,3 +167,86 @@ fn clock_pin_pauses_and_every_exit_restores() {
     assert!(r.graceful, "{r:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Time of day set straight (h/m/s plus an extra field), held while paused, a readback mismatch
+/// on a global the "title" rewrites every frame, weather set and read, and everything restored,
+/// by `restore` and by `Drop`.
+#[test]
+fn time_of_day_set_hold_mismatch_restore() {
+    use bench_win::camera::{parse_time_of_day, CameraMap, CameraPin};
+    const PREFERRED: u64 = 0x1_4000_0000;
+    let dir = std::env::temp_dir().join(format!("bench-win-tod-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let spec = LaunchSpec {
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_fake_game")),
+        args: vec!["run".into(), "x.exe".into()],
+        cwd: Some(dir.clone()),
+        env: [("VICTORY_HOME".to_string(), home.to_string_lossy().into_owned()), ("FAKEGAME_MAX_S".to_string(), "60".to_string())].into(),
+        stdout_path: Some(dir.join("stdout.txt")),
+        ..Default::default()
+    };
+    let p = launch(&spec).unwrap();
+    let t0 = Instant::now();
+    let base = loop {
+        let out = std::fs::read_to_string(dir.join("stdout.txt")).unwrap_or_default();
+        let log = out.lines().next().and_then(|l| l.strip_prefix("Log: ")).map(|l| PathBuf::from(l.trim()));
+        let text = log.and_then(|l| std::fs::read_to_string(l).ok()).unwrap_or_default();
+        if let Some(c) = regex::Regex::new(r"image mapped base=0x([0-9a-f]+)").unwrap().captures(&text) {
+            break u64::from_str_radix(&c[1], 16).unwrap();
+        }
+        assert!(t0.elapsed() < Duration::from_secs(20), "no base line");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let va = |off: u64| format!("{:#x}", PREFERRED + off);
+    let map = |owned: bool| -> CameraMap {
+        let mut fields = vec![serde_json::json!({"name": "hours_f", "va": va(0xB0), "encoding": "f32_hours"}),
+                              serde_json::json!({"name": "ms", "va": va(0xAC), "encoding": "bytes", "value": "00000000"})];
+        // a pulse the title clears itself: optional (not read back) unless `owned` makes it required
+        fields.push(serde_json::json!({"name": "title_owned", "va": va(0xE0), "encoding": "bytes", "value": "01000000", "optional": !owned}));
+        serde_json::from_value(serde_json::json!({"schema": "gtavi-bench/camera-map/1", "game_build": "test",
+            "preferred_base": va(0), "frame": {"va": va(0x40), "size": 64},
+            "sites": [{"name": "main", "va": va(0x10), "original": "e881d84504", "patch": "0f1f440000"}],
+            "clock": {"paused_flag_va": va(0x90), "hms_va": va(0xA0), "set_fields": fields},
+            "weather": {"fields": {"cur": va(0xC0), "next": va(0xC4)},
+                        "values": {"CLEAR": {"cur": "01000000", "next": "01000000"}, "RAIN": {"cur": "02000000", "next": "02000000"}}}})).unwrap()
+    };
+    let m = map(false);
+    m.validate().unwrap();
+    assert_eq!(parse_time_of_day("12:30").unwrap(), (12, 30, 0));
+    assert!(parse_time_of_day("24:00").is_err() && parse_time_of_day("noon").is_err());
+    let raw = |pin: &CameraPin, off: u64, n: usize| pin.mem.read(base + off, n).unwrap();
+    let mut pin = CameraPin::resolve(&m, p.pid, Some(base)).unwrap();
+    // the save's own clock runs; remember everything we will touch
+    let before = (raw(&pin, 0xA0, 12), raw(&pin, 0xB0, 4), raw(&pin, 0xC0, 8));
+    pin.pin(None).unwrap();
+    pin.pause_clock().unwrap();
+    assert_eq!(pin.set_time_of_day(12, 30, 0).unwrap(), "12:30:0");
+    assert_eq!(raw(&pin, 0xB0, 4), 12.5f32.to_le_bytes().to_vec());
+    assert_eq!(pin.weather(), None, "zeroed fields match no mapped weather");
+    assert_eq!(pin.set_weather("RAIN").unwrap(), "RAIN");
+    assert!(pin.set_weather("SNOW").is_err());
+    std::thread::sleep(Duration::from_millis(2200));
+    assert_eq!(pin.clock(), (Some(1), Some("12:30:0".into())), "held while paused");
+    pin.restore().unwrap();
+    assert_eq!((raw(&pin, 0xA0, 12).len(), raw(&pin, 0xB0, 4), raw(&pin, 0xC0, 8)), (12, before.1.clone(), before.2.clone()));
+    assert_eq!(pin.clock().0, Some(0));
+    assert_ne!(pin.clock().1, Some("12:30:0".into()), "the original h/m/s is back (and running)");
+    // a field the title rewrites every frame: readback mismatch, and still restored by Drop
+    let m2 = map(true);
+    let mut pin2 = CameraPin::resolve(&m2, p.pid, Some(base)).unwrap();
+    pin2.pin(None).unwrap();
+    pin2.pause_clock().unwrap();
+    let e = pin2.set_time_of_day(6, 0, 0).unwrap_err();
+    assert!(e.0.contains("readback mismatch"), "{e}");
+    drop(pin2);
+    let check = CameraPin::resolve(&m, p.pid, Some(base)).unwrap();
+    assert_eq!(check.clock().0, Some(0));
+    assert_eq!(raw(&check, 0xB0, 4), before.1);
+    assert!(check.site_states().iter().all(|s| s.1 == bench_win::camera::SiteState::Original));
+    drop(check);
+    let r = close_gracefully(&p, Duration::from_secs(10));
+    assert!(r.graceful, "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

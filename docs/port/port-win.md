@@ -102,6 +102,17 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   started process. The run writes `clock-pin` (pinned or the reason) and `clock-restored` events; the
   report adds a run-level `CLOCK_NOT_PINNED` (warn) with the reason, and a segment's
   `clock_pinned` is null when the hold CSV has no clock columns (no "clock moved" for a map without a clock).
+- Time of day (schema 1.4.0): `clock.set_fields` is a list of `{name, va, encoding, value?,
+  optional?}`; encodings `i32_hours`, `i32_minutes`, `i32_seconds`, `i32_seconds_of_day`,
+  `u32_ms_of_day`, `f32_hours` and `bytes` (hex `value`, for constants such as a zeroed millisecond
+  or a one-frame "clock was set" pulse). `set_time_of_day(h, m, s)` writes them in order, then
+  s, m, h at `hms_va`/+4/+8, all in one suspension, saving the original bytes; after
+  `READBACK_SETTLE_MS` (1 s) it reads back every field not marked `optional` (a pulse the title
+  clears itself) and fails with "readback mismatch" otherwise. The optional `weather` section maps
+  field names to addresses (`fields`) and weather names to per-field hex values (`values`);
+  `set_weather(name)` writes them the same way. `restore_clock()` puts every saved byte back in
+  reverse order, then the pause flag; `restore()` and `Drop` call it. The map's addresses are data
+  from the project's own static analysis, not part of this repository.
 
 ### `overlay`
 - `Overlay::start()` (hidden, own UI thread, per-monitor-v2 DPI), `set_text(OverlayText { phase,

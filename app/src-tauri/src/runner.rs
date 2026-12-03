@@ -1074,8 +1074,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         }
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
         // path; restored with the camera (and by CameraPin's Drop on any other exit path).
-        let clock_wanted = ctx.path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "clock_pin")).unwrap_or(false)
-            && ctx.path.data["clock"]["pin_time_of_day"].as_bool().unwrap_or(false);
+        let tod_req = bench_core::report::time_of_day_request(&ctx.path.data);
+        let clock_wanted = (ctx.path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "clock_pin")).unwrap_or(false)
+            && ctx.path.data["clock"]["pin_time_of_day"].as_bool().unwrap_or(false)) || tod_req.is_some();
         if clock_wanted {
             let reason = bench_win::camera::clock_unavailable_reason(cmap.as_ref(), prof.has("clock_pin"), pin.is_some());
             let outcome = match (reason, pin.as_mut()) {
@@ -1088,9 +1089,50 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     ev.ev(json!({"event": "clock-pin", "pinned": true, "flag_before": before, "hms": hms}));
                 }
                 Err(reason) => {
-                    pr.warnings.push(format!("Game clock not paused: {reason} (report flag CLOCK_NOT_PINNED)."));
+                    if tod_req.is_none() {
+                        pr.warnings.push(format!("Game clock not paused: {reason} (report flag CLOCK_NOT_PINNED)."));
+                    }
                     ev.ev(json!({"event": "clock-pin", "pinned": false, "reason": reason}));
                 }
+            }
+        }
+        // ---- time of day (and weather): set straight, after the pause, then read back
+        if let Some((req, wreq)) = &tod_req {
+            let paused = pin.as_ref().map(|p| p.clock_before.is_some()).unwrap_or(false);
+            let unmapped = bench_win::camera::clock_unavailable_reason(cmap.as_ref(), prof.has("clock_pin"), pin.is_some())
+                .or_else(|| cmap.as_ref().and_then(|m| m.clock.as_ref()).and_then(|c| c.hms_va.as_ref()).is_none()
+                    .then(|| "no map: the camera map has no clock.hms_va to write the time to".to_string()));
+            let res: Result<String, String> = match (unmapped, pin.as_mut()) {
+                (Some(r), _) => Err(format!("no map: {r}")),
+                (None, None) => Err("no map: the camera was not pinned".into()),
+                (None, Some(_)) if !paused => Err("the clock could not be paused, so the time was not set".into()),
+                (None, Some(p)) => bench_win::camera::parse_time_of_day(req).map_err(|e| e.to_string())
+                    .and_then(|(h, m, s)| p.set_time_of_day(h, m, s).map_err(|e| {
+                        let e = e.to_string();
+                        if e.contains("readback mismatch") { e } else { format!("write failed: {e}") }
+                    })),
+            };
+            match &res {
+                Ok(obs) => ev.ev(json!({"event": "time-of-day", "requested": req, "set": true, "observed": obs})),
+                Err(reason) => {
+                    pr.warnings.push(format!("Time of day not set to {req}: {reason} (report flag TIME_OF_DAY_NOT_SET)."));
+                    ev.ev(json!({"event": "time-of-day", "requested": req, "set": false, "reason": reason,
+                                 "observed": pin.as_ref().and_then(|p| p.clock().1)}))
+                }
+            };
+            if let Some(w) = wreq {
+                let wres: Result<String, String> = match pin.as_mut() {
+                    Some(p) if cmap.as_ref().map(|m| m.weather.is_some()).unwrap_or(false) => p.set_weather(w).map_err(|e| e.to_string()),
+                    _ => Err("no map: the camera map has no weather section".into()),
+                };
+                match &wres {
+                    Ok(obs) => ev.ev(json!({"event": "weather", "requested": w, "set": true, "observed": obs})),
+                    Err(reason) => {
+                        pr.warnings.push(format!("Weather not set to {w}: {reason} (report flag TIME_OF_DAY_NOT_SET)."));
+                        ev.ev(json!({"event": "weather", "requested": w, "set": false, "reason": reason,
+                                     "observed": pin.as_ref().and_then(|p| p.weather())}))
+                    }
+                };
             }
         }
         // the user's own PresentMon / nvidia-smi for the measured window (when installed)
@@ -1174,6 +1216,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                 return Err(if cancelled() { "cancelled".into() } else { format!("the process exited during segment {}", seg.id) });
             }
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
+            if tod_req.is_some() && seg.measured {
+                let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
+                ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));
+            }
         }
         Ok(())
     })();

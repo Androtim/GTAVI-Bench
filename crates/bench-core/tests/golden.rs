@@ -348,3 +348,51 @@ fn external_tools_flags_and_gpu_memory() {
     let pm = r["collectors"].as_array().unwrap().iter().find(|c| c["name"] == "presentmon").unwrap();
     assert_eq!(pm["status"], "measured");
 }
+
+/// 1.4.0: a path that names a time of day gets run/shot `time_of_day` and TIME_OF_DAY_NOT_SET
+/// (not set, or drifted by the end of a shot) instead of CLOCK_NOT_PINNED.
+#[test]
+fn time_of_day_requested_set_and_drift() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let mut path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    path.data["clock"]["time_of_day"] = json!("12:00");
+    path.data["requires"] = json!(["camera_pin", "clock_pin"]);
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let measured: Vec<String> = defs::plan(&path.data).into_iter().filter(|s| s.measured).map(|s| s.id).collect();
+    let flags = |r: &Value| r["validity"]["flags"].as_array().unwrap().clone();
+
+    // not set: no map
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "clock-pin", "pinned": false, "reason": "no camera map"}));
+    run.events.push(json!({"event": "time-of-day", "requested": "12:00", "set": false, "reason": "no map: no camera map is configured"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let f = flags(&r);
+    let t = f.iter().find(|f| f["code"] == "TIME_OF_DAY_NOT_SET").expect("flag");
+    assert!(t["detail"].as_str().unwrap().contains("no map"), "{t}");
+    assert!(!f.iter().any(|f| f["code"] == "CLOCK_NOT_PINNED"), "replaced: {f:?}");
+    assert_eq!(r["run"]["time_of_day"]["set"], false);
+
+    // set, held in the first shot, drifted by the end of the second
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "time-of-day", "requested": "12:00", "set": true, "observed": "12:0:0"}));
+    run.events.push(json!({"event": "time-of-day-check", "segment": measured[0], "observed": "12:0:0", "weather": null}));
+    if measured.len() > 1 {
+        run.events.push(json!({"event": "time-of-day-check", "segment": measured[1], "observed": "12:3:10", "weather": null}));
+    }
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    assert_eq!((r["run"]["time_of_day"]["set"].as_bool(), r["run"]["time_of_day"]["observed_at_pin"].as_str()), (Some(true), Some("12:0:0")));
+    let shot0 = r["shots"].as_array().unwrap().iter().find(|s| s["measured_segment"] == json!(measured[0])).unwrap();
+    assert_eq!(shot0["time_of_day"]["observed_at_end"], "12:0:0");
+    let f = flags(&r);
+    let drift = f.iter().find(|f| f["code"] == "TIME_OF_DAY_NOT_SET");
+    if measured.len() > 1 {
+        let d = drift.expect("drift flag");
+        assert!(d["detail"].as_str().unwrap().contains("drifted") && d["segments"].as_array().unwrap().contains(&json!(measured[1])), "{d}");
+    } else {
+        assert!(drift.is_none());
+    }
+}

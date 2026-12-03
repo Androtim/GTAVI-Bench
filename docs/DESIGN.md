@@ -513,6 +513,15 @@ Described, not copied; the earlier tooling stays where it is.
   `frame_generation`; nvidia-smi writes `gpu.csv` (new optional `gpu.memory_used_mib`). run.json
   `external_tools` records found/ran/why not; info flags `FG_DISPLAYED_NOT_MEASURED` and
   `GPU_TELEMETRY_NOT_MEASURED` carry the reason; the `presentmon` collector is implemented.
+  **1.4.0** (minor, additive): the time of day is set, not only held. A path names
+  `clock.time_of_day = "HH:MM"` and optionally `clock.weather`; the run pauses the title's clock,
+  writes the map's `clock.set_fields` (in listed order) and then second, minute, hour with the
+  process suspended, waits 1 s and reads back every non-`optional` field, then applies the weather
+  from the map's `weather` section. `run.time_of_day` records requested, set, observed and the
+  reason; each shot records `time_of_day.observed_at_end`. `TIME_OF_DAY_NOT_SET` (warn; reasons
+  no map, write failed, readback mismatch, drifted) replaces `CLOCK_NOT_PINNED` when the path names
+  a time. Everything written is restored on every exit. The Python engine reports these fields but
+  does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 

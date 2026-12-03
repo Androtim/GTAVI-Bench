@@ -77,8 +77,8 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "0.1.0",
-    "sha256": "2b9f42d081ad19e076be90540bf64c75d90ca2c81eae5e28040aa343381799a0",
+    "version": "0.2.0",
+    "sha256": "47c83afe2f63e072119225e6ade7ab31485603ca02ae6acae662a93724ec265e",
     "status": "partial"
    },
    "plan": [

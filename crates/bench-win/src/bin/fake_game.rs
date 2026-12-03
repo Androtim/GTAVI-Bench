@@ -161,6 +161,7 @@ mod play {
     const FRAME: usize = 0x40;
     const CLOCK_FLAG: usize = 0x90;
     const CLOCK_HMS: usize = 0xA0;
+    const TITLE_OWNED: usize = 0xE0;
     const BLOCK: usize = 0x100;
     const SITE_MAIN_BYTES: [u8; 5] = [0xe8, 0x81, 0xd8, 0x45, 0x04];
     const SITE_ALT_BYTES: [u8; 5] = [0xe8, 0xdd, 0x0f, 0x33, 0x05];
@@ -213,6 +214,8 @@ mod play {
             }
         }
         fn camera_tick(&self, t: f64) {
+            // a global the "title" owns and rewrites every frame (tests the time-of-day readback)
+            self.write(TITLE_OWNED, &[0x7f, 0, 0, 0]);
             if self.read(SITE_MAIN, 5) == SITE_MAIN_BYTES {
                 let yaw = (t * 0.5) as f32;
                 let rows = [1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0 + yaw, -5.0, 7.5, 0.0];

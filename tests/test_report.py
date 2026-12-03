@@ -145,7 +145,7 @@ def without_frame_generation(r: dict) -> dict:
 
 def test_frame_generation_schema_versions():
     r = json.loads(EXPECTED.read_text(encoding="utf-8"))
-    assert r["schema"] == "gtavi-bench/report/1.3.0"
+    assert r["schema"] == "gtavi-bench/report/1.4.0"
     old = without_frame_generation(r)
     assert validate(old)                                      # 1.2.0 requires frame_generation
     old["schema"] = "gtavi-bench/report/1.1.0"
@@ -229,3 +229,30 @@ def test_shader_cache_section_and_compile_flags():
     assert w["validity"]["valid"] is False and w["shader_cache"]["this_run_is_warmup"] is True
     text = summarize(r)
     assert "SHADERS COMPILED DURING MEASUREMENT" in text and "Shader cache before the run: cold" in text
+
+
+def test_time_of_day_not_set_and_drift():
+    """1.4.0: a path naming a time of day gets run/shot time_of_day and TIME_OF_DAY_NOT_SET
+    (not set, or drifted at a shot's end) instead of CLOCK_NOT_PINNED."""
+    from gtavi_bench.definitions import plan
+    sc = load_scenario("indoor", FIX)
+    path = load_path(sc.data["path"], FIX)
+    path.data["clock"]["time_of_day"] = "12:00"
+    path.data["requires"] = ["camera_pin", "clock_pin"]
+    measured = [s["id"] for s in plan(path.data) if s["measured"]]
+    run = load(LEGACY)
+    run.events.append({"event": "time-of-day", "requested": "12:00", "set": False, "reason": "no map: no camera map is configured"})
+    r = build(run, sc, path, load_preset(sc.data["preset"]))
+    assert validate(r) == []
+    codes = {f["code"]: f for f in r["validity"]["flags"]}
+    assert "no map" in codes["TIME_OF_DAY_NOT_SET"]["detail"] and "CLOCK_NOT_PINNED" not in codes
+    assert r["run"]["time_of_day"]["set"] is False
+    run = load(LEGACY)
+    run.events += [{"event": "time-of-day", "requested": "12:00", "set": True, "observed": "12:0:0"},
+                   {"event": "time-of-day-check", "segment": measured[0], "observed": "12:0:0", "weather": None},
+                   {"event": "time-of-day-check", "segment": measured[-1], "observed": "12:3:10", "weather": None}]
+    r = build(run, sc, path, load_preset(sc.data["preset"]))
+    assert validate(r) == []
+    assert r["run"]["time_of_day"]["observed_at_pin"] == "12:0:0"
+    f = next(f for f in r["validity"]["flags"] if f["code"] == "TIME_OF_DAY_NOT_SET")
+    assert "drifted" in f["detail"] and measured[-1] in f["segments"]

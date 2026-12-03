@@ -315,6 +315,8 @@ pub struct CameraMap {
     #[serde(default)]
     pub clock: Option<MapClock>,
     #[serde(default)]
+    pub weather: Option<MapWeather>,
+    #[serde(default)]
     pub poses: std::collections::BTreeMap<String, String>,
 }
 
@@ -322,10 +324,76 @@ pub struct CameraMap {
 pub struct MapClock {
     #[serde(default)]
     pub paused_flag_va: Option<String>,
+    /// Hours, minutes, seconds: three little-endian i32, read for the report and written to set the time.
     #[serde(default)]
     pub hms_va: Option<String>,
     #[serde(default = "default_paused")]
     pub paused_value: u8,
+    /// Further globals the title's own clock setter writes together with h/m/s (filled from static
+    /// analysis per game build): each is written from the requested time with its `encoding`.
+    #[serde(default)]
+    pub set_fields: Vec<MapField>,
+}
+
+/// One field written when the time is set. `encoding`: `i32_hours`, `i32_minutes`, `i32_seconds`,
+/// `i32_seconds_of_day`, `u32_ms_of_day`, `f32_hours` (h + m/60 + s/3600), or `bytes` (write `value`, hex).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapField {
+    pub name: String,
+    pub va: String,
+    pub encoding: String,
+    #[serde(default)]
+    pub value: Option<String>,
+    /// A pulse the title clears itself (e.g. its one-frame "clock was set" byte): written, saved and
+    /// restored like the others, but not read back.
+    #[serde(default)]
+    pub optional: bool,
+}
+
+impl MapField {
+    pub fn encode(&self, h: i32, m: i32, s: i32) -> crate::Result<Vec<u8>> {
+        let sod = h * 3600 + m * 60 + s;
+        Ok(match self.encoding.as_str() {
+            "i32_hours" => h.to_le_bytes().to_vec(),
+            "i32_minutes" => m.to_le_bytes().to_vec(),
+            "i32_seconds" => s.to_le_bytes().to_vec(),
+            "i32_seconds_of_day" => sod.to_le_bytes().to_vec(),
+            "u32_ms_of_day" => ((sod as u32) * 1000).to_le_bytes().to_vec(),
+            "f32_hours" => (h as f32 + m as f32 / 60.0 + s as f32 / 3600.0).to_le_bytes().to_vec(),
+            "bytes" => parse_hex_bytes(self.value.as_deref().unwrap_or(""))?,
+            e => return Err(format!("clock field {}: unknown encoding {e:?}", self.name).into()),
+        })
+    }
+}
+
+/// The weather globals and the bytes each named weather puts in them (per game build, from static
+/// analysis). Setting writes every field of the named entry; the observed weather is the entry
+/// whose bytes all match, else None.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapWeather {
+    /// field name -> address (preferred base)
+    pub fields: std::collections::BTreeMap<String, String>,
+    /// weather name -> field name -> hex bytes
+    pub values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+
+/// The readback after setting the time or weather waits this long (several frames), so a value
+/// the title rewrites on its next frame shows up as a mismatch.
+pub const READBACK_SETTLE_MS: u64 = 1000;
+
+/// "HH:MM" or "HH:MM:SS" -> (h, m, s), checked.
+pub fn parse_time_of_day(t: &str) -> crate::Result<(i32, i32, i32)> {
+    let p: Vec<&str> = t.trim().split(':').collect();
+    let n = |i: usize| p.get(i).map(|x| x.parse::<i32>()).unwrap_or(Ok(0));
+    let bad = || crate::Error(format!("time of day {t:?} must be HH:MM or HH:MM:SS"));
+    if !(2..=3).contains(&p.len()) {
+        return Err(bad());
+    }
+    let (h, m, s) = (n(0).map_err(|_| bad())?, n(1).map_err(|_| bad())?, n(2).map_err(|_| bad())?);
+    if !(0..24).contains(&h) || !(0..60).contains(&m) || !(0..60).contains(&s) {
+        return Err(bad());
+    }
+    Ok((h, m, s))
 }
 
 fn default_paused() -> u8 {
@@ -373,6 +441,28 @@ impl CameraMap {
                     p.push(format!("clock: bad address {v:?}"));
                 }
             }
+            for f in &c.set_fields {
+                if parse_hex_u64(&f.va).is_err() {
+                    p.push(format!("clock field {}: bad address", f.name));
+                }
+                if let Err(e) = f.encode(0, 0, 0) {
+                    p.push(e.0);
+                }
+            }
+        }
+        if let Some(w) = &self.weather {
+            for (n, v) in &w.fields {
+                if parse_hex_u64(v).is_err() {
+                    p.push(format!("weather field {n}: bad address"));
+                }
+            }
+            for (name, vals) in &w.values {
+                for (f, hexv) in vals {
+                    if !w.fields.contains_key(f) || parse_hex_bytes(hexv).map(|b| b.is_empty()).unwrap_or(true) {
+                        p.push(format!("weather {name}: field {f} unknown or bad bytes"));
+                    }
+                }
+            }
         }
         if p.is_empty() {
             Ok(())
@@ -411,6 +501,12 @@ pub struct CameraPin {
     pub clock_paused_value: u8,
     /// The flag's byte before [`CameraPin::pause_clock`]; `Some` while the clock is held.
     pub clock_before: Option<u8>,
+    /// Extra clock fields (resolved address, field), and the weather fields (name, address).
+    pub clock_fields: Vec<(u64, MapField)>,
+    pub weather_fields: Vec<(String, u64)>,
+    pub weather_values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<u8>>>,
+    /// Bytes overwritten by `set_time_of_day` / `set_weather` (address, original), restored first.
+    saved: Vec<(u64, Vec<u8>)>,
     /// Sites are patched: [`Drop`] restores them (and the clock) if `restore` was never reached.
     pinned: bool,
 }
@@ -467,8 +563,93 @@ impl CameraPin {
             Some(c) => (clock_addr(&c.paused_flag_va)?, clock_addr(&c.hms_va)?, c.paused_value),
             None => (None, None, 1),
         };
+        let mut clock_fields = vec![];
+        for f in map.clock.as_ref().map(|c| c.set_fields.clone()).unwrap_or_default() {
+            clock_fields.push((rebase(parse_hex_u64(&f.va)?)?, f));
+        }
+        let mut weather_fields = vec![];
+        let mut weather_values = std::collections::BTreeMap::new();
+        if let Some(w) = &map.weather {
+            for (n, v) in &w.fields {
+                weather_fields.push((n.clone(), rebase(parse_hex_u64(v)?)?));
+            }
+            for (name, vals) in &w.values {
+                let mut m = std::collections::BTreeMap::new();
+                for (f, hexv) in vals {
+                    m.insert(f.clone(), parse_hex_bytes(hexv)?);
+                }
+                weather_values.insert(name.clone(), m);
+            }
+        }
         Ok(CameraPin { mem, sites, frame_addr, frame_size: map.frame.size, compare_skip: map.frame.compare_skip.clone(), reference: None,
-            clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, pinned: false })
+            clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, clock_fields, weather_fields, weather_values,
+            saved: vec![], pinned: false })
+    }
+
+    /// Write bytes, remembering the original the first time an address is written (restored by
+    /// [`CameraPin::restore_clock`]). Caller holds the suspension.
+    fn write_saved(mem: &ProcessMemory, saved: &mut Vec<(u64, Vec<u8>)>, addr: u64, data: &[u8]) -> crate::Result<()> {
+        if !saved.iter().any(|(a, _)| *a == addr) {
+            let orig = mem.read(addr, data.len())?;
+            saved.push((addr, orig));
+        }
+        mem.write(addr, data, false)
+    }
+
+    /// Set the time of day: h/m/s and every `set_fields` entry, in one suspension, then read back.
+    /// Returns the observed "h:m:s"; Err when unmapped, a write fails, or the readback differs.
+    pub fn set_time_of_day(&mut self, h: i32, m: i32, s: i32) -> crate::Result<String> {
+        let hms = self.clock_hms_addr.ok_or_else(|| crate::Error("the camera map has no clock.hms_va to write the time to".into()))?;
+        // The title's own setter order: the extra fields as listed (millisecond, ms into the minute,
+        // pulses), then second, minute, hour. All inside one suspension.
+        let mut writes: Vec<(u64, Vec<u8>, bool)> = vec![];
+        for (a, f) in &self.clock_fields {
+            writes.push((*a, f.encode(h, m, s)?, !f.optional));
+        }
+        writes.push((hms + 8, s.to_le_bytes().to_vec(), true));
+        writes.push((hms + 4, m.to_le_bytes().to_vec(), true));
+        writes.push((hms, h.to_le_bytes().to_vec(), true));
+        {
+            let _s = self.mem.suspend()?;
+            for (a, d, _) in &writes {
+                Self::write_saved(&self.mem, &mut self.saved, *a, d).map_err(|e| crate::Error(format!("write failed: {e}")))?;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(READBACK_SETTLE_MS));
+        for (a, d, _) in writes.iter().filter(|w| w.2) {
+            if self.mem.read(*a, d.len())? != *d {
+                return Err(format!("readback mismatch at {a:#x}: the title changed the value right after the write").into());
+            }
+        }
+        Ok(self.clock().1.unwrap_or_default())
+    }
+
+    /// Set a named weather from the map's values (one suspension), then read it back.
+    pub fn set_weather(&mut self, name: &str) -> crate::Result<String> {
+        let vals = self.weather_values.get(name).cloned()
+            .ok_or_else(|| crate::Error(format!("the camera map has no bytes for weather {name:?}")))?;
+        let writes: Vec<(u64, Vec<u8>)> = vals.iter().filter_map(|(f, b)| self.weather_fields.iter().find(|w| w.0 == *f).map(|w| (w.1, b.clone()))).collect();
+        {
+            let _s = self.mem.suspend()?;
+            for (a, d) in &writes {
+                Self::write_saved(&self.mem, &mut self.saved, *a, d).map_err(|e| crate::Error(format!("write failed: {e}")))?;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(READBACK_SETTLE_MS));
+        match self.weather() {
+            Some(w) if w == name => Ok(w),
+            other => Err(format!("readback mismatch: weather reads as {}", other.unwrap_or_else(|| "unknown".into())).into()),
+        }
+    }
+
+    /// The weather whose mapped bytes all match now (None: unmapped or no entry matches).
+    pub fn weather(&self) -> Option<String> {
+        if self.weather_fields.is_empty() {
+            return None;
+        }
+        self.weather_values.iter().find(|(_, vals)| vals.iter().all(|(f, b)| {
+            self.weather_fields.iter().find(|w| w.0 == *f).and_then(|w| self.mem.read(w.1, b.len()).ok()).map(|cur| cur == *b).unwrap_or(false)
+        })).map(|(n, _)| n.clone())
     }
 
     /// The clock pause flag and "h:m:s" as the title holds them now (None where the map has no address).
@@ -496,12 +677,22 @@ impl CameraPin {
         Ok(before)
     }
 
-    /// Put the clock flag's original byte back (no-op when the clock was not paused).
+    /// Put back the original h/m/s, extra clock fields and weather, then the pause flag's byte
+    /// (no-op when nothing was written).
     pub fn restore_clock(&mut self) -> crate::Result<()> {
-        if let (Some(a), Some(b)) = (self.clock_flag_addr, self.clock_before) {
-            let _s = self.mem.suspend()?;
-            self.mem.write(a, &[b], false)?;
+        if self.saved.is_empty() && self.clock_before.is_none() {
+            return Ok(());
         }
+        {
+            let _s = self.mem.suspend()?;
+            for (a, orig) in self.saved.iter().rev() {
+                self.mem.write(*a, orig, false)?;
+            }
+            if let (Some(a), Some(b)) = (self.clock_flag_addr, self.clock_before) {
+                self.mem.write(a, &[b], false)?;
+            }
+        }
+        self.saved.clear();
         self.clock_before = None;
         Ok(())
     }
@@ -586,7 +777,7 @@ impl Drop for CameraPin {
     /// Every exit path (errors, early returns, a panic unwinding the run thread) puts the clock and
     /// the sites back while the process still exists.
     fn drop(&mut self) {
-        if self.pinned || self.clock_before.is_some() {
+        if self.pinned || self.clock_before.is_some() || !self.saved.is_empty() {
             let _ = self.restore();
         }
     }

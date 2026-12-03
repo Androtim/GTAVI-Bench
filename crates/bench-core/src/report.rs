@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Build a `gtavi-bench/report/1.3.0` document from a recorded run and its definitions, validate it
+//! Build a `gtavi-bench/report/1.4.0` document from a recorded run and its definitions, validate it
 //! (JSON Schema + semantic checks), port of report.py and validate.py.
 
 use crate::defs::{self, Loaded, Source};
@@ -11,7 +11,7 @@ use crate::stats::{empty_stats, frame_gen_stats, frame_stats, series_stat, summa
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_ID: &str = "gtavi-bench/report/1.3.0";
+pub const SCHEMA_ID: &str = "gtavi-bench/report/1.4.0";
 pub const GENERATOR_VERSION: &str = "0.1.0";
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
@@ -227,6 +227,24 @@ fn frame_gen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
            "source": FRAME_GEN_SOURCE, "reason": if reasons.is_empty() { Value::Null } else { json!(reasons.join("; ")) }})
 }
 
+/// The path's requested time of day ("HH:MM[:SS]") and weather, when it names one.
+pub fn time_of_day_request(path: &Value) -> Option<(String, Option<String>)> {
+    let c = path.get("clock")?;
+    let t = c.get("time_of_day")?.as_str().filter(|s| !s.trim().is_empty())?;
+    let w = c.get("weather").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(str::to_string);
+    Some((t.trim().to_string(), w))
+}
+
+/// "h:m[:s]" -> (h, m, s); None when not numeric.
+fn parse_hms(s: &str) -> Option<(i64, i64, i64)> {
+    let p: Vec<i64> = s.trim().split(':').map(|x| x.trim().parse().ok()).collect::<Option<Vec<_>>>()?;
+    match p.as_slice() {
+        [h, m] => Some((*h, *m, 0)),
+        [h, m, s] => Some((*h, *m, *s)),
+        _ => None,
+    }
+}
+
 fn camera_block(run: &RunData, a: f64, b: f64) -> Value {
     let cam: Vec<&crate::runfolder::CameraSample> = run.camera.iter().filter(|c| a <= c.t && c.t < b).collect();
     if cam.is_empty() {
@@ -406,7 +424,31 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
         }
     }
-    if clock_needed {
+    // 1.4.0: the path's fixed time of day (and weather), set straight after the pause; requested
+    // and observed at pin and at the end of each measured segment. TIME_OF_DAY_NOT_SET replaces
+    // CLOCK_NOT_PINNED when the path names a time.
+    let tod = time_of_day_request(&path.data);
+    let tod_ev = run.event("time-of-day", &[]);
+    let wx_ev = run.event("weather", &[]);
+    let mut run_tod = Value::Null;
+    if let Some((req, wreq)) = &tod {
+        let set = tod_ev.map(|e| e["set"] == json!(true)).unwrap_or(false);
+        let reason = |e: Option<&Value>| e.map(|e| e["reason"].as_str().unwrap_or("no reason recorded").to_string())
+            .unwrap_or_else(|| "the run recorded no attempt to set it".into());
+        if !set {
+            flags.add("TIME_OF_DAY_NOT_SET", "warn", format!("the time of day was not set to {req}: {}", reason(tod_ev)), None);
+        }
+        let wset = wreq.as_ref().map(|_| wx_ev.map(|e| e["set"] == json!(true)).unwrap_or(false));
+        if let (Some(w), Some(false)) = (wreq, wset) {
+            flags.add("TIME_OF_DAY_NOT_SET", "warn", format!("the weather was not set to {w}: {}", reason(wx_ev)), None);
+        }
+        run_tod = json!({"requested": req, "set": set, "observed_at_pin": tod_ev.map(|e| e["observed"].clone()).unwrap_or(Value::Null),
+                         "weather_requested": wreq, "weather_set": wset,
+                         "weather_at_pin": wx_ev.map(|e| e["observed"].clone()).unwrap_or(Value::Null),
+                         "reason": if set { Value::Null } else { json!(reason(tod_ev)) }});
+    }
+    let tod_check = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("time-of-day-check") && e["segment"] == json!(id));
+    if clock_needed && tod.is_none() {
         if let Some(e) = run.event("clock-pin", &[("pinned", json!(false))]) {
             flags.add("CLOCK_NOT_PINNED", "warn", format!("the game clock was not paused: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
         }
@@ -495,7 +537,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     sf.push("CAMERA_DRIFT");
                 }
             }
-            if clock_needed && samples > 0 && cam["clock_pinned"] == json!(false) {
+            if let (Some((req, wreq)), Some(c)) = (&tod, tod_check(id)) {
+                let obs = c["observed"].as_str().unwrap_or("");
+                let same = parse_hms(obs).is_some() && parse_hms(obs) == parse_hms(req);
+                let wx_same = wreq.as_ref().map(|w| c["weather"].as_str() == Some(w.as_str())).unwrap_or(true);
+                if !same || !wx_same {
+                    flags.add("TIME_OF_DAY_NOT_SET", "warn", format!("drifted: at the end of {id} the clock read {} (weather {}), requested {req}{}",
+                        if obs.is_empty() { "nothing" } else { obs }, c["weather"].as_str().unwrap_or("unknown"),
+                        wreq.as_ref().map(|w| format!(" ({w})")).unwrap_or_default()), Some(id));
+                    sf.push("TIME_OF_DAY_NOT_SET");
+                }
+            }
+            if clock_needed && tod.is_none() && samples > 0 && cam["clock_pinned"] == json!(false) {
                 flags.add("CLOCK_NOT_PINNED", "warn", "the game clock moved during a measured segment", Some(id));
                 sf.push("CLOCK_NOT_PINNED");
             }
@@ -588,6 +641,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "gpu": ser_or("gpu", &|| gpu_block(run, t0, t0)),
             "camera_hold": ser_or("camera", &|| camera_block(run, t0, t0)),
         }));
+        if tod.is_some() {
+            let c = meas.and_then(|me| tod_check(&me.id));
+            shot_rows.last_mut().unwrap()["time_of_day"] = json!({"observed_at_end": c.map(|c| c["observed"].clone()).unwrap_or(Value::Null),
+                                                                  "weather_at_end": c.map(|c| c["weather"].clone()).unwrap_or(Value::Null)});
+        }
     }
     let mut summary = json!({
         "segments_measured": windows.len(), "window_s": num(round(pysum(windows.iter().map(|(a, b)| b - a)), 3)),
@@ -755,6 +813,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     });
     // Python's dict literal has "save" twice in provenance: the later value wins, the first position stays
     let mut report = report;
+    if !run_tod.is_null() {
+        report["run"]["time_of_day"] = run_tod;
+    }
     report["provenance"]["save"] = json!({"name": scenario.data.get("save").cloned().unwrap_or(Value::Null), "tree_sha256": pv("save_tree_sha256")});
     Ok(report)
 }

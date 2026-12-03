@@ -186,7 +186,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
     let report_path = PathBuf::from(r.report_path.clone().unwrap());
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap()).unwrap();
-    assert_eq!(rep["schema"], "gtavi-bench/report/1.3.0");
+    assert_eq!(rep["schema"], "gtavi-bench/report/1.4.0");
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");
@@ -211,6 +211,14 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert!(clocks.len() > 10 && clocks.iter().all(|c| c.0 == "1" && c.1 == clocks[0].1), "{:?}", &clocks[..clocks.len().min(5)]);
     assert!(events.contains("\"event\":\"clock-restored\""), "{events}");
     assert!(!rep["validity"]["flags"].to_string().contains("CLOCK_NOT_PINNED"), "{}", rep["validity"]["flags"]);
+    // the path's fixed time of day (12:00) set straight and held to the end of every shot
+    let tod = &rep["run"]["time_of_day"];
+    assert_eq!((tod["requested"].as_str(), tod["set"].as_bool(), tod["observed_at_pin"].as_str()), (Some("12:00"), Some(true), Some("12:0:0")), "{tod}");
+    for s in rep["shots"].as_array().unwrap() {
+        assert_eq!(s["time_of_day"]["observed_at_end"], "12:0:0", "{}", s["id"]);
+    }
+    assert!(!rep["validity"]["flags"].to_string().contains("TIME_OF_DAY_NOT_SET"), "{}", rep["validity"]["flags"]);
+    assert!(clocks.iter().all(|c| c.1 == "12:0:0"), "{:?}", &clocks[..3]);
     // the user's own PresentMon and nvidia-smi (stand-ins here): displayed frames and GPU telemetry
     let flags = rep["validity"]["flags"].to_string();
     assert!(!flags.contains("FG_DISPLAYED_NOT_MEASURED") && !flags.contains("GPU_TELEMETRY_NOT_MEASURED"), "{flags}");

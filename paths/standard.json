@@ -1,7 +1,7 @@
 {
   "schema": "gtavi-bench/camera-path/1.1.0",
   "id": "standard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "partial",
   "title": "Standard run: four shots (indoor static, indoor moving, outdoor static, outdoor moving), fixed 235 s",
   "description": "The one benchmark scenario. Four shots from one frozen save, each an unmeasured settle followed by a measured window, with one fixed unmeasured transition between the indoor and the outdoor halves. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the save's spawn interior is fully streamed, static before moving in each area so the moving shot starts from a resident view, one transition only, and the outdoor moving shot last so its streaming cannot disturb a later shot.",
@@ -11,10 +11,10 @@
   "fixed_length_s": 235.0,
   "clock": {
     "pin_time_of_day": true,
-    "time_of_day": null,
+    "time_of_day": "12:00",
     "pin_weather": false,
     "weather": null,
-    "notes": "The clock is paused at the save's own time for the whole run (earlier in-house runs show 08:03:07). Weather is not pinned: the outdoor shots record the save's weather."
+    "notes": "The clock is paused and set to 12:00 for the whole run (0.2.0; 0.1.0 kept the save's own time, 08:03:07 in earlier in-house runs, so runs from different saves were not comparable). Weather is not pinned yet: the outdoor shots record the save's weather until the camera map has a weather section."
   },
   "timing": {
     "world_entry_to_pin_s": 3.0,
