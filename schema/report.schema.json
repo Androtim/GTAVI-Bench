@@ -875,6 +875,177 @@
         "framegen": {
           "$ref": "#/$defs/frameGeneration",
           "description": "All measured windows together."
+        },
+        "categories": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "1.5.0 (additive): the shots summarised by category (area x camera): their ids, counts, measured time and frames pooled over their measured windows (all of the category's shots, as the run's frame_time pools all measured windows).",
+          "properties": {
+            "indoor-static": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "measured_s",
+                "dynamic_content_shots",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "dynamic_content_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Shots whose view varies run to run (passing traffic): higher variance between runs."
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "indoor-moving": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "measured_s",
+                "dynamic_content_shots",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "dynamic_content_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Shots whose view varies run to run (passing traffic): higher variance between runs."
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "outdoor-static": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "measured_s",
+                "dynamic_content_shots",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "dynamic_content_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Shots whose view varies run to run (passing traffic): higher variance between runs."
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "outdoor-moving": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "measured_s",
+                "dynamic_content_shots",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "dynamic_content_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Shots whose view varies run to run (passing traffic): higher variance between runs."
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1890,7 +2061,10 @@
             "OVERLAY_VISIBLE_DURING_MEASUREMENT",
             "FG_DISPLAYED_NOT_MEASURED",
             "GPU_TELEMETRY_NOT_MEASURED",
-            "TIME_OF_DAY_NOT_SET", "DLSS_UNAVAILABLE", "TITLE_PRESS_RETRIED", "TITLE_GATE_MANUAL"
+            "TIME_OF_DAY_NOT_SET",
+            "DLSS_UNAVAILABLE",
+            "TITLE_PRESS_RETRIED",
+            "TITLE_GATE_MANUAL"
           ]
         },
         "severity": {
@@ -2081,6 +2255,22 @@
             "static",
             "moving"
           ]
+        },
+        "category": {
+          "enum": [
+            "indoor-static",
+            "indoor-moving",
+            "outdoor-static",
+            "outdoor-moving"
+          ],
+          "description": "1.5.0 (additive): area x camera."
+        },
+        "dynamic_content": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "1.5.0 (additive): the path marks this view as varying run to run (traffic: passing vehicles), so its variance between runs is higher. It counts in every total."
         },
         "status": {
           "enum": [

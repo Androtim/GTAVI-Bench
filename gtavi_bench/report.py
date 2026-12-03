@@ -248,7 +248,12 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         flags.add("SHADER_CACHE_NOT_WARM", "warn", f"the shader cache was {sc_before} before the run and no warm-up pass ran")
     if meta.get("warmup_pass"):
         flags.add("WARMUP_PASS", "invalid", "this run was a shader warm-up pass: its results are discarded by design")
+    tool_player = profile.has("camera_pin") or any(e.get("event") == "camera-path" and e.get("played") is True
+                                                   for e in run.events)
     for req in path.data.get("requires", []):
+        # the tool's own path player plays the moves through the camera pin: no layer player needed
+        if req == "camera_path_player" and tool_player:
+            continue
         if req != "camera_pin" and not profile.has(req):
             flags.add("CAPABILITY_MISSING", "warn", f"the path needs {req}, which the {profile.id} adapter does not provide")
 
@@ -464,7 +469,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         bad = any(f["severity"] == "invalid" and seg_ids & set(f["segments"]) for f in flags.items.values())
         m = by_id.get(meas["id"]) if meas else None
         shot_rows.append({
-            "id": sh["id"], "title": sh.get("title"), "area": sh["area"], "camera": sh["camera"], "status": sh["status"],
+            "id": sh["id"], "title": sh.get("title"), "area": sh["area"], "camera": sh["camera"],
+            "category": f"{sh['area']}-{sh['camera']}", "dynamic_content": sh.get("dynamic_content"), "status": sh["status"],
             "planned": {"start_s": round(min(x["start"] for x in mine), 3) if mine else 0.0,
                         "settle_s": round(sum(x["end"] - x["start"] for x in mine if not x["measured"]), 3),
                         "measured_s": round(meas["end"] - meas["start"], 3) if meas else 0.0,
@@ -486,7 +492,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                "timeline_s": round(max((x["end"] for x in timeline), default=0.0), 3),
                "frame_time": run_ft, "framegen": framegen_block(run, measured_windows),
                "memory": run_mem, "cpu": cpu_block(run, wa, wb),
-               "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb)}
+               "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb),
+               "categories": _categories(run, shot_rows, timeline, t0)}
 
     # --- host context (secondary)
     host = {"secondary": True,
@@ -634,6 +641,33 @@ def shader_cache_block(meta: dict, profile, rows: list[dict]) -> dict:
                      "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number "
                                    "of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"},
     }
+
+
+CATEGORIES = ("indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving")
+
+
+def _pooled_frame_time(run, windows):
+    if run.frames is not None:
+        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in windows)]
+        return frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
+    lines = [l for l in (run.summary_lines or []) if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in windows)]
+    return summary_stats(lines) if lines else empty_stats("approx_per_second_summary")
+
+
+def _categories(run, shot_rows, timeline, t0) -> dict:
+    """Shots summarised by category (area x camera): counts, measured time and frames pooled over their windows."""
+    seg = {x["id"]: x for x in timeline}
+    out = {}
+    for cat in CATEGORIES:
+        rows = [r for r in shot_rows if r["category"] == cat]
+        windows = [(t0 + seg[r["measured_segment"]]["start"], t0 + seg[r["measured_segment"]]["end"])
+                   for r in rows if r["measured_segment"] in seg]
+        out[cat] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
+                    "shots_valid": sum(1 for r in rows if r["valid"]),
+                    "measured_s": round(sum(b - a for a, b in windows), 3),
+                    "dynamic_content_shots": [r["id"] for r in rows if r.get("dynamic_content")],
+                    "frame_time": _pooled_frame_time(run, windows)}
+    return out
 
 
 def _disk_cols(run: RunData, a: float, b: float) -> dict[str, list[float]]:

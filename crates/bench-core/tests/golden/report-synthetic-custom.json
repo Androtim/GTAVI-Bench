@@ -1162,6 +1162,8 @@
    "title": null,
    "area": "indoor",
    "camera": "static",
+   "category": "indoor-static",
+   "dynamic_content": null,
    "status": "scouted",
    "planned": {
     "start_s": 30.0,
@@ -1344,6 +1346,8 @@
    "title": null,
    "area": "indoor",
    "camera": "static",
+   "category": "indoor-static",
+   "dynamic_content": null,
    "status": "scouted",
    "planned": {
     "start_s": 75.0,
@@ -1700,6 +1704,286 @@
     "median": null,
     "peak": null,
     "samples": 0
+   }
+  },
+  "categories": {
+   "indoor-static": {
+    "shots": [
+     "kitchen-hold-a",
+     "kitchen-hold-b"
+    ],
+    "shots_total": 2,
+    "shots_valid": 2,
+    "measured_s": 90.0,
+    "dynamic_content_shots": [],
+    "frame_time": {
+     "definitions": "gtavi-bench/stats/1",
+     "method": "exact_per_frame",
+     "frames": 5530,
+     "duration_s": 89.996,
+     "mean_ms": 16.274,
+     "median_ms": 16.0,
+     "min_ms": 16.0,
+     "max_ms": 1100.0,
+     "p1_ms": 16.0,
+     "p5_ms": 16.0,
+     "p95_ms": 16.0,
+     "p99_ms": 16.0,
+     "p99_9_ms": 16.0,
+     "mean_fps": 61.447,
+     "low_1pct_fps": 23.217,
+     "low_0_1pct_fps": 3.722,
+     "jitter_ms": 0.548,
+     "hitches": {
+      "ge_50ms": {
+       "count": 4,
+       "bound": "exact",
+       "time_s": 1.58
+      },
+      "ge_100ms": {
+       "count": 3,
+       "bound": "exact",
+       "time_s": 1.52
+      },
+      "ge_250ms": {
+       "count": 2,
+       "bound": "exact",
+       "time_s": 1.4
+      },
+      "ge_1000ms": {
+       "count": 1,
+       "bound": "exact",
+       "time_s": 1.1
+      }
+     },
+     "stutter": {
+      "definition": "stutter/1",
+      "count": 4,
+      "per_minute": 2.667,
+      "excess_time_share_pct": 1.685
+     },
+     "approximate_fields": [],
+     "unavailable_fields": []
+    }
+   },
+   "indoor-moving": {
+    "shots": [],
+    "shots_total": 0,
+    "shots_valid": 0,
+    "measured_s": 0,
+    "dynamic_content_shots": [],
+    "frame_time": {
+     "definitions": "gtavi-bench/stats/1",
+     "method": "exact_per_frame",
+     "frames": 0,
+     "duration_s": null,
+     "mean_ms": null,
+     "median_ms": null,
+     "min_ms": null,
+     "max_ms": null,
+     "p1_ms": null,
+     "p5_ms": null,
+     "p95_ms": null,
+     "p99_ms": null,
+     "p99_9_ms": null,
+     "mean_fps": null,
+     "low_1pct_fps": null,
+     "low_0_1pct_fps": null,
+     "jitter_ms": null,
+     "hitches": {
+      "ge_50ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_100ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_250ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_1000ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      }
+     },
+     "stutter": {
+      "definition": "stutter/1",
+      "count": null,
+      "per_minute": null,
+      "excess_time_share_pct": null
+     },
+     "approximate_fields": [],
+     "unavailable_fields": [
+      "duration_s",
+      "mean_ms",
+      "median_ms",
+      "min_ms",
+      "max_ms",
+      "p1_ms",
+      "p5_ms",
+      "p95_ms",
+      "p99_ms",
+      "p99_9_ms",
+      "mean_fps",
+      "low_1pct_fps",
+      "low_0_1pct_fps",
+      "jitter_ms",
+      "hitches",
+      "stutter"
+     ]
+    }
+   },
+   "outdoor-static": {
+    "shots": [],
+    "shots_total": 0,
+    "shots_valid": 0,
+    "measured_s": 0,
+    "dynamic_content_shots": [],
+    "frame_time": {
+     "definitions": "gtavi-bench/stats/1",
+     "method": "exact_per_frame",
+     "frames": 0,
+     "duration_s": null,
+     "mean_ms": null,
+     "median_ms": null,
+     "min_ms": null,
+     "max_ms": null,
+     "p1_ms": null,
+     "p5_ms": null,
+     "p95_ms": null,
+     "p99_ms": null,
+     "p99_9_ms": null,
+     "mean_fps": null,
+     "low_1pct_fps": null,
+     "low_0_1pct_fps": null,
+     "jitter_ms": null,
+     "hitches": {
+      "ge_50ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_100ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_250ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_1000ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      }
+     },
+     "stutter": {
+      "definition": "stutter/1",
+      "count": null,
+      "per_minute": null,
+      "excess_time_share_pct": null
+     },
+     "approximate_fields": [],
+     "unavailable_fields": [
+      "duration_s",
+      "mean_ms",
+      "median_ms",
+      "min_ms",
+      "max_ms",
+      "p1_ms",
+      "p5_ms",
+      "p95_ms",
+      "p99_ms",
+      "p99_9_ms",
+      "mean_fps",
+      "low_1pct_fps",
+      "low_0_1pct_fps",
+      "jitter_ms",
+      "hitches",
+      "stutter"
+     ]
+    }
+   },
+   "outdoor-moving": {
+    "shots": [],
+    "shots_total": 0,
+    "shots_valid": 0,
+    "measured_s": 0,
+    "dynamic_content_shots": [],
+    "frame_time": {
+     "definitions": "gtavi-bench/stats/1",
+     "method": "exact_per_frame",
+     "frames": 0,
+     "duration_s": null,
+     "mean_ms": null,
+     "median_ms": null,
+     "min_ms": null,
+     "max_ms": null,
+     "p1_ms": null,
+     "p5_ms": null,
+     "p95_ms": null,
+     "p99_ms": null,
+     "p99_9_ms": null,
+     "mean_fps": null,
+     "low_1pct_fps": null,
+     "low_0_1pct_fps": null,
+     "jitter_ms": null,
+     "hitches": {
+      "ge_50ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_100ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_250ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      },
+      "ge_1000ms": {
+       "count": null,
+       "bound": "unavailable",
+       "time_s": null
+      }
+     },
+     "stutter": {
+      "definition": "stutter/1",
+      "count": null,
+      "per_minute": null,
+      "excess_time_share_pct": null
+     },
+     "approximate_fields": [],
+     "unavailable_fields": [
+      "duration_s",
+      "mean_ms",
+      "median_ms",
+      "min_ms",
+      "max_ms",
+      "p1_ms",
+      "p5_ms",
+      "p95_ms",
+      "p99_ms",
+      "p99_9_ms",
+      "mean_fps",
+      "low_1pct_fps",
+      "low_0_1pct_fps",
+      "jitter_ms",
+      "hitches",
+      "stutter"
+     ]
+    }
    }
   }
  },

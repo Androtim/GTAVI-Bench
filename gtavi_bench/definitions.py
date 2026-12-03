@@ -179,6 +179,8 @@ def check_shots(d: dict) -> list[str]:
             out.append(f"shot {shot['id']}: its measure segment is not measured")
         if (shot["camera"] == "static") != (m["kind"] == "hold"):
             out.append(f"shot {shot['id']}: camera {shot['camera']} but its measure segment is a {m['kind']}")
+        if "category" in shot and shot["category"] != f"{shot['area']}-{shot['camera']}":
+            out.append(f"shot {shot['id']}: category {shot['category']} but area {shot['area']} and camera {shot['camera']}")
         if shot["status"] == "scouted":
             for s in mine:
                 for n in segment_poses(s):

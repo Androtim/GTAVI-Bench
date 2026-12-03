@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gtavi-bench.invalid/schema/camera-path/1.2.0",
+  "$id": "https://gtavi-bench.invalid/schema/camera-path/1.3.0",
   "title": "gtavi-bench camera path",
-  "description": "A deterministic, time-exact camera path: named poses, then segments played back to back. Times are seconds on the harness's monotonic clock from the moment the camera is first pinned (t = 0). Positions are game world coordinates in metres, z up. Version 1.1.0 adds shots: a path is a fixed timeline of shots (an unmeasured settle and a measured window each) and fixed unmeasured transitions; 1.0.0 files (no shots) still load.",
+  "description": "A deterministic, time-exact camera path: named poses, then segments played back to back. Times are seconds on the harness's monotonic clock from the moment the camera is first pinned (t = 0). Positions are game world coordinates in metres, z up. Version 1.1.0 adds shots: a path is a fixed timeline of shots (an unmeasured settle and a measured window each) and fixed unmeasured transitions; 1.0.0 files (no shots) still load. 1.3.0 adds a shot's category (area x camera, written out) and dynamic_content (content that varies run to run, such as passing traffic).",
   "type": "object",
   "required": [
     "schema",
@@ -23,7 +23,8 @@
       "enum": [
         "gtavi-bench/camera-path/1.0.0",
         "gtavi-bench/camera-path/1.1.0",
-        "gtavi-bench/camera-path/1.2.0"
+        "gtavi-bench/camera-path/1.2.0",
+        "gtavi-bench/camera-path/1.3.0"
       ]
     },
     "id": {
@@ -428,11 +429,26 @@
             "moving"
           ]
         },
+        "category": {
+          "enum": [
+            "indoor-static",
+            "indoor-moving",
+            "outdoor-static",
+            "outdoor-moving"
+          ],
+          "description": "1.3.0: area and camera written out; must match them. The report summarises shots by category."
+        },
         "status": {
           "enum": [
             "scouted",
             "unscouted"
           ]
+        },
+        "dynamic_content": {
+          "enum": [
+            "traffic"
+          ],
+          "description": "1.3.0: the view holds content that varies from run to run (traffic: passing vehicles), so the shot's frame-time variance between runs is higher. The shot still counts in every total; the report carries the note."
         },
         "description": {
           "type": "string"

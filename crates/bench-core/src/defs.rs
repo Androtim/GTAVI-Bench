@@ -462,6 +462,12 @@ pub fn check_shots(d: &Value) -> Vec<String> {
         if (cam == "static") != (kind == "hold") {
             out.push(format!("shot {sid}: camera {cam} but its measure segment is a {kind}"));
         }
+        if let Some(c) = s_of(shot, "category") {
+            let area = s_of(shot, "area").unwrap_or_default();
+            if c != format!("{area}-{cam}") {
+                out.push(format!("shot {sid}: category {c} but area {area} and camera {cam}"));
+            }
+        }
         if s_of(shot, "status") == Some("scouted") {
             for s in &mine {
                 for n in segment_poses(s) {

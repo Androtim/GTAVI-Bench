@@ -1,12 +1,12 @@
-# The benchmark: one scenario, four shots, fixed length (paths/standard.json: 235 s from the start of
-# the first shot to the end of the last). Loading into the world and an optional shader warm-up pass
+# The benchmark: one scenario, 16 unique shots (12 s measured each; 3 indoor, 13 outdoor; 4 moving),
+# fixed length (paths/standard.json: 226 s from the start of the first shot to the end of the last). Loading into the world and an optional shader warm-up pass
 # come before that timeline and are reported separately.
 schema = "gtavi-bench/scenario/1.0.0"
 id = "standard"
-version = "0.2.0"
-title = "Standard: indoor static, indoor moving, outdoor static, outdoor moving"
+version = "0.3.0"
+title = "Standard: 16 unique shots inside and around the house (static and moving)"
 area = "mixed"
-status = "partial"           # ready | partial (unscouted shots run their slot and are flagged) | unscouted (refused)
+status = "ready"             # ready | partial (unscouted shots run their slot and are flagged) | unscouted (refused)
 save = "benchmark-save-v1.0" # frozen save, copied from [saves] root/<name> into every run (bundled: this one, the
                              # original renamed "GTAVI-Bench save v1.0"; and "first", the original)
 path = "standard"            # paths/<id>.json

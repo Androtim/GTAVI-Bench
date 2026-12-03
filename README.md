@@ -2,8 +2,8 @@
 
 An offline, automated benchmark harness for a console game running on Windows under a
 compatibility layer. It starts the game with a settings preset (a locked base preset, or a custom preset made from one),
-runs one fixed benchmark of four camera shots (indoor and outdoor, each with a static and a
-moving camera; 235 s in all), samples frame times, process memory, CPU, GPU and disk, and writes a
+runs one fixed benchmark of 16 unique camera shots (inside and around the house, static and
+moving; 226 s in all), samples frame times, process memory, CPU, GPU and disk, and writes a
 report that follows a versioned JSON schema, per shot and for the run, with a Markdown summary and
 comparisons.
 
@@ -91,7 +91,7 @@ folder per run.
 | Path | What |
 |---|---|
 | `presets/` | settings presets; the default is the Series X profile, 2560x1440, DLSS quality, no framegen |
-| `paths/standard.json` | the four shots' camera path and fixed timeline (JSON, `schema/camera-path.schema.json`) |
+| `paths/standard.json` | the 16 shots' camera path and fixed timeline (JSON, `schema/camera-path.schema.json`) |
 | `scenarios/standard.toml` | the one scenario: path + preset + save + navigation + gates |
 | `adapters/` | layer profiles: detection, launch, settings mapping, capability matrix, per family (data only) |
 | `schema/report.schema.json` | the report schema, `gtavi-bench/report/1.5.0` (`report-1.4.schema.json` checks 1.1.0 to 1.4.0 reports) |

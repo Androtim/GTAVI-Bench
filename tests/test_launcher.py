@@ -132,10 +132,9 @@ def test_plan_ready_standard_and_refusal():
         cold = plan_run(req, now=NOW)
         assert cold["ready"] and cold["warmup"]["needed"] == ["standard"] and cold["shader_cache_warning"].startswith("WARNING")
         sc = cold["scenarios"][0]
-        assert sc["fixed_length_s"] == 235.0 and [s["id"] for s in sc["shots"]] == [
-            "indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"]
-        assert any("SHOT_UNSCOUTED" in x and "outdoor-static" in x for x in sc["degradations"])
-        assert any("CAMERA_PATH_UNAVAILABLE" in x and "indoor-moving" in x for x in sc["degradations"])
+        assert sc["fixed_length_s"] == 226.0 and len(sc["shots"]) == 16 and sc["shots"][0]["id"] == "bedroom-doorway"
+        assert not any("SHOT_UNSCOUTED" in x for x in sc["degradations"])
+        assert any("CAMERA_PATH_UNAVAILABLE" in x and "kitchen-dolly" in x for x in sc["degradations"])
         assert cold["scenarios"][0]["shader_cache"]["state"] == "cold"
         ok, why = launch(cold, confirmed=True)
         assert not ok and "--warmup" in why                                     # must choose: warm up, or proceed

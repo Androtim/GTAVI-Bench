@@ -83,23 +83,27 @@ def test_capability_matrices_are_complete():
     assert not u["camera_pin"] and u["launch"] is False
 
 
-def test_standard_is_four_fixed_shots():
+def test_standard_is_many_unique_shots():
     p = load_path("standard").data
     assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 240
     shots = path_shots(p)
-    assert [(s["id"], s["area"], s["camera"]) for s in shots] == [
-        ("indoor-static", "indoor", "static"), ("indoor-moving", "indoor", "moving"),
-        ("outdoor-static", "outdoor", "static"), ("outdoor-moving", "outdoor", "moving")]
+    assert 16 <= len(shots) <= 18 and len({s["id"] for s in shots}) == len(shots)
+    assert all(s["status"] == "scouted" and s["category"] == f"{s['area']}-{s['camera']}" for s in shots)
+    assert {s["category"] for s in shots} == {"indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"}
+    assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 4
+    assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == ["road-junction", "flame-tree-crane"]
     t = plan(p)
-    assert t[-1]["end"] == p["fixed_length_s"] == 235.0
-    assert sum(x["end"] - x["start"] for x in t if x["measured"]) == 180.0
-    assert [x["role"] for x in t] == ["settle", "measure", "settle", "measure", "transition", "settle", "measure", "settle", "measure"]
+    assert t[-1]["end"] == p["fixed_length_s"] == 226.0
+    assert all(x["end"] - x["start"] >= 10.0 for x in t if x["measured"])
+    assert [x["role"] for x in t].count("transition") == 1
+    cut = next(x for x in t if x["role"] == "transition")
+    assert cut["end"] - cut["start"] == 4.0
+    assert all(x["end"] - x["start"] == 2.0 for x in t if x["role"] == "settle")
     assert all(x["shot"] for x in t if x["role"] != "transition")
-    assert {s["id"]: s["status"] for s in shots}["indoor-static"] == "scouted"
-    st = {s["id"]: s["status"] for s in shots}
-    assert st["indoor-moving"] == "scouted"                           # derived from the kitchen pose (yaw -30..+30)
-    assert p["poses"]["indoor-pan-a"]["derive"] == {"from": "kitchen", "yaw_deg": -30}
-    assert {st["outdoor-static"], st["outdoor-moving"]} == {"unscouted"}   # until a scouting run picks them
+    areas = [s["area"] for s in shots]
+    assert areas[0] == "indoor" and sum(a != b for a, b in zip(areas, areas[1:])) == 1   # one cut only
+    assert p["poses"]["bedroom-doorway"]["derive"] == {"from": "kitchen", "yaw_deg": -60.0}
+    assert all(v.get("derive") for k, v in p["poses"].items() if k != "kitchen")      # bytes only for the kitchen
     assert load_scenario("standard").data["path"] == "standard"
 
 

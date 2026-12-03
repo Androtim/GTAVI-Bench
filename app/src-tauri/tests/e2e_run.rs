@@ -2,7 +2,7 @@
 //! End to end through the real Service: `start_run` against bench-win's test-only `fake_game` (a
 //! stand-in for "layer + game": hidden window, play log with stats lines, per-frame CSV, key file,
 //! camera block, pipeline cache on close). Never the real game, never a real compat layer, never a
-//! visible window, no desktop input. The standard path is scaled to 5 % of its length.
+//! visible window, no desktop input. The standard path is scaled to 10 % of its length.
 
 mod common;
 use common::*;
@@ -22,7 +22,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     let game = d.join("game");
     write(&game.join("game_scarlett_master.exe"), b"MZ fake game: never run");
     write(&d.join("saves/fake-save/save.bin"), b"save");
-    let defs = definitions(d, 0.05);
+    let defs = definitions(d, 0.1);
     let path: Value = serde_json::from_str(&std::fs::read_to_string(defs.join("paths/fake-standard.json")).unwrap()).unwrap();
     let poses: Vec<String> = path["poses"].as_object().unwrap().keys().cloned().collect();
     let cmap = camera_map(d, &poses);
@@ -67,8 +67,36 @@ fn start_run_end_to_end_against_the_fake_game() {
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");
     assert_eq!(rep["shader_cache"]["before_run"]["state"], "warm", "{}", rep["shader_cache"]);
-    assert_eq!(rep["run_summary"]["shots_total"], 4);
-    assert!(rep["run_summary"]["shots_valid"].as_u64().unwrap() >= 2, "{}", rep["run_summary"]);
+    // the shot counter counts the path's shots (the scouting survey is not a shot)
+    let path_shots = path["shots"].as_array().unwrap();
+    assert_eq!(rep["run_summary"]["shots_total"].as_u64(), Some(path_shots.len() as u64));
+    assert_eq!(rep["shots"].as_array().unwrap().len(), path_shots.len());
+    assert!(rep["run_summary"]["shots_valid"].as_u64().unwrap() >= path_shots.len() as u64 / 2, "{}", rep["run_summary"]);
+    // every shot played at its planned time, the whole timeline within its fixed length
+    let flags_now = rep["validity"]["flags"].to_string();
+    assert!(!flags_now.contains("SEGMENT_TIMING_DEVIATION") && !flags_now.contains("SEGMENT_INCOMPLETE"), "{flags_now}");
+    assert!(!flags_now.contains("CAPABILITY_MISSING"), "the tool's own path player plays the moves (defect 18): {flags_now}");
+    assert_eq!(rep["run_summary"]["timeline_s"], path["fixed_length_s"]);
+    let mk = std::fs::read_to_string(report_path.parent().unwrap().join("markers.jsonl")).unwrap();
+    for sh in path_shots {
+        let id = sh["id"].as_str().unwrap();
+        let end = mk.lines().find(|l| l.contains(&format!("\"event\":\"segment-end\",\"id\":\"{id}\""))).unwrap_or_else(|| panic!("{id} not played: {mk}"));
+        assert!(end.contains("\"complete\":true"), "{end}");
+    }
+    // per-category summaries (indoor/outdoor x static/moving); the traffic shots carry their note
+    let cats = &rep["run_summary"]["categories"];
+    let mut counted = 0;
+    for c in ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"] {
+        let n = cats[c]["shots_total"].as_u64().unwrap();
+        assert!(n >= 1, "{c}: {cats}");
+        assert!(cats[c]["frame_time"]["frames"].as_u64().unwrap() > 30 * n, "{c}: {cats}");
+        counted += n;
+    }
+    assert_eq!(counted, path_shots.len() as u64);
+    for sh in path_shots.iter().filter(|s| s.get("dynamic_content").is_some()) {
+        let row = rep["shots"].as_array().unwrap().iter().find(|r| r["id"] == sh["id"]).unwrap();
+        assert_eq!(row["dynamic_content"], "traffic", "{}", row["id"]);
+    }
     assert_eq!(rep["run"]["readiness"]["method"], "automatic", "{}", rep["run"]["readiness"]);
     assert_eq!(rep["run"]["exit"]["graceful"], true, "{}", rep["run"]["exit"]);
     for s in rep["shots"].as_array().unwrap() {
@@ -103,14 +131,16 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert!(!rep["validity"]["flags"].to_string().contains("TIME_OF_DAY_NOT_SET"), "{}", rep["validity"]["flags"]);
     assert!(clocks.iter().all(|c| c.1 == "12:0:0"), "{:?}", &clocks[..3]);
     // the path player: both moves played (keyframes from the map), the readback follows the plan
-    for m in ["indoor-moving", "outdoor-moving"] {
+    let moves: Vec<&str> = path_shots.iter().filter(|s| s["camera"] == "moving").map(|s| s["id"].as_str().unwrap()).collect();
+    assert!((3..=4).contains(&moves.len()), "{moves:?}");
+    for m in &moves {
         assert!(events.contains(&format!("\"event\":\"camera-path\",\"segment\":\"{m}\",\"played\":true")), "{m}: {events}");
     }
     assert!(!rep["validity"]["flags"].to_string().contains("CAMERA_PATH_UNAVAILABLE"), "{}", rep["validity"]["flags"]);
     let head: Vec<&str> = hold.lines().next().unwrap().split(',').collect();
     assert_eq!(head.join(","), bench_win::camera::PATH_HOLD_HEADER);
     let col = |l: &str, c: &str| l.split(',').nth(head.iter().position(|h| *h == c).unwrap()).unwrap_or("").to_string();
-    let moving: Vec<&str> = hold.lines().skip(1).filter(|l| col(l, "segment") == "indoor-moving").collect();
+    let moving: Vec<&str> = hold.lines().skip(1).filter(|l| col(l, "segment") == moves[0]).collect();
     assert!(moving.len() >= 5, "{hold}");
     let xs: Vec<f64> = moving.iter().map(|l| col(l, "x").parse().unwrap()).collect();
     assert!(xs.first() != xs.last(), "the camera moved: {xs:?}");

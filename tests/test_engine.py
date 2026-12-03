@@ -29,7 +29,7 @@ from .test_launcher import fake_game, fake_victory
 
 HERE = Path(__file__).resolve().parent
 FAKE = HERE / "fakegame.py"
-SCALE = 0.05
+SCALE = 0.15
 QUICK = os.environ.get("GTAVI_BENCH_QUICK") == "1"
 
 
@@ -159,13 +159,19 @@ def test_reference_profile_end_to_end_with_warmup():
         assert r["shader_cache"]["before_run"]["state"] == "warm" and r["shader_cache"]["warmup_pass_before"] is True
         codes = {f["code"]: f for f in r["validity"]["flags"]}
         assert "SHADER_CACHE_NOT_WARM" not in codes and "PRESET_MISMATCH" not in codes, codes
-        # four shots in order, the two static ones valid, the moving ones flagged (no path player in the layer)
+        # the path's shots in order, the static ones valid, the moving ones flagged (this Python engine has
+        # no path player and the layer none either)
         shots = {s["id"]: s for s in r["shots"]}
-        assert [s["id"] for s in r["shots"]] == ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"]
-        assert shots["indoor-static"]["valid"] and shots["outdoor-static"]["valid"], shots
-        assert not shots["indoor-moving"]["valid"] and "CAMERA_PATH_UNAVAILABLE" in shots["indoor-moving"]["flags"]
-        assert set(codes["CAMERA_PATH_UNAVAILABLE"]["segments"]) == {"indoor-moving", "outdoor-moving"}
-        assert r["run_summary"]["shots_total"] == 4 and r["run_summary"]["shots_valid"] == 2
+        assert [s["id"] for s in r["shots"]] == [s["id"] for s in path["shots"]]
+        static = [s["id"] for s in path["shots"] if s["camera"] == "static"]
+        moving = [s["id"] for s in path["shots"] if s["camera"] == "moving"]
+        assert all(shots[i]["valid"] for i in static), shots
+        assert all(not shots[i]["valid"] and "CAMERA_PATH_UNAVAILABLE" in shots[i]["flags"] for i in moving)
+        assert set(codes["CAMERA_PATH_UNAVAILABLE"]["segments"]) == set(moving)
+        assert r["run_summary"]["shots_total"] == len(path["shots"]) and r["run_summary"]["shots_valid"] == len(static)
+        cats = r["run_summary"]["categories"]
+        assert sum(c["shots_total"] for c in cats.values()) == len(path["shots"])
+        assert cats["indoor-moving"]["shots_valid"] == 0 and cats["indoor-static"]["shots_valid"] == cats["indoor-static"]["shots_total"]
         assert r["run_summary"]["timeline_s"] == path["fixed_length_s"] == r["run_summary"]["fixed_length_s"]
         for s in r["shots"]:
             ft, cam = s["frame_time"], s["camera_hold"]
@@ -186,7 +192,7 @@ def test_reference_profile_end_to_end_with_warmup():
         # the pose moved with the shots (map bytes written at each segment start)
         events = [json.loads(l) for l in (meas / "events.jsonl").read_text().splitlines()]
         poses = [e["pose"] for e in events if e["event"] == "camera-pose" and e.get("applied")]
-        assert {"indoor-pan-a", "street", "street-dolly-a"} <= set(poses), poses
+        assert {"kitchen-terrarium", "road-junction", "kitchen-dolly-k0"} <= set(poses), poses
         # input through the key file, graceful close of our own process, mute attempted, alignment recorded
         assert any(e["event"] == "key" and e["key"] == "Enter" for e in events)
         assert r["run"]["exit"]["graceful"] is True and r["run"]["exit"]["forced"] is False
@@ -221,13 +227,13 @@ def test_generic_profile_end_to_end():
         assert {"CAMERA_UNCONTROLLED", "SETTINGS_UNCONTROLLED", "SEGMENT_INCOMPLETE"} <= codes, codes
         assert r["run"]["exit"]["graceful"] is True
         assert r["run_summary"]["memory"]["private_commit_gib"]["status"] == "measured"
-        assert r["run_summary"]["shots_total"] == 4 and r["run_summary"]["shots_valid"] == 0
+        assert r["run_summary"]["shots_total"] == len(path["shots"]) and r["run_summary"]["shots_valid"] == 0
         assert r["run"]["readiness"]["method"] == "fixed-wait" and "READY_NOT_DETECTED" in codes
         assert not ok
 
 
 def test_full_length_standard_timeline():
-    """The real 235 s standard path against the fake game (opt-in: GTAVI_BENCH_SLOW=1)."""
+    """The real 226 s standard path against the fake game (opt-in: GTAVI_BENCH_SLOW=1)."""
     if QUICK or os.environ.get("GTAVI_BENCH_SLOW") != "1":
         return
     with tempfile.TemporaryDirectory() as d:
@@ -236,9 +242,9 @@ def test_full_length_standard_timeline():
         run = next(r for r in runs if r.is_dir())
         r = _report(run)
         assert validate(r) == []
-        assert r["run_summary"]["timeline_s"] == 235.0 and r["run_summary"]["window_s"] == 180.0
+        assert r["run_summary"]["timeline_s"] == 226.0 and r["run_summary"]["window_s"] == 192.0
         shots = {s["id"]: s for s in r["shots"]}
-        assert shots["indoor-static"]["valid"] and "SHOT_UNSCOUTED" in shots["outdoor-static"]["flags"]
+        assert shots["bedroom-doorway"]["valid"] and "SHOT_UNSCOUTED" not in shots["road-junction"]["flags"]
 
 
 def test_gate_overrides_run_and_gates_sections():

@@ -126,7 +126,7 @@ summary, the logs, the samples and the video. The report records `run.output` wi
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
-## The benchmark: one scenario, four shots, fixed length
+## The benchmark: one scenario, 16 unique shots, fixed length
 
 There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
 one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundled as the fallback)
@@ -141,24 +141,57 @@ recomputes the joaat checksums. The renamed save has not been loaded in the game
 house, and every shot is a camera placed by the harness (a pinned pose, or a keyframed move),
 independently of the player.
 
-| # | Shot | Camera | Settle | Measured | Starts at |
+| # | Shot (id) | Category | Pose (derived from `kitchen`) | Starts at | Why it is in the set |
 |---|---|---|---|---|---|
-| 1 | `indoor-static`: the kitchen | pinned pose (scouted) | 10 s | 45 s | 0 s |
-| 2 | `indoor-moving`: pan through the ground floor | keyframes (unscouted) | 10 s | 45 s | 55 s |
-| - | transition to the street pose | unmeasured | 15 s | - | 110 s |
-| 3 | `outdoor-static`: the street in front of the house | pinned pose (unscouted) | 10 s | 45 s | 125 s |
-| 4 | `outdoor-moving`: dolly along the street | keyframes (unscouted) | 10 s | 45 s | 180 s |
+| 1 | Bedroom through the hall doorway (`bedroom-doorway`) | indoor static | kitchen yaw -60 | 2 s | a second room of the interior (bed, window, fan) through the hall posts: depth and indoor lighting |
+| 2 | Kitchen corner with the terrarium (`kitchen-terrarium`) | indoor static | kitchen yaw +45 | 16 s | the kitchen's other side: terrarium glass, sink window, counters |
+| 3 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | kitchen, 2 m forward (camera axes) | 30 s | the classic kitchen view, moving: indoor parallax |
+| - | indoor-to-outdoor cut | transition, unmeasured | the first outdoor pose | 42 s | 4 s: the exterior streams in and the exposure adapts (about 2 s washed out after the cut) |
+| 4 | House: back deck with the ladder, bay behind (`house-ladder`) | outdoor static | 15 m, az 270, look back | 46 s | the house close up with the bay and the far bridge behind; first view after the cut |
+| 5 | House: stairs to the deck, from above (`house-stairs`) | outdoor static | 15 m, az 45, look back | 60 s | high angle over stairs, deck and roof, the canal beside |
+| 6 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | 35 m, az 90, look back | 74 s | the whole lot: house on stilts, yard, parked car, canal |
+| 7 | Neighbour's house and the canal wall (`neighbour-canal`) | outdoor static | 35 m, az 45, heading 45 | 88 s | another house and the seawall |
+| 8 | Street of bungalows over a white roof (`bungalow-street`) | outdoor static | 35 m, az 0, heading 0 | 102 s | a residential street: bungalows, parked cars, flame tree |
+| 9 | Road junction with the stop sign (traffic) (`road-junction`) | outdoor static | 15 m, az 315, heading 315 | 116 s | the road next to the house with passing traffic (`dynamic_content: traffic`) |
+| 10 | Side street with parked cars (`side-street`) | outdoor static | 35 m, az 270, heading 270 | 130 s | a second street: white houses, parked and covered cars |
+| 11 | Islands past the dock (`dock-islands`) | outdoor static | 15 m, az 180, heading 180 | 144 s | water close up: dock, pier post, mangrove islands |
+| 12 | Open water and three islands (`three-islands`) | outdoor static | 35 m, az 135, heading 135 | 158 s | open water to the horizon |
+| 13 | House: sliding doors onto the deck (`house-doors`) | outdoor static | 15 m, az 90, look back | 172 s | the house face-on, the street behind |
+| 14 | House, slow orbit round the stilts deck (`house-orbit`) | outdoor moving | 15 m, az 135 to 225, look back | 186 s | a 90 degree orbit: the deck corner, the deck on stilts, the stairs side |
+| 15 | Bay and the bridge, slow pan (`bay-pan`) | outdoor moving | 35 m, az 90, heading 70 to 110 | 200 s | a pan across the water, the islands and the long bridge |
+| 16 | Blue house and flame tree, crane up (traffic) (`flame-tree-crane`) | outdoor moving | 35 m, az 315, rising 8 m, pitch -5 to -15 | 214 s | a rise over the road with traffic (`dynamic_content: traffic`); last, as it streams the most |
 
-Total **235 s** from the first settle to the end of the last measured window (fixed; the path
-schema refuses more than 240 s), 180 s of it measured. Loading into the world and an optional
-shader warm-up pass come before this timeline and are reported separately (`run.timeline_s`,
-`shader_cache`).
+Each shot measures **12 s** after an unmeasured **2 s** settle at its first pose (the camera has just
+jumped there); the single indoor-to-outdoor cut gets an unmeasured **4 s** transition instead. Total
+**226 s** from the first settle to the end of the last measured window (fixed; the path schema refuses
+more than 240 s), 192 s of it measured. Loading into the world and an optional shader warm-up pass come
+before this timeline and are reported separately (`run.timeline_s`, `shader_cache`).
 
-**Order.** Indoor first, while the spawn interior around the player is fully streamed; static
-before moving in each area, so each moving shot starts from a view that is already resident; one
-transition only (indoor to outdoor), with its own unmeasured 15 s so the streaming caused by the
-camera jump is not measured; the outdoor moving shot last, so whatever it streams cannot disturb a
-later shot.
+**Why these shots (path 0.5.0, owner 2026-12-03: "a shot is actually a shot", "make sure they're unique",
+"we've gotta pick the most unique shots", "there's a road nearby next to the house you can film cars
+then").** Every entry is a real shot of at least 10 s, and no two frame the same view. They were picked
+from the val5 scouting survey (32 holds and 4 moves around the spawn, see "Scouting survey") for variety
+first: two rooms of the interior plus the kitchen in motion; the house from four sides and two
+distances (close views at 15 m only where they show something the others do not); two streets and the
+road next to the house, where traffic passes; the water close (dock) and open (islands, bridge); and
+three outdoor moves (orbit, pan, crane). Views were rejected when they were inside or behind foliage,
+roof close-ups, dominated by an interaction prompt (some 35 m views look back at the house with a
+prompt over it), or near-duplicates of a chosen view; the contact sheet made for the owner lists the
+runner-ups. The indoor views all come from the kitchen position (the only scouted interior spot):
+turning the camera, not moving it through walls. The crane's rise was not scouted as a move (its
+start frame was); the next launch's video confirms it.
+
+**Categories and dynamic content.** Every shot names its `category` (area x camera: `indoor-static`
+2 shots, `indoor-moving` 1, `outdoor-static` 10, `outdoor-moving` 3); the report summarises the
+shots per category (`run_summary.categories`: ids, counts, measured time and frames pooled over their
+windows). Shots whose view changes from run to run carry `dynamic_content` (`traffic`: the road
+junction and the crane): they count in every total, and their report rows carry the note so a
+comparison knows their run-to-run variance is higher.
+
+**Order.** Indoor first, while the spawn interior around the player is fully streamed; one cut only
+(indoor to outdoor), with its own unmeasured 4 s so the streaming and exposure change caused by the
+jump are not measured; static before moving outside, so each move starts from views already resident;
+the crane last, so whatever it streams cannot disturb a later shot.
 
 **Fixed durations.** The harness never extends a shot. Every settle, measured window and
 transition starts at its planned time from path t0. A shot whose scene is not ready (the layer's
@@ -241,8 +274,11 @@ from the run's game-window video at each candidate's planned start plus 2 s. Key
 `distances_m`, `height_m`, `looks`, `out_pitch_deg`, `hold_s`, `moves`, `move_s`, `base_pose`.
 
 **Report.** Each shot has its own section (`shots[]`: planned start, settle, measured window and
-end; validity and flags; frame-time, memory, CPU, GPU and camera-hold statistics of its measured
-window), and `run_summary` adds `shots_total`, `shots_valid`, `fixed_length_s` and `timeline_s`.
+end; category and `dynamic_content`; validity and flags; frame-time, memory, CPU, GPU and camera-hold
+statistics of its measured window), and `run_summary` adds `shots_total` and `shots_valid` (the path's
+shots only: scouting candidates are never shots), `fixed_length_s`, `timeline_s` and `categories`
+(indoor static, indoor moving, outdoor static, outdoor moving: shot ids, counts, measured time and
+pooled frame times).
 Run (the button or `launch --run`) succeeds when the run completed with a schema-valid report and
 at least one valid shot.
 
@@ -339,7 +375,7 @@ accept both, and 1.1.0 to 1.4.0 reports keep `launch_to_world_s`, `world_to_read
 A warm-up pass (when chosen) is the same sequence with its report flagged `WARMUP_PASS`; a failed warm-up skips the measured run.
 
 **Fake game.** `tests/test_engine.py` runs the whole sequence against `tests/fakegame.py` at 1/20
-of the real durations (the full 235 s timeline is opt-in with `GTAVI_BENCH_SLOW=1`): reference
+of the real durations (the full 226 s timeline is opt-in with `GTAVI_BENCH_SLOW=1`): reference
 profile with a warm-up pass, and the generic profile. The fake game writes the reference layer's
 per-frame CSV and play log, keeps a hidden window that answers `WM_CLOSE` by saving its pipeline
 cache, reads the key file, and holds a camera frame, two patchable call sites and a clock flag at
@@ -416,7 +452,7 @@ Missing capabilities degrade instead of failing:
 | a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
 | a value of a setting the layer does set | blocked: listed as unsupported in the plan (for example DLSS ultra performance on longroad) |
 | `camera_pin` | the run may proceed but is flagged `CAMERA_UNCONTROLLED` (warn) |
-| `camera_path_player` | none while the camera is pinned (the tool's path player moves it); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
+| `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
 | `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
 | `key_file_input` | used only for the menu confirm press that loads the save; without it, a layer that does not reach the world by itself stops at its menu (world entry times out) |
@@ -679,6 +715,9 @@ Described, not copied; the earlier tooling stays where it is.
   Also in 1.5.0 (still unpublished): `run.timeline_s` names `launch_to_first_3d_frame_s`,
   `first_3d_frame_to_ready_s` and `first_3d_frame_to_t0_s` replace the `world` names (the event fires at the first
   3D frame, not when the player has control), and the run-level path `status` may be `partial`.
+  Also in 1.5.0 (additive, optional): shot `category` and `dynamic_content`, `run_summary.categories`.
+  Camera paths `1.3.0` add a shot's `category` (must match area and camera) and `dynamic_content`
+  (`traffic`); the standard path 0.5.0 is the first to use them.
   1.1.0 to 1.4.0 reports still validate against `schema/report-1.4.schema.json` (the validators
   pick the file by `schema`), and summarize/compare read both names.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.

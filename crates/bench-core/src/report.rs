@@ -366,7 +366,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("WARMUP_PASS", "invalid", "this run was a shader warm-up pass: its results are discarded by design", None);
     }
     let requires: Vec<String> = path.data.get("requires").and_then(|v| v.as_array()).into_iter().flatten().map(py_str).collect();
+    let tool_player = profile.has("camera_pin")
+        || run.events.iter().any(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path") && e["played"] == json!(true));
     for req in &requires {
+        // the tool's own path player plays the moves through the camera pin: no layer player needed
+        if req == "camera_path_player" && tool_player {
+            continue;
+        }
         if req != "camera_pin" && !profile.has(req) {
             flags.add("CAPABILITY_MISSING", "warn", format!("the path needs {req}, which the {} adapter does not provide", profile.id), None);
         }
@@ -611,15 +617,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
 
     // --- run summary
-    let in_any = |t: f64| windows.iter().any(|(a, b)| *a <= t && t < *b);
-    let run_ft = if let Some(frames) = &run.frames {
-        let pooled: Vec<f64> = frames.iter().filter(|f| in_any(f.0)).map(|f| f.1).collect();
-        if pooled.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&pooled) }
-    } else {
-        let pooled: Vec<crate::stats::SummaryLine> = run.summary_lines.as_deref().unwrap_or(&[]).iter()
-            .filter(|l| windows.iter().any(|(a, b)| l.t_end - l.span_s >= *a && l.t_end <= *b)).cloned().collect();
-        if pooled.is_empty() { empty_stats("approx_per_second_summary") } else { summary_stats(&pooled) }
-    };
+    let run_ft = pooled_frame_time(run, &windows);
     let wa = windows.iter().map(|w| w.0).fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.min(x)))).unwrap_or(t0);
     let wb = windows.iter().map(|w| w.1).fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x)))).unwrap_or(t0);
     let (run_mem, _) = memory_block(run, wa, wb);
@@ -642,7 +640,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let m = meas.and_then(|me| segments.iter().find(|s| s["id"] == json!(me.id)));
         let ser_or = |k: &str, f: &dyn Fn() -> Value| m.map(|s| s[k].clone()).unwrap_or_else(|| f());
         shot_rows.push(json!({
-            "id": sid, "title": sh.get("title").cloned().unwrap_or(Value::Null), "area": sh["area"], "camera": sh["camera"], "status": sh["status"],
+            "id": sid, "title": sh.get("title").cloned().unwrap_or(Value::Null), "area": sh["area"], "camera": sh["camera"],
+            "category": format!("{}-{}", py_str(&sh["area"]), py_str(&sh["camera"])),
+            "dynamic_content": sh.get("dynamic_content").cloned().unwrap_or(Value::Null), "status": sh["status"],
             "planned": {
                 "start_s": if mine.is_empty() { num(0.0) } else { num(round(mine.iter().map(|x| x.start).fold(f64::MAX, f64::min), 3)) },
                 "settle_s": num(round(pysum(mine.iter().filter(|x| !x.measured).map(|x| x.end - x.start)), 3)),
@@ -672,6 +672,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "frame_time": ser(&run_ft), "framegen": framegen_block(run, &windows), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
         "process_io": io_block(run, wa, wb),
     });
+    summary["categories"] = categories(run, &shot_rows, &timeline, t0);
 
     // --- host context
     let in_w = |t: f64| wa <= t && t < wb;
@@ -921,6 +922,42 @@ pub fn semantic_errors(r: &Value) -> Vec<String> {
         out.push("host_context must be marked secondary".into());
     }
     out
+}
+
+/// Frames pooled over measured windows (exact per frame, else the per-second summary lines).
+fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
+    let st = if let Some(frames) = &run.frames {
+        let pooled: Vec<f64> = frames.iter().filter(|f| windows.iter().any(|(a, b)| *a <= f.0 && f.0 < *b)).map(|f| f.1).collect();
+        if pooled.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&pooled) }
+    } else {
+        let pooled: Vec<crate::stats::SummaryLine> = run.summary_lines.as_deref().unwrap_or(&[]).iter()
+            .filter(|l| windows.iter().any(|(a, b)| l.t_end - l.span_s >= *a && l.t_end <= *b)).cloned().collect();
+        if pooled.is_empty() { empty_stats("approx_per_second_summary") } else { summary_stats(&pooled) }
+    };
+    ser(&st)
+}
+
+pub const CATEGORIES: [&str; 4] = ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"];
+
+/// The shots summarised by category (area x camera): ids, counts, measured time and frames pooled
+/// over their measured windows.
+fn categories(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntry], t0: f64) -> Value {
+    let mut out = Map::new();
+    for cat in CATEGORIES {
+        let rows: Vec<&Value> = shot_rows.iter().filter(|r| r["category"] == json!(cat)).collect();
+        let windows: Vec<(f64, f64)> = rows.iter()
+            .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))
+            .map(|x| (t0 + x.start, t0 + x.end)).collect();
+        out.insert(cat.into(), json!({
+            "shots": rows.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
+            "shots_total": rows.len(),
+            "shots_valid": rows.iter().filter(|r| r["valid"] == json!(true)).count(),
+            "measured_s": num(round(pysum(windows.iter().map(|(a, b)| b - a)), 3)),
+            "dynamic_content_shots": rows.iter().filter(|r| truthy(&r["dynamic_content"])).map(|r| r["id"].clone()).collect::<Vec<_>>(),
+            "frame_time": pooled_frame_time(run, &windows),
+        }));
+    }
+    Value::Object(out)
 }
 
 /// The schema file for a report's `schema` version: 1.1.0 to 1.4.0 use `report-1.4.schema.json`.

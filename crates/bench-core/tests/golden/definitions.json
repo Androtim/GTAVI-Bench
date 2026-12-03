@@ -77,168 +77,582 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "0.4.0",
-    "sha256": "217911b32732172c5612e526d5d931698c4461cf29cf67822704cd7bfad647b1",
-    "status": "partial"
+    "version": "0.5.0",
+    "sha256": "c3534121877580afe2ffde7e3ab1bc4181ac89c0cbe68921a30ead47b76d1dc7",
+    "status": "scouted"
    },
    "plan": [
     {
-     "id": "indoor-static-settle",
+     "id": "bedroom-doorway-settle",
      "kind": "hold",
      "measured": false,
      "start": 0.0,
-     "end": 10.0,
-     "pose": "kitchen",
+     "end": 2.0,
+     "pose": "bedroom-doorway",
      "keyframes": null,
-     "shot": "indoor-static",
+     "shot": "bedroom-doorway",
      "role": "settle"
     },
     {
-     "id": "indoor-static",
+     "id": "bedroom-doorway",
      "kind": "hold",
      "measured": true,
-     "start": 10.0,
-     "end": 55.0,
-     "pose": "kitchen",
+     "start": 2.0,
+     "end": 14.0,
+     "pose": "bedroom-doorway",
      "keyframes": null,
-     "shot": "indoor-static",
+     "shot": "bedroom-doorway",
      "role": "measure"
     },
     {
-     "id": "indoor-moving-settle",
+     "id": "kitchen-terrarium-settle",
      "kind": "hold",
      "measured": false,
-     "start": 55.0,
-     "end": 65.0,
-     "pose": "indoor-pan-a",
+     "start": 14.0,
+     "end": 16.0,
+     "pose": "kitchen-terrarium",
      "keyframes": null,
-     "shot": "indoor-moving",
+     "shot": "kitchen-terrarium",
      "role": "settle"
     },
     {
-     "id": "indoor-moving",
+     "id": "kitchen-terrarium",
+     "kind": "hold",
+     "measured": true,
+     "start": 16.0,
+     "end": 28.0,
+     "pose": "kitchen-terrarium",
+     "keyframes": null,
+     "shot": "kitchen-terrarium",
+     "role": "measure"
+    },
+    {
+     "id": "kitchen-dolly-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 28.0,
+     "end": 30.0,
+     "pose": "kitchen-dolly-k0",
+     "keyframes": null,
+     "shot": "kitchen-dolly",
+     "role": "settle"
+    },
+    {
+     "id": "kitchen-dolly",
      "kind": "move",
      "measured": true,
-     "start": 65.0,
-     "end": 110.0,
-     "pose": "indoor-pan-a",
+     "start": 30.0,
+     "end": 42.0,
+     "pose": "kitchen-dolly-k0",
      "keyframes": [
       {
        "t_s": 0.0,
-       "pose": "indoor-pan-a"
+       "pose": "kitchen-dolly-k0"
       },
       {
-       "t_s": 22.5,
-       "pose": "indoor-pan-b"
+       "t_s": 6.0,
+       "pose": "kitchen-dolly-k1"
       },
       {
-       "t_s": 45.0,
-       "pose": "indoor-pan-c"
+       "t_s": 12.0,
+       "pose": "kitchen-dolly-k2"
       }
      ],
-     "shot": "indoor-moving",
+     "shot": "kitchen-dolly",
      "role": "measure"
     },
     {
      "id": "transition-outdoor",
      "kind": "hold",
      "measured": false,
-     "start": 110.0,
-     "end": 125.0,
-     "pose": "street",
+     "start": 42.0,
+     "end": 46.0,
+     "pose": "house-ladder",
      "keyframes": null,
      "shot": null,
      "role": "transition"
     },
     {
-     "id": "outdoor-static-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 125.0,
-     "end": 135.0,
-     "pose": "street",
-     "keyframes": null,
-     "shot": "outdoor-static",
-     "role": "settle"
-    },
-    {
-     "id": "outdoor-static",
+     "id": "house-ladder",
      "kind": "hold",
      "measured": true,
-     "start": 135.0,
-     "end": 180.0,
-     "pose": "street",
+     "start": 46.0,
+     "end": 58.0,
+     "pose": "house-ladder",
      "keyframes": null,
-     "shot": "outdoor-static",
+     "shot": "house-ladder",
      "role": "measure"
     },
     {
-     "id": "outdoor-moving-settle",
+     "id": "house-stairs-settle",
      "kind": "hold",
      "measured": false,
-     "start": 180.0,
-     "end": 190.0,
-     "pose": "street-dolly-a",
+     "start": 58.0,
+     "end": 60.0,
+     "pose": "house-stairs",
      "keyframes": null,
-     "shot": "outdoor-moving",
+     "shot": "house-stairs",
      "role": "settle"
     },
     {
-     "id": "outdoor-moving",
+     "id": "house-stairs",
+     "kind": "hold",
+     "measured": true,
+     "start": 60.0,
+     "end": 72.0,
+     "pose": "house-stairs",
+     "keyframes": null,
+     "shot": "house-stairs",
+     "role": "measure"
+    },
+    {
+     "id": "house-yard-wide-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 72.0,
+     "end": 74.0,
+     "pose": "house-yard-wide",
+     "keyframes": null,
+     "shot": "house-yard-wide",
+     "role": "settle"
+    },
+    {
+     "id": "house-yard-wide",
+     "kind": "hold",
+     "measured": true,
+     "start": 74.0,
+     "end": 86.0,
+     "pose": "house-yard-wide",
+     "keyframes": null,
+     "shot": "house-yard-wide",
+     "role": "measure"
+    },
+    {
+     "id": "neighbour-canal-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 86.0,
+     "end": 88.0,
+     "pose": "neighbour-canal",
+     "keyframes": null,
+     "shot": "neighbour-canal",
+     "role": "settle"
+    },
+    {
+     "id": "neighbour-canal",
+     "kind": "hold",
+     "measured": true,
+     "start": 88.0,
+     "end": 100.0,
+     "pose": "neighbour-canal",
+     "keyframes": null,
+     "shot": "neighbour-canal",
+     "role": "measure"
+    },
+    {
+     "id": "bungalow-street-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 100.0,
+     "end": 102.0,
+     "pose": "bungalow-street",
+     "keyframes": null,
+     "shot": "bungalow-street",
+     "role": "settle"
+    },
+    {
+     "id": "bungalow-street",
+     "kind": "hold",
+     "measured": true,
+     "start": 102.0,
+     "end": 114.0,
+     "pose": "bungalow-street",
+     "keyframes": null,
+     "shot": "bungalow-street",
+     "role": "measure"
+    },
+    {
+     "id": "road-junction-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 114.0,
+     "end": 116.0,
+     "pose": "road-junction",
+     "keyframes": null,
+     "shot": "road-junction",
+     "role": "settle"
+    },
+    {
+     "id": "road-junction",
+     "kind": "hold",
+     "measured": true,
+     "start": 116.0,
+     "end": 128.0,
+     "pose": "road-junction",
+     "keyframes": null,
+     "shot": "road-junction",
+     "role": "measure"
+    },
+    {
+     "id": "side-street-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 128.0,
+     "end": 130.0,
+     "pose": "side-street",
+     "keyframes": null,
+     "shot": "side-street",
+     "role": "settle"
+    },
+    {
+     "id": "side-street",
+     "kind": "hold",
+     "measured": true,
+     "start": 130.0,
+     "end": 142.0,
+     "pose": "side-street",
+     "keyframes": null,
+     "shot": "side-street",
+     "role": "measure"
+    },
+    {
+     "id": "dock-islands-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 142.0,
+     "end": 144.0,
+     "pose": "dock-islands",
+     "keyframes": null,
+     "shot": "dock-islands",
+     "role": "settle"
+    },
+    {
+     "id": "dock-islands",
+     "kind": "hold",
+     "measured": true,
+     "start": 144.0,
+     "end": 156.0,
+     "pose": "dock-islands",
+     "keyframes": null,
+     "shot": "dock-islands",
+     "role": "measure"
+    },
+    {
+     "id": "three-islands-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 156.0,
+     "end": 158.0,
+     "pose": "three-islands",
+     "keyframes": null,
+     "shot": "three-islands",
+     "role": "settle"
+    },
+    {
+     "id": "three-islands",
+     "kind": "hold",
+     "measured": true,
+     "start": 158.0,
+     "end": 170.0,
+     "pose": "three-islands",
+     "keyframes": null,
+     "shot": "three-islands",
+     "role": "measure"
+    },
+    {
+     "id": "house-doors-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 170.0,
+     "end": 172.0,
+     "pose": "house-doors",
+     "keyframes": null,
+     "shot": "house-doors",
+     "role": "settle"
+    },
+    {
+     "id": "house-doors",
+     "kind": "hold",
+     "measured": true,
+     "start": 172.0,
+     "end": 184.0,
+     "pose": "house-doors",
+     "keyframes": null,
+     "shot": "house-doors",
+     "role": "measure"
+    },
+    {
+     "id": "house-orbit-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 184.0,
+     "end": 186.0,
+     "pose": "house-orbit-k0",
+     "keyframes": null,
+     "shot": "house-orbit",
+     "role": "settle"
+    },
+    {
+     "id": "house-orbit",
      "kind": "move",
      "measured": true,
-     "start": 190.0,
-     "end": 235.0,
-     "pose": "street-dolly-a",
+     "start": 186.0,
+     "end": 198.0,
+     "pose": "house-orbit-k0",
      "keyframes": [
       {
        "t_s": 0.0,
-       "pose": "street-dolly-a"
+       "pose": "house-orbit-k0"
       },
       {
-       "t_s": 45.0,
-       "pose": "street-dolly-b"
+       "t_s": 3.0,
+       "pose": "house-orbit-k1"
+      },
+      {
+       "t_s": 6.0,
+       "pose": "house-orbit-k2"
+      },
+      {
+       "t_s": 9.0,
+       "pose": "house-orbit-k3"
+      },
+      {
+       "t_s": 12.0,
+       "pose": "house-orbit-k4"
       }
      ],
-     "shot": "outdoor-moving",
+     "shot": "house-orbit",
+     "role": "measure"
+    },
+    {
+     "id": "bay-pan-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 198.0,
+     "end": 200.0,
+     "pose": "bay-pan-k0",
+     "keyframes": null,
+     "shot": "bay-pan",
+     "role": "settle"
+    },
+    {
+     "id": "bay-pan",
+     "kind": "move",
+     "measured": true,
+     "start": 200.0,
+     "end": 212.0,
+     "pose": "bay-pan-k0",
+     "keyframes": [
+      {
+       "t_s": 0.0,
+       "pose": "bay-pan-k0"
+      },
+      {
+       "t_s": 6.0,
+       "pose": "bay-pan-k1"
+      },
+      {
+       "t_s": 12.0,
+       "pose": "bay-pan-k2"
+      }
+     ],
+     "shot": "bay-pan",
+     "role": "measure"
+    },
+    {
+     "id": "flame-tree-crane-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 212.0,
+     "end": 214.0,
+     "pose": "flame-tree-crane-k0",
+     "keyframes": null,
+     "shot": "flame-tree-crane",
+     "role": "settle"
+    },
+    {
+     "id": "flame-tree-crane",
+     "kind": "move",
+     "measured": true,
+     "start": 214.0,
+     "end": 226.0,
+     "pose": "flame-tree-crane-k0",
+     "keyframes": [
+      {
+       "t_s": 0.0,
+       "pose": "flame-tree-crane-k0"
+      },
+      {
+       "t_s": 12.0,
+       "pose": "flame-tree-crane-k1"
+      }
+     ],
+     "shot": "flame-tree-crane",
      "role": "measure"
     }
    ],
    "shots": [
     {
-     "id": "indoor-static",
-     "title": "Indoor, static camera: kitchen wall",
+     "id": "bedroom-doorway",
+     "title": "Bedroom through the hall doorway",
      "area": "indoor",
      "camera": "static",
+     "category": "indoor-static",
      "status": "scouted",
-     "description": "The kitchen view of the earlier in-house runs (spawn interior of save 'first')."
+     "description": "From the kitchen, turned 60 degrees right: the bedroom (bed, window, fan) seen past the hall's wooden posts.",
+     "scouting": "val5 2026-12-03: first keyframe of scout-move-indoor-pan-wide (kitchen yaw -60)."
     },
     {
-     "id": "indoor-moving",
-     "title": "Indoor, moving camera: slow pan through the ground floor",
+     "id": "kitchen-terrarium",
+     "title": "Kitchen corner with the terrarium",
+     "area": "indoor",
+     "camera": "static",
+     "category": "indoor-static",
+     "status": "scouted",
+     "description": "From the kitchen, turned 45 degrees left: the snake terrarium, the window over the sink, the counters and the fridge.",
+     "scouting": "val5 2026-12-03: scout-move-indoor-pan-wide passes this view (kitchen yaw +40 to +50)."
+    },
+    {
+     "id": "kitchen-dolly",
+     "title": "Kitchen, slow dolly toward the fridge",
      "area": "indoor",
      "camera": "moving",
+     "category": "indoor-moving",
      "status": "scouted",
-     "description": "A deterministic 60 degree pan inside the house: the kitchen camera turned from 30 degrees right to 30 degrees left of the kitchen view (yaw -30 to +30 about world Z), position held, played by the tool's path player.",
-     "scouting": "Derived from the scouted kitchen pose (poses indoor-pan-a/b/c, derive). The pan's range lies between views already seen in the 2026-12-01 yaw survey (kitchen at yaw 300, the spawn view at 0 and yaw 240): interior views of the spawn house. Confirm the framing in the next launch's video; a wider or moving pan can replace it after scouting."
+     "description": "The classic kitchen view (window, fridge, pantry door) pushed 2 m forward over 12 s, the camera staying inside the room.",
+     "scouting": "val5 2026-12-03: scout-move-indoor-dolly (the same 2 m in 8 s) stayed inside the kitchen."
     },
     {
-     "id": "outdoor-static",
-     "title": "Outdoor, static camera: street in front of the house",
+     "id": "house-ladder",
+     "title": "House: back deck with the ladder, bay behind",
      "area": "outdoor",
      "camera": "static",
-     "status": "unscouted",
-     "description": "A street view right outside the save's house, close to where the player stays (the player is never moved), so the streamed area around the player covers the view.",
-     "scouting": "Run once with [scout] enabled = true in config.toml: the tool holds 32 candidate poses around the spawn (8 directions x 15 m and 35 m, 3 m up, looking back at the house and outward) after the four shots and lists them in the run's scout.json. Copy the chosen candidate's derive into the 'street' pose. Streaming follows the player, who stays in the house: the nearer ring is the safer choice."
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "15 m out, looking back at the house: the deck with the ladder and the door, the bay and the far bridge behind. First view after the single indoor-to-outdoor cut.",
+     "scouting": "val5 2026-12-03: scout-d15-az270-back."
     },
     {
-     "id": "outdoor-moving",
-     "title": "Outdoor, moving camera: dolly along the street",
+     "id": "house-stairs",
+     "title": "House: stairs to the deck, from above",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "15 m out on the other side, looking down at the stairs, the deck and the roof, the canal on the right.",
+     "scouting": "val5 2026-12-03: scout-d15-az045-back."
+    },
+    {
+     "id": "house-yard-wide",
+     "title": "House, yard and drive from across the lot",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "35 m out: the whole house on stilts with its deck and umbrella, the yard, the drive with a parked car and the canal.",
+     "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view)."
+    },
+    {
+     "id": "neighbour-canal",
+     "title": "Neighbour's house and the canal wall",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "35 m out, looking away from the house: the neighbour's blue house, a backyard and the canal's seawall.",
+     "scouting": "val5 2026-12-03: scout-d35-az045-out."
+    },
+    {
+     "id": "bungalow-street",
+     "title": "Street of bungalows over a white roof",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "35 m out, looking over a flat white roof at a street of bungalows with parked cars and a flame tree.",
+     "scouting": "val5 2026-12-03: scout-d35-az000-out."
+    },
+    {
+     "id": "road-junction",
+     "title": "Road junction with the stop sign (traffic)",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "15 m out toward the road next to the house: a junction with a stop sign and a long stretch of road where traffic passes (a van drove through during scouting).",
+     "scouting": "val5 2026-12-03: scout-d15-az315-out; the longest stretch of road with a moving vehicle among the street candidates.",
+     "dynamic_content": "traffic"
+    },
+    {
+     "id": "side-street",
+     "title": "Side street with parked cars",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "35 m out: a side street of white houses, parked cars and a car under a green cover.",
+     "scouting": "val5 2026-12-03: scout-d35-az270-out."
+    },
+    {
+     "id": "dock-islands",
+     "title": "Islands past the dock",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
+     "scouting": "val5 2026-12-03: scout-d15-az180-out."
+    },
+    {
+     "id": "three-islands",
+     "title": "Open water and three islands",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "35 m out over the bay: wide open water, clouds and three wooded islands on the horizon.",
+     "scouting": "val5 2026-12-03: scout-d35-az135-out."
+    },
+    {
+     "id": "house-doors",
+     "title": "House: sliding doors onto the deck",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "15 m out, face-on to the sliding doors and the deck chairs, the satellite dish and the street behind.",
+     "scouting": "val5 2026-12-03: scout-d15-az090-back."
+    },
+    {
+     "id": "house-orbit",
+     "title": "House, slow orbit round the stilts deck",
      "area": "outdoor",
      "camera": "moving",
-     "status": "unscouted",
-     "description": "A deterministic keyframed dolly along the street in front of the house, staying within the player's streaming radius (the player stays indoors).",
-     "scouting": "From the same scouting run: the scout-move-outdoor-orbit candidates (an orbit at the near ring, looking at the house) or two neighbouring static candidates as start and end; copy their derive into street-dolly-a and street-dolly-b."
+     "category": "outdoor-moving",
+     "status": "scouted",
+     "description": "A 90 degree orbit at 15 m round the house, looking at it: from the deck corner with the dish, along the long deck on stilts, to the stairs side.",
+     "scouting": "val5 2026-12-03: holds scout-d15-az135/180/225-back all clear; scout-move-outdoor-orbit-a/b proved arcs at this ring clear of trees."
+    },
+    {
+     "id": "bay-pan",
+     "title": "Bay and the bridge, slow pan",
+     "area": "outdoor",
+     "camera": "moving",
+     "category": "outdoor-moving",
+     "status": "scouted",
+     "description": "35 m out over the bay, a 40 degree pan from left to right across the water, the islands and the long bridge.",
+     "scouting": "val5 2026-12-03: scout-d35-az090-out; the whole pan (headings 70 to 110) lies inside that still's field of view."
+    },
+    {
+     "id": "flame-tree-crane",
+     "title": "Blue house and flame tree, crane up (traffic)",
+     "area": "outdoor",
+     "camera": "moving",
+     "category": "outdoor-moving",
+     "status": "scouted",
+     "description": "35 m out toward the road: the camera rises 8 m and tilts down 10 degrees over the blue house, the flame tree, the power pole and the road, where traffic passes (a pickup drove through during scouting).",
+     "scouting": "val5 2026-12-03: start frame scout-d35-az315-out; the rise goes up into open sky past the power lines (not scouted as a move: confirm in the next launch's video).",
+     "dynamic_content": "traffic"
     }
    ],
    "check": []
@@ -15568,9 +15982,9 @@
  "scenario": {
   "ref": {
    "id": "standard",
-   "version": "0.2.0",
-   "sha256": "37df6885152635733b0c157116857204be28e599160fd4f6ddf895b70da4e0a4",
-   "status": "partial"
+   "version": "0.3.0",
+   "sha256": "f185e80d1f2e2d70ca65bdb657faea2c1f441db840b8106d4d852b6cbddbf898",
+   "status": "ready"
   },
   "path": "standard",
   "preset": "series-x-default",

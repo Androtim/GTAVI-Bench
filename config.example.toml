@@ -29,7 +29,7 @@ map = ""                      # local camera/clock map for your game build, JSON
 # path_write_hz = 500         # the path player's frame writes a second during a moving shot (docs/DESIGN.md, "Path player")
 
 [scout]                       # scouting survey for path authors (docs/DESIGN.md, "Scouting survey"); leave off for benchmarks
-enabled = false               # true: after the four shots, hold candidate poses around the spawn (about 3 min) and write scout.json
+enabled = false               # true: after the fixed shots, hold candidate poses around the spawn (about 3 min) and write scout.json
 # base_pose = "kitchen"
 # directions = 8
 # distances_m = [15, 35]
