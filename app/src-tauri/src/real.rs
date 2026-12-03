@@ -88,7 +88,7 @@ impl RealService {
             "recording": {"video": true, "fps": 10},
             "run": {"allow_launch": false, "close_apps": DEFAULT_CLOSE_APPS},
             "collectors": {"host_state": true, "process_memory": true, "gpu_process_memory": true, "layer_frame_log": true,
-                           "nvidia_smi": false, "nvidia_smi_path": "", "presentmon": false, "presentmon_path": "",
+                           "nvidia_smi": true, "nvidia_smi_path": "", "presentmon": true, "presentmon_path": "",
                            "pretest_seconds": 12, "sample_interval_s": 1.0},
             "update": {"repo": "", "channel": "stable"},
         });

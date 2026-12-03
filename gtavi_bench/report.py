@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build a gtavi-bench/report/1.2.0 document from a recorded run and its definitions."""
+"""Build a gtavi-bench/report/1.3.0 document from a recorded run and its definitions."""
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +17,7 @@ from .shadercache import compiles_in
 from .settings import resolve
 from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
 
-SCHEMA_ID = "gtavi-bench/report/1.2.0"
+SCHEMA_ID = "gtavi-bench/report/1.3.0"
 GIB = float(1 << 30)
 
 # Validity thresholds (docs/DESIGN.md, "Validity flags").
@@ -130,8 +130,12 @@ GPU_FIELDS = (("utilisation_pct", "gpu_util_pct"), ("clock_mhz", "gpu_clock_mhz"
 
 def gpu_block(run: RunData, a: float, b: float) -> dict:
     rows = [r for r in run.gpu_telemetry if a <= r["t"] < b]
-    return {"source": "nvidia-smi" if rows else None,
-            **{name: series_stat([r[k] for r in rows if r.get(k) is not None], nd=1) for name, k in GPU_FIELDS}}
+    out = {"source": "nvidia-smi" if rows else None,
+           **{name: series_stat([r[k] for r in rows if r.get(k) is not None], nd=1) for name, k in GPU_FIELDS}}
+    vram = [r["vram_used_mib"] for r in rows if r.get("vram_used_mib") is not None]
+    if vram:  # 1.3.0
+        out["memory_used_mib"] = series_stat(vram, nd=1)
+    return out
 
 
 def io_block(run: RunData, a: float, b: float) -> dict:
@@ -194,7 +198,9 @@ def camera_block(run: RunData, a: float, b: float, pinned_expected: bool) -> dic
     hms = {c["clock_hms"] for c in cam}
     return {"pinned": all(c["identical"] for c in cam), "samples": len(cam),
             "max_abs_dev": max(c["max_abs_dev"] for c in cam),
-            "clock_pinned": all(c["clock_flag"] == 1 for c in cam) and len(hms) == 1,
+            # no clock data at all (a map without a clock section): unknown, not "moved"
+            "clock_pinned": None if all(c["clock_flag"] is None and not c["clock_hms"] for c in cam)
+                            else all(c["clock_flag"] == 1 for c in cam) and len(hms) == 1,
             "clock_hms": next(iter(hms)) if len(hms) == 1 else None}
 
 
@@ -266,6 +272,19 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     live_sets = [e for e in run.events if e.get("event") == "live-set"]
     pinned_needed = "camera_pin" in path.data.get("requires", [])
     clock_needed = "clock_pin" in path.data.get("requires", [])
+    # 1.3.0: the user's own PresentMon / nvidia-smi, as the runner recorded them (older runs: no flag)
+    tools = run.meta.get("external_tools") or {}
+    for tool, code, what in (("presentmon", "FG_DISPLAYED_NOT_MEASURED", "displayed frames (and so generated frames) were not measured"),
+                             ("nvidia_smi", "GPU_TELEMETRY_NOT_MEASURED", "GPU clocks, power, temperature and memory were not measured")):
+        t = tools.get(tool)
+        if t is not None:
+            measured = t.get("status") == "measured" and (tool != "presentmon" or bool(getattr(run, "presents", None)))
+            if not measured:
+                flags.add(code, "info", f"{what}: {t.get('reason') or t.get('status', '')}", None)
+    if clock_needed:
+        e = next((e for e in run.events if e.get("event") == "clock-pin" and e.get("pinned") is False), None)
+        if e is not None:
+            flags.add("CLOCK_NOT_PINNED", "warn", f"the game clock was not paused: {e.get('reason') or 'no reason recorded'}", None)
     segments = []
     compile_rows = []
     measured_windows = []
@@ -570,7 +589,9 @@ def collectors_report(run: RunData) -> list[dict]:
     """Which collectors delivered data for this run (status per collector)."""
     have = {"host_state": bool(run.host_cpu or run.disk or run.pretest),
             "process_memory": bool(run.procmem), "gpu_process_memory": bool(run.gpumem),
-            "layer_frame_log": bool(run.frames is not None or run.summary_lines), "nvidia_smi": bool(run.gpu_telemetry)}
+            "layer_frame_log": bool(run.frames is not None or run.summary_lines), "nvidia_smi": bool(run.gpu_telemetry),
+            "presentmon": ((run.meta.get("external_tools") or {}).get("presentmon") or {}).get("status") == "measured"
+                          and getattr(run, "presents", None) is not None}
     out = []
     for c in COLLECTORS.values():
         out.append({"name": c.name, "implementation": c.status, "status": "measured" if have.get(c.name) else "not_measured",

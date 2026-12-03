@@ -304,3 +304,47 @@ fn report_from_run_cli_path() {
     assert!(errs.is_empty(), "{errs:?}");
     assert_eq!(r["run"]["run_id"], "20261203-063256-s51-integ20-t11");
 }
+
+/// 1.3.0: the runner records whether the user's own PresentMon and nvidia-smi ran
+/// (run.json `external_tools`); missing tools give info flags with the reason, and nvidia-smi's
+/// memory column becomes `gpu.memory_used_mib`.
+#[test]
+fn external_tools_flags_and_gpu_memory() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["external_tools"] = json!({"presentmon": {"status": "not_found", "reason": "PresentMon is not on PATH and no presentmon_path is set"},
+                                        "nvidia_smi": {"status": "failed", "reason": "nvidia-smi returned no rows"}});
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(c.contains(&"FG_DISPLAYED_NOT_MEASURED".to_string()) && c.contains(&"GPU_TELEMETRY_NOT_MEASURED".to_string()), "{c:?}");
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "FG_DISPLAYED_NOT_MEASURED").unwrap();
+    assert!(f["detail"].as_str().unwrap().contains("not on PATH"), "{f}");
+    assert_eq!(r["validity"]["valid"], load("report-synthetic.json")["validity"]["valid"], "info flags only");
+
+    // measured: no flags, presentmon collector measured, card memory reported
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["external_tools"] = json!({"presentmon": {"status": "measured"}, "nvidia_smi": {"status": "measured"}});
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").and_then(|m| m["t"].as_f64()).unwrap();
+    for i in 0..300 {
+        let mut rec = IndexMap::new();
+        rec.insert("t".to_string(), Some(t0 + i as f64));
+        rec.insert("gpu_clock_mhz".to_string(), Some(2700.0));
+        rec.insert("vram_used_mib".to_string(), Some(9000.0 + i as f64));
+        run.gpu_telemetry.push(rec);
+    }
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(!c.iter().any(|x| x == "FG_DISPLAYED_NOT_MEASURED" || x == "GPU_TELEMETRY_NOT_MEASURED"), "{c:?}");
+    assert_eq!(r["run_summary"]["gpu"]["source"], "nvidia-smi");
+    assert!(r["run_summary"]["gpu"]["memory_used_mib"]["median"].as_f64().unwrap() >= 9000.0, "{}", r["run_summary"]["gpu"]);
+    let pm = r["collectors"].as_array().unwrap().iter().find(|c| c["name"] == "presentmon").unwrap();
+    assert_eq!(pm["status"], "measured");
+}

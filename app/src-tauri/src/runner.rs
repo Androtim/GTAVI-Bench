@@ -74,6 +74,8 @@ pub(crate) struct Ctx {
     saves_root: Option<PathBuf>,
     overlay: bool,
     overlay_hide: bool,
+    /// The window's PresentMon path (Settings, Advanced); empty: config.toml, then PATH.
+    presentmon_path: String,
     ready_timeout_s: Option<f64>,
     spawn_prefix: Option<Vec<String>>,
     require_visible: bool,
@@ -143,6 +145,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
+        presentmon_path: req.advanced.presentmon_path.clone(),
         ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
         spawn_prefix: svc.opts.spawn_prefix.clone(), require_visible: !svc.opts.allow_hidden_window,
         skip_system: svc.opts.skip_system,
@@ -271,6 +274,131 @@ struct Live {
     ws_gib: Option<f64>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
+}
+
+/// The user's own PresentMon and nvidia-smi, when installed (never bundled or downloaded), run
+/// for the measured window: PresentMon's CSV becomes `present-trace.csv` (displayed frames for
+/// `frame_generation`), nvidia-smi writes `gpu.csv` once a second. `[collectors] presentmon` /
+/// `nvidia_smi = false` turn them off; `presentmon_path` / `nvidia_smi_path` (or the window's
+/// PresentMon path) point at them, else PATH (and the NVIDIA driver's folders) are searched.
+struct ExtTools {
+    pm: Option<collectors::PresentMon>,
+    pm_info: Value,
+    /// (QPC ticks, ticks per second, epoch seconds) when PresentMon started
+    qpc: (i64, i64, f64),
+    nv_stop: Arc<AtomicBool>,
+    nv: Option<std::thread::JoinHandle<(u64, u64)>>,
+    nv_info: Value,
+}
+
+impl ExtTools {
+    fn start(coll: &Value, presentmon_path: &str, pid: u32, run_dir: &Path) -> ExtTools {
+        let on = |k: &str| coll[k].as_bool() != Some(false);
+        let mut pm = None;
+        let mut qpc = (0, 0, 0.0);
+        let pm_info = if !on("presentmon") {
+            json!({"status": "disabled", "reason": "turned off in config.toml ([collectors] presentmon = false)"})
+        } else {
+            let configured = if presentmon_path.trim().is_empty() { coll["presentmon_path"].as_str().unwrap_or("") } else { presentmon_path };
+            match collectors::find_presentmon(configured) {
+                Err(reason) => json!({"status": "not_found", "reason": reason}),
+                Ok(t) => {
+                    let (c, f) = collectors::qpc_now();
+                    qpc = (c, f, now());
+                    match collectors::PresentMon::start(&t.path, pid, &run_dir.join("presentmon.csv"), None) {
+                        Ok(p) => {
+                            pm = Some(p);
+                            json!({"status": "running", "found": t.how, "tool": t.path.file_name().map(|n| n.to_string_lossy().into_owned())})
+                        }
+                        Err(e) => json!({"status": "failed", "found": t.how, "reason": format!("PresentMon could not be started: {e}")}),
+                    }
+                }
+            }
+        };
+        let nv_stop = Arc::new(AtomicBool::new(false));
+        let mut nv = None;
+        let nv_info = if !on("nvidia_smi") {
+            json!({"status": "disabled", "reason": "turned off in config.toml ([collectors] nvidia_smi = false)"})
+        } else {
+            match collectors::find_nvidia_smi(coll["nvidia_smi_path"].as_str().unwrap_or("")) {
+                Err(reason) => json!({"status": "not_found", "reason": reason}),
+                Ok(t) => {
+                    let (exe, stop, csv) = (t.path.to_string_lossy().into_owned(), nv_stop.clone(), run_dir.join("gpu.csv"));
+                    nv = std::thread::Builder::new().name("nvidia-smi".into()).spawn(move || {
+                        let (mut asked, mut rows) = (0u64, 0u64);
+                        let Ok(mut f) = std::fs::File::create(&csv) else { return (0, 0) };
+                        let _ = writeln!(f, "epoch,gpu_util_pct,gpu_clock_mhz,mem_clock_mhz,gpu_temp_c,gpu_power_w,vram_used_mib,vram_total_mib");
+                        while !stop.load(Ordering::SeqCst) {
+                            let t = now();
+                            asked += 1;
+                            if let Some(r) = collectors::nvidia_smi_once(&exe).into_iter().next() {
+                                let o = |v: Option<f64>| v.map(|x| format!("{x}")).unwrap_or_default();
+                                let _ = writeln!(f, "{t:.3},{},{},{},{},{},{},{}", o(r.gpu_util_pct), o(r.gpu_clock_mhz), o(r.mem_clock_mhz),
+                                    o(r.gpu_temp_c), o(r.gpu_power_w), o(r.vram_used_mib), o(r.vram_total_mib));
+                                let _ = f.flush();
+                                rows += 1;
+                            }
+                            let end = t + 1.0;
+                            while now() < end && !stop.load(Ordering::SeqCst) {
+                                std::thread::sleep(Duration::from_millis(50));
+                            }
+                        }
+                        (asked, rows)
+                    }).ok();
+                    json!({"status": "running", "found": t.how})
+                }
+            }
+        };
+        ExtTools { pm, pm_info, qpc, nv_stop, nv, nv_info }
+    }
+
+    /// Stop both and turn PresentMon's CSV into `present-trace.csv`. Returns run.json's
+    /// `external_tools` and `present_trace` (or null).
+    fn finish(mut self, run_dir: &Path) -> (Value, Value) {
+        self.nv_stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.nv.take() {
+            let (asked, rows) = t.join().unwrap_or((0, 0));
+            self.nv_info = if rows > 0 { json!({"status": "measured", "found": self.nv_info["found"], "samples": rows, "asked": asked}) }
+                else { json!({"status": "failed", "found": self.nv_info["found"], "reason": format!("nvidia-smi returned no rows ({asked} queries)")}) };
+            if rows == 0 {
+                let _ = std::fs::remove_file(run_dir.join("gpu.csv"));
+            }
+        }
+        let mut trace = Value::Null;
+        if let Some(mut p) = self.pm.take() {
+            let early = p.exited();
+            let csv = p.stop().unwrap_or_else(|_| run_dir.join("presentmon.csv"));
+            let text = std::fs::read_to_string(&csv).unwrap_or_default();
+            let found = self.pm_info["found"].clone();
+            self.pm_info = match bench_core::framelogs::read_presentmon(&text) {
+                Ok(t) if !t.displayed.is_empty() => {
+                    let (c0, freq, e0) = self.qpc;
+                    let (to_epoch, alignment): (Box<dyn Fn(f64) -> f64>, &str) = match t.unit.as_str() {
+                        "qpc" if freq > 0 => (Box::new(move |v: f64| e0 + (v - c0 as f64) / freq as f64), "exact (QPC)"),
+                        "s" => (Box::new(move |v: f64| e0 + v), "estimated (capture start)"),
+                        _ => (Box::new(move |v: f64| e0 + v / 1000.0), "estimated (capture start)"),
+                    };
+                    match bench_core::framelogs::presentmon_trace_csv(&t, &*to_epoch) {
+                        Some((out, origin)) if std::fs::write(run_dir.join("present-trace.csv"), &out).is_ok() => {
+                            trace = json!({"file": "present-trace.csv", "column": 1, "origin_s": origin, "source": "PresentMon"});
+                            json!({"status": "measured", "found": found, "rows": t.rows, "rows_all_swap_chains": t.rows_all,
+                                   "displayed": t.displayed.len(), "frame_types": t.frame_types, "time_unit": t.unit, "alignment": alignment})
+                        }
+                        _ => json!({"status": "failed", "found": found, "reason": "present-trace.csv could not be written"}),
+                    }
+                }
+                Ok(t) => json!({"status": "failed", "found": found, "reason": match early {
+                    Some(code) => format!("PresentMon exited at once (code {code}); it needs administrator rights or membership of the Performance Log Users group"),
+                    None => format!("PresentMon recorded no displayed present of the game ({} rows)", t.rows_all),
+                }}),
+                Err(e) => json!({"status": "failed", "found": found, "reason": match early {
+                    Some(code) => format!("PresentMon exited at once (code {code}); it needs administrator rights or membership of the Performance Log Users group"),
+                    None => format!("PresentMon's CSV could not be read: {e}"),
+                }}),
+            };
+        }
+        (json!({"presentmon": self.pm_info, "nvidia_smi": self.nv_info}), trace)
+    }
 }
 
 /// Per-second collectors of the run (exact PID scope): procmem.csv, gpumem.csv, host.csv.
@@ -714,6 +842,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let mut pin: Option<bench_win::camera::CameraPin> = None;
     let readback_stop = Arc::new(AtomicBool::new(false));
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
+    let mut ext_tools: Option<ExtTools> = None;
     let mut failure: Option<String> = None;
     let (mut t0, mut world_t, mut ready_t): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
     let mut ready_info = json!({});
@@ -964,6 +1093,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                 }
             }
         }
+        // the user's own PresentMon / nvidia-smi for the measured window (when installed)
+        ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
         let tz = now();
         t0 = Some(tz);
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
@@ -1058,6 +1189,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     if let Some(o) = pr.overlay.take() {
         o.close();
     }
+    let (external_tools, present_trace) = match ext_tools.take() {
+        Some(x) => {
+            let (e, t) = x.finish(&run_dir);
+            ev.ev(json!({"event": "external-tools", "tools": e}));
+            for (k, what) in [("presentmon", "PresentMon (displayed frames)"), ("nvidia_smi", "nvidia-smi (GPU clocks, power, memory)")] {
+                if e[k]["status"] != "measured" && e[k]["status"] != "disabled" {
+                    pr.warnings.push(format!("{what} not measured: {}", e[k]["reason"].as_str().unwrap_or("")));
+                }
+            }
+            (e, t)
+        }
+        None => (Value::Null, Value::Null),
+    };
     readback_stop.store(true, Ordering::SeqCst);
     if let Some(t) = readback.take() {
         let r = t.join().unwrap_or(json!({}));
@@ -1116,7 +1260,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let has_play = watch.as_ref().map(|w| w.play.is_some()).unwrap_or(false);
     let collectors_enabled: Vec<String> = collectors::registry().into_iter().filter(|c| {
         let on = coll[&c.name].as_bool().unwrap_or(c.default_on);
-        c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play) && c.name != "nvidia_smi"
+        let ext_measured = |k: &str| external_tools[k]["status"] == "measured";
+        c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play)
+            && (c.name != "nvidia_smi" || ext_measured("nvidia_smi")) && (c.name != "presentmon" || ext_measured("presentmon"))
     }).map(|c| c.name).collect();
     let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
     let meta = json!({
@@ -1134,6 +1280,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         "save": save_info, "shader_cache": svc_state,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
         "collectors_enabled": collectors_enabled,
+        "external_tools": external_tools, "present_trace": present_trace,
         "navigation": {"status": nav["status"], "boot_press": nav["boot_press"]},
         "failure": failure,
     });

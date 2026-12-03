@@ -407,8 +407,8 @@ at by the user in `config.toml` and never bundled.
 | `process_memory` | implemented | game PID: working set, private working set, private commit, shared commit, page faults, hard faults (system process list), I/O bytes |
 | `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
-| `nvidia_smi` | implemented, off by default | GPU utilisation, clocks, temperature, power, memory (needs the user's own nvidia-smi) |
-| `presentmon` | stub | present/display intervals, CPU/GPU busy per frame (needs the user's own PresentMon) |
+| `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
+| `presentmon` | implemented, used when installed | displayed presents for frame generation (the user's own PresentMon; admin or Performance Log Users) |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
 | `video` | stub | Windows Graphics Capture of the game window only |
 
@@ -506,6 +506,13 @@ Described, not copied; the earlier tooling stays where it is.
   **1.2.0** (minor, additive): `frame_generation` in every segment, shot and `run_summary`:
   `rendered_frames` (layer per-frame log), `displayed_frames` (present trace), `generated_frames`,
   `ratio`, `source`, and `reason` when a count is null; 1.1.0 reports still validate.
+  **1.3.0** (minor, additive): the user's own PresentMon and nvidia-smi run in the measured window
+  when installed (config path, else PATH; nvidia-smi also from the driver's folders; never bundled
+  or downloaded; `[collectors] presentmon/nvidia_smi = false` turns them off). PresentMon's CSV
+  (`--qpc_time`, exact alignment) becomes `present-trace.csv`, the displayed series of
+  `frame_generation`; nvidia-smi writes `gpu.csv` (new optional `gpu.memory_used_mib`). run.json
+  `external_tools` records found/ran/why not; info flags `FG_DISPLAYED_NOT_MEASURED` and
+  `GPU_TELEMETRY_NOT_MEASURED` carry the reason; the `presentmon` collector is implemented.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 

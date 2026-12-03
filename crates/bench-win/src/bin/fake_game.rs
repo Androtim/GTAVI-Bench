@@ -58,8 +58,35 @@ fn arg(name: &str) -> Option<String> {
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
 }
 
+/// Stand-ins for the user's own tools in tests (never bundled; the real ones are never downloaded):
+/// `--query-gpu=...` answers like nvidia-smi; `--output_file <csv>` writes a PresentMon 2.x CSV
+/// with `--qpc_time` ticks, 120 presents a second alternating Application / generated, until killed.
+fn fake_tools(argv: &[String]) {
+    if argv.iter().any(|a| a.starts_with("--query-gpu=")) {
+        println!("45, 2700, 10501, 61, 210.5, 6000, 16303");
+        std::process::exit(0);
+    }
+    if let Some(csv) = arg("--output_file") {
+        let mut f = std::fs::File::create(csv).expect("presentmon csv");
+        let _ = writeln!(f, "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,FrameType,CPUStartTime,MsBetweenPresents,MsUntilDisplayed");
+        let pid = arg("--process_id").unwrap_or_default();
+        let t_end = Instant::now() + Duration::from_secs(300);
+        let mut i = 0u64;
+        while Instant::now() < t_end {
+            let (c, _) = bench_win::collectors::qpc_now();
+            let kind = if i % 2 == 0 { "Application" } else { "Fake FG" };
+            let _ = writeln!(f, "victory.exe,{pid},0x1234,DXGI,0,0,1,Hardware: Independent Flip,{kind},{c},8.33,4.0");
+            let _ = f.flush();
+            i += 1;
+            std::thread::sleep(Duration::from_micros(8333));
+        }
+        std::process::exit(0);
+    }
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
+    fake_tools(&argv);
     if matches!(argv.get(1).map(String::as_str), Some("play") | Some("run")) {
         play::main(&argv[1..]);
     }

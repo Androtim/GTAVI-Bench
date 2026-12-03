@@ -154,8 +154,8 @@ fn start_run_end_to_end_against_the_fake_game() {
     let home = d.join("home");
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n",
-        fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));
+        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"{tool}\"\npresentmon_path = \"{tool}\"\n",
+        fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap), tool = fwd(&fake_game_exe())));
     let svc = RealService::with(home, TestOptions {
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
         allow_hidden_window: true,
@@ -186,7 +186,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
     let report_path = PathBuf::from(r.report_path.clone().unwrap());
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap()).unwrap();
-    assert_eq!(rep["schema"], "gtavi-bench/report/1.2.0");
+    assert_eq!(rep["schema"], "gtavi-bench/report/1.3.0");
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");
@@ -211,6 +211,16 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert!(clocks.len() > 10 && clocks.iter().all(|c| c.0 == "1" && c.1 == clocks[0].1), "{:?}", &clocks[..clocks.len().min(5)]);
     assert!(events.contains("\"event\":\"clock-restored\""), "{events}");
     assert!(!rep["validity"]["flags"].to_string().contains("CLOCK_NOT_PINNED"), "{}", rep["validity"]["flags"]);
+    // the user's own PresentMon and nvidia-smi (stand-ins here): displayed frames and GPU telemetry
+    let flags = rep["validity"]["flags"].to_string();
+    assert!(!flags.contains("FG_DISPLAYED_NOT_MEASURED") && !flags.contains("GPU_TELEMETRY_NOT_MEASURED"), "{flags}");
+    let fg = &rep["run_summary"]["frame_generation"];
+    let (rendered, displayed) = (fg["rendered_frames"].as_u64().unwrap(), fg["displayed_frames"].as_u64().unwrap());
+    assert!(displayed > rendered + rendered / 2, "{fg}");
+    assert_eq!(rep["run_summary"]["gpu"]["source"], "nvidia-smi", "{}", rep["run_summary"]["gpu"]);
+    assert_eq!(rep["run_summary"]["gpu"]["memory_used_mib"]["median"].as_f64(), Some(6000.0), "{}", rep["run_summary"]["gpu"]);
+    let pm = rep["collectors"].as_array().unwrap().iter().find(|c| c["name"] == "presentmon").unwrap().clone();
+    assert_eq!(pm["status"], "measured", "{pm}");
     let progress = sink.progress.lock().unwrap();
     assert!(progress.iter().any(|p| p.phase == RunPhase::Measuring && p.progress.is_some()));
     assert!(progress.iter().any(|p| p.private_commit_gib.is_some()));

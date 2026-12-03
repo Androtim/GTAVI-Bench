@@ -2,7 +2,7 @@
 
 > **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
 
-- Report `synthetic-native/indoor/06aaf7876cb1` (gtavi-bench/report/1.2.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Report `synthetic-native/indoor/06aaf7876cb1` (gtavi-bench/report/1.3.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
 - Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.0.0
 - Settings used: series-x, 2560x1440, dlss quality, frame generation off, cap none, windowed (DIFFERS: frame_generation: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless') CUSTOM: frame_generation off -> 2x, window_mode windowed -> borderless
 - Layer profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
@@ -50,7 +50,7 @@ Process CPU (% of all logical processors, median / peak): 20.0 / 20.0
 - gpu_process_memory: measured (implemented; PDH GPU Process Memory)
 - layer_frame_log: measured (implemented; layer per-frame CSV (adapter profile frame_log))
 - nvidia_smi: not_measured (implemented; nvidia-smi --query-gpu)
-- presentmon: not_measured (stub; PresentMon CSV)
+- presentmon: not_measured (implemented; PresentMon CSV (displayed presents, for frame generation))
 - shader_compiles: not_measured (stub; layer log pattern)
 - video: not_measured (stub; Windows Graphics Capture of the game window)
 

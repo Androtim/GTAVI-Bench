@@ -145,7 +145,7 @@ def without_frame_generation(r: dict) -> dict:
 
 def test_frame_generation_schema_versions():
     r = json.loads(EXPECTED.read_text(encoding="utf-8"))
-    assert r["schema"] == "gtavi-bench/report/1.2.0"
+    assert r["schema"] == "gtavi-bench/report/1.3.0"
     old = without_frame_generation(r)
     assert validate(old)                                      # 1.2.0 requires frame_generation
     old["schema"] = "gtavi-bench/report/1.1.0"

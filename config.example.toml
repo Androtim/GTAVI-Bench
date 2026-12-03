@@ -46,10 +46,10 @@ host_state = true
 process_memory = true
 gpu_process_memory = true
 layer_frame_log = true
-nvidia_smi = false
-nvidia_smi_path = ""          # empty: found on PATH
-presentmon = false            # stub in this milestone
-presentmon_path = ""
+nvidia_smi = true             # used when installed (GPU clocks, power, temperature, memory); false: never
+nvidia_smi_path = ""          # empty: PATH, then the NVIDIA driver's own folders
+presentmon = true             # used when installed (displayed frames, frame generation); false: never
+presentmon_path = ""          # your PresentMon exe or its folder; empty: PATH. Needs admin or Performance Log Users
 pretest_seconds = 12          # host state sampled before each launch (secondary context)
 sample_interval_s = 1.0
 

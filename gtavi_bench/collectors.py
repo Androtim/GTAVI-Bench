@@ -50,7 +50,7 @@ REGISTRY = {c.name: c for c in [
     CollectorInfo("gpu_process_memory", "implemented", "PDH GPU Process Memory", 1.0),
     CollectorInfo("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None),
     CollectorInfo("nvidia_smi", "implemented", "nvidia-smi --query-gpu", 1.0, external_tool="nvidia-smi", default_on=False),
-    CollectorInfo("presentmon", "stub", "PresentMon CSV", None, external_tool="PresentMon", default_on=False),
+    CollectorInfo("presentmon", "implemented", "PresentMon CSV (displayed presents, for frame generation)", None, external_tool="PresentMon", default_on=False),
     CollectorInfo("shader_compiles", "stub", "layer log pattern", None),
     CollectorInfo("video", "stub", "Windows Graphics Capture of the game window", None),
 ]}

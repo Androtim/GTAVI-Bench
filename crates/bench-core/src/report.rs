@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Build a `gtavi-bench/report/1.2.0` document from a recorded run and its definitions, validate it
+//! Build a `gtavi-bench/report/1.3.0` document from a recorded run and its definitions, validate it
 //! (JSON Schema + semantic checks), port of report.py and validate.py.
 
 use crate::defs::{self, Loaded, Source};
@@ -11,7 +11,7 @@ use crate::stats::{empty_stats, frame_gen_stats, frame_stats, series_stat, summa
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_ID: &str = "gtavi-bench/report/1.2.0";
+pub const SCHEMA_ID: &str = "gtavi-bench/report/1.3.0";
 pub const GENERATOR_VERSION: &str = "0.1.0";
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
@@ -32,7 +32,7 @@ pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 8] = [
     ("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None),
     ("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None, None),
     ("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi")),
-    ("presentmon", "stub", "PresentMon CSV", None, Some("PresentMon")),
+    ("presentmon", "implemented", "PresentMon CSV (displayed presents, for frame generation)", None, Some("PresentMon")),
     ("shader_compiles", "stub", "layer log pattern", None, None),
     ("video", "stub", "Windows Graphics Capture of the game window", None, None),
 ];
@@ -153,6 +153,11 @@ fn gpu_block(run: &RunData, a: f64, b: f64) -> Value {
     for (name, k) in GPU_FIELDS {
         m.insert(name.into(), sstat(&rows.iter().filter_map(|r| r.get(k).copied().flatten()).collect::<Vec<_>>(), 1));
     }
+    // 1.3.0: card memory in use, only when nvidia-smi gave it
+    let vram: Vec<f64> = rows.iter().filter_map(|r| r.get("vram_used_mib").copied().flatten()).collect();
+    if !vram.is_empty() {
+        m.insert("memory_used_mib".into(), sstat(&vram, 1));
+    }
     Value::Object(m)
 }
 
@@ -261,6 +266,7 @@ fn collectors_report(run: &RunData) -> Vec<Value> {
         "gpu_process_memory" => !run.gpumem.is_empty(),
         "layer_frame_log" => run.frames.is_some() || run.summary_lines.as_ref().map(|l| !l.is_empty()).unwrap_or(false),
         "nvidia_smi" => !run.gpu_telemetry.is_empty(),
+        "presentmon" => run.meta.pointer("/external_tools/presentmon/status").and_then(|v| v.as_str()) == Some("measured") && run.presents.is_some(),
         _ => false,
     };
     COLLECTORS.iter().map(|(n, imp, src, iv, tool)| json!({"name": n, "implementation": imp,
@@ -388,6 +394,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let live_sets: Vec<f64> = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("live-set")).filter_map(|e| e["t"].as_f64()).collect();
     let pinned_needed = requires.iter().any(|r| r == "camera_pin");
     let clock_needed = requires.iter().any(|r| r == "clock_pin");
+    // The user's own PresentMon / nvidia-smi (never bundled): the runner records whether it found
+    // and ran them (run.json `external_tools`); older runs say nothing and get no flag.
+    for (tool, code, what) in [("presentmon", "FG_DISPLAYED_NOT_MEASURED", "displayed frames (and so generated frames) were not measured"),
+                               ("nvidia_smi", "GPU_TELEMETRY_NOT_MEASURED", "GPU clocks, power, temperature and memory were not measured")] {
+        if let Some(t) = run.meta.pointer(&format!("/external_tools/{tool}")) {
+            let status = t["status"].as_str().unwrap_or("");
+            let measured = status == "measured" && (tool != "presentmon" || run.presents.as_ref().map(|p| !p.is_empty()).unwrap_or(false));
+            if !measured {
+                flags.add(code, "info", format!("{what}: {}", t["reason"].as_str().unwrap_or(status)), None);
+            }
+        }
+    }
     if clock_needed {
         if let Some(e) = run.event("clock-pin", &[("pinned", json!(false))]) {
             flags.add("CLOCK_NOT_PINNED", "warn", format!("the game clock was not paused: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);

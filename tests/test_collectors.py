@@ -39,5 +39,5 @@ def test_collector_registry_and_status():
     assert set(st) == set(REGISTRY)
     assert st["process_memory"]["enabled"] and st["host_state"]["implementation"] == "implemented"
     assert not st["nvidia_smi"]["enabled"]                       # optional tool: off unless configured
-    assert not st["presentmon"]["enabled"] and st["presentmon"]["implementation"] == "stub"
-    assert not collectors_status({"presentmon": True})[[c.name for c in REGISTRY.values()].index("presentmon")]["enabled"]
+    assert not st["presentmon"]["enabled"] and st["presentmon"]["implementation"] == "implemented"
+    assert collectors_status({"presentmon": True})[[c.name for c in REGISTRY.values()].index("presentmon")]["enabled"]

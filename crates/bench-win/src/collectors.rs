@@ -369,9 +369,88 @@ pub fn nvidia_smi_once(exe: &str) -> Vec<NvSmiRow> {
 // ------------------------------------------------------------------ PresentMon (external tool)
 
 /// Default arguments for PresentMon 2.x; `{pid}` and `{csv}` are replaced.
+/// `--qpc_time` writes CPUStartTime as performance-counter ticks, which [`qpc_now`] places on the
+/// harness clock exactly.
 pub const PRESENTMON_ARGS: &[&str] = &[
     "--process_id", "{pid}", "--output_file", "{csv}", "--no_console_stats", "--stop_existing_session", "--session_name", "gtavi-bench",
+    "--qpc_time",
 ];
+
+/// (QueryPerformanceCounter ticks, ticks per second) now.
+pub fn qpc_now() -> (i64, i64) {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    let (mut c, mut f) = (0i64, 0i64);
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut c);
+        let _ = QueryPerformanceFrequency(&mut f);
+    }
+    (c, f)
+}
+
+// ------------------------------------------------------------------ finding the user's own tools
+
+/// Where an external tool was found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolFound {
+    pub path: PathBuf,
+    /// "config" (the user's path), "path" (on PATH) or "driver" (the NVIDIA driver's own folder).
+    pub how: String,
+}
+
+/// The user's PresentMon: the configured path (an exe, or a folder holding one), else an exe on
+/// PATH whose name starts with "PresentMon" (PresentMon.exe, PresentMon-2.3.0-x64.exe...).
+/// Never downloaded or bundled. Err: why it is not available.
+pub fn find_presentmon(configured: &str) -> std::result::Result<ToolFound, String> {
+    find_tool(configured, "PresentMon", &|n: &str| { let n = n.to_ascii_lowercase(); n.starts_with("presentmon") && n.ends_with(".exe") }, &[])
+}
+
+/// The user's nvidia-smi: the configured path, else PATH, else the driver's own copies
+/// (`%SystemRoot%\System32`, `%ProgramFiles%\NVIDIA Corporation\NVSMI`). Never bundled.
+pub fn find_nvidia_smi(configured: &str) -> std::result::Result<ToolFound, String> {
+    let mut extra = vec![];
+    if let Some(r) = std::env::var_os("SystemRoot") {
+        extra.push(PathBuf::from(r).join("System32"));
+    }
+    if let Some(p) = std::env::var_os("ProgramFiles") {
+        extra.push(PathBuf::from(p).join("NVIDIA Corporation").join("NVSMI"));
+    }
+    find_tool(configured, "nvidia-smi", &|n: &str| n.eq_ignore_ascii_case("nvidia-smi.exe"), &extra)
+}
+
+fn find_tool(configured: &str, label: &str, matches: &dyn Fn(&str) -> bool, extra_dirs: &[PathBuf]) -> std::result::Result<ToolFound, String> {
+    let in_dir = |d: &Path| -> Option<PathBuf> {
+        let mut hits: Vec<PathBuf> = std::fs::read_dir(d).ok()?.filter_map(|e| e.ok()).map(|e| e.path())
+            .filter(|p| p.is_file() && p.file_name().map(|n| matches(&n.to_string_lossy())).unwrap_or(false)).collect();
+        hits.sort();
+        hits.pop() // the highest version name sorts last
+    };
+    let c = configured.trim().trim_matches('"');
+    if !c.is_empty() {
+        let p = PathBuf::from(c);
+        if p.is_file() {
+            return Ok(ToolFound { path: p, how: "config".into() });
+        }
+        if p.is_dir() {
+            if let Some(x) = in_dir(&p) {
+                return Ok(ToolFound { path: x, how: "config".into() });
+            }
+        }
+        return Err(format!("the configured {label} path does not exist or holds no {label} executable"));
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for d in std::env::split_paths(&path) {
+            if let Some(x) = in_dir(&d) {
+                return Ok(ToolFound { path: x, how: "path".into() });
+            }
+        }
+    }
+    for d in extra_dirs {
+        if let Some(x) = in_dir(d) {
+            return Ok(ToolFound { path: x, how: "driver".into() });
+        }
+    }
+    Err(format!("{label} is not installed (not on PATH, and no path is set in config.toml)"))
+}
 
 /// A PresentMon capture of one process; stopped (killed: PresentMon flushes per line) on `stop`.
 pub struct PresentMon {
@@ -395,6 +474,12 @@ impl PresentMon {
             .creation_flags(0x0800_0000)
             .spawn()?;
         Ok(PresentMon { child, csv: csv.to_path_buf() })
+    }
+
+    /// `Some(code)` when PresentMon has already exited (for example without the rights to start an
+    /// event trace session: administrator or Performance Log Users).
+    pub fn exited(&mut self) -> Option<i32> {
+        self.child.try_wait().ok().flatten().map(|st| st.code().unwrap_or(-1))
     }
 
     pub fn stop(mut self) -> crate::Result<PathBuf> {

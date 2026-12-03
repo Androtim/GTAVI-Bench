@@ -1,5 +1,5 @@
 {
- "schema": "gtavi-bench/report/1.2.0",
+ "schema": "gtavi-bench/report/1.3.0",
  "report_id": "20261203-063256-s51-integ20-t11/indoor/95fe7195407c",
  "generated_utc": "2026-12-03T11:12:32.522Z",
  "generator": {
@@ -347,9 +347,9 @@
   },
   {
    "name": "presentmon",
-   "implementation": "stub",
+   "implementation": "implemented",
    "status": "not_measured",
-   "source": "PresentMon CSV",
+   "source": "PresentMon CSV (displayed presents, for frame generation)",
    "interval_s": null,
    "external_tool": "PresentMon"
   },
