@@ -503,6 +503,9 @@ Described, not copied; the earlier tooling stays where it is.
   `shots_valid`, `fixed_length_s`, `timeline_s`, the shot flags, more profile statuses. Camera paths
   `1.1.0` add `fixed_length_s`, `shots[]` and segment `shot`/`role`; 1.0.0 paths still load (one
   implicit shot per measured segment).
+  **1.2.0** (minor, additive): `frame_generation` in every segment, shot and `run_summary`:
+  `rendered_frames` (layer per-frame log), `displayed_frames` (present trace), `generated_frames`,
+  `ratio`, `source`, and `reason` when a count is null; 1.1.0 reports still validate.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 

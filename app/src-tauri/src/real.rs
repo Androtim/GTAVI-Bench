@@ -335,7 +335,8 @@ impl Service for RealService {
         let folder = if path.is_file() { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
         let kind = match det.kind.as_str() {
             "missing" => LayerKind::Missing,
-            "source" | "helper" | "no-exe" | "incomplete" => LayerKind::Source,
+            "source" | "helper" | "incomplete" => LayerKind::Source,
+            "no-exe" => LayerKind::Missing,
             _ => LayerKind::Build,
         };
         let level = match sup.level.as_str() {
@@ -571,6 +572,81 @@ impl Service for RealService {
         Ok(summarize::compare(&read_json(a)?, &read_json(b)?))
     }
 
+    fn sysinfo(&self) -> ServiceResult<String> {
+        Ok(self.sysinfo_json())
+    }
+
+    fn layers_text(&self) -> ServiceResult<String> {
+        let mut out = String::new();
+        for p in layers::distinct_profiles(&self.src).map_err(|e| err("io", e.to_string()))? {
+            out.push_str(&format!("{} [{}]: {}\n", p.id, p.status, p.title));
+            for l in layers::capability_lines(&p) {
+                out.push_str(&format!("    {l}\n"));
+            }
+        }
+        Ok(out)
+    }
+
+    fn settings_text(&self, preset: &str, profile: Option<&str>, overrides: &Overrides) -> ServiceResult<String> {
+        let p = self.load_preset(preset)?;
+        let r = layers::resolve(&p, &self.check_overrides(overrides)?);
+        let mut out = format!("preset {} {}{}\n", p.id, p.version, if r.custom() { " (custom)" } else { "" });
+        for (k, v) in &r.settings {
+            out.push_str(&format!("  {k:24} {}\n", vstr(v)));
+        }
+        if let Some(id) = profile {
+            let prof = layers::get_profile(id, &self.src).map_err(|e| err("bad-config", e.to_string()))?;
+            let m = layers::map_settings(&prof, &r.settings);
+            out.push_str(&format!("on {} ({}):\n", prof.id, prof.title));
+            for (ch, entries) in &m.channels {
+                for (k, v) in entries {
+                    out.push_str(&format!("  {ch:5} {k}={}\n", vstr(v)));
+                }
+            }
+            if !m.unsupported.is_empty() {
+                out.push_str(&format!("  not supported: {}\n", m.unsupported.join(", ")));
+            }
+            if !m.uncontrolled.is_empty() {
+                out.push_str(&format!("  left at the layer's defaults: {}\n", m.uncontrolled.join(", ")));
+            }
+        }
+        Ok(out)
+    }
+
+    fn check_definitions(&self) -> ServiceResult<(bool, String)> {
+        let mut out = String::new();
+        let mut ok = true;
+        let mut line = |name: String, problems: Vec<String>| {
+            if problems.is_empty() {
+                out.push_str(&format!("ok    {name}\n"));
+            } else {
+                ok = false;
+                out.push_str(&format!("FAIL  {name}: {}\n", problems.join("; ")));
+            }
+        };
+        for id in self.src.list("presets", ".toml") {
+            let r = defs::load_preset(&id, &self.src).map(|p| defs::check_preset(&p.data)).unwrap_or_else(|e| vec![e.to_string()]);
+            line(format!("preset {id}"), r);
+        }
+        for id in self.src.list("scenarios", ".toml") {
+            let r = defs::load_scenario(&id, &self.src).map(|_| vec![]).unwrap_or_else(|e| vec![e.to_string()]);
+            line(format!("scenario {id}"), r);
+        }
+        for id in self.src.list("paths", ".json") {
+            let r = defs::load_path(&id, &self.src).map(|p| {
+                let mut v = defs::check_path_semantics(&p.data);
+                v.extend(defs::check_shots(&p.data));
+                v
+            }).unwrap_or_else(|e| vec![e.to_string()]);
+            line(format!("path {id}"), r);
+        }
+        match layers::distinct_profiles(&self.src) {
+            Ok(ps) => line(format!("{} layer profiles", ps.len()), vec![]),
+            Err(e) => line("layer profiles".into(), vec![e.to_string()]),
+        }
+        Ok((ok, out))
+    }
+
     fn report_from_run(&self, req: &ReportFromRunRequest) -> ServiceResult<BuiltReport> {
         let src = match &req.definitions {
             Some(d) => Source::dir(d),
@@ -585,6 +661,12 @@ impl Service for RealService {
         let (rep, errors) = report::report_from_run(Path::new(&req.run_dir), &req.scenario, &src, req.preset.as_deref(), req.hash_video, &opt)
             .map_err(|e| err("bad-report", e))?;
         Ok(BuiltReport { json: serde_json::to_string_pretty(&rep).unwrap_or_default(), errors })
+    }
+}
+
+impl RealService {
+    pub fn sysinfo_json(&self) -> String {
+        serde_json::to_string_pretty(&bench_win::sysinfo::collect(None, None, true)).unwrap_or_default()
     }
 }
 

@@ -18,7 +18,7 @@ Product:
   the title first renders. Optional bounded fallbacks (from the old in-house navigator): movie stuck
   60 s, then A every 10 s, at most 3; menu stuck 120 s, then A every 10 s, at most 6. Using them flags
   `MENU_RETRY_PRESSES` with the count (flag not implemented yet).
-- Precise reports following a structured, versioned schema (`schema/report.schema.json`, 1.1.0).
+- Precise reports following a structured, versioned schema (`schema/report.schema.json`, 1.2.0 since the Rust port).
 - Licence GPL-3.0-or-later. Unsigned exe: the README explains Get-FileHash and SmartScreen ("More
   info", "Run anyway"); the release workflow only has a commented signing placeholder.
 - One self-contained exe, nothing next to it. User data in `%LOCALAPPDATA%\GTAVI-Bench` (config,

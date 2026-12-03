@@ -90,7 +90,7 @@ folder per run.
 | `paths/standard.json` | the four shots' camera path and fixed timeline (JSON, `schema/camera-path.schema.json`) |
 | `scenarios/standard.toml` | the one scenario: path + preset + save + navigation + gates |
 | `adapters/` | layer profiles: detection, launch, settings mapping, capability matrix, per family (data only) |
-| `schema/report.schema.json` | the report schema, `gtavi-bench/report/1.1.0` |
+| `schema/report.schema.json` | the report schema, `gtavi-bench/report/1.2.0` |
 | `gtavi_bench/` | the tool |
 | `tests/` | tests, a fake game process for the launch tests, a sanitised fixture from an earlier recorded run |
 

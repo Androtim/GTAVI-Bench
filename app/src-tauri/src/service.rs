@@ -79,4 +79,21 @@ pub trait Service: Send + Sync + 'static {
     fn compare(&self, a: &Path, b: &Path) -> ServiceResult<String>;
     /// Build a report from a recorded run folder.
     fn report_from_run(&self, req: &ReportFromRunRequest) -> ServiceResult<BuiltReport>;
+
+    /// System specs as the report records them (JSON text; no user or host names).
+    fn sysinfo(&self) -> ServiceResult<String> {
+        Err(ServiceError::new("not-implemented", "sysinfo needs the real service."))
+    }
+    /// The layer profiles and their capabilities (text).
+    fn layers_text(&self) -> ServiceResult<String> {
+        Err(ServiceError::new("not-implemented", "layers needs the real service."))
+    }
+    /// The settings a preset maps to on a profile (text).
+    fn settings_text(&self, _preset: &str, _profile: Option<&str>, _overrides: &Overrides) -> ServiceResult<String> {
+        Err(ServiceError::new("not-implemented", "settings needs the real service."))
+    }
+    /// Check every definition file (presets, scenarios, paths, profiles): (ok, text).
+    fn check_definitions(&self) -> ServiceResult<(bool, String)> {
+        Err(ServiceError::new("not-implemented", "check-definitions needs the real service."))
+    }
 }

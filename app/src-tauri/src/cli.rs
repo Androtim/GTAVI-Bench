@@ -49,6 +49,21 @@ pub enum Cmd {
     },
     /// Plan a run from layer, game, preset and settings; --run starts it
     Launch(LaunchArgs),
+    /// System specs as a report records them (JSON)
+    Sysinfo,
+    /// The compatibility-layer profiles and their capabilities
+    Layers,
+    /// The settings a preset maps to on a layer profile
+    Settings {
+        #[arg(long, default_value = "series-x-default")]
+        preset: String,
+        #[arg(long)]
+        profile: Option<String>,
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+    },
+    /// Check every definition file (presets, scenarios, paths, profiles)
+    CheckDefinitions,
 }
 
 #[derive(Args, Debug)]
@@ -209,6 +224,23 @@ fn dispatch(svc: &dyn Service, cmd: Cmd, out: &mut dyn Write) -> Result<i32, Box
             Ok(i32::from(d.support.level == SupportLevel::Unsupported))
         }
         Cmd::Launch(a) => launch(svc, a, out),
+        Cmd::Sysinfo => {
+            writeln!(out, "{}", svc.sysinfo()?)?;
+            Ok(0)
+        }
+        Cmd::Layers => {
+            write!(out, "{}", svc.layers_text()?)?;
+            Ok(0)
+        }
+        Cmd::Settings { preset, profile, set } => {
+            write!(out, "{}", svc.settings_text(&preset, profile.as_deref(), &parse_sets(&set)?)?)?;
+            Ok(0)
+        }
+        Cmd::CheckDefinitions => {
+            let (ok, text) = svc.check_definitions()?;
+            write!(out, "{text}")?;
+            Ok(i32::from(!ok))
+        }
     }
 }
 

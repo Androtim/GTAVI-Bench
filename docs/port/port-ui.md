@@ -139,3 +139,14 @@ the app refers to the mock. `cli.rs` and `commands.rs` use only `dyn Service`.
 - When the exe is started from a console, the shell prompt returns before the output appears (normal
   for a GUI-subsystem exe that attaches to the parent console); started without a console (e.g. from
   Explorer with arguments) the output is dropped (Python writes `logs\last-command.txt`; not ported).
+
+## Integration (master)
+
+`default_service()` now returns `real::RealService` (bench-core + bench-win); `MockService` stays for
+the UI tests. Tool configuration: `config.toml` beside `app-config.json` in the user folder
+(`%LOCALAPPDATA%\GTAVI-Bench`, `$GTAVI_BENCH_HOME`), same sections as the Python `config.example.toml`;
+`[run] allow_launch` is false by default and `[run] close_apps` defaults to Firefox, Chrome, Discord,
+Discord PTB, Discord Canary and Spotify (an empty list closes nothing). Extra CLI commands: `sysinfo`,
+`layers`, `settings`, `check-definitions`; without a console the CLI output goes to
+`last-command.txt` in the user folder. `tests/e2e_run.rs` runs `start_run` end to end against
+bench-win's `fake_game` (play mode) with a 5 %-length path.

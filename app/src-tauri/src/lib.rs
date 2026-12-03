@@ -66,9 +66,23 @@ pub fn main_entry() -> i32 {
     if args.is_empty() {
         return run_gui(svc);
     }
-    platform::attach_parent_console();
-    let code = cli::run(svc.as_ref(), args, &mut std::io::stdout(), &mut std::io::stderr());
     use std::io::Write;
-    let _ = std::io::stdout().flush();
+    if platform::attach_parent_console() {
+        let code = cli::run(svc.as_ref(), args, &mut std::io::stdout(), &mut std::io::stderr());
+        let _ = std::io::stdout().flush();
+        return code;
+    }
+    // No console (started from Explorer or a shortcut with arguments): the output goes to
+    // last-command.txt beside the remembered settings, as the Python tool did.
+    let (mut out, mut errs) = (Vec::new(), Vec::new());
+    let code = cli::run(svc.as_ref(), args.clone(), &mut out, &mut errs);
+    let dir = platform::user_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let mut text = format!("GTAVI-Bench {} {}\n", env!("CARGO_PKG_VERSION"),
+        args.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" "));
+    text.push_str(&String::from_utf8_lossy(&out));
+    text.push_str(&String::from_utf8_lossy(&errs));
+    text.push_str(&format!("exit code {code}\n"));
+    let _ = std::fs::write(dir.join("last-command.txt"), text);
     code
 }
