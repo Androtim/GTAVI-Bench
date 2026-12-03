@@ -21,6 +21,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 bench-core = { path = "../../crates/bench-core" }
 bench-win = { path = "../../crates/bench-win" }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 indexmap = { version = "2", features = ["serde"] }
 include_dir = "0.7"
 regex = "1"

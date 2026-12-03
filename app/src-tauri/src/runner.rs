@@ -50,9 +50,7 @@ fn utc(t: f64) -> String {
 }
 
 fn local_stamp() -> String {
-    // yyyymmdd-hhmmss in UTC (no time-zone database needed); unique per second
-    let u = utc(now());
-    u.get(0..19).unwrap_or("").replace(['-', ':'], "").replace('T', "-")
+    chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
 /// Everything a run needs, resolved before the thread starts.
