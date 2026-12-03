@@ -454,6 +454,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
 | `READY_NOT_DETECTED` | warn | the layer gives no ready signal: the timeline started after a fixed wait |
+| `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
+| `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | the path needs a pin and none happened, or the camera moved |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |

@@ -33,6 +33,7 @@ def main() -> int:
             "--distpath", str(dist), "--workpath", str(build / "pyinstaller"), "--specpath", str(build),
             "--paths", str(REPO), "--collect-submodules", "gtavi_bench", "--collect-data", "jsonschema_specifications",
             "--add-data", f"{build / 'build-info.json'};.", "--add-data", f"{REPO / 'LICENSE'};.",
+            "--add-data", f"{REPO / 'gtavi_bench' / 'ui' / 'web'};gtavi_bench/ui/web", "--collect-submodules", "webview",
             "--log-level", "WARN"]
     for d in DATA:
         args += ["--add-data", f"{REPO / d};{d}"]

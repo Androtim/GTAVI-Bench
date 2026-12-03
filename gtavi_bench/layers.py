@@ -145,7 +145,8 @@ class Detection:
     notes: list = field(default_factory=list)
     inferred_prefix: str | None = None                 # an unknown fork's switch prefix, read from its strings
     capability_evidence: dict = field(default_factory=dict)   # capability -> "found" | "missing" | "not checked"
-    override: bool = False                             # the user chose the profile by hand
+    override: bool = False                             # forced with --force-profile (developer flag)
+    detected: str | None = None                        # with override: the profile detection chose
 
     def record(self) -> dict:
         """What a run records about the detection (run.json and the report)."""
@@ -153,6 +154,7 @@ class Detection:
                 "confidence": self.confidence, "kind": self.kind, "evidence": self.evidence, "missed": self.missed,
                 "alternatives": self.alternatives, "notes": self.notes, "inferred_prefix": self.inferred_prefix,
                 "capability_evidence": self.capability_evidence, "override": self.override,
+                "detected_profile": self.detected,
                 "exe": {"name": self.exe.name if self.exe else None, **self.exe_info},
                 "version": self.version}
 

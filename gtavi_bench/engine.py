@@ -32,11 +32,12 @@ from . import __version__, audio, collectors, gates, report as reportmod, runfol
 from .adapter import ProfileAdapter
 from .appdirs import default_cache
 from .camera import CameraPin, base_from_log, load_map
-from .definitions import ROOT, Loaded, load_path, load_preset, load_scenario, plan as path_timeline
+from .definitions import ROOT, Loaded, load_path, load_preset, load_scenario, path_shots, plan as path_timeline
 from .framewatch import FrameWatch, PlayLogWatch
 from .ready import Criteria
 from .keyfile import KeyFile
 from .layers import expand
+from .livestatus import LIVE
 from .runfolder import NATIVE_SCHEMA
 from .scrub import scrub
 from .settings import resolve
@@ -224,9 +225,14 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
     """One launch of one scenario. Returns {"ok", "run_dir", "report", "reason", ...}."""
     prof, sc, path = ctx.profile, ctx.scenario, ctx.path
     caps = prof.capabilities
+    LIVE.set("warmup" if warmup_pass else "preparing", run_label=folder, t0=None, timeline=[], watch=None, sampler=None,
+             wait_deadline=None, shots=[{k: s.get(k) for k in ("id", "area", "camera")} for s in path_shots(path.data)],
+             detail="warm-up pass: its results are discarded" if warmup_pass else "preparing the run folder and the save")
     launch_spec = prof.data.get("launch", {})
     nav = {**NAV_DEFAULTS, **sc.data.get("navigation", {})}
     tmo = {**TIMEOUT_DEFAULTS, **sc.data.get("timeouts", {})}
+    if ctx.cfg.get("run", {}).get("ready_timeout_s"):
+        tmo["ready_s"] = float(ctx.cfg["run"]["ready_timeout_s"])      # the launcher's advanced setting
     coll_cfg = ctx.cfg.get("collectors", {})
     run_dir = ctx.out_root / folder
     n = 1
@@ -321,6 +327,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
                                              encoding="utf-8")
 
     # ---- start
+    LIVE.set("starting", detail="starting the game in the background (muted)", wait_deadline=time.time() + tmo["window_s"])
     argv = list(lp.argv)
     if ctx.opts.spawn_prefix:
         argv = [*ctx.opts.spawn_prefix, *argv[1:]]
@@ -364,6 +371,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         ev(event="recorder", **(recorder.start() if rec_cfg.get("video", True) else {"status": "off"}))
         enabled = {k: bool(coll_cfg.get(k, c.default_on)) for k, c in collectors.REGISTRY.items() if c.status == "implemented"}
         sampler = runtime_sampler(run_dir, proc.pid, enabled, coll_cfg)
+        LIVE.set(sampler=sampler)
 
         prefix = launch_spec.get("play_log_stdout")
         if prefix:
@@ -388,6 +396,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             watch = FrameWatch(Path(frames_path), fl_spec, crit).start()
         if play_log and caps.get("frame_log_summary") in ("stats-line-5s", "victory-play-log"):
             plw = PlayLogWatch(play_log, crit)
+        LIVE.set("loading", watch=watch or plw, detail="title screen, intro and loading",
+                 wait_deadline=time.time() + tmo["world_entry_s"])
 
         # ---- into the world
         keys = KeyFile(keys_path, log=ev) if keys_path and caps.get("key_file_input") else None
@@ -439,6 +449,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             else:
                 world_t = src.world_t
                 ev(event="world", t=world_t, detected_at=time.time(), source=f"{src_name} draws")
+                LIVE.set("settling", watch=src, detail="in the world: waiting for shaders and frame times to settle",
+                         wait_deadline=time.time() + tmo["ready_s"])
                 det = src.det
                 ready_t = _wait(lambda: manual() or (lambda s: s.ready_t if s else None)(poll()), tmo["ready_s"], proc, 0.1)
                 if ready_t is None:
@@ -470,6 +482,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             failure = "the process exited before the path started"
             raise RuntimeError(failure)
         timeline = path_timeline(path.data)
+        LIVE.set(timeline=timeline)
         if cmap is not None:
             base = _wait(lambda: base_from_log(play_log, prof.data.get("camera", {}).get("base_log_regex", "")) if play_log else None,
                          10.0, proc, 0.2)
@@ -480,10 +493,12 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             freeze = "clock_pin" in path.data.get("requires", []) and bool(path.data.get("clock", {}).get("pin_time_of_day"))
             pin.pin(timeline[0].get("pose"), freeze)
             t0 = time.time()
+            LIVE.set("measuring", t0=t0, wait_deadline=None, detail="")
             ev.marker(event="t0", t=t0, source="camera pin")
             pin.start_readback(run_dir / "camera-hold.csv")
         else:
             t0 = time.time()
+            LIVE.set("measuring", t0=t0, wait_deadline=None, detail="")
             ev.marker(event="t0", t=t0, source="world entry plus the path's pin offset" if detectable else "fixed wait",
                       fallback=not detectable)
         for seg in timeline:
@@ -510,6 +525,9 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         ev(event="failed", reason=failure)
     finally:
         ACTIVE_RUN_DIRS.discard(run_dir)
+        if failure:
+            LIVE.warn(failure)
+        LIVE.set("closing", detail="asking the game to close", t0=None, watch=None, sampler=None, wait_deadline=None)
         if pin is not None:
             ev(event="camera-readback", **pin.stop_readback())
             if proc.poll() is None:
@@ -529,6 +547,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             watch.stop()
 
     # ---- collect and record
+    LIVE.set("report", detail="")
     if play_log and Path(play_log).is_file():
         shutil.copy2(play_log, run_dir / "play-log.log")
     menu = {}
@@ -557,6 +576,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         "frame_log": fl,
         "clock": {**(watch.alignment() if watch else {}), "t0_s": t0, "world_s": world_t, "ready_s": ready_t},
         "readiness": ready_info or None,
+        "overlay": {"enabled": bool(ctx.req.overlay),
+                    "visible_during_measurement": bool(ctx.req.overlay) and not ctx.req.overlay_hide_during_measurement},
         "save": save_info,
         "shader_cache": cache_state,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
@@ -602,11 +623,16 @@ def execute(req, plan: dict, cfg: dict, opts: Options | None = None, progress=pr
     """Every scenario of the plan in turn (a warm-up pass first where the plan says so)."""
     opts = opts or Options()
     results = []
+    LIVE.reset()
+    total = sum(2 if s.get("warmup_first") else 1 for s in plan["scenarios"])
+    n = 0
     for s in plan["scenarios"]:
         ctx = context(req, plan, s["id"], cfg, opts)
         warmed = None
         if s.get("warmup_first"):
             progress(f"{s['id']}: warm-up pass (its results are discarded)")
+            n += 1
+            LIVE.set(run_index=(n, total))
             w = run_once(ctx, s["warmup_run_folder"], warmup_pass=True)
             results.append(w)
             if not w.get("graceful") or w.get("failure"):
@@ -616,7 +642,14 @@ def execute(req, plan: dict, cfg: dict, opts: Options | None = None, progress=pr
         elif plan["warmup"]["requested"] is False and s["shader_cache"]["state"] != "warm":
             warmed = False
         progress(f"{s['id']}: measured run")
+        n += 1
+        LIVE.set(run_index=(n, total))
         r = run_once(ctx, s["run_folder"], warmup_before=warmed)
         results.append(r)
         progress(f"{s['id']}: {'done' if r['ok'] else 'failed'}: {r.get('report') or r.get('reason')}")
+    measured = [r for r in results if not r.get("warmup_pass")]
+    ok = bool(measured) and all(r["ok"] for r in measured)
+    LIVE.set("done" if ok else "failed", detail="", result={
+        "ok": ok, "runs": [{k: r.get(k) for k in ("run_dir", "report", "reason", "ok", "warmup_pass", "shots_valid",
+                                                    "shots_total", "flags", "graceful")} for r in results]})
     return results

@@ -28,7 +28,10 @@ def _launch_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--scenario", action="append", help="scenario id (repeatable); default: the remembered ones")
     p.add_argument("--output", help="output root (default: benchmark-output/ next to the tool)")
     p.add_argument("--no-save", action="store_true", help="do not remember these choices")
-    p.add_argument("--profile", help="layer profile id chosen by hand (default: detected; see `layers`); 'auto' to detect again")
+    p.add_argument("--force-profile", dest="profile", default=None, help=argparse.SUPPRESS)   # developer flag: PROFILE_FORCED
+    o = p.add_mutually_exclusive_group()
+    o.add_argument("--overlay", dest="overlay", action="store_true", default=None, help="show the progress overlay on the game (default: on)")
+    o.add_argument("--no-overlay", dest="overlay", action="store_false", help="no overlay on the game")
     w = p.add_mutually_exclusive_group()
     w.add_argument("--warmup", dest="warmup", action="store_true", default=None,
                    help="run a warm-up pass first when the shader cache is not warm (its results are discarded)")

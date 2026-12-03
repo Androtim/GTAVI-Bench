@@ -48,6 +48,8 @@ class RunRequest:
     saves: str = ""                  # frozen saves root: <saves>/<save name>/ is copied into each run
     camera_map: str = ""             # local camera/clock address map for the game build
     definitions: str = ""            # folder with scenarios/ and paths/ (empty: this repository)
+    overlay: bool = False            # the progress overlay on the game window
+    overlay_hide_during_measurement: bool = False
 
 
 def saves_root(req) -> Path:
@@ -92,7 +94,7 @@ def _detection(req: RunRequest) -> Detection | None:
         kind = det.kind if det.kind in ("missing", "source", "helper") else "build"
         det = Detection(chosen, det.score, exe, det.version, [f"profile chosen by hand (detected: {det.profile.id})", *det.evidence],
                         confidence=det.confidence, kind=kind, suggestion=det.suggestion, exe_info=det.exe_info,
-                        notes=det.notes, override=True, content=det.content)
+                        notes=det.notes, override=True, content=det.content, detected=det.profile.id)
     return det
 
 

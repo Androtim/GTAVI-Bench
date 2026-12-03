@@ -65,6 +65,7 @@ class FrameWatch:
         self._origins: list[float] = []
         self.last_el: float | None = None
         self.has_draws = False
+        self.last_ms = None         # the latest frame time (live display only)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.lock = threading.Lock()
@@ -104,6 +105,11 @@ class FrameWatch:
                 if self.origin is None or cand < self.origin:
                     self.origin = cand
             self.last_el = el
+            if r.get(self.c_ms) not in (None, ""):
+                try:
+                    self.last_ms = float(r[self.c_ms])
+                except ValueError:
+                    pass
             if self.has_draws:
                 try:
                     d = float(r[self.c_dr])
@@ -168,6 +174,7 @@ class PlayLogWatch:
         self.tail = _Tail(path)
         self.det = ReadyDetector(crit or Criteria())
         self.lines_seen = 0
+        self.last_ms = None         # the latest 5 s average frame time (live display only)
         self.readings: list[tuple[float, int | None]] = []     # (epoch, pipelines being made) since the last take
 
     def poll(self) -> None:
@@ -177,6 +184,7 @@ class PlayLogWatch:
                 continue
             t = _log_ts(line) or time.time()
             self.lines_seen += 1
+            self.last_ms = float(h["ms"])
             self.det.compiling(t, h["making"])
             self.det.feed(t, float(h["draws"]), float(h["ms"]))
             self.readings.append((t, h["making"]))

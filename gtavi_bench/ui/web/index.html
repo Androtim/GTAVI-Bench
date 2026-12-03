@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>GTAVI-Bench</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app" class="app">
+
+  <!-- ===================== setup view ===================== -->
+  <section id="view-setup" class="view">
+    <div class="field">
+      <label for="layer">Compat layer</label>
+      <div class="row">
+        <input id="layer" type="text" spellcheck="false" placeholder="Folder or .exe of the compatibility layer">
+        <div class="split">
+          <button id="browse-layer" class="btn">Browse</button>
+          <button id="browse-layer-more" class="btn btn-icon" aria-label="More browse options" title="Pick a folder instead">&#x25BE;</button>
+          <div id="browse-layer-menu" class="menu" hidden>
+            <button data-kind="layer-file">Choose the .exe&hellip;</button>
+            <button data-kind="layer-folder">Choose a folder&hellip;</button>
+          </div>
+        </div>
+      </div>
+      <div id="layer-status" class="status"></div>
+    </div>
+
+    <div class="field">
+      <label for="game">Game folder</label>
+      <div class="row">
+        <input id="game" type="text" spellcheck="false" placeholder="Folder holding game_scarlett_master.exe">
+        <button id="browse-game" class="btn">Browse</button>
+      </div>
+      <div id="game-status" class="status"></div>
+    </div>
+
+    <div class="field">
+      <label for="preset">Preset</label>
+      <select id="preset"></select>
+      <div class="summary">
+        <span id="settings-line"></span>
+        <span id="custom-badge" class="badge" hidden>custom</span>
+        <button id="edit-settings" class="link">Change&hellip;</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="output">Results folder</label>
+      <div class="row">
+        <input id="output" type="text" spellcheck="false">
+        <button id="browse-output" class="btn">Browse</button>
+      </div>
+    </div>
+
+    <label class="check">
+      <input id="overlay" type="checkbox" checked>
+      <span>Show overlay on the game</span>
+    </label>
+
+    <div id="cache-banner" class="banner" hidden>
+      <span class="dot amber"></span>
+      <div>
+        <div id="cache-text"></div>
+        <div class="muted small" id="cache-choice"></div>
+      </div>
+    </div>
+
+    <div id="missing" class="callout" hidden></div>
+  </section>
+
+  <!-- ===================== run view ===================== -->
+  <section id="view-run" class="view" hidden>
+    <div class="run-head">
+      <div>
+        <div id="run-phase" class="h1">Preparing</div>
+        <div id="run-detail" class="muted"></div>
+      </div>
+      <div id="run-index" class="muted small"></div>
+    </div>
+
+    <div class="card">
+      <div class="shot-line">
+        <span id="run-shot" class="strong">Waiting for the world</span>
+        <span id="run-ends" class="muted"></span>
+      </div>
+      <div class="bar"><div id="run-bar" class="bar-fill"></div></div>
+      <div class="shots" id="run-shots"></div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile"><div class="tile-label">Frame time</div><div id="m-frame" class="tile-value">&ndash;</div></div>
+      <div class="tile"><div class="tile-label">Private commit</div><div id="m-commit" class="tile-value">&ndash;</div></div>
+      <div class="tile"><div class="tile-label">Working set</div><div id="m-ws" class="tile-value">&ndash;</div></div>
+    </div>
+
+    <div class="muted small" id="run-elapsed"></div>
+    <ul id="run-warnings" class="warnings"></ul>
+
+    <div id="run-result" class="result" hidden>
+      <div id="result-title" class="h1"></div>
+      <ul id="result-lines" class="result-lines"></ul>
+    </div>
+  </section>
+
+  <!-- ===================== bottom bar ===================== -->
+  <footer class="bottom">
+    <div class="left">
+      <button id="updates" class="btn btn-quiet">Check for updates</button>
+      <span id="update-text" class="muted small"></span>
+    </div>
+    <div class="right" id="setup-actions">
+      <button id="open-settings" class="btn">Settings&hellip;</button>
+      <button id="run" class="btn btn-primary">Run</button>
+    </div>
+    <div class="right" id="run-actions" hidden>
+      <button id="start-now" class="btn" title="Start measuring now (the report is flagged MANUAL_START)">Start test now</button>
+      <button id="open-results" class="btn" hidden>Open results folder</button>
+      <button id="back" class="btn btn-primary" hidden>Done</button>
+    </div>
+  </footer>
+</div>
+
+<!-- ===================== settings sheet ===================== -->
+<div id="sheet-settings" class="scrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet-head">
+      <div id="settings-title" class="h1">Settings</div>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="game" role="tab">Game settings</button>
+        <button class="tab" data-tab="advanced" role="tab">Advanced</button>
+      </div>
+    </div>
+    <div class="sheet-body">
+      <div id="tab-game" class="tabpane">
+        <p class="muted small">Each setting follows the preset unless you change it. Changed settings mark the run "custom" in the report.</p>
+        <div id="settings-rows" class="grid"></div>
+      </div>
+      <div id="tab-advanced" class="tabpane" hidden>
+        <div class="grid">
+          <label for="adv-warmup">Shaders not warmed up</label>
+          <select id="adv-warmup">
+            <option value="ask">Ask me</option>
+            <option value="warm">Warm up first</option>
+            <option value="proceed">Run anyway (flagged)</option>
+          </select>
+          <label for="adv-ready">Wait for the scene up to</label>
+          <div class="row"><input id="adv-ready" type="number" min="30" max="1800" step="30"><span class="muted">seconds</span></div>
+          <label for="adv-overlay-hide">Overlay while measuring</label>
+          <label class="check"><input id="adv-overlay-hide" type="checkbox"><span>Hide it during the measured shots</span></label>
+          <label for="adv-sound">When a test ends</label>
+          <label class="check"><input id="adv-sound" type="checkbox"><span>Play a sound</span></label>
+          <label for="adv-presentmon">PresentMon</label>
+          <div class="row"><input id="adv-presentmon" type="text" spellcheck="false" placeholder="Not used"><button id="browse-presentmon" class="btn">Browse</button></div>
+          <label for="adv-channel">Update channel</label>
+          <select id="adv-channel"><option value="stable">Stable</option><option value="prerelease">Pre-release</option></select>
+          <label for="adv-repo">Update source</label>
+          <input id="adv-repo" type="text" spellcheck="false" placeholder="owner/repository on GitHub">
+        </div>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button id="reset-settings" class="btn btn-quiet">Reset to preset</button>
+      <button id="close-settings" class="btn btn-primary">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== details sheet ===================== -->
+<div id="sheet-details" class="scrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="details-title">
+    <div class="sheet-head"><div id="details-title" class="h1">Compat layer</div></div>
+    <div class="sheet-body" id="details-body"></div>
+    <div class="sheet-foot"><span></span><button id="close-details" class="btn btn-primary">Close</button></div>
+  </div>
+</div>
+
+<!-- ===================== question sheet ===================== -->
+<div id="sheet-ask" class="scrim" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+    <div class="sheet-head"><div id="ask-title" class="h1"></div></div>
+    <div class="sheet-body"><div id="ask-text"></div></div>
+    <div class="sheet-foot" id="ask-buttons"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

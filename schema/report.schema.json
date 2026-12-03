@@ -350,6 +350,22 @@
               "type": "integer"
             }
           }
+        },
+        "overlay": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "the launcher's progress overlay on the game window",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "visible_during_measurement": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       }
     },
@@ -1754,7 +1770,9 @@
             "CAMERA_PATH_UNAVAILABLE",
             "SHOT_NOT_READY",
             "MANUAL_START",
-            "READY_NOT_DETECTED"
+            "READY_NOT_DETECTED",
+            "PROFILE_FORCED",
+            "OVERLAY_VISIBLE_DURING_MEASUREMENT"
           ]
         },
         "severity": {

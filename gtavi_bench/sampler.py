@@ -48,6 +48,8 @@ class Sampler:
         self.counts = {"procmem": 0, "host": 0, "gpumem": 0, "gpu": 0}
         self.errors: list[str] = []
 
+    latest_mem: dict = {}           # the latest process-memory row (live display only)
+
     def on(self, name: str) -> bool:
         return bool(self.enabled.get(name, col.REGISTRY[name].default_on))
 

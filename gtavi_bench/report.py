@@ -406,6 +406,14 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     kill = run.event("kill")
     ready_ev = run.event("ready")
     readiness = meta.get("readiness") or None
+    det_rec = (meta.get("layer") or {}).get("detection") or {}
+    if det_rec.get("chosen_by_hand"):
+        flags.add("PROFILE_FORCED", "warn", f"the layer profile was forced with --force-profile (detected: "
+                  f"{det_rec.get('detected_profile') or 'unknown'})")
+    ov = meta.get("overlay") or {}
+    if ov.get("enabled") and ov.get("visible_during_measurement"):
+        flags.add("OVERLAY_VISIBLE_DURING_MEASUREMENT", "info",
+                  "the progress overlay was shown on the game during measurement (its effect on frame pacing is not yet validated)")
     if ready_ev and ready_ev.get("method") == "manual":
         flags.add("MANUAL_START", "warn", "the timeline was started by hand (start.now), not by the ready detector")
     elif ready_ev and ready_ev.get("method") == "fixed-wait":
@@ -460,6 +468,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             },
             "exit": exit_,
             "readiness": readiness,
+            "overlay": meta.get("overlay"),
         },
         "provenance": {
             "save": meta.get("save"),
