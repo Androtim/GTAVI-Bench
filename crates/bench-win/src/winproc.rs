@@ -142,6 +142,8 @@ pub struct LaunchSpec {
     pub env_clear: bool,
     /// stdout and stderr go to this file (created/truncated); None: discarded.
     pub stdout_path: Option<PathBuf>,
+    /// `WinSta0\<name>`: start on that desktop (tests use a private one); None: the caller's.
+    pub desktop: Option<String>,
 }
 
 /// Quote one argument by the MSVC command-line rules.
@@ -249,6 +251,10 @@ pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
         let mut si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
         si.dwFlags = STARTF_USESHOWWINDOW;
         si.wShowWindow = SW_SHOWNOACTIVATE.0 as u16;
+        let mut desk_w = spec.desktop.as_deref().map(crate::util::wide);
+        if let Some(d) = desk_w.as_mut() {
+            si.lpDesktop = windows::core::PWSTR(d.as_mut_ptr());
+        }
         let mut out_handle: Option<OwnedHandle> = None;
         if let Some(p) = &spec.stdout_path {
             let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, bInheritHandle: BOOL(1), ..Default::default() };
@@ -334,6 +340,40 @@ pub fn close_gracefully(p: &Launched, timeout: Duration) -> CloseResult {
     }
     res.stopped = !p.running();
     res.exit_code = p.exit_code();
+    res
+}
+
+/// The close request by PID alone (no [`Launched`]): WM_CLOSE to the process's own window, then wait
+/// up to `timeout` for it to exit. Never forces anything (the Job does, when the tool exits). For
+/// the fatal-error handler, which cannot reach the run thread's handles.
+pub fn close_pid_gracefully(pid: u32, timeout: Duration) -> CloseResult {
+    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    let mut res = CloseResult { pid, ..Default::default() };
+    let h = match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
+        Ok(h) => OwnedHandle(h),
+        Err(_) => {
+            res.graceful_skipped = Some("already exited".into());
+            res.stopped = true;
+            return res;
+        }
+    };
+    let exited = |ms: u32| unsafe { WaitForSingleObject(h.0, ms) } == windows::Win32::Foundation::WAIT_OBJECT_0;
+    if exited(0) {
+        res.graceful_skipped = Some("already exited".into());
+        res.stopped = true;
+        return res;
+    }
+    match close_target(pid) {
+        (Some(w), why) if unsafe { PostMessageW(Some(hwnd_of(&w)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() => {
+            res.close_via = Some(why);
+            let t0 = Instant::now();
+            res.graceful = exited(timeout.as_millis().min(u32::MAX as u128 - 1) as u32);
+            res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
+        }
+        (Some(_), _) => res.graceful_skipped = Some("PostMessageW failed".into()),
+        (None, why) => res.graceful_skipped = Some(why),
+    }
+    res.stopped = res.graceful;
     res
 }
 

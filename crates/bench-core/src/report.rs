@@ -717,6 +717,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("OVERLAY_VISIBLE_DURING_MEASUREMENT", "info",
             "the progress overlay was shown on the game during measurement (its effect on frame pacing is not yet validated)", None);
     }
+    let ovs = meta.get("overlay_status").cloned().unwrap_or(json!({}));
+    if ovs.get("status").and_then(|v| v.as_str()) == Some("failed") {
+        let why = ovs.get("error").and_then(|v| v.as_str()).unwrap_or("unknown");
+        flags.add("OVERLAY_FAILED", "warn", format!("the progress overlay failed and was turned off; the run went on without it ({why})"), None);
+    }
     match ready_ev.and_then(|e| e.get("method")).and_then(|v| v.as_str()) {
         Some("manual") => flags.add("MANUAL_START", "warn", "the timeline was started by hand (start.now), not by the ready detector", None),
         Some("fixed-wait") => flags.add("READY_NOT_DETECTED", "warn", "the layer gives no ready signal: the timeline started after a fixed wait", None),

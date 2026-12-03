@@ -182,7 +182,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(e.code, "cache-not-warm");
     req.warmup = WarmupMode::Warm;
     let req2 = req.clone();
-    let h = svc.start_run(req, sink.clone()).unwrap();
+    let h = svc.start_run(req.clone(), sink.clone()).unwrap();
     let r = rx.recv_timeout(Duration::from_secs(240)).expect("run finished");
     assert_eq!(r.run_id, h.run_id);
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
@@ -203,6 +203,12 @@ fn start_run_end_to_end_against_the_fake_game() {
     }
     assert!(rep["run_summary"].get("framegen").is_some());
     let events = std::fs::read_to_string(report_path.parent().unwrap().join("events.jsonl")).unwrap();
+    // the overlay is asked for, the fake game's window is hidden: never started, never failed
+    let run_json: Value = serde_json::from_str(&std::fs::read_to_string(report_path.parent().unwrap().join("run.json")).unwrap()).unwrap();
+    assert_eq!(run_json["overlay_status"]["status"], "not started: the game window is hidden", "{}", run_json["overlay_status"]);
+    assert!(run_json.get("partial").is_none(), "the final run.json replaces the provisional one");
+    assert!(!events.contains("tool-fatal") && !bench_win::emergency::is_armed(), "the fatal-error handler is disarmed after the run");
+    assert!(events.contains("\"collectors\":{"), "per-collector sampler stats: {events}");
     let keys = events.lines().filter(|l| l.contains("\"event\":\"key\"")).count();
     assert_eq!(keys, 1, "exactly one A press per launch");
     assert!(report_path.parent().unwrap().join("summary.md").is_file());
@@ -234,6 +240,21 @@ fn start_run_end_to_end_against_the_fake_game() {
     let progress = sink.progress.lock().unwrap();
     assert!(progress.iter().any(|p| p.phase == RunPhase::Measuring && p.progress.is_some()));
     assert!(progress.iter().any(|p| p.private_commit_gib.is_some()));
+    drop(progress);
+
+    // --no-overlay (the CLI's flag is RunRequest.overlay = false): the cache is warm now, one run
+    req.overlay = false;
+    let (tx2, rx2) = mpsc::channel();
+    let sink2 = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx2)) });
+    svc.start_run(req, sink2).unwrap();
+    let r2 = rx2.recv_timeout(Duration::from_secs(240)).expect("second run finished");
+    assert_eq!(r2.status, RunStatus::Completed, "{r2:?}");
+    let dir2 = PathBuf::from(r2.run_folder.clone().unwrap());
+    let rj2: Value = serde_json::from_str(&std::fs::read_to_string(dir2.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj2["overlay"]["enabled"], false, "{}", rj2["overlay"]);
+    assert_eq!(rj2["overlay_status"]["status"], "off", "{}", rj2["overlay_status"]);
+    let ev2 = std::fs::read_to_string(dir2.join("events.jsonl")).unwrap();
+    assert!(!ev2.contains("\"event\":\"overlay\""), "no overlay events with --no-overlay");
     println!("report: {}\nshots valid {}/{}; flags {:?}", report_path.display(), rep["run_summary"]["shots_valid"], rep["run_summary"]["shots_total"], r.flags);
     drop(progress);
 

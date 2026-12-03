@@ -5,7 +5,8 @@
 //!
 //! Arguments: `--frame-log <path>` (optional), `--exit-after <s>` (optional safety timeout, default
 //! 120), `--camera` (allocate a fake camera site and frame in executable memory; see below),
-//! `--ready-file <path>` (written once the window exists).
+//! `--ready-file <path>` (written once the window exists), `--visible` (show the window: honoured
+//! only on a private test desktop, see `bench_win::desktop`).
 //!
 //! The fake camera: an executable region holding the marker bytes (built at run time so they are
 //! not in this file's image), then 8 "original" instruction bytes, then a 64-byte frame of floats.
@@ -108,12 +109,18 @@ fn main() {
         let inst = GetModuleHandleW(PCWSTR::null()).unwrap();
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: w!("FakeGameWindow"), ..Default::default() };
         RegisterClassW(&wc);
-        // WS_OVERLAPPEDWINDOW without WS_VISIBLE, and ShowWindow is never called: the window stays hidden.
+        // WS_OVERLAPPEDWINDOW without WS_VISIBLE, and ShowWindow is never called: the window stays
+        // hidden. `--visible` shows it, but only on a private test desktop (never the user's).
+        let visible = std::env::args().any(|a| a == "--visible") && bench_win::desktop::on_test_desktop();
+        let (x, y) = if visible { (40, 30) } else { (-32000, -32000) };
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0), w!("FakeGameWindow"), w!("fake game"), WS_OVERLAPPEDWINDOW,
-            -32000, -32000, 640, 360, None, None, Some(inst.into()), None,
+            x, y, 640, 360, None, None, Some(inst.into()), None,
         )
         .expect("window");
+        if visible {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
         SetTimer(Some(hwnd), 1, 16, None);
         if let Some(p) = arg("--ready-file") {
             let _ = std::fs::write(p, format!("{}", std::process::id()));

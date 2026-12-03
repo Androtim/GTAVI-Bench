@@ -825,6 +825,57 @@ impl CameraPin {
     }
 }
 
+/// What [`CameraPin::restore`] would write back, as plain data another thread can apply with its
+/// own process handle: the tool's fatal-error handler uses it when the run thread can no longer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UndoPlan {
+    pub pid: u32,
+    /// (address, original bytes, only when the current bytes equal these, code page)
+    pub writes: Vec<(u64, Vec<u8>, Option<Vec<u8>>, bool)>,
+}
+
+impl UndoPlan {
+    pub fn is_empty(&self) -> bool {
+        self.writes.is_empty()
+    }
+
+    /// Put the bytes back (process suspended for the writes). Returns the number written.
+    pub fn apply(&self) -> crate::Result<usize> {
+        if self.writes.is_empty() {
+            return Ok(0);
+        }
+        let mem = ProcessMemory::open(self.pid)?;
+        let _s = mem.suspend()?;
+        let mut n = 0;
+        for (addr, orig, only_if, code) in &self.writes {
+            if let Some(expect) = only_if {
+                if mem.read(*addr, expect.len()).ok().as_ref() != Some(expect) {
+                    continue;
+                }
+            }
+            mem.write(*addr, orig, *code)?;
+            n += 1;
+        }
+        Ok(n)
+    }
+}
+
+impl CameraPin {
+    /// The restore as data (see [`UndoPlan`]); empty when nothing is pinned or held.
+    pub fn undo_plan(&self) -> UndoPlan {
+        let mut writes: Vec<(u64, Vec<u8>, Option<Vec<u8>>, bool)> = self.saved.iter().rev().map(|(a, o)| (*a, o.clone(), None, false)).collect();
+        if let (Some(a), Some(b)) = (self.clock_flag_addr, self.clock_before) {
+            writes.push((a, vec![b], None, false));
+        }
+        if self.pinned {
+            for s in &self.sites {
+                writes.push((s.addr, s.original.clone(), Some(s.patch.clone()), true));
+            }
+        }
+        UndoPlan { pid: self.mem.pid, writes }
+    }
+}
+
 impl Drop for CameraPin {
     /// Every exit path (errors, early returns, a panic unwinding the run thread) puts the clock and
     /// the sites back while the process still exists.

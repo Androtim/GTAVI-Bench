@@ -11,6 +11,8 @@ pub mod camera;
 pub mod clues;
 pub mod collectors;
 pub mod console;
+pub mod desktop;
+pub mod emergency;
 pub mod framewatch;
 pub mod gates;
 pub mod keyfile;

@@ -402,89 +402,138 @@ impl ExtTools {
     }
 }
 
-/// Per-second collectors of the run (exact PID scope): procmem.csv, gpumem.csv, host.csv.
+/// Per-second collectors of the run (exact PID scope): procmem.csv, gpumem.csv, host.csv. Each
+/// collector has its own thread on a fixed tick schedule, so a slow one (the GPU process-memory
+/// counters can take seconds while a game starts) never delays the others; late ticks are counted.
 struct Sampler {
     stop: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<Value>>,
+    threads: Vec<(&'static str, std::thread::JoinHandle<Value>)>,
+    interval: f64,
+}
+
+/// Run `f` every `interval` until `stop`: ticks stay on the schedule (start + k * interval);
+/// a tick that is missed is skipped and counted, not bunched up.
+/// `init` runs on the collector's thread (handles that are not `Send` are opened there).
+fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, interval: f64, init: impl FnOnce() -> Option<F> + Send + 'static)
+                              -> Option<std::thread::JoinHandle<Value>> {
+    std::thread::Builder::new().name(format!("sampler-{name}")).spawn(move || {
+        let Some(mut f) = init() else { return json!({"ticks": 0, "samples": 0, "error": "the collector could not open"}) };
+        let step = Duration::from_secs_f64(interval);
+        let mut next = Instant::now();
+        let (mut ticks, mut ok, mut late, mut max_ms) = (0u64, 0u64, 0u64, 0f64);
+        while !stop.load(Ordering::SeqCst) {
+            let t0 = Instant::now();
+            if f() {
+                ok += 1;
+            }
+            ticks += 1;
+            max_ms = max_ms.max(t0.elapsed().as_secs_f64() * 1000.0);
+            next += step;
+            let now = Instant::now();
+            while next <= now {
+                next += step;
+                late += 1;
+            }
+            while Instant::now() < next && !stop.load(Ordering::SeqCst) {
+                std::thread::sleep((next - Instant::now()).min(Duration::from_millis(50)));
+            }
+        }
+        json!({"ticks": ticks, "samples": ok, "late_ticks": late, "max_collect_ms": (max_ms * 10.0).round() / 10.0})
+    }).ok()
+}
+
+/// `% Disk Time` overshoots 100 (it is a queue-length based ratio); busy = 100 - `% Idle Time`,
+/// clamped, is what the quiet gate means by busy.
+fn disk_busy_from_idle(idle: f64) -> f64 {
+    (100.0 - idle).clamp(0.0, 100.0)
 }
 
 impl Sampler {
     fn start(run_dir: &Path, pid: u32, coll: &Value, live: Arc<Mutex<Live>>) -> Sampler {
         let stop = Arc::new(AtomicBool::new(false));
-        let (dir, st) = (run_dir.to_path_buf(), stop.clone());
         let interval = coll["sample_interval_s"].as_f64().unwrap_or(1.0).max(0.2);
         let (pm_on, gpu_on, host_on) = (coll["process_memory"].as_bool().unwrap_or(true), coll["gpu_process_memory"].as_bool().unwrap_or(true),
                                         coll["host_state"].as_bool().unwrap_or(true));
-        let thread = std::thread::Builder::new().name("sampler".into()).spawn(move || {
-            let mut samples = 0u64;
-            let probe = if pm_on { collectors::ProcessProbe::open(pid).ok() } else { None };
-            let gpu = if gpu_on { collectors::GpuProcessMemory::new(pid).ok() } else { None };
-            let host = if host_on { bench_win::pdh::Pdh::new(&[r"\Processor(_Total)\% Processor Time", r"\Processor(*)\% Processor Time",
-                                                               r"\PhysicalDisk(*)\% Disk Time"]).ok() } else { None };
-            let open = |name: &str, header: &str| {
-                let mut f = std::fs::File::create(dir.join(name)).ok()?;
-                writeln!(f, "{header}").ok()?;
-                Some(f)
-            };
-            let mut pm = probe.as_ref().and_then(|_| open("procmem.csv", collectors::PROCMEM_HEADER));
-            let mut gm = gpu.as_ref().and_then(|_| open("gpumem.csv", "epoch,dedicated_bytes,shared_bytes"));
-            let mut hm = host.as_ref().and_then(|_| open("host.csv", "epoch,host_cpu_pct,busiest_core_pct,disk_busy_pct,process_cpu_pct"));
-            let ncores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
-            let mut last_cpu: Option<(f64, f64)> = None;
-            while !st.load(Ordering::SeqCst) {
-                let t = now();
-                let mut proc_cpu = None;
-                if let (Some(p), Some(f)) = (probe.as_ref(), pm.as_mut()) {
-                    if let Some(s) = p.sample() {
-                        let _ = writeln!(f, "{}", s.csv_row());
-                        let _ = f.flush();
-                        let mut l = live.lock().unwrap();
+        let open = |name: &str, header: &str| {
+            let mut f = std::fs::File::create(run_dir.join(name)).ok()?;
+            writeln!(f, "{header}").ok()?;
+            Some(f)
+        };
+        let proc_cpu = Arc::new(Mutex::new(None::<f64>));
+        let mut threads = Vec::new();
+        if pm_on {
+            if let Some(mut f) = open("procmem.csv", collectors::PROCMEM_HEADER) {
+                let ncores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
+                let mut last_cpu: Option<(f64, f64)> = None;
+                let (live, proc_cpu) = (live.clone(), proc_cpu.clone());
+                threads.extend(ticker("procmem", stop.clone(), interval, move || { let probe = collectors::ProcessProbe::open(pid).ok()?; Some(move || {
+                    let t = now();
+                    let Some(s) = probe.sample() else { return false };
+                    let _ = writeln!(f, "{}", s.csv_row());
+                    let _ = f.flush();
+                    {
+                        let mut l = live.lock().unwrap_or_else(|e| e.into_inner());
                         let (c, w) = (s.private_bytes as f64 / GIB, s.working_set as f64 / GIB);
                         l.commit_gib = Some(c);
                         l.ws_gib = Some(w);
                         l.commit_peak = Some(l.commit_peak.map_or(c, |p| p.max(c)));
                         l.ws_peak = Some(l.ws_peak.map_or(w, |p| p.max(w)));
-                        if let Some(ct) = s.cpu_time_s {
-                            if let Some((t0, c0)) = last_cpu {
-                                if t > t0 {
-                                    proc_cpu = Some(((ct - c0) / (t - t0) / ncores * 100.0).clamp(0.0, 100.0));
-                                }
-                            }
-                            last_cpu = Some((t, ct));
-                        }
-                        samples += 1;
                     }
-                }
-                if let (Some(g), Some(f)) = (gpu.as_ref(), gm.as_mut()) {
+                    if let Some(ct) = s.cpu_time_s {
+                        if let Some((t0, c0)) = last_cpu {
+                            if t > t0 {
+                                *proc_cpu.lock().unwrap_or_else(|e| e.into_inner()) = Some(((ct - c0) / (t - t0) / ncores * 100.0).clamp(0.0, 100.0));
+                            }
+                        }
+                        last_cpu = Some((t, ct));
+                    }
+                    true
+                })}).map(|h| ("procmem", h)));
+            }
+        }
+        if gpu_on {
+            if let (Ok(g), Some(mut f)) = (collectors::GpuProcessMemory::new(pid), open("gpumem.csv", "epoch,dedicated_bytes,shared_bytes")) {
+                threads.extend(ticker("gpumem", stop.clone(), interval, move || Some(move || {
+                    let t = now();
                     let s = g.sample();
                     let o = |v: Option<f64>| v.map(|x| format!("{x:.0}")).unwrap_or_default();
                     let _ = writeln!(f, "{:.3},{},{}", t, o(s.dedicated_bytes), o(s.shared_bytes));
                     let _ = f.flush();
-                }
-                if let (Some(h), Some(f)) = (host.as_ref(), hm.as_mut()) {
+                    true
+                })).map(|h| ("gpumem", h)));
+            }
+        }
+        if host_on {
+            let h = bench_win::pdh::Pdh::new(&[r"\Processor(_Total)\% Processor Time", r"\Processor(*)\% Processor Time", r"\PhysicalDisk(*)\% Idle Time"]);
+            if let (Ok(h), Some(mut f)) = (h, open("host.csv", "epoch,host_cpu_pct,busiest_core_pct,disk_busy_pct,process_cpu_pct")) {
+                let proc_cpu = proc_cpu.clone();
+                threads.extend(ticker("host", stop.clone(), interval, move || Some(move || {
+                    let t = now();
                     let r = h.read();
                     let total = r.get(r"\Processor(_Total)\% Processor Time").and_then(|x| x.single());
                     let cores = r.get(r"\Processor(*)\% Processor Time").map(|x| x.instances()).unwrap_or_default();
                     let busiest = cores.iter().filter(|(k, _)| *k != "_Total").map(|(_, v)| *v).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))));
-                    let disks = r.get(r"\PhysicalDisk(*)\% Disk Time").map(|x| x.instances()).unwrap_or_default();
-                    let disk = disks.iter().filter(|(k, _)| *k != "_Total").map(|(_, v)| v.min(100.0)).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))));
+                    let disks = r.get(r"\PhysicalDisk(*)\% Idle Time").map(|x| x.instances()).unwrap_or_default();
+                    let disk = disks.iter().filter(|(k, _)| *k != "_Total").map(|(_, v)| disk_busy_from_idle(*v)).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))));
+                    let pc = *proc_cpu.lock().unwrap_or_else(|e| e.into_inner());
                     let o = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or_default();
-                    let _ = writeln!(f, "{:.3},{},{},{},{}", t, o(total), o(busiest), o(disk), o(proc_cpu));
+                    let _ = writeln!(f, "{:.3},{},{},{},{}", t, o(total), o(busiest), o(disk), o(pc));
                     let _ = f.flush();
-                }
-                let end = Instant::now() + Duration::from_secs_f64(interval);
-                while Instant::now() < end && !st.load(Ordering::SeqCst) {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+                    true
+                })).map(|h| ("host", h)));
             }
-            json!({"samples": samples, "interval_s": interval})
-        }).ok();
-        Sampler { stop, thread }
+        }
+        Sampler { stop, threads, interval }
     }
 
     fn stop(&mut self) -> Value {
         self.stop.store(true, Ordering::SeqCst);
-        self.thread.take().and_then(|t| t.join().ok()).unwrap_or(json!({}))
+        let mut per = serde_json::Map::new();
+        for (name, t) in self.threads.drain(..) {
+            per.insert(name.into(), t.join().unwrap_or(json!({"error": "collector thread panicked"})));
+        }
+        let samples = per.get("procmem").and_then(|v| v["samples"].as_u64()).unwrap_or(0);
+        json!({"samples": samples, "interval_s": self.interval, "collectors": per})
     }
 }
 
@@ -604,7 +653,7 @@ impl Progress<'_> {
             frame_time_ms: l.frame_ms, private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(),
         });
-        if let Some(o) = &self.overlay {
+        if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
             o.set_text(bench_win::overlay::OverlayText {
                 phase: format!("GTAVI-Bench: {label}"),
                 shot: shot.map(|s| (s + 1, self.shot_count)),
@@ -795,7 +844,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     }
     let spec = winproc::LaunchSpec {
         exe: PathBuf::from(&argv[0]), args: argv[1..].to_vec(), cwd: ctx.layer_exe.parent().map(Path::to_path_buf),
-        env: lp.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), env_clear: false, stdout_path: Some(run_dir.join("stdout.txt")),
+        env: lp.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), env_clear: false, stdout_path: Some(run_dir.join("stdout.txt")), desktop: None,
     };
     let proc = match winproc::launch(&spec) {
         Ok(p) => p,
@@ -834,6 +883,56 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             }
         })
     };
+
+    // ---- the tool's own fatal errors (an access violation, a console close, a main-thread panic):
+    // put the game's memory back, unmute, ask the game to close and keep what the run has. The
+    // kill-on-close Job stays the last resort. run.json is written now and again at the end.
+    let undo = Arc::new(Mutex::new(bench_win::camera::UndoPlan::default()));
+    let provisional = json!({
+        "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
+        "harness": {"version": crate::real::VERSION},
+        "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
+        "layer": {"profile": prof.id, "detection": ctx.detection, "version": {}},
+        "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id, "overrides": ctx.overrides,
+        "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
+        "warmup_pass": warmup_pass, "partial": true, "status": "running", "failure": null,
+    });
+    let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&provisional).unwrap_or_default());
+    bench_win::emergency::install();
+    {
+        let (ev, undo, mute_stop, dir) = (ev.clone(), undo.clone(), mute_stop.clone(), run_dir.clone());
+        let grace = Duration::from_secs_f64(f(&tmo, "close_graceful_s"));
+        let mut meta = provisional.clone();
+        bench_win::emergency::arm(move |reason| {
+            ev.ev(json!({"event": "tool-fatal", "reason": reason}));
+            mute_stop.store(true, Ordering::SeqCst);
+            let plan = undo.lock().map(|g| g.clone()).unwrap_or_else(|e| e.into_inner().clone());
+            if !plan.is_empty() {
+                let r = plan.apply();
+                ev.ev(json!({"event": "camera-restored", "by": "fatal-error handler", "writes": r.as_ref().ok(), "error": r.err().map(|e| e.to_string())}));
+            }
+            let um = audio::set_process_mute(pid, false);
+            ev.ev(json!({"event": "mute", "by": "fatal-error handler", "unmuted_sessions": um.sessions, "error": um.error}));
+            let close = winproc::close_pid_gracefully(pid, grace);
+            let mut k = serde_json::to_value(&close).unwrap_or(json!({}));
+            k["event"] = json!("kill");
+            k["by"] = json!("fatal-error handler");
+            ev.ev(k);
+            meta["status"] = json!("tool-fatal");
+            meta["failure"] = json!(format!("the tool itself failed during the run: {reason}"));
+            meta["close"] = serde_json::to_value(&close).unwrap_or(Value::Null);
+            let _ = std::fs::write(dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
+        });
+    }
+    struct Disarm;
+    impl Drop for Disarm {
+        fn drop(&mut self) {
+            bench_win::emergency::disarm();
+        }
+    }
+    let _disarm = Disarm;
+    let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
+    let mut overlay_error: Option<String> = None;
 
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
@@ -879,11 +978,23 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone()));
         // the progress overlay on the game window (never on a hidden window)
         if ctx.overlay && win.visible {
-            if let Ok(o) = bench_win::overlay::Overlay::start() {
-                o.follow(hwnd, 360, 64);
-                o.show(true);
-                pr.overlay = Some(o);
+            match bench_win::overlay::Overlay::start() {
+                Ok(o) => {
+                    o.follow(hwnd, 360, 64);
+                    o.show(true);
+                    pr.overlay = Some(o);
+                    overlay_status = "shown".into();
+                    ev.ev(json!({"event": "overlay", "status": "shown"}));
+                }
+                Err(e) => {
+                    overlay_status = "failed".into();
+                    overlay_error = Some(e.to_string());
+                    ev.ev(json!({"event": "overlay", "status": "failed", "error": e.to_string(), "note": "the run goes on without the overlay"}));
+                    pr.warnings.push(format!("the overlay could not start, the run goes on without it: {e}"));
+                }
             }
+        } else if ctx.overlay {
+            overlay_status = "not started: the game window is hidden".into();
         }
 
         if let Some(prefix) = launch_spec["play_log_stdout"].as_str().filter(|p| !p.is_empty()) {
@@ -1068,6 +1179,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             let first = timeline.first().map(|s| s.pose.clone()).unwrap_or_default();
             let states = p.pin(poses(&first).as_deref()).map_err(|e| format!("camera pin refused: {e}"))?;
             ev.ev(json!({"event": "camera-pin", "pose": first, "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
+            *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
             pin = Some(p);
         }
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
@@ -1183,6 +1295,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let _ = n_measured;
         let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
         let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
+        if let Some(p) = pin.as_ref() {
+            // the clock, time of day and weather are set by now: the fatal-error handler's copy
+            *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
+        }
         if let Some(o) = &pr.overlay {
             o.show(!ctx.overlay_hide || !window_visible);
         }
@@ -1224,6 +1340,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     // ---- close (always: keep the evidence)
     pr.send(RunPhase::Closing, "Closing the game", Some("asking the game to close".into()), None, None, None, Some(f(&tmo, "close_graceful_s")));
     if let Some(o) = pr.overlay.take() {
+        if let Some(e) = o.failure() {
+            overlay_status = "failed".into();
+            ev.ev(json!({"event": "overlay", "status": "failed", "error": e, "note": "turned off; the run went on without it"}));
+            pr.warnings.push(format!("the overlay failed and was turned off: {e}"));
+            overlay_error = Some(e);
+        }
         o.close();
     }
     let (external_tools, present_trace) = match ext_tools.take() {
@@ -1244,6 +1366,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         let r = t.join().unwrap_or(json!({}));
         ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"]}));
     }
+    *undo.lock().unwrap_or_else(|e| e.into_inner()) = bench_win::camera::UndoPlan::default();
     if let Some(mut p) = pin.take() {
         if proc.running() {
             let clock_held = p.clock_before.is_some();
@@ -1264,10 +1387,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     let mut kill = serde_json::to_value(&close).unwrap_or(json!({}));
     kill["event"] = json!("kill");
     ev.ev(kill);
+    bench_win::emergency::disarm();
     ev.ev(json!({"event": "recorder-stopped", "status": "not_implemented"}));
     if let Some(mut s) = sampler.take() {
         let r = s.stop();
-        ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"]}));
+        ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"], "collectors": r["collectors"]}));
     }
     if let Some(w) = watch.as_mut() {
         w.poll(&live);
@@ -1313,7 +1437,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
         "menu": menu, "frame_log": fl, "clock": clock,
         "readiness": if ready_info.as_object().map(|o| o.is_empty()).unwrap_or(true) { Value::Null } else { ready_info.clone() },
-        "overlay": {"enabled": ctx.overlay, "visible_during_measurement": ctx.overlay && !ctx.overlay_hide},
+        "overlay": {"enabled": ctx.overlay, "visible_during_measurement": ctx.overlay && !ctx.overlay_hide && overlay_status == "shown"},
+        // outside "overlay", whose report copy has a closed schema; read by the OVERLAY_FAILED flag
+        "overlay_status": {"status": overlay_status, "error": overlay_error},
         "save": save_info, "shader_cache": svc_state,
         "warmup_pass": warmup_pass, "warmup_before": warmup_before,
         "collectors_enabled": collectors_enabled,
@@ -1569,5 +1695,36 @@ mod tests {
         // [gates] wins over [run]
         let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}, "gates": {"min_available_physical_gib": 12.5, "disk_quiet_s": 15}}));
         assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (12.5, 15.0));
+    }
+}
+
+#[cfg(test)]
+mod sampler_tests {
+    use super::*;
+
+    #[test]
+    fn disk_busy_is_the_complement_of_idle_clamped() {
+        assert!((disk_busy_from_idle(98.2) - 1.8).abs() < 1e-9);
+        assert_eq!(disk_busy_from_idle(130.0), 0.0);
+        assert_eq!(disk_busy_from_idle(-5.0), 100.0);
+    }
+
+    #[test]
+    fn a_slow_collector_does_not_slow_the_others() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let slow = ticker("slow", stop.clone(), 0.2, || {
+            Some(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                true
+            })
+        })
+        .unwrap();
+        let fast = ticker("fast", stop.clone(), 0.2, || Some(|| true)).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        stop.store(true, Ordering::SeqCst);
+        let (s, f) = (slow.join().unwrap(), fast.join().unwrap());
+        assert!(f["samples"].as_u64().unwrap() >= 6, "{f}");
+        assert!(s["late_ticks"].as_u64().unwrap() >= 3, "{s}");
+        assert!(s["max_collect_ms"].as_f64().unwrap() >= 650.0, "{s}");
     }
 }
