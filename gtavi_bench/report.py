@@ -9,8 +9,11 @@ from statistics import median
 
 from . import __version__
 from .adapter import compare_settings, get as get_adapter
+from .collectors import REGISTRY as COLLECTORS
 from .definitions import ROOT, Loaded, plan
 from .runfolder import RunData
+from .shadercache import compiles_in
+from .settings import resolve
 from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
 
 SCHEMA_ID = "gtavi-bench/report/1.0.0"
@@ -112,7 +115,28 @@ def memory_block(run: RunData, a: float, b: float) -> tuple[dict, list[str]]:
 
 
 def cpu_block(run: RunData, a: float, b: float) -> dict:
-    return {"process_pct_of_all_logical": series_stat([v for _, v in _window(run.proc_cpu, a, b)], nd=2)}
+    return {"process_pct_of_all_logical": series_stat([v for _, v in _window(run.proc_cpu, a, b)], nd=2),
+            "host_busiest_core_pct": series_stat([v for _, v in _window(run.busiest_core, a, b)], nd=1)}
+
+
+GPU_FIELDS = (("utilisation_pct", "gpu_util_pct"), ("clock_mhz", "gpu_clock_mhz"), ("memory_clock_mhz", "mem_clock_mhz"),
+              ("temperature_c", "gpu_temp_c"), ("power_w", "gpu_power_w"))
+
+
+def gpu_block(run: RunData, a: float, b: float) -> dict:
+    rows = [r for r in run.gpu_telemetry if a <= r["t"] < b]
+    return {"source": "nvidia-smi" if rows else None,
+            **{name: series_stat([r[k] for r in rows if r.get(k) is not None], nd=1) for name, k in GPU_FIELDS}}
+
+
+def io_block(run: RunData, a: float, b: float) -> dict:
+    rows = [r for r in run.procmem if a <= r["t"] < b]
+    out = {}
+    for name, k in (("read_mib_per_s", "io_read_bytes"), ("write_mib_per_s", "io_write_bytes")):
+        pts = [(r["t"], r[k]) for r in rows if r.get(k) is not None]
+        rates = [(y[1] - x[1]) / (y[0] - x[0]) / (1 << 20) for x, y in zip(pts, pts[1:]) if y[0] > x[0]]
+        out[name] = series_stat(rates, nd=2)
+    return out
 
 
 def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, float | None, int]:
@@ -141,11 +165,34 @@ def camera_block(run: RunData, a: float, b: float, pinned_expected: bool) -> dic
             "clock_hms": next(iter(hms)) if len(hms) == 1 else None}
 
 
-def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: str = "kilo-nvidia",
-          t0: float | None = None, game_build: str | None = None) -> dict:
+def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: str | None = None,
+          t0: float | None = None, game_build: str | None = None, overrides=None, output: dict | None = None) -> dict:
+    """overrides: per-setting changes on top of the preset (default: those the run recorded).
+    output: {"root_label", "run_folder"} where the run's files live, relative to the output root."""
     flags = Flags()
     notes: list[str] = []
+    meta = run.meta or {}
+    layer = layer or meta.get("layer", {}).get("profile") or "victory"
     adapter = get_adapter(layer)
+    profile = adapter.profile
+    resolved = resolve(preset, overrides if overrides is not None else meta.get("overrides"))
+    if resolved.custom:
+        flags.add("CUSTOM_SETTINGS", "info", "settings changed from the preset: " +
+                  ", ".join(f"{o['key']} {o['preset_value']} -> {o['value']}" for o in resolved.overrides))
+    if profile.status == "fallback":
+        flags.add("LAYER_UNKNOWN", "warn", "no adapter profile recognised the layer: settings and camera were not controlled")
+    uncontrolled = [k for k in resolved.settings if not profile.supports_setting(k)]
+    if uncontrolled:
+        flags.add("SETTINGS_UNCONTROLLED", "warn", "the layer cannot set these, so they ran at its own defaults: "
+                  + ", ".join(uncontrolled))
+    sc_before = (meta.get("shader_cache") or {}).get("state")
+    if sc_before in ("cold", "stale", "unknown") and not meta.get("warmup_before"):
+        flags.add("SHADER_CACHE_NOT_WARM", "warn", f"the shader cache was {sc_before} before the run and no warm-up pass ran")
+    if meta.get("warmup_pass"):
+        flags.add("WARMUP_PASS", "invalid", "this run was a shader warm-up pass: its results are discarded by design")
+    for req in path.data.get("requires", []):
+        if req != "camera_pin" and not profile.has(req):
+            flags.add("CAPABILITY_MISSING", "warn", f"the path needs {req}, which the {profile.id} adapter does not provide")
 
     # --- path t0: the camera pin (or a marker), else world entry + the path's pin offset
     t0_source = "camera_pin_event"
@@ -185,6 +232,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     pinned_needed = "camera_pin" in path.data.get("requires", [])
     clock_needed = "clock_pin" in path.data.get("requires", [])
     segments = []
+    compile_rows = []
     measured_windows = []
     for seg in timeline:
         a, b = t0 + seg["start"], t0 + seg["end"]
@@ -193,7 +241,15 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         mem, mem_notes = memory_block(run, a, b)
         cam = camera_block(run, a, b, pinned_needed)
         draws = [h["draws"] for h in run.host_lines if a <= h["t"] < b]
+        compiles = (compiles_in(run.host_lines, a, b) if profile.capabilities.get("shader_compile_log") else
+                    {"status": "not_measured", "lines": None, "lines_with_compiles": None, "max_being_made": None})
+        compile_rows.append({"id": seg["id"], "measured": seg["measured"], **compiles})
         if seg["measured"]:
+            if compiles["status"] == "measured" and compiles["lines_with_compiles"]:
+                flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn",
+                          f"pipelines were being compiled during measurement ({compiles['lines_with_compiles']} of "
+                          f"{compiles['lines']} stats lines, up to {compiles['max_being_made']} at once)", seg["id"])
+                sflags.append("SHADERS_COMPILED_DURING_MEASUREMENT")
             measured_windows.append((a, b))
             if ft["frames"] == 0:
                 flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", seg["id"])
@@ -215,7 +271,11 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             if mem_notes:
                 flags.add("SAMPLES_DROPPED", "warn", "; ".join(mem_notes), seg["id"])
                 sflags.append("SAMPLES_DROPPED")
-            if pinned_needed:
+            if pinned_needed and not profile.has("camera_pin"):
+                flags.add("CAMERA_UNCONTROLLED", "warn",
+                          f"the {profile.id} adapter cannot pin the camera: segments ran with the game's own camera", seg["id"])
+                sflags.append("CAMERA_UNCONTROLLED")
+            elif pinned_needed:
                 if cam["samples"] == 0 and not run.event("camfreeze", action="patch") and not run.event("camera-pinned"):
                     flags.add("CAMERA_NOT_PINNED", "invalid", "the path needs a pinned camera and the run has no pin", seg["id"])
                     sflags.append("CAMERA_NOT_PINNED")
@@ -250,6 +310,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "start_s": None if s_start is None else round(s_start - t0, 3),
             "end_s": None if s_end is None else round(s_end - t0, 3),
             "frame_time": ft, "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
+            "gpu": gpu_block(run, a, b), "process_io": io_block(run, a, b),
             "context": {"draws_per_frame": series_stat(draws, nd=0), "boundary_units_excluded": straddle},
             "flags": sorted(set(sflags)),
         })
@@ -266,7 +327,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     wb = max((b for _, b in measured_windows), default=t0)
     run_mem, _ = memory_block(run, wa, wb)
     summary = {"segments_measured": len(measured_windows), "window_s": round(sum(b - a for a, b in measured_windows), 3),
-               "frame_time": run_ft, "memory": run_mem, "cpu": cpu_block(run, wa, wb)}
+               "frame_time": run_ft, "memory": run_mem, "cpu": cpu_block(run, wa, wb),
+               "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb)}
 
     # --- host context (secondary)
     host = {"secondary": True,
@@ -277,21 +339,23 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                                                    if wa <= r["t"] < wb and r.get("host_pages_input_s") is not None], nd=1),
             "host_cpu_pct": series_stat([v for t, v in run.host_cpu if wa <= t < wb], nd=1),
             "disk_busy_pct": {k: series_stat(v, nd=1) for k, v in _disk_cols(run, wa, wb).items()},
-            "layer_memory_pressure_events": sum(1 for t in run.pressure_times if wa <= t < wb)}
+            "layer_memory_pressure_events": sum(1 for t in run.pressure_times if wa <= t < wb),
+            "before_test": run.pretest or {"label": "before test", "status": "not_measured"}}
 
     # --- provenance and settings
     eff = adapter.effective_settings(run)
-    mism = compare_settings(eff, preset.data)
-    eff.update(matches_preset=(not mism) if any(v is not None for v in eff.values()) else None, mismatches=mism)
+    mism = compare_settings(eff, resolved.settings)
+    eff.update(matches_requested=(not mism) if any(v is not None for v in eff.values()) else None, mismatches=mism)
     if mism:
         flags.add("PRESET_MISMATCH", "invalid", "; ".join(mism))
-    commit = run.provenance.get("layer_commit")
+    commit = run.provenance.get("layer_commit") or meta.get("layer", {}).get("version", {}).get("commit")
     if not commit:
         flags.add("LAYER_COMMIT_UNKNOWN", "info", "the run folder does not record the layer's source commit")
 
     # --- launch/exit timeline and window state
     launch, world = run.t_launch, run.t_world
     win = run.event("window")
+    menu = run.event("screen", phase="menu") or run.event("menu")
     kill = run.event("kill")
     info = (win or {}).get("info", {})
     if info.get("minimized"):
@@ -308,6 +372,11 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         flags.add("UNGRACEFUL_EXIT", "warn", "no record of how the game was closed")
     if not run.video.get("sha256") and not run.video.get("present"):
         flags.add("VIDEO_MISSING", "warn", "no recording of the run")
+    collectors = collectors_report(run)
+    enabled = meta.get("collectors_enabled") or []      # written by the harness at launch (native runs)
+    dropped = [c["name"] for c in collectors if c["name"] in enabled and c["status"] != "measured"]
+    if dropped:
+        flags.add("COLLECTOR_DROPPED", "warn", f"enabled collectors delivered no data: {', '.join(dropped)}")
 
     inputs = json.dumps([run.run_id, scenario.sha256, path.sha256, preset.sha256, [f["sha256"] for f in run.files]])
     report = {
@@ -319,9 +388,13 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         "run": {
             "run_id": run.run_id, "source_layout": run.layout, "source_files": run.files,
             "started_utc": utc(launch), "scenario": scenario.ref(), "path": path.ref(), "preset": preset.ref(),
+            "settings": {"base_preset": preset.ref(), "overrides": resolved.overrides, "custom": resolved.custom,
+                         "resolved": resolved.settings},
+            "output": output or meta.get("output") or {"root_label": None, "run_folder": None},
             "t0_utc": utc(t0), "t0_source": t0_source,
             "timeline_s": {
                 "launch_to_window_s": win.get("after_s") if win else None,
+                "launch_to_menu_s": round(menu["t"] - launch, 3) if menu and launch else None,
                 "launch_to_world_s": round(world - launch, 3) if world and launch else None,
                 "world_to_t0_s": round(t0 - world, 3) if world else None,
                 "t0_to_close_s": round(kill["t"] - t0, 3) if kill else None,
@@ -334,7 +407,10 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                      "build_label": run.provenance.get("game_build_label"),
                      "build_id": run.provenance.get("game_build_id")},
             "layer": {"name": adapter.name, "exe_sha256": run.provenance.get("layer_exe_sha256"),
-                      "commit": commit, "commit_status": "recorded" if commit else "unknown"},
+                      "commit": commit, "commit_status": "recorded" if commit else "unknown",
+                      "profile": {"id": profile.id, "version": profile.version, "status": profile.status},
+                      "detection": meta.get("layer", {}).get("detection"),
+                      "capabilities": profile.capability_matrix()},
             "effective_settings": eff,
             "env": dict(sorted(run.switches.items())),
             "menu_file": dict(sorted(run.menu.items())),
@@ -344,6 +420,9 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                         "gpu_memory_mib": run.provenance.get("gpu_memory_mib"), "ram_gib": run.provenance.get("ram_gib")},
             "harness": {"version": __version__},
         },
+        "system": run.system or {"status": "not_measured"},
+        "collectors": collectors,
+        "shader_cache": shader_cache_block(meta, profile, compile_rows),
         "frame_time_source": source,
         "process_scope": {"pid": run.pid, "process_name": run.process_name,
                           "label": "combined game+layer (the title runs inside the layer's process)",
@@ -358,6 +437,21 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     return report
 
 
+def shader_cache_block(meta: dict, profile, rows: list[dict]) -> dict:
+    """State of the shader cache before the run (recorded by the harness at launch), whether a warm-up
+    pass ran first, and compile activity per segment from the layer's log."""
+    before = meta.get("shader_cache") or {"state": "unknown", "evidence": {"notes": ["not recorded for this run"]}}
+    src = profile.capabilities.get("shader_compile_log") or None
+    return {
+        "before_run": before,
+        "warmup_pass_before": meta.get("warmup_before"),           # True / False / None (not recorded)
+        "this_run_is_warmup": bool(meta.get("warmup_pass")),
+        "compiles": {"source": src, "per_segment": rows,
+                     "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number "
+                                   "of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"},
+    }
+
+
 def _disk_cols(run: RunData, a: float, b: float) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     for r in run.disk:
@@ -367,4 +461,16 @@ def _disk_cols(run: RunData, a: float, b: float) -> dict[str, list[float]]:
         for k, v in r.items():
             if k.endswith("disktime_pct") or k == "disk_busy_pct":
                 out.setdefault(k, []).append(v)
+    return out
+
+
+def collectors_report(run: RunData) -> list[dict]:
+    """Which collectors delivered data for this run (status per collector)."""
+    have = {"host_state": bool(run.host_cpu or run.disk or run.pretest),
+            "process_memory": bool(run.procmem), "gpu_process_memory": bool(run.gpumem),
+            "layer_frame_log": bool(run.frames is not None or run.summary_lines), "nvidia_smi": bool(run.gpu_telemetry)}
+    out = []
+    for c in COLLECTORS.values():
+        out.append({"name": c.name, "implementation": c.status, "status": "measured" if have.get(c.name) else "not_measured",
+                    "source": c.source, "interval_s": c.interval_s, "external_tool": c.external_tool})
     return out

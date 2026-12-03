@@ -49,7 +49,7 @@ def test_legacy_fixture_report():
     m = r["run_summary"]["memory"]
     assert 20 < m["private_commit_gib"]["median"] < 30 and m["hard_faults"]["status"] == "measured"
     assert m["gpu_dedicated_gib"]["status"] == "measured" and m["paged_out"]["status"] == "not_measured"
-    assert r["provenance"]["effective_settings"]["matches_preset"] is True
+    assert r["provenance"]["effective_settings"]["matches_requested"] is True
     assert r["provenance"]["machine"]["gpu"].startswith("NVIDIA")
     assert r["recording"]["video"]["sha256"] == json.loads((LEGACY / "video.ref.json").read_text())["sha256"]
     assert r["run"]["exit"]["graceful"] is True
@@ -141,3 +141,65 @@ def test_summary_and_compare_render():
     assert "approximate frame times" in c and "## kitchen-hold-a" in c and "candidate" in c
     same = compare(r, r)
     assert "candidate better" not in same and "candidate worse" not in same
+
+
+def test_custom_settings_unknown_layer_and_dropped_collector():
+    sc = load_scenario("indoor")
+    with tempfile.TemporaryDirectory() as d:
+        folder = synthetic.make(Path(d) / "run")
+        meta = json.loads((folder / "run.json").read_text())
+        meta["collectors_enabled"] = ["process_memory", "nvidia_smi"]
+        meta["output"] = {"root_label": "benchmark-output", "run_folder": folder.name}
+        (folder / "run.json").write_text(json.dumps(meta))
+        run = load(folder)
+        r = build(run, sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]), overrides={"frame_cap_fps": 60})
+        u = build(run, sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]), layer="unknown")
+    assert validate(r) == [] and validate(u) == []
+    st = r["run"]["settings"]
+    assert st["custom"] is True and st["overrides"] == [{"key": "frame_cap_fps", "preset_value": 0, "value": 60}]
+    assert st["base_preset"]["id"] == "series-x-default" and st["resolved"]["frame_cap_fps"] == 60
+    codes = {f["code"]: f for f in r["validity"]["flags"]}
+    assert codes["CUSTOM_SETTINGS"]["severity"] == "info"
+    assert "nvidia_smi" in codes["COLLECTOR_DROPPED"]["detail"] and "process_memory" not in codes["COLLECTOR_DROPPED"]["detail"]
+    assert r["run"]["output"] == {"root_label": "benchmark-output", "run_folder": "run"}
+    ucodes = {f["code"] for f in u["validity"]["flags"]}
+    assert {"LAYER_UNKNOWN", "CAMERA_UNCONTROLLED"} <= ucodes
+    assert u["provenance"]["layer"]["profile"]["id"] == "unknown" and u["provenance"]["layer"]["capabilities"]["launch"] is False
+
+
+def test_shader_cache_section_and_compile_flags():
+    from datetime import datetime, timezone
+    sc = load_scenario("indoor")
+
+    def stamp(t):
+        return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+    def line(t, making):
+        return (f"{stamp(t)}  INFO victory_gpu::host: 60.0 fps, 16.0 ms/frame (0.1 preparing: copies 0.0 ms 0.0 MB), "
+                f"5000 draws/frame, dropped 0 draws or dispatches ({making} being made) and 0 indirect")
+    with tempfile.TemporaryDirectory() as d:
+        folder = synthetic.make(Path(d) / "run")
+        T0 = synthetic.T0
+        log = [line(T0 + s, m) for s, m in ((5, 9), (35, 0), (40, 3), (45, 0), (80, 0), (85, 0))]
+        (folder / "play-log.log").write_text("\n".join(log) + "\n", encoding="utf-8")
+        meta = json.loads((folder / "run.json").read_text())
+        meta["shader_cache"] = {"state": "cold", "evidence": {"path": "<cache>/indoor", "exists": False, "files": None,
+                                "bytes": None, "layer_files": None, "build_match": "unknown", "settings_match": "unknown",
+                                "notes": ["the cache folder does not exist yet"]}}
+        meta["warmup_before"] = False
+        (folder / "run.json").write_text(json.dumps(meta))
+        r = build(load(folder), sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]))
+        meta["warmup_pass"] = True
+        (folder / "run.json").write_text(json.dumps(meta))
+        w = build(load(folder), sc, load_path(sc.data["path"]), load_preset(sc.data["preset"]))
+    assert validate(r) == [] and validate(w) == []
+    flags = {f["code"]: f for f in r["validity"]["flags"]}
+    assert flags["SHADERS_COMPILED_DURING_MEASUREMENT"]["segments"] == ["kitchen-hold-a"]
+    assert flags["SHADER_CACHE_NOT_WARM"]["severity"] == "warn" and r["validity"]["valid"] is True
+    rows = {x["id"]: x for x in r["shader_cache"]["compiles"]["per_segment"]}
+    assert rows["kitchen-hold-a"]["lines_with_compiles"] == 1 and rows["kitchen-hold-a"]["max_being_made"] == 3
+    assert rows["kitchen-hold-b"]["lines_with_compiles"] == 0 and rows["settle"]["lines_with_compiles"] == 1
+    assert r["shader_cache"]["before_run"]["state"] == "cold" and r["shader_cache"]["warmup_pass_before"] is False
+    assert w["validity"]["valid"] is False and w["shader_cache"]["this_run_is_warmup"] is True
+    text = summarize(r)
+    assert "SHADERS COMPILED DURING MEASUREMENT" in text and "Shader cache before the run: cold" in text

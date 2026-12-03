@@ -1,11 +1,11 @@
 {
  "schema": "gtavi-bench/report/1.0.0",
- "report_id": "20261203-063256-s51-integ20-t11/indoor/71e4a9d8d13c",
- "generated_utc": "2026-12-03T08:51:34.493Z",
+ "report_id": "20261203-063256-s51-integ20-t11/indoor/ad87082d911a",
+ "generated_utc": "2026-12-03T09:20:54.481Z",
  "generator": {
   "name": "gtavi-bench",
   "version": "0.1.0",
-  "git_commit": null,
+  "git_commit": "c159e4bffc854bbc3fd6ec603415ea34c0a7c8ac",
   "stats_definitions": "gtavi-bench/stats/1"
  },
  "run": {
@@ -79,12 +79,37 @@
   "preset": {
    "id": "series-x-default",
    "version": "1.0.0",
-   "sha256": "3fed374e47b951009df4dfefd111d8d068dbcccb0a8a040b49e1aa55a19e6e16"
+   "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+  },
+  "settings": {
+   "base_preset": {
+    "id": "series-x-default",
+    "version": "1.0.0",
+    "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+   },
+   "overrides": [],
+   "custom": false,
+   "resolved": {
+    "console_profile": "series-x",
+    "output_resolution": "2560x1440",
+    "upscaler": "dlss",
+    "upscaler_mode": "quality",
+    "frame_generation": "off",
+    "frame_generation_type": "auto",
+    "ray_tracing": "off",
+    "frame_cap_fps": 0,
+    "window_mode": "windowed"
+   }
+  },
+  "output": {
+   "root_label": null,
+   "run_folder": null
   },
   "t0_utc": "2026-12-03T05:34:17.708Z",
   "t0_source": "camera_pin_event",
   "timeline_s": {
    "launch_to_window_s": 6.8,
+   "launch_to_menu_s": 28.062,
    "launch_to_world_s": 77.755,
    "world_to_t0_s": 3.562,
    "t0_to_close_s": 328.683
@@ -104,22 +129,55 @@
    "build_id": "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
   },
   "layer": {
-   "name": "kilo-nvidia",
+   "name": "victory",
    "exe_sha256": "130778840dbd802b2746c8e7a88587d1ca5111716cdbb2ec3844a581fe9b4bf6",
    "commit": null,
-   "commit_status": "unknown"
+   "commit_status": "unknown",
+   "profile": {
+    "id": "victory",
+    "version": "1.1.0",
+    "status": "reference"
+   },
+   "detection": null,
+   "capabilities": {
+    "settings": [
+     "console_profile",
+     "output_resolution",
+     "upscaler",
+     "upscaler_mode",
+     "frame_generation",
+     "frame_generation_type",
+     "ray_tracing",
+     "frame_cap_fps",
+     "window_mode"
+    ],
+    "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
+    "camera_pin": "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
+    "weather_pin": null,
+    "time_of_day": null,
+    "teleport": null,
+    "camera_path_player": null,
+    "frame_log": "csv-header",
+    "frame_log_summary": "victory-play-log",
+    "graceful_close": "wm-close",
+    "effective_settings_readback": "victory-play-log",
+    "shader_compile_log": "stats-line-being-made",
+    "launch": true
+   }
   },
   "effective_settings": {
    "console_profile": "series-x",
-   "output_width": 2560,
-   "output_height": 1440,
+   "output_resolution": "2560x1440",
    "upscaler": "dlss",
    "upscaler_mode": "quality",
    "frame_generation": "off",
+   "frame_generation_type": "auto",
    "ray_tracing": "off",
    "frame_cap_fps": 0,
    "window_mode": "windowed",
-   "matches_preset": true,
+   "matches_requested": true,
    "mismatches": []
   },
   "env": {
@@ -238,6 +296,125 @@
   },
   "harness": {
    "version": "0.1.0"
+  }
+ },
+ "system": {
+  "status": "not_measured"
+ },
+ "collectors": [
+  {
+   "name": "host_state",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "GlobalMemoryStatusEx + PDH counters",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "process_memory",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "GetProcessMemoryInfo + system process list + GetProcessIoCounters",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "gpu_process_memory",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "PDH GPU Process Memory",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "layer_frame_log",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "layer per-frame CSV (adapter profile frame_log)",
+   "interval_s": null,
+   "external_tool": null
+  },
+  {
+   "name": "nvidia_smi",
+   "implementation": "implemented",
+   "status": "not_measured",
+   "source": "nvidia-smi --query-gpu",
+   "interval_s": 1.0,
+   "external_tool": "nvidia-smi"
+  },
+  {
+   "name": "presentmon",
+   "implementation": "stub",
+   "status": "not_measured",
+   "source": "PresentMon CSV",
+   "interval_s": null,
+   "external_tool": "PresentMon"
+  },
+  {
+   "name": "shader_compiles",
+   "implementation": "stub",
+   "status": "not_measured",
+   "source": "layer log pattern",
+   "interval_s": null,
+   "external_tool": null
+  },
+  {
+   "name": "video",
+   "implementation": "stub",
+   "status": "not_measured",
+   "source": "Windows Graphics Capture of the game window",
+   "interval_s": null,
+   "external_tool": null
+  }
+ ],
+ "shader_cache": {
+  "before_run": {
+   "state": "unknown",
+   "evidence": {
+    "notes": [
+     "not recorded for this run"
+    ]
+   }
+  },
+  "warmup_pass_before": null,
+  "this_run_is_warmup": false,
+  "compiles": {
+   "source": "stats-line-being-made",
+   "per_segment": [
+    {
+     "id": "settle",
+     "measured": false,
+     "status": "measured",
+     "lines": 2,
+     "lines_with_compiles": 0,
+     "max_being_made": 0
+    },
+    {
+     "id": "warmup",
+     "measured": false,
+     "status": "measured",
+     "lines": 4,
+     "lines_with_compiles": 0,
+     "max_being_made": 0
+    },
+    {
+     "id": "kitchen-hold-a",
+     "measured": true,
+     "status": "measured",
+     "lines": 9,
+     "lines_with_compiles": 0,
+     "max_being_made": 0
+    },
+    {
+     "id": "kitchen-hold-b",
+     "measured": true,
+     "status": "measured",
+     "lines": 9,
+     "lines_with_compiles": 0,
+     "max_being_made": 0
+    }
+   ],
+   "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"
   }
  },
  "frame_time_source": {
@@ -390,6 +567,12 @@
      "median": 61.7,
      "peak": 64.2,
      "samples": 2
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
     }
    },
    "camera": {
@@ -398,6 +581,53 @@
     "max_abs_dev": 0.0,
     "clock_pinned": true,
     "clock_hms": "8:3:7"
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
    },
    "context": {
     "draws_per_frame": {
@@ -547,6 +777,12 @@
      "median": 65.9,
      "peak": 67.6,
      "samples": 3
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
     }
    },
    "camera": {
@@ -555,6 +791,53 @@
     "max_abs_dev": 0.0,
     "clock_pinned": true,
     "clock_hms": "8:3:7"
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
    },
    "context": {
     "draws_per_frame": {
@@ -704,6 +987,12 @@
      "median": 60.0,
      "peak": 74.3,
      "samples": 8
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
     }
    },
    "camera": {
@@ -712,6 +1001,53 @@
     "max_abs_dev": 0.0,
     "clock_pinned": true,
     "clock_hms": "8:3:7"
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
    },
    "context": {
     "draws_per_frame": {
@@ -861,6 +1197,12 @@
      "median": 62.45,
      "peak": 71.3,
      "samples": 8
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
     }
    },
    "camera": {
@@ -869,6 +1211,53 @@
     "max_abs_dev": 0.0,
     "clock_pinned": true,
     "clock_hms": "8:3:7"
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
    },
    "context": {
     "draws_per_frame": {
@@ -1014,6 +1403,59 @@
     "median": 62.15,
     "peak": 74.3,
     "samples": 16
+   },
+   "host_busiest_core_pct": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   }
+  },
+  "gpu": {
+   "source": null,
+   "utilisation_pct": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "clock_mhz": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "memory_clock_mhz": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "temperature_c": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "power_w": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   }
+  },
+  "process_io": {
+   "read_mib_per_s": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "write_mib_per_s": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
    }
   }
  },
@@ -1052,7 +1494,11 @@
     "samples": 16
    }
   },
-  "layer_memory_pressure_events": 0
+  "layer_memory_pressure_events": 0,
+  "before_test": {
+   "label": "before test",
+   "status": "not_measured"
+  }
  },
  "validity": {
   "valid": true,

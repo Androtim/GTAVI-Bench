@@ -26,17 +26,41 @@ def summarize(r: dict) -> str:
     eff = prov["effective_settings"]
     v = r["validity"]
     out = [f"# {run['scenario']['id']} - {run['run_id']}", ""]
+    sc = r.get("shader_cache", {})
+    if sc.get("this_run_is_warmup"):
+        out += ["> **WARM-UP PASS: these results are discarded by design; do not compare them.**", ""]
+    hot = [x for x in sc.get("compiles", {}).get("per_segment", []) if x["measured"] and x.get("lines_with_compiles")]
+    if hot:
+        out += ["> **WARNING: SHADERS COMPILED DURING MEASUREMENT** in "
+                + ", ".join(f"{x['id']} (up to {x['max_being_made']} pipelines at once)" for x in hot)
+                + ". Hitches in these segments may be compile stalls, not steady-state performance.", ""]
+    before = sc.get("before_run", {})
+    if before and before.get("state") != "warm":
+        notes = "; ".join(before.get("evidence", {}).get("notes", []))
+        out += [f"> **Shader cache before the run: {before.get('state')}**"
+                + (f" ({notes})" if notes else "")
+                + {True: "; a warm-up pass ran first.", False: "; no warm-up pass ran first."}.get(
+                    sc.get("warmup_pass_before"), "; warm-up pass: not recorded."), ""]
     out.append(f"- Report `{r['report_id']}` ({r['schema']}), generated {r['generated_utc']} by gtavi-bench "
                f"{r['generator']['version']}")
     out.append(f"- Scenario {run['scenario']['id']} v{run['scenario']['version']}, path {run['path']['id']} "
                f"v{run['path']['version']} ({run['path']['status']}), preset {run['preset']['id']} v{run['preset']['version']}")
-    out.append(f"- Settings used: {eff['console_profile']}, {eff['output_width']}x{eff['output_height']}, "
+    st = run["settings"]
+    custom = (" CUSTOM: " + ", ".join(f"{o['key']} {o['preset_value']} -> {o['value']}" for o in st["overrides"])) if st["custom"] else ""
+    out.append(f"- Settings used: {eff['console_profile']}, {eff['output_resolution']}, "
                f"{eff['upscaler']} {eff['upscaler_mode']}, frame generation {eff['frame_generation']}, "
                f"cap {'none' if eff['frame_cap_fps'] == 0 else eff['frame_cap_fps']}, {eff['window_mode']}"
-               f" ({'matches the preset' if eff['matches_preset'] else 'DIFFERS: ' + '; '.join(eff['mismatches'])})")
-    out.append(f"- Layer {prov['layer']['name']} exe {(prov['layer']['exe_sha256'] or 'n/a')[:12]}, commit "
+               f" ({'as requested' if eff['matches_requested'] else 'DIFFERS: ' + '; '.join(eff['mismatches'])}){custom}")
+    out.append(f"- Layer profile {prov['layer']['profile']['id']} ({prov['layer']['profile']['status']}), exe {(prov['layer']['exe_sha256'] or 'n/a')[:12]}, commit "
                f"{prov['layer']['commit'] or 'unknown'}; game build {prov['game']['build']} exe "
                f"{(prov['game']['exe_sha256'] or 'n/a')[:12]}; GPU {prov['machine'].get('gpu') or 'n/a'}")
+    sysd = r.get("system", {})
+    if sysd.get("status") == "measured":
+        g = ", ".join(f"{x['model']} {x.get('vram_mib')} MiB" for x in sysd.get("gpus", []))
+        out.append(f"- System: {sysd['cpu'].get('model')} ({sysd['cpu'].get('threads')} threads), "
+                   f"{sysd['ram'].get('total_gib')} GiB RAM, {g}; {sysd['os'].get('name')} {sysd['os'].get('build')}")
+    else:
+        out.append("- System specs: not recorded for this run")
     tl = run["timeline_s"]
     out.append(f"- Launch to world {_f(tl['launch_to_world_s'])} s; exit "
                f"{'graceful' if run['exit']['graceful'] else 'NOT graceful' if run['exit']['graceful'] is False else 'unknown'}"
@@ -89,6 +113,16 @@ def summarize(r: dict) -> str:
     for k, s in hc.get("disk_busy_pct", {}).items():
         out.append(f"- {k}: {_stat(s, 1)}")
     out.append(f"- Layer memory-pressure events: {hc.get('layer_memory_pressure_events')}")
+    bt = hc.get("before_test", {})
+    if bt.get("samples"):
+        out.append(f"- Before the test ({bt['window_s']} s): available RAM MiB median {bt['available_physical_mib']['median']}, "
+                   f"lowest {bt['available_physical_mib']['lowest']}; CPU {_stat(bt['cpu_total_pct'], 1)} %; "
+                   f"GPU memory in use MiB {_stat(bt['gpu_dedicated_in_use_mib'], 0)}")
+    else:
+        out.append("- Before the test: not measured")
+    out += ["", "## Collectors", ""]
+    for c in r.get("collectors", []):
+        out.append(f"- {c['name']}: {c['status']} ({c['implementation']}; {c['source']})")
     vid = r["recording"]["video"]
     out += ["", f"Recording: {vid.get('path') or 'none'}"
                 + (f" (sha256 {vid['sha256'][:12]}, {vid['bytes']} bytes)" if vid.get("sha256") else "")
