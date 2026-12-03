@@ -11,7 +11,8 @@ import traceback
 
 from .definitions import ROOT
 
-MODULES = ("tests.test_stats", "tests.test_definitions", "tests.test_report")
+MODULES = ("tests.test_stats", "tests.test_definitions", "tests.test_report", "tests.test_launcher",
+           "tests.test_update", "tests.test_collectors", "tests.test_shadercache", "tests.test_framelogs")
 
 
 def main() -> int:
@@ -19,7 +20,13 @@ def main() -> int:
     passed = failed = 0
     t0 = time.perf_counter()
     for name in MODULES:
-        mod = importlib.import_module(name)
+        try:
+            mod = importlib.import_module(name)
+        except Exception:  # noqa: BLE001 - a broken module fails, the others still run
+            failed += 1
+            print(f"FAIL  {name} (import)")
+            traceback.print_exc()
+            continue
         for attr in sorted(a for a in dir(mod) if a.startswith("test_")):
             try:
                 getattr(mod, attr)()

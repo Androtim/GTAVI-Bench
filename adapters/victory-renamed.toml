@@ -1,0 +1,195 @@
+# Renamed-prefix forks of the VIctory family with the same `play` front-end (survey family F2a).
+# Settings go through `play`'s own flags (a private {P}_HOME keeps any saved menu file, which would
+# override the flags, out of the run). Taken from the interface survey; never run by this project.
+# Interfaces only. {P} is each fork's switch prefix, {p} its lower-case form.
+schema = "gtavi-bench/layer-profile/1.0.0"
+version = "1.0.0"
+licence_of_layer = "GPL-3.0"
+
+[detect]
+exe_names = ["{p}.exe"]
+cargo_crates = ["{p}-gpu", "{p}-hle", "{p}-loader"]
+files = ["apps/{p}/src/play.rs", "{p}.example.toml"]
+text_markers = { "README.md" = "{P}_" }
+
+[launch]
+supported = true
+argv = ["{layer_exe}", "play", "{game_exe}"]
+set_flag = "--set"
+clear_files = ["{home}/{p}-settings.txt"]   # a saved menu file would override play's flags: removed before each run
+[launch.env]
+"{P}_HOME" = "{home}"
+"{P}_CACHE_DIR" = "{cache}"
+"{P}_DATA_DIR" = "{save}"
+[launch.set]
+"{P}_KEYS_FILE" = "{run}/keys.txt"
+
+[capabilities]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",
+            "frame_generation_type", "ray_tracing", "frame_cap_fps", "window_mode"]
+key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms"
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = "stats-line-5s"
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = "stats-line-being-made"   # unverified for this lineage
+
+[shader_cache]                  # same layout as the reference family: unverified for this lineage
+kind = "victory-pipelines"
+min_bytes = 1048576
+
+[[map]]
+setting = "console_profile"
+when = { console_profile = "series-x" }
+channel = "none"                # play's default profile
+value = ""
+
+[[map]]
+setting = "output_resolution"
+channel = "cli"
+key = "--res"
+values = { "2560x1440" = "1440", "3840x2160" = "4k" }
+
+[[map]]
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "cli"
+key = "--dlss"
+from = "upscaler_mode"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultraperformance" }
+
+[[map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "cli"
+key = "--dlss"
+value = "off"
+
+[[map]]
+setting = "upscaler_mode"
+channel = "none"                # carried by --dlss
+value = ""
+
+[[map]]
+setting = "frame_generation"
+when = { frame_generation = "off" }
+channel = "none"
+value = ""
+
+[[map]]
+setting = "frame_generation"
+when = { frame_generation = ["2x", "3x", "4x", "5x", "6x"] }
+channel = "cli"
+key = "--framegen"
+values = { "2x" = "2", "3x" = "3", "4x" = "4", "5x" = "5", "6x" = "6" }
+
+[[map]]
+setting = "frame_generation_type"
+channel = "cli"
+key = "--fg-type"
+values = { auto = "auto", dlss = "dlss", fsr = "fsr", fsr4 = "fsr4" }
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "off" }
+channel = "none"
+value = ""
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = ["software", "hardware"] }
+channel = "set"
+key = "{P}_BVH_BUILDER"
+value = "1"
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "hardware" }
+channel = "set"
+key = "{P}_HW_RT"
+value = "1"
+
+[[map]]
+setting = "frame_cap_fps"
+channel = "cli"
+key = "--fps"
+values = { "0" = "1000", "30" = "30", "60" = "60", "120" = "120" }
+
+[[map]]
+setting = "window_mode"
+channel = "set"
+key = "{P}_FULLSCREEN"
+values = { windowed = "0", borderless = "1" }
+
+[[constraint]]
+when = { console_profile = "series-s" }
+require = { console_profile = "series-x" }
+message = "Series S through this family's play flags is not mapped yet (the survey did not read its Series S scene-size switch)"
+
+# ---------------------------------------------------------------- forks
+
+[[variant]]
+id = "darner"
+prefix = "DARNER"
+status = "unverified"
+title = "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)"
+[variant.launch.set]
+"{P}_BENCH_CSV" = "{run}/frames.csv"
+[variant.capabilities]
+frame_log = "csv-header"
+[variant.frame_log]
+kind = "csv-header"
+switch = "{P}_BENCH_CSV"
+columns = { frame_ms = "frame_ms", elapsed_ms = "elapsed_ms", epoch_us = "unix_us" }
+note = "header row; one row per presented frame; unix_us gives exact alignment with the harness clock"
+alternative = "{P}_PRESENT_TRACE (present-trace reader)"
+[[variant.evidence]]
+repo = "codefloe.com/TrustNo1/Darner"
+commit = "28ef3ddb36cc3c526f7913c3a738b0deda453a98"
+note = "play flags and KEYS_FILE from the survey; BENCH_CSV column names read from its documented header list"
+
+[[variant]]
+id = "sixmoon"
+prefix = "SIXMOON"
+status = "unverified"
+title = "sixmoon (VIctory fork, SIXMOON_* switches)"
+[[variant.evidence]]
+repo = "github.com/srmooon/sixmoon"
+commit = "dccd3b4ac92bacbd53b0336866e3bf612a8222b4"
+note = "interface survey 2026-12-03: play flags as the reference; FRAME_SAMPLES only (no per-frame file)"
+
+[[variant]]
+id = "longroad"
+prefix = "LONGROAD"
+status = "partial"
+title = "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only"
+[[variant.constraint]]
+forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
+message = "longroad offers no DLSS ultraperformance mode"
+[[variant.constraint]]
+forbid = { frame_generation_type = "fsr4" }
+message = "longroad's --fg-type offers auto, dlss and fsr"
+[[variant.evidence]]
+repo = "github.com/Lesloo/longroad"
+commit = "87feabed8efd2c7879181cf007f2d049db961648"
+note = "interface survey 2026-12-03: no ultraperformance mode; fg-type auto|dlss|fsr; stats line only"
+
+[[variant]]
+id = "blackbebe"
+prefix = "BLACKBEBE"
+status = "partial"
+title = "blackbebec (VIctory fork, BLACKBEBE_* switches): 5 s averages only"
+[[variant.constraint]]
+forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
+message = "blackbebec offers no DLSS ultraperformance mode"
+[[variant.evidence]]
+repo = "github.com/fxceless/blackbebec"
+commit = "b7157143078b9a81b122ed473819ed205ac662ca"
+note = "interface survey 2026-12-03: console values model-x|model-s; no ultraperformance mode; stats line only"

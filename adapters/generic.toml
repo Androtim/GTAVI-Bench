@@ -1,0 +1,34 @@
+# Generic profile: chosen by hand (launcher "Layer profile", `--profile generic`) for a layer no
+# profile describes. Never picked by detection. Launches the chosen executable with the argument
+# list from config.toml ([layer] generic_args; default: the `run <game> --execute` form every
+# VIctory-derived layer accepts), closes the game window, then stops only the process it started.
+# Settings are left at the layer's own defaults (flagged); frame times come from the play log's
+# 5 s average line when the layer writes it; memory, CPU and video need no layer support.
+schema = "gtavi-bench/layer-profile/1.0.0"
+id = "generic"
+version = "1.0.0"
+status = "generic"
+title = "Generic: any layer executable, settings uncontrolled"
+
+[detect]
+exe_names = []
+
+[launch]
+supported = true
+argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]    # replaced by [layer] generic_args when set
+
+[capabilities]
+settings = []
+key_file_input = ""
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = "stats-line-5s"
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = ""

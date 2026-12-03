@@ -1,0 +1,49 @@
+# TEMPLATE for a new layer family. Copy to adapters/<family>.toml, set a status (see docs/DESIGN.md,
+# "Layer profiles"): "unverified" when taken from the layer's documentation, "reference" only after
+# a validated run. Describe interfaces only (executable names, switch names, file formats): never
+# copy code. Forks that differ only by switch prefix go in [[variant]] tables with `prefix`.
+schema = "gtavi-bench/layer-profile/1.0.0"
+id = "template"
+version = "0.0.0"
+status = "template"            # template files are skipped by the loader
+title = "TODO"
+prefix = ""                    # replaces {P} (and {p}, lower case) in every string
+licence_of_layer = ""
+
+[detect]
+exe_names = []                 # +3: the layer's launcher executable(s)
+exe_dirs = []                  # extra folders to look for them in
+cargo_crates = []              # +1 each: crates/<name>/Cargo.toml
+files = []                     # +1 each when present
+absent_files = []              # -2 each when present (marks of another lineage)
+lacks = []                     # +1 each when a source tree does not have it
+text_markers = {}              # +1 each: file -> marker text (e.g. its switch prefix)
+priority = 0                   # tie-break
+
+[launch]
+supported = false              # true once argv/env/settings channels are known
+argv = []                      # e.g. ["{layer_exe}", "run", "{game_exe}", "--execute"]
+# set_flag = "--set"; settings_file = "{home}/..."; clear_files = []; [launch.env]; [launch.set]
+
+[capabilities]
+settings = []                  # abstract settings this layer can set (see `python -m gtavi_bench settings`)
+key_file_input = ""
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""                 # csv-header | frame-epoch-us | present-trace
+frame_log_summary = ""         # stats-line-5s | victory-play-log
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = ""        # stats-line-being-made
+
+# [frame_log] kind/switch/columns; [shader_cache] kind/min_bytes; [[map]] and [[constraint]] as in victory.toml
+
+[[evidence]]
+repo = "TODO host/owner/name"
+commit = "TODO full commit id"
+note = "where each interface name was read"

@@ -22,7 +22,7 @@ ALLOWED = {
     "upscaler_mode": {"dlaa", "quality", "balanced", "performance", "ultraperformance", "native"},
     "frame_generation": {"off", "2x", "3x", "4x", "5x", "6x"},
     "frame_generation_type": {"auto", "dlss", "fsr", "fsr4"},
-    "ray_tracing": {"off"},
+    "ray_tracing": {"off", "software", "hardware"},
     "window_mode": {"windowed", "borderless"},
 }
 

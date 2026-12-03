@@ -1,0 +1,52 @@
+# Independent layers recognised so the launcher can explain why they cannot be benchmarked here
+# (survey families F6, F7). Interfaces only.
+schema = "gtavi-bench/layer-profile/1.0.0"
+version = "0.1.0"
+status = "unsupported"
+
+[launch]
+supported = false
+argv = []
+
+[capabilities]
+settings = []
+key_file_input = ""
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = ""
+graceful_close = ""
+effective_settings_readback = ""
+shader_compile_log = ""
+
+[[variant]]
+id = "openscarlett"
+title = "OpenScarlett (independent C++ layer): the title reaches menus and streaming only"
+licence_of_layer = "GPL-3.0"
+reason = "no gameplay to measure for this title; no frame-time file (its --telemetry output is call counts)"
+[variant.detect]
+exe_names = ["openscarlett.exe", "OpenScarlettLauncher.exe"]
+files = ["CMakeLists.txt", "src/shims"]
+text_markers = { "README.md" = "OPENSCARLETT_" }
+[[variant.evidence]]
+repo = "github.com/californiaAlmonds/OpenScarlett"
+commit = "4029856eb4e0321d9b6bd82bf81eeb7afde43c8f"
+note = "interface survey 2026-12-03"
+
+[[variant]]
+id = "fitgirl"
+title = "FitGirl recomp (Linux/Wine + Vulkan): not playable per its own README"
+licence_of_layer = "MIT"
+reason = "no Windows executable and not playable"
+[variant.detect]
+files = ["libs/runtime", "libs/shader", "scripts/wine-xbox-drives.sh"]
+text_markers = { "README.md" = "D3D12XS_" }
+[[variant.evidence]]
+repo = "github.com/fitgirlrecomp/FitGirl"
+commit = "5721ed1c9d133c606b4b09dad8ffb067dff07e64"
+note = "interface survey 2026-12-03"

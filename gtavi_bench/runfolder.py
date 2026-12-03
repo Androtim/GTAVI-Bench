@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import framelogs
+from .framelogs import parse_stats_line
 from .scrub import scrub
 from .stats import SummaryLine
 
@@ -79,6 +81,11 @@ class RunData:
     log_times: list[float] = field(default_factory=list)      # every play-log timestamp (for gaps)
     pressure_times: list[float] = field(default_factory=list)
     provenance: dict = field(default_factory=dict)
+    gpu_telemetry: list[dict] = field(default_factory=list)   # epoch + gpu_util_pct, clocks, temp, power
+    busiest_core: list[tuple[float, float]] = field(default_factory=list)
+    system: dict | None = None        # system.json (specs), when the run recorded it
+    pretest: dict | None = None       # pretest.json (host state before launch)
+    meta: dict = field(default_factory=dict)   # run.json (native runs): overrides, layer detection, output, collectors
     video: dict = field(default_factory=dict)
     files: list[dict] = field(default_factory=list)
 
@@ -126,6 +133,10 @@ def load(folder: Path, hash_video: bool = True) -> RunData:
     folder = Path(folder)
     layout = detect(folder)
     run = _load_native(folder) if layout == NATIVE_SCHEMA else _load_legacy(folder)
+    for name, attr in (("system.json", "system"), ("pretest.json", "pretest")):
+        f = folder / name
+        if f.is_file():
+            setattr(run, attr, json.loads(f.read_text(encoding="utf-8")))
     run.files = _file_list(folder)
     run.video = _video(folder, hash_video)
     return run
@@ -134,7 +145,8 @@ def load(folder: Path, hash_video: bool = True) -> RunData:
 def _file_list(folder: Path) -> list[dict]:
     keep = ("run.json", "frames.csv", "markers.jsonl", "procmem.csv", "gpumem.csv", "host.csv", "events.jsonl",
             "play-log.log", "pidmem.csv", "mem.csv", "hostcpu.csv", "dsamp.csv", "camera-hold.csv", "gate.json",
-            "victory-settings.txt", "source.json")
+            "victory-settings.txt", "source.json", "system.json", "pretest.json", "gpu.csv",
+            "frame-times.txt", "present-trace.csv")
     out = []
     for name in keep:
         p = folder / name
@@ -176,7 +188,9 @@ def _read_pidmem(path: Path) -> list[dict]:
                        "page_faults": float(r["page_faults"]) if r.get("page_faults") else None,
                        "hard_faults": float(r["proc_hard_faults"]) if r.get("proc_hard_faults") not in (None, "", "-1") else None,
                        "host_available_mb": float(r["host_available_mb"]) if r.get("host_available_mb") else None,
-                       "host_pages_input_s": float(r["host_pages_input_s"]) if r.get("host_pages_input_s") else None}
+                       "host_pages_input_s": float(r["host_pages_input_s"]) if r.get("host_pages_input_s") else None,
+                       "io_read_bytes": float(r["io_read_bytes"]) if r.get("io_read_bytes") else None,
+                       "io_write_bytes": float(r["io_write_bytes"]) if r.get("io_write_bytes") else None}
             except (KeyError, ValueError):
                 continue
             rows.append(row)
@@ -268,9 +282,9 @@ def _parse_play_log(run: RunData, path: Path) -> None:
                                                  longest_ms=float(m.group(5)), over_50=int(m.group(6)),
                                                  over_100=int(m.group(7))))
                 continue
-            m = _HOST.search(line)
-            if m:
-                run.host_lines.append({"t": t, "fps": float(m.group(1)), "ms": float(m.group(2)), "draws": int(m.group(3))})
+            h = parse_stats_line(line) if "draws/frame" in line else None
+            if h:
+                run.host_lines.append({"t": t, **h, "draws": int(h["draws"])})
                 continue
             if _PRESSURE in line:
                 run.pressure_times.append(t)
@@ -341,6 +355,7 @@ def _load_native(folder: Path) -> RunData:
     meta = json.loads((folder / "run.json").read_text(encoding="utf-8"))
     run = RunData(layout=NATIVE_SCHEMA, folder=folder, run_id=meta.get("run_id", folder.name),
                   process_name=meta.get("process", {}).get("name", "victory.exe"), pid=meta.get("process", {}).get("pid"))
+    run.meta = meta
     run.events = _read_events(folder / "events.jsonl")
     run.markers = _read_events(folder / "markers.jsonl")
     run.switches = {k: scrub(str(v)) for k, v in meta.get("switches", {}).items()}
@@ -353,10 +368,16 @@ def _load_native(folder: Path) -> RunData:
     # frames.csv is the layer's per-frame log (frame,elapsed_ms,frame_ms,draws); elapsed_ms counts
     # from the layer's own start of that log, and run.json gives the epoch of elapsed_ms = 0, which the
     # adapter measures on the same clock as the markers (see docs/DESIGN.md, "Clocks").
-    origin = float(meta["clock"]["frames_epoch_origin_s"])
-    with open(folder / "frames.csv", encoding="utf-8", newline="") as f:
-        run.frames = [(origin + float(r["elapsed_ms"]) / 1000.0, float(r["frame_ms"])) for r in csv.DictReader(f)]
-    run.log_times = [t for t, _ in run.frames]
+    # The reader comes from the adapter profile's [frame_log], copied into run.json at launch.
+    origin = meta.get("clock", {}).get("frames_epoch_origin_s")
+    spec = meta.get("frame_log") or {"kind": "csv-header", "file": "frames.csv",
+                                     "columns": {"frame_ms": "frame_ms", "elapsed_ms": "elapsed_ms"}}
+    if (folder / "play-log.log").is_file():
+        _parse_play_log(run, folder / "play-log.log")
+    flog = folder / spec.get("file", "frames.csv")
+    if spec.get("kind") in ("csv-header", "frame-epoch-us", "present-trace") and flog.is_file():
+        run.frames = framelogs.read(spec["kind"], flog, spec, None if origin is None else float(origin))
+        run.log_times = [t for t, _ in run.frames]
     run.procmem = _read_pidmem(folder / "procmem.csv")
     for r in _read_simple_csv(folder / "gpumem.csv"):
         run.gpumem.append((float(r["epoch"]), float(r["dedicated_bytes"]) if r.get("dedicated_bytes") else None,
@@ -369,4 +390,15 @@ def _load_native(folder: Path) -> RunData:
             run.proc_cpu.append((t, float(r["process_cpu_pct"])))
         if r.get("disk_busy_pct"):
             run.disk.append({"epoch": t, "disk_busy_pct": float(r["disk_busy_pct"])})
+        if r.get("busiest_core_pct"):
+            run.busiest_core.append((t, float(r["busiest_core_pct"])))
+    for r in _read_simple_csv(folder / "gpu.csv"):
+        rec = {"t": float(r["epoch"])}
+        for k, v in r.items():
+            if k != "epoch":
+                try:
+                    rec[k] = float(v)
+                except (TypeError, ValueError):
+                    rec[k] = None
+        run.gpu_telemetry.append(rec)
     return run

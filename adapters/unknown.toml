@@ -1,0 +1,29 @@
+# Fallback for a layer no profile recognises. The harness can still read recordings and sample
+# the process, but it cannot launch, apply settings, send input or control the camera.
+schema = "gtavi-bench/layer-profile/1.0.0"
+id = "unknown"
+version = "1.0.0"
+status = "fallback"
+title = "Unknown layer (no profile matched)"
+aliases = []
+
+[detect]
+exe_names = []
+
+[launch]
+supported = false
+argv = []
+
+[capabilities]
+settings = []
+key_file_input = ""
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = ""
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = ""

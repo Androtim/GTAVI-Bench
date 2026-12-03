@@ -1,0 +1,97 @@
+# VIctory forks without the `play` front-end (survey families F1c env-only and F1d base-like):
+# launched with `victory.exe run <game> --console ... --execute`, settings from environment
+# variables only, frame times from the play log's 5 s average line. Taken from the interface
+# survey; never run by this project. Interfaces only.
+schema = "gtavi-bench/layer-profile/1.0.0"
+version = "1.0.0"
+prefix = "VICTORY"
+licence_of_layer = "GPL-3.0"
+
+[detect]
+exe_names = ["victory.exe"]
+cargo_crates = ["victory-gpu", "victory-hle", "victory-loader"]
+absent_files = ["apps/victory/src/play.rs"]       # the play front-end means the victory/victory-menu profiles
+lacks = ["apps/victory/src/play.rs"]
+text_markers = { "README.md" = "VICTORY_" }
+
+[launch]
+supported = true
+argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]
+[launch.env]
+"{P}_HOME" = "{home}"
+"{P}_CACHE_DIR" = "{cache}"
+"{P}_DATA_DIR" = "{save}"
+"{P}_KEYS_FILE" = "{run}/keys.txt"
+
+[capabilities]
+settings = ["console_profile", "ray_tracing"]
+key_file_input = "{P}_KEYS_FILE (present in some forks of this lineage only; others accept only the timed {P}_KEYS list): unverified"
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = "stats-line-5s"
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = "stats-line-being-made"   # unverified for this lineage
+
+[shader_cache]                  # same layout as the reference family: unverified for this lineage
+kind = "victory-pipelines"
+min_bytes = 1048576
+
+[[map]]
+setting = "console_profile"
+channel = "cli"
+key = "--console"
+values = { "series-x" = "series-x", "series-s" = "series-s" }
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "off" }
+channel = "none"
+value = ""
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = ["software", "hardware"] }
+channel = "env"
+key = "{P}_BVH_BUILDER"
+value = "1"
+
+[[constraint]]
+forbid = { ray_tracing = "hardware" }
+message = "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+
+[[variant]]
+id = "victory-env"
+status = "partial"
+title = "VIctory env-only lineage (F1c): run + VICTORY_OUTPUT, 5 s averages only"
+[variant.detect]
+files = ["crates/victory-loader/src/resolution.rs"]
+[variant.capabilities]
+settings = ["console_profile", "output_resolution", "ray_tracing"]
+[[variant.map]]
+setting = "output_resolution"
+channel = "env"
+key = "{P}_OUTPUT"
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }
+[[variant.evidence]]
+repo = "github.com/ReTerryDavis/ReVIctory"
+commit = "925ac0a32f6a05c31373a2843bc555f57afba4f7"
+note = "interface survey 2026-12-03: VICTORY_OUTPUT (WxH from a fixed list), VICTORY_RENDER_SCALE, run --console; upscaler, frame generation, cap and window mode not uniform across forks (left uncontrolled)"
+
+[[variant]]
+id = "victory-base"
+status = "partial"
+title = "VIctory base-like lineage (F1d): run --console only, 5 s averages only"
+[variant.detect]
+absent_files = ["apps/victory/src/play.rs", "crates/victory-loader/src/resolution.rs"]
+lacks = ["apps/victory/src/play.rs", "crates/victory-loader/src/resolution.rs"]
+[[variant.evidence]]
+repo = "github.com/Marvisak/VIctory"
+commit = "63bcca43c6a00a758510398fa43096ce7e4f7df0"
+note = "interface survey 2026-12-03: root project; run --console --execute, VICTORY_KEYS (timed); no output or scale switch found"

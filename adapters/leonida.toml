@@ -1,0 +1,157 @@
+# The Leonida/jaxe lineage (survey family F3): `run --execute`, settings from LEONIDA_* / JAXE_*
+# environment variables, a per-frame file with epoch microseconds, a key file, a teleport switch.
+# Taken from the interface survey; never run by this project. Interfaces only.
+# Note (unverified): a `<p>-settings.txt` saved beside the layer may override these variables.
+schema = "gtavi-bench/layer-profile/1.0.0"
+version = "1.0.0"
+licence_of_layer = "GPL-3.0"
+
+[detect]
+exe_names = ["{p}.exe"]
+exe_dirs = ["d3d12/target/diag", "d3d12/target/release"]
+cargo_crates = ["{p}-gpu", "{p}-hle", "{p}-loader", "{p}-menu"]
+files = ["d3d12/crates/{p}-gpu/Cargo.toml", "d3d12/crates/{p}-hle/Cargo.toml", "d3d12/crates/{p}-loader/Cargo.toml",
+         "{p}.example.toml", "d3d12/{p}.example.toml"]
+text_markers = { "README.md" = "{P}_" }
+
+[launch]
+supported = true
+argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]
+[launch.env]
+"{P}_CACHE_DIR" = "{cache}"
+"{P}_DATA_DIR" = "{save}"
+"{P}_KEYS_FILE" = "{run}/keys.txt"
+"{P}_FRAME_TIMES" = "{run}/frame-times.txt"
+
+[capabilities]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",
+            "ray_tracing", "frame_cap_fps", "window_mode"]
+key_file_input = "{P}_KEYS_FILE (same line format as the VIctory family)"
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = "{P}_TELEPORT=<delay s>,<x>,<y>,<z>[,<hold ms>]: moves the player once; not a camera pin"
+camera_path_player = ""
+frame_log = "frame-epoch-us"
+frame_log_summary = "stats-line-5s"
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = ""
+
+[frame_log]
+kind = "frame-epoch-us"
+switch = "{P}_FRAME_TIMES"
+note = "lines '<frame> <microseconds since 1970>', flushed about every second; exact alignment with the harness clock"
+
+[[map]]
+setting = "console_profile"
+channel = "cli"
+key = "--console"
+values = { "series-x" = "series-x", "series-s" = "series-s" }
+
+[[map]]
+setting = "output_resolution"
+channel = "env"
+key = "{P}_OUTPUT"
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }
+
+[[map]]
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS_QUALITY"
+from = "upscaler_mode"
+values = { quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultra" }   # unverified value names (taken from the launch script's -Dlss)
+
+[[map]]
+setting = "upscaler_mode"
+channel = "none"                # carried by {P}_DLSS_QUALITY
+value = ""
+
+[[map]]
+setting = "frame_generation"
+when = { frame_generation = "off" }
+channel = "none"
+value = ""
+
+[[map]]
+setting = "frame_generation"
+when = { frame_generation = ["2x", "3x", "4x", "5x", "6x"] }
+channel = "env"
+key = "{P}_FRAME_GEN"
+values = { "2x" = "2", "3x" = "3", "4x" = "4", "5x" = "5", "6x" = "6" }
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "off" }
+channel = "none"
+value = ""
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = ["software", "hardware"] }
+channel = "env"
+key = "{P}_BVH_BUILDER"
+value = "1"
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "hardware" }
+channel = "env"
+key = "{P}_HW_RT"
+value = "1"
+
+[[map]]
+setting = "frame_cap_fps"
+channel = "env"
+key = "{P}_FPS_CAP"
+values = { "0" = "0", "30" = "30", "60" = "60", "120" = "120" }
+
+[[map]]
+setting = "window_mode"
+when = { window_mode = "windowed" }
+channel = "none"
+value = ""
+
+[[map]]
+setting = "window_mode"
+when = { window_mode = "borderless" }
+channel = "env"
+key = "{P}_FULLSCREEN"
+value = "1"
+
+[[constraint]]
+forbid = { upscaler = "dlss", upscaler_mode = "dlaa" }
+message = "no DLAA mode in this lineage's DLSS switch"
+
+[[constraint]]
+forbid = { upscaler = ["title", "none"] }
+message = "turning DLSS off is a launch-script switch whose variable the survey did not name"
+
+[[variant]]
+id = "leonida"
+prefix = "LEONIDA"
+status = "unverified"
+title = "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport"
+[[variant.evidence]]
+repo = "github.com/ProjectLeonida/mandy"
+commit = "d5b30be1caaca0fb6939f6a60a7a017206dc9b94"
+note = "interface survey 2026-12-03: OUTPUT, FRAME_GEN, FPS_CAP, FULLSCREEN, KEYS_FILE, FRAME_TIMES, TELEPORT, BVH_BUILDER, HW_RT"
+[[variant.evidence]]
+repo = "github.com/klong4/kuma"
+commit = "45f2988646c7f0a27f605c9cfa00600a2c7aa343"
+note = "fork of mandy; LEONIDA_FRAME_TIMES not found by the survey's grep: frame times may fall back to the 5 s line"
+
+[[variant]]
+id = "jaxe"
+prefix = "JAXE"
+status = "unverified"
+title = "jaxe: JAXE_* switches, per-frame epoch file, time of day"
+[variant.capabilities]
+time_of_day = "{P}_TIME_OF_DAY=<0-23>: sets the hour at start; not a clock pause"
+[[variant.evidence]]
+repo = "github.com/eikkapine/victory-amd"
+commit = "444fe344e42209b7787bf86cffa1ea6ff54a591a"
+note = "interface survey 2026-12-03: same switches as Leonida under JAXE_, plus JAXE_TIME_OF_DAY"

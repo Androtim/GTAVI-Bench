@@ -1,0 +1,204 @@
+# The VIctory family with the `play` front-end and the F1 settings menu (survey families F1a, F1b).
+# Interfaces only (executable, switch and file names, file formats). Nothing here is executed by
+# loading the profile. {P} is the switch prefix (VICTORY), {p} its lower-case form.
+schema = "gtavi-bench/layer-profile/1.0.0"
+version = "1.1.0"
+prefix = "VICTORY"
+licence_of_layer = "GPL-3.0"
+
+[detect]                        # read-only file checks; the highest score wins (minimum 3), ties by priority
+# exe_names +3, cargo_crates +1 each, files +1 each when present, absent_files -2 each when present,
+# lacks +1 each when a source tree (Cargo.toml or crates/) does not have it, text_markers +1 each
+exe_names = ["victory.exe"]     # +3 when found in the folder or in target/*/ (one level of build folders)
+cargo_crates = ["victory-gpu", "victory-hle", "victory-loader"]   # +1 each, from crates/<name>/Cargo.toml
+files = ["apps/victory/src/play.rs"]                               # +1 each: the `play` front-end
+text_markers = { "README.md" = "VICTORY_" }                        # +1 when the file mentions the marker
+
+[launch]
+supported = true
+argv = ["{layer_exe}", "play", "{game_exe}"]
+set_flag = "--set"              # every [launch.set] and mapped "set" entry becomes: --set NAME=VALUE
+settings_file = "{home}/{p}-settings.txt"    # mapped "menu" entries, rewritten before every run; the layer applies them over its command line
+settings_file_format = "name=value"
+[launch.env]                    # `play` keeps these three from the parent environment
+"{P}_HOME" = "{home}"           # the harness's own home (never the user's): keeps the layer's warm-up marks between runs
+"{P}_CACHE_DIR" = "{cache}"
+"{P}_DATA_DIR" = "{save}"
+[launch.set]
+"{P}_WARMUP_RESTART" = "0"      # no self-restart (it would change the PID)
+"{P}_MOUSE_CAPTURE" = "0"       # never grab the cursor
+"{P}_KEYS_FILE" = "{run}/keys.txt"
+"{P}_LIVE_FILE" = "{run}/live.txt"
+
+[capabilities]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "frame_generation",
+            "frame_generation_type", "ray_tracing", "frame_cap_fps", "window_mode"]
+key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed"
+live_settings = "{P}_LIVE_FILE: NAME=value lines re-read every 100 ms"
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = "stats-line-5s"           # '<fps> fps, <ms> ms/frame (...), <n> draws/frame' about every 5 s
+graceful_close = "wm-close"                   # close request to the game window; the layer saves its pipeline cache
+effective_settings_readback = "victory-play-log"
+shader_compile_log = "stats-line-being-made"  # the 5 s line's '(<n> being made)': pipelines compiling at that moment
+
+[shader_cache]                  # the layer's cache files (read-only checks; see gtavi_bench/shadercache.py)
+kind = "victory-pipelines"
+pipelines_dir = "pipelines"
+book = "known-pipelines.bin"    # the title's pipeline book (what a preload compiles from)
+compiled_prefix = "host-pipelines.bin"   # compiled host pipelines (also under pipelines/adapters/<gpu>/)
+min_bytes = 1048576
+warm_marks = "{home}/warmed"    # one file per layer executable whose first-start preload finished (keyed by a BLAKE3 prefix)
+
+# Mapping rules: abstract setting -> layer key. A rule applies when every `when` entry matches the
+# resolved settings (a list means any of). `values` maps abstract values to layer values; a value
+# missing from `values` is unsupported. `value` sets a constant. channel: menu | set | env | cli | none.
+[[map]]
+setting = "console_profile"
+channel = "menu"
+key = "{P}_MENU_CONSOLE"
+values = { "series-x" = "series-x", "series-s" = "series-s" }
+
+[[map]]
+setting = "output_resolution"
+when = { console_profile = "series-x" }
+channel = "menu"
+key = "{P}_MENU_RES"
+values = { "2560x1440" = "1440", "3840x2160" = "4k" }
+
+[[map]]
+setting = "output_resolution"
+when = { console_profile = "series-s" }
+channel = "menu"
+key = "{P}_MENU_RES"
+values = { "1920x1080" = "1440" }     # ignored by the layer on Series S; its picture is 1920x1080
+
+[[map]]
+setting = "upscaler_mode"
+when = { console_profile = "series-x" }
+channel = "menu"
+key = "{P}_MENU_S_RES"
+value = "720"
+
+[[map]]
+setting = "upscaler_mode"
+when = { console_profile = "series-s", upscaler = "dlss" }
+channel = "menu"
+key = "{P}_MENU_S_RES"
+values = { quality = "720", balanced = "626", performance = "540", ultraperformance = "360" }
+
+[[map]]
+setting = "upscaler_mode"
+when = { console_profile = "series-s", upscaler = "title" }
+channel = "menu"
+key = "{P}_MENU_S_RES"
+value = "720"
+
+[[map]]
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "menu"
+key = "{P}_MENU_DLSS"
+from = "upscaler_mode"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultraperformance" }
+
+[[map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "menu"
+key = "{P}_MENU_DLSS"
+value = "off"
+
+[[map]]
+setting = "frame_generation"
+channel = "menu"
+key = "{P}_MENU_FRAMEGEN"
+values = { off = "0", "2x" = "2", "3x" = "3", "4x" = "4", "5x" = "5", "6x" = "6" }
+
+[[map]]
+setting = "frame_generation_type"
+channel = "menu"
+key = "{P}_MENU_FG_TYPE"
+values = { auto = "auto", dlss = "dlss", fsr = "fsr", fsr4 = "fsr4" }
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "off" }
+channel = "none"                 # the default: the title's rays are not traced
+value = ""
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = ["software", "hardware"] }
+channel = "set"
+key = "{P}_BVH_BUILDER"
+value = "1"
+
+[[map]]
+setting = "ray_tracing"
+when = { ray_tracing = "hardware" }
+channel = "set"
+key = "{P}_HW_RT"
+value = "1"
+
+[[map]]
+setting = "frame_cap_fps"
+channel = "menu"
+key = "{P}_MENU_FPS"
+values = { "0" = "1000", "30" = "30", "60" = "60", "120" = "120" }
+
+[[map]]
+setting = "window_mode"
+channel = "set"
+key = "{P}_FULLSCREEN"
+values = { windowed = "0", borderless = "1" }
+
+[[constraint]]
+when = { console_profile = "series-s" }
+require = { output_resolution = "1920x1080" }
+message = "the Series S profile's picture is 1920x1080"
+
+# ---------------------------------------------------------------- the two lineages
+
+[[variant]]                     # F1a: the reference
+id = "victory"
+status = "reference"
+title = "VIctory, play front-end with per-frame log (F1a)"
+[variant.detect]
+files = ["apps/victory/src/play.rs", "crates/victory-gpu/src/host/frame_log.rs"]
+priority = 10                   # a folder with only victory.exe gets this profile (pick another by hand if wrong)
+[variant.launch.set]
+"{P}_FPS_LINE" = "1"            # fps line drawn into the picture (visible in the video)
+"{P}_BENCH_CSV" = "{run}/frames.csv"
+[variant.capabilities]
+camera_pin = "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)"
+clock_pin = "external: the title's clock-pause flag (same map)"
+frame_log = "csv-header"        # {P}_BENCH_CSV: frame,elapsed_ms,frame_ms,draws (no host-clock column yet)
+frame_log_summary = "victory-play-log"        # per-second 'frame times:' play-log lines (UTC stamps), else the 5 s line
+[variant.frame_log]
+kind = "csv-header"
+switch = "{P}_BENCH_CSV"
+columns = { frame_ms = "frame_ms", elapsed_ms = "elapsed_ms" }
+alternative = "{P}_PRESENT_TRACE: 8 integer columns per present, microseconds since the first (present-trace reader)"
+[[variant.evidence]]
+repo = "github.com/trustno1-coder/VIctory-NVIDIA"
+commit = "f5c3d24346c16bc7f96b2ccca0ad8789e5ac6367"
+note = "play flags, menu file, KEYS_FILE, BENCH_CSV, PRESENT_TRACE read in source; the lineage the reference runs were made with"
+
+[[variant]]                     # F1b: same front-end and menu, no per-frame log
+id = "victory-menu"
+status = "partial"
+title = "VIctory, play front-end without a per-frame log (F1b): 5 s averages only"
+[variant.detect]
+absent_files = ["crates/victory-gpu/src/host/frame_log.rs"]   # -2 when present
+lacks = ["crates/victory-gpu/src/host/frame_log.rs"]          # +1 when a source tree lacks it
+priority = 5
+[[variant.evidence]]
+repo = "github.com/CHECK6960/Victory-Nvidia-optimized"
+commit = "ba1111436e369940fed19dfdba94cbbc53f892eb"
+note = "interface survey 2026-12-03 (grep of switch names; play.rs of the representatives read); unverified per fork"

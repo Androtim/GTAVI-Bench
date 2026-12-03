@@ -18,21 +18,8 @@ upscaler = "dlss"                # dlss | title (the game's own FidelityFX path)
 upscaler_mode = "quality"        # dlaa | quality | balanced | performance | ultraperformance
 frame_generation = "off"         # off | 2x .. 6x
 frame_generation_type = "auto"   # auto | dlss | fsr | fsr4 (only read when frame generation is on)
-ray_tracing = "off"              # off only: see layer_map
+ray_tracing = "off"              # off only (no layer offers hardware ray tracing yet)
 frame_cap_fps = 0                # 0 = uncapped
 window_mode = "windowed"         # windowed | borderless
 
-# How each field reaches the kilo-nvidia layer. "menu:" entries go into the run's own
-# settings-menu file (VICTORY_HOME/victory-settings.txt), which the layer applies over its
-# command line; "set:" entries are passed with `play --set`. The adapter generates these from
-# [settings]; tests check that the two agree.
-[layer_map.kilo-nvidia]
-console_profile = "menu:VICTORY_MENU_CONSOLE=series-x"
-output_resolution = "menu:VICTORY_MENU_RES=1440"
-upscaler = "menu:VICTORY_MENU_DLSS=quality"
-upscaler_mode = "menu:VICTORY_MENU_DLSS=quality"
-frame_generation = "menu:VICTORY_MENU_FRAMEGEN=0"
-frame_generation_type = "menu:VICTORY_MENU_FG_TYPE=auto"
-ray_tracing = "unsupported: the layer has no hardware ray tracing; the title's rays always miss"
-frame_cap_fps = "menu:VICTORY_MENU_FPS=1000"
-window_mode = "set:VICTORY_FULLSCREEN=0"
+# How these settings reach a layer is defined per layer family in adapters/<family>.toml.

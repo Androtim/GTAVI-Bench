@@ -17,8 +17,28 @@ def _write(text: str, out: Path | None) -> None:
         sys.stdout.write(text)
 
 
+def _launch_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--layer", help="compatibility layer folder or executable")
+    p.add_argument("--game", help="game folder or executable")
+    p.add_argument("--preset", help="base preset id (resets per-setting changes)")
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                   help="change one setting on top of the preset (repeatable); see `settings`")
+    p.add_argument("--clear-settings", action="store_true", help="drop remembered per-setting changes")
+    p.add_argument("--scenario", action="append", help="scenario id (repeatable); default: the remembered ones")
+    p.add_argument("--output", help="output root (default: benchmark-output/ next to the tool)")
+    p.add_argument("--no-save", action="store_true", help="do not remember these choices")
+    p.add_argument("--profile", help="layer profile id chosen by hand (default: detected; see `layers`); 'auto' to detect again")
+    w = p.add_mutually_exclusive_group()
+    w.add_argument("--warmup", dest="warmup", action="store_true", default=None,
+                   help="run a warm-up pass first when the shader cache is not warm (its results are discarded)")
+    w.add_argument("--no-warmup", dest="warmup", action="store_false", help="proceed with a cold cache (flagged)")
+    p.add_argument("--run", action="store_true", help="try to run (refused in this milestone)")
+    p.add_argument("--yes", action="store_true", help="confirm the run without asking")
+    p.add_argument("--gui", action="store_true", help="open the launcher window instead")
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="gtavi_bench", description="Offline game benchmark harness: reports, checks, comparisons.")
+    ap = argparse.ArgumentParser(prog="gtavi_bench", description="Offline game benchmark harness: launcher, reports, checks, comparisons.")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -38,7 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("run_dir", type=Path)
     r.add_argument("--scenario", required=True)
     r.add_argument("--preset", help="default: the scenario's")
-    r.add_argument("--layer", default="kilo-nvidia")
+    r.add_argument("--set", action="append", default=None, metavar="KEY=VALUE", help="per-setting changes the run used")
+    r.add_argument("--layer", help="adapter profile id (default: the run's recorded profile, else victory)")
     r.add_argument("--t0", type=float, help="path t0 as epoch seconds (default: the run's camera-pin event)")
     r.add_argument("--no-video-hash", action="store_true")
     r.add_argument("-o", "--out", type=Path)
@@ -48,15 +69,34 @@ def main(argv: list[str] | None = None) -> int:
     z.add_argument("dst", type=Path)
     z.add_argument("--camera-every", type=int, default=4, help="keep every Nth camera readback row")
 
-    p = sub.add_parser("check-definitions", help="load and check every preset, path and scenario")
+    sub.add_parser("check-definitions", help="load and check every preset, path, scenario and layer profile")
+    sub.add_parser("settings", help="list the settings --set accepts")
 
-    n = sub.add_parser("run", help="plan a run (prints the launch plan; never launches in this milestone)")
-    n.add_argument("scenario")
-    n.add_argument("--preset")
-    n.add_argument("--config", type=Path)
-    n.add_argument("--launch", action="store_true")
+    la = sub.add_parser("launch", help="choose layer, game, preset, settings, scenarios and output; plan (and --run)")
+    _launch_args(la)
+    sub.add_parser("launcher", help="open the launcher window")
 
-    sub.add_parser("selftest", help="offline self-test (no game)")
+    d = sub.add_parser("detect", help="identify a compatibility layer folder and show its capability matrix")
+    d.add_argument("path", type=Path)
+    sub.add_parser("layers", help="list the adapter profiles")
+
+    si = sub.add_parser("sysinfo", help="system specs as JSON (no names, hostnames or serials)")
+    si.add_argument("--game", type=Path)
+    si.add_argument("--cache", type=Path)
+    si.add_argument("-o", "--out", type=Path)
+    pt = sub.add_parser("pretest", help="sample the host's state before a test (secondary context)")
+    pt.add_argument("--seconds", type=float, default=12.0)
+    pt.add_argument("--interval", type=float, default=1.0)
+    pt.add_argument("-o", "--out", type=Path)
+    sub.add_parser("collectors", help="list collectors: implemented, stubbed, enabled")
+
+    u = sub.add_parser("update", help="check GitHub Releases for a newer version and install it (asks first)")
+    u.add_argument("--check", action="store_true", help="only report whether an update exists")
+    u.add_argument("--yes", action="store_true", help="install without asking")
+    u.add_argument("--rollback", action="store_true", help="restore the files the last update replaced")
+    u.add_argument("--force", action="store_true", help="allow updating a Git checkout")
+
+    sub.add_parser("selftest", help="offline self-test (no game, no network)")
 
     a = ap.parse_args(argv)
     if a.cmd == "validate":
@@ -81,10 +121,12 @@ def main(argv: list[str] | None = None) -> int:
         from .definitions import load_path, load_preset, load_scenario
         from .report import build
         from .runfolder import load
+        from .settings import parse_overrides
         from .validate import validate
         scenario = load_scenario(a.scenario)
         rep = build(load(a.run_dir, hash_video=not a.no_video_hash), scenario, load_path(scenario.data["path"]),
-                    load_preset(a.preset or scenario.data["preset"]), layer=a.layer, t0=a.t0)
+                    load_preset(a.preset or scenario.data["preset"]), layer=a.layer, t0=a.t0,
+                    overrides=parse_overrides(a.set) if a.set is not None else None)
         errs = validate(rep)
         _write(json.dumps(rep, indent=1) + "\n", a.out)
         if errs:
@@ -98,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "check-definitions":
         from .definitions import ROOT, load_path, load_preset, load_scenario
+        from .layers import load_profiles
         ok = True
         for kind, loader, folder, suffix in (("preset", load_preset, "presets", ".toml"), ("path", load_path, "paths", ".json"),
                                              ("scenario", load_scenario, "scenarios", ".toml")):
@@ -108,10 +151,69 @@ def main(argv: list[str] | None = None) -> int:
                 except (ValueError, FileNotFoundError) as e:
                     ok = False
                     print(f"{kind} {f.name}: {e}")
+        try:
+            for p in {p.id: p for p in load_profiles().values()}.values():
+                print(f"layer-profile {p.id} {p.version} ok ({p.status})")
+        except (ValueError, KeyError) as e:
+            ok = False
+            print(f"layer-profile: {e}")
         return 0 if ok else 1
-    if a.cmd == "run":
-        from .run import run
-        return run(a.scenario, a.preset, a.config, a.launch)
+    if a.cmd == "settings":
+        from .settings import SETTINGS
+        for k, (allowed, help_) in SETTINGS.items():
+            print(f"{k:24} {'|'.join(allowed) if allowed else '<integer>':44} {help_}")
+        return 0
+    if a.cmd == "launch":
+        from . import launcher
+        return launcher.gui() if a.gui else launcher.cli(a)
+    if a.cmd == "launcher":
+        from . import launcher
+        return launcher.gui()
+    if a.cmd == "detect":
+        from .layers import detect
+        det = detect(a.path)
+        print(json.dumps({"profile": det.profile.id, "status": det.profile.status, "score": det.score,
+                          "exe": det.exe.name if det.exe else None, "version": det.version, "evidence": det.evidence,
+                          "capabilities": det.profile.capability_matrix()}, indent=1))
+        return 0
+    if a.cmd == "layers":
+        from .layers import load_profiles
+        for p in {p.id: p for p in load_profiles().values()}.values():
+            print(f"{p.id:12} {p.status:10} {p.title}")
+        return 0
+    if a.cmd == "sysinfo":
+        from .sysinfo import collect
+        _write(json.dumps(collect(a.game, a.cache), indent=1) + "\n", a.out)
+        return 0
+    if a.cmd == "pretest":
+        from .collectors import pretest
+        _write(json.dumps(pretest(a.seconds, a.interval), indent=1) + "\n", a.out)
+        return 0
+    if a.cmd == "collectors":
+        from .collectors import collectors_status
+        from .config import load_config
+        for c in collectors_status(load_config()["collectors"]):
+            print(f"{c['name']:20} {c['implementation']:12} {'on ' if c['enabled'] else 'off'}  {c['source']}")
+        return 0
+    if a.cmd == "update":
+        from .config import load_config
+        from .update import UpdateError, check_for_update, rollback, update
+        try:
+            if a.rollback:
+                r = rollback()
+                print(f"rolled back to {r['restored']} (from {r['from']})")
+                return 0
+            cfg = load_config()["update"]
+            if a.check:
+                info = check_for_update(cfg)
+                print(info["message"])
+                return 0 if info["status"] in ("current", "available", "disabled") else 1
+            ask = (lambda msg: True) if a.yes else (lambda msg: input(msg + " [y/N] ").strip().lower() in ("y", "yes"))
+            print(update(cfg, ask, allow_git_checkout=a.force))
+            return 0
+        except UpdateError as e:
+            print(f"update refused: {e}", file=sys.stderr)
+            return 1
     if a.cmd == "selftest":
         from .selftest import main as selftest
         return selftest()

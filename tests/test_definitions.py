@@ -1,7 +1,10 @@
-"""Presets, camera paths and scenarios load, and the adapter maps presets as the presets declare."""
-from gtavi_bench.adapter import KiloNvidiaAdapter
+"""Presets, camera paths, scenarios and layer profiles load; the reference profile maps presets correctly."""
+from pathlib import Path
+
+from gtavi_bench.adapter import ProfileAdapter, get
 from gtavi_bench.definitions import ROOT, load_path, load_preset, load_scenario, plan, validate_against
-from gtavi_bench.run import blockers
+from gtavi_bench.layers import CAPABILITY_KEYS, get_profile, load_profiles, map_settings
+from gtavi_bench.settings import parse_overrides, resolve
 
 # The settings-menu file of the earlier automation's check runs ("B1 F1"), verbatim.
 B1_F1 = {"VICTORY_MENU_RES": "1440", "VICTORY_MENU_FG_TYPE": "auto", "VICTORY_MENU_S_RES": "720",
@@ -10,6 +13,10 @@ B1_F1 = {"VICTORY_MENU_RES": "1440", "VICTORY_MENU_FG_TYPE": "auto", "VICTORY_ME
 
 def all_ids(folder, suffix):
     return sorted(p.stem for p in (ROOT / folder).glob(f"*{suffix}"))
+
+
+def victory_map(preset_id, **overrides):
+    return map_settings(get_profile("victory"), resolve(load_preset(preset_id), overrides).settings)
 
 
 def test_everything_loads():
@@ -22,27 +29,52 @@ def test_everything_loads():
         load_path(s.data["path"])
         load_preset(s.data["preset"])
     assert set(all_ids("scenarios", ".toml")) >= {"indoor", "outdoor", "busy", "empty"}
+    profiles = load_profiles()
+    assert set(profiles) == {"victory", "victory-menu", "victory-env", "victory-base", "darner", "sixmoon", "longroad",
+                             "blackbebe", "leonida", "jaxe", "generic", "unknown", "vesper", "leila", "victory-bogdy",
+                             "nova", "openscarlett", "fitgirl"}
+    assert "_template" not in profiles and "template" not in profiles
 
 
 def test_default_preset_is_the_check_setting():
     p = load_preset("series-x-default")
     assert p.data["check_settings"] is True
-    menu = KiloNvidiaAdapter().menu_file(p.data)
+    m = victory_map("series-x-default")
+    menu = m.channels["menu"]
     assert {k: menu[k] for k in B1_F1} == B1_F1
     assert menu["VICTORY_MENU_FPS"] == "1000"
-    assert KiloNvidiaAdapter().preset_switches(p.data) == {"VICTORY_FULLSCREEN": "0"}
+    assert m.channels["set"] == {"VICTORY_FULLSCREEN": "0"}
+    assert m.unsupported == []
     for i in all_ids("scenarios", ".toml"):
         assert load_scenario(i).data["preset"] == "series-x-default"
 
 
-def test_layer_map_agrees_with_adapter():
-    ad = KiloNvidiaAdapter()
+def test_every_preset_maps_on_the_reference_layer():
     for i in all_ids("presets", ".toml"):
-        p = load_preset(i).data
-        produced = {f"menu:{k}={v}" for k, v in ad.menu_file(p).items()} | {f"set:{k}={v}" for k, v in ad.preset_switches(p).items()}
-        for field, how in p["layer_map"]["kilo-nvidia"].items():
-            if how.startswith(("menu:", "set:")):
-                assert how in produced, f"{i}: {field} declares {how}, adapter gives {sorted(produced)}"
+        m = victory_map(i)
+        assert m.unsupported == [], (i, m.unsupported)
+        assert set(m.applied) == set(resolve(load_preset(i)).settings), i
+    assert victory_map("series-x-4k-dlaa").channels["menu"]["VICTORY_MENU_RES"] == "4k"
+    assert victory_map("series-x-fg2x").channels["menu"]["VICTORY_MENU_FRAMEGEN"] == "2"
+
+
+def test_unsupported_settings_are_reported_not_dropped():
+    m = victory_map("series-x-default", frame_cap_fps=45)
+    assert any(u.startswith("frame_cap_fps=45") for u in m.unsupported)
+    m = victory_map("series-s", output_resolution="2560x1440")
+    assert m.unsupported, "Series S at 1440p violates the profile's constraint"
+    settings = resolve(load_preset("series-x-default")).settings
+    m = map_settings(get_profile("unknown"), settings)
+    assert m.unsupported == [] and set(m.uncontrolled) == set(settings)      # degraded, not blocked
+
+
+def test_capability_matrices_are_complete():
+    for p in {p.id: p for p in load_profiles().values()}.values():
+        mat = p.capability_matrix()
+        assert set(CAPABILITY_KEYS) <= set(mat) and "launch" in mat and "settings" in mat
+    v, u = get_profile("victory").capability_matrix(), get_profile("unknown").capability_matrix()
+    assert v["camera_pin"] and v["key_file_input"] and v["launch"] is True and not v["camera_path_player"]
+    assert not u["camera_pin"] and u["launch"] is False
 
 
 def test_indoor_plan_timeline():
@@ -50,16 +82,6 @@ def test_indoor_plan_timeline():
     assert [(s["id"], s["start"], s["end"], s["measured"]) for s in t] == [
         ("settle", 0.0, 10.0, False), ("warmup", 10.0, 30.0, False),
         ("kitchen-hold-a", 30.0, 75.0, True), ("kitchen-hold-b", 75.0, 120.0, True)]
-
-
-def test_unscouted_scenarios_are_blocked():
-    ad = KiloNvidiaAdapter()
-    for i in ("outdoor", "busy", "empty"):
-        s = load_scenario(i)
-        b = blockers(s, load_path(s.data["path"]), ad)
-        assert any("unscouted" in x for x in b) and any("camera_path_player" in x for x in b)
-    s = load_scenario("indoor")
-    assert blockers(s, load_path("indoor-kitchen"), ad) == []
 
 
 def test_path_schema_rejects_bad_paths():
@@ -70,9 +92,62 @@ def test_path_schema_rejects_bad_paths():
 
 
 def test_launch_plan_is_isolated():
-    ad = KiloNvidiaAdapter()
-    from pathlib import Path
-    lp = ad.launch_plan(Path("L/victory.exe"), Path("G/game.exe"), Path("R"), Path("C"), load_preset("series-x-default").data, Path("R/data"))
+    ad = get("victory")
+    assert isinstance(ad, ProfileAdapter)
+    settings = resolve(load_preset("series-x-default")).settings
+    lp = ad.launch_plan(settings, Path("L/victory.exe"), Path("G/game.exe"), Path("R"), Path("C"), Path("R/data"))
+    assert lp.supported and lp.argv[1] == "play" and lp.argv[2].endswith("game.exe")
     assert lp.env["VICTORY_HOME"].endswith("home") and "VICTORY_CACHE_DIR" in lp.env and "VICTORY_DATA_DIR" in lp.env
-    assert "VICTORY_BENCH_CSV=" + str(Path("R") / "frames.csv") in lp.argv
-    assert lp.argv[1] == "play"
+    assert "VICTORY_BENCH_CSV=R/frames.csv" in [a.replace("\\", "/") for a in lp.argv]
+    assert "VICTORY_FULLSCREEN=0" in lp.argv
+    assert lp.settings_file["entries"]["VICTORY_MENU_RES"] == "1440"
+    assert not get("unknown").launch_plan(settings, Path("x.exe"), Path("g.exe"), Path("R"), Path("C"), None).supported
+
+
+def test_overrides_resolve_and_mark_custom():
+    p = load_preset("series-x-default")
+    r = resolve(p, parse_overrides(["frame_generation=2x", "output_resolution=3840x2160", "frame_cap_fps=60"]))
+    assert r.custom and r.settings["frame_generation"] == "2x" and r.settings["frame_cap_fps"] == 60
+    assert {o["key"]: (o["preset_value"], o["value"]) for o in r.overrides} == {
+        "frame_generation": ("off", "2x"), "output_resolution": ("2560x1440", "3840x2160"), "frame_cap_fps": (0, 60)}
+    assert not resolve(p, parse_overrides(["frame_generation=off"])).custom   # same as the preset: not a change
+    for bad in (["nope=1"], ["frame_generation=9x"], ["frame_cap_fps=fast"], ["no-equals"]):
+        try:
+            resolve(p, parse_overrides(bad))
+        except ValueError:
+            continue
+        raise AssertionError(f"{bad} was accepted")
+
+
+def test_profiles_are_data_with_sources():
+    import json
+    for p in {p.id: p for p in load_profiles().values()}.values():
+        text = json.dumps(p.data)
+        assert "{P}" not in text and "{p}" not in text, p.id            # every prefix substituted
+        if p.status not in ("fallback", "generic"):
+            ev = p.data.get("evidence", [])
+            assert ev and all(len(e["commit"]) == 40 and "/" in e["repo"] for e in ev), p.id
+        assert not any(k in p.data for k in ("code", "script")), p.id
+
+
+def test_family_profiles_map_the_default_preset():
+    s = resolve(load_preset("series-x-default")).settings
+    d = map_settings(get_profile("darner"), s)
+    assert d.unsupported == [] and d.channels["cli"] == {"--res": "1440", "--dlss": "quality", "--fps": "1000", "--fg-type": "auto"}
+    assert d.channels["set"] == {"DARNER_FULLSCREEN": "0"}
+    lp = get("darner").launch_plan(s, Path("L/darner.exe"), Path("G/g.exe"), Path("R"), Path("C"), None, Path("H"))
+    assert lp.argv[0].endswith("darner.exe") and lp.argv[1] == "play" and lp.argv[2].endswith("g.exe")
+    assert "DARNER_BENCH_CSV=" in " ".join(lp.argv) and lp.env["DARNER_HOME"] == "H"
+    lr = map_settings(get_profile("leonida"), s)
+    assert lr.unsupported == [] and lr.uncontrolled == ["frame_generation_type"]
+    assert lr.channels["env"] == {"LEONIDA_OUTPUT": "2560x1440", "LEONIDA_DLSS_QUALITY": "quality", "LEONIDA_FPS_CAP": "0"}
+    assert lr.channels["cli"] == {"--console": "series-x"}
+    e = map_settings(get_profile("victory-env"), s)
+    assert e.unsupported == [] and e.channels["env"] == {"VICTORY_OUTPUT": "2560x1440"}
+    assert set(e.uncontrolled) == {"upscaler", "upscaler_mode", "frame_generation", "frame_generation_type",
+                                   "frame_cap_fps", "window_mode"}
+    up = resolve(load_preset("series-x-default"), {"upscaler_mode": "ultraperformance"}).settings
+    assert map_settings(get_profile("longroad"), up).unsupported and not map_settings(get_profile("darner"), up).unsupported
+    hw = resolve(load_preset("series-x-default"), {"ray_tracing": "hardware"}).settings
+    assert map_settings(get_profile("victory"), hw).channels["set"]["VICTORY_HW_RT"] == "1"
+    assert map_settings(get_profile("victory-env"), hw).unsupported

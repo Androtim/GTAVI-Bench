@@ -1,24 +1,51 @@
-# Copy to config.toml (git-ignored) and fill in. Everything machine-specific lives here or in
-# environment variables; nothing in the repository names a user, a machine or a drive.
+# Copy to config.toml (git-ignored) and fill in. Everything machine-specific lives here, in the
+# launcher's per-user file, or in environment variables; nothing in the repository names a user,
+# a machine or a drive. Every key is optional: missing keys take the defaults in gtavi_bench/config.py.
 
 [layer]
-adapter = "kilo-nvidia"
+path = ""                     # layer folder or executable (the launcher remembers its own choice too)
+profile = ""                  # empty: detected; or an id from `python -m gtavi_bench layers`, e.g. "generic"
+generic_args = []             # the generic profile's argument list, e.g. ["{layer_exe}", "run", "{game_exe}", "--execute"]
 
-[paths]
-layer_exe = "D:/path/to/layer/victory.exe"          # the layer build under test
-game_exe = "D:/path/to/game/game_scarlett_master.exe"
-game_exe_sha256 = ""                                 # refuse any other game build when set
-saves = "D:/path/to/frozen-saves"                    # <saves>/<name>/ is copied into each run
-runs = "D:/path/to/runs"                             # one folder per run
-cache = "C:/path/on/an/ssd/gtavi-bench-cache"        # shader/pipeline caches: keep them on an SSD
+[game]
+path = ""                     # game folder or executable
+exe_name = "game_scarlett_master.exe"
+exe_sha256 = ""               # refuse any other game build when set
+
+[output]
+root = ""                     # empty: benchmark-output/ next to the tool (git-ignored); one timestamped folder per run
+
+[cache]
+root = ""                     # empty: <output>/cache. Shader/pipeline caches and the layer's harness-owned home:
+                              # keep them on an SSD. One cache folder per scenario.
+
+[saves]
+root = ""                     # <root>/<save name>/ is copied into each run (frozen saves); the user's own saves are never touched
 
 [camera]
-map = ""          # local camera/clock address map for the game build (not distributed with this repository)
+map = ""                      # local camera/clock address map for the game build (not distributed with this repository)
 
 [recording]
 video = true
 fps = 10
 
 [run]
-allow_launch = false      # launching is refused unless true (and not implemented in this milestone)
-close_apps = []           # process names to close before a measured run, e.g. ["browser.exe"]
+allow_launch = false          # launching is refused unless true (and not implemented in this milestone)
+close_apps = []               # process names to close before a measured run, e.g. ["browser.exe"]
+
+[collectors]                  # optional data sources; external tools are never bundled, point at your own copy
+host_state = true
+process_memory = true
+gpu_process_memory = true
+layer_frame_log = true
+nvidia_smi = false
+nvidia_smi_path = ""          # empty: found on PATH
+presentmon = false            # stub in this milestone
+presentmon_path = ""
+pretest_seconds = 12          # host state sampled before each launch (secondary context)
+sample_interval_s = 1.0
+
+[update]
+repo = ""                     # "owner/name" of the GitHub repository whose Releases carry this tool; empty: updates off
+channel = "stable"            # stable | prerelease
+check_on_startup = false      # the launcher checks once at start when true; nothing is ever installed without asking

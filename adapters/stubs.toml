@@ -1,0 +1,76 @@
+# Layers recognised but not driven yet (survey families F2b, F4, F5). Detection only, so the
+# launcher can name them; launching is refused until each is checked. Interfaces only.
+schema = "gtavi-bench/layer-profile/1.0.0"
+version = "0.1.0"
+status = "stub"
+licence_of_layer = "GPL-3.0"
+
+[launch]
+supported = false
+argv = []
+
+[capabilities]
+settings = []
+key_file_input = ""
+live_settings = ""
+camera_pin = ""
+clock_pin = ""
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = ""
+graceful_close = "wm-close"
+effective_settings_readback = ""
+shader_compile_log = ""
+
+[[variant]]
+id = "vesper"
+title = "vesper (F2b, AMD): own bench runner and per-frame CSV; TODO"
+todo = "VESPER_BENCH_SCRIPT runs scenes from a suite file that needs per-game-build addresses; VESPER_FRAME_CSV (timestamp_ms,frame_ms,prep_ms,draws,phys_free_mb); settings via VESPER_* (OUTPUT, RENDER_SCALE, BORDERLESS, HW_BVH); no key file (VESPER_INPUT_PLAY pad CSV, columns unread); no DLSS"
+[variant.detect]
+exe_names = ["vesper.exe", "VesperLauncher.exe"]
+cargo_crates = ["vesper-gpu", "vesper-hle", "vesper-loader"]
+files = ["apps/vesper/src/bench_runner.rs"]
+[[variant.evidence]]
+repo = "github.com/monte-alt/vesper"
+commit = "eeb066dd04b85bb51dc13c72c6cc7d1a5f17c86b"
+note = "interface survey 2026-12-03"
+
+[[variant]]
+id = "leila"
+title = "Leila (F4 launcher around a patched VIctory engine); TODO"
+todo = "drive the engine executable directly (run --console --execute, VICTORY_* env) once its location in a Leila install is known"
+[variant.detect]
+exe_names = ["leila.exe"]
+files = ["engine/BASE", "launcher/src-tauri/Cargo.toml"]
+[[variant.evidence]]
+repo = "github.com/tshadofr/Leila"
+commit = "9f22c1ab143fc49abb7dbb12741015423403ca4c"
+note = "interface survey 2026-12-03"
+
+[[variant]]
+id = "victory-bogdy"
+title = "victory-bogdy (F4 wrapper, victory-amd.exe); TODO"
+todo = "check whether runtime/ follows the env-only lineage; then reuse victory-env with exe victory-amd.exe"
+[variant.detect]
+exe_names = ["victory-amd.exe"]
+files = ["runtime/Cargo.toml", "scripts/PLAY_AMD.ps1"]
+[[variant.evidence]]
+repo = "github.com/ByBogdy/victory-bogdy"
+commit = "426724d1cccfb84b3d91949dc0fbd4987dfaee1b"
+note = "interface survey 2026-12-03"
+
+[[variant]]
+id = "nova"
+title = "Nova renderer on a VIctory host (F5); TODO"
+todo = "host victory.exe with VICTORY_RENDERER=nova; NOVA_VSYNC, NOVA_PROFILE; no frame file; host source not in the surveyed clone"
+[variant.detect]
+cargo_crates = ["nova-host"]
+files = ["crates/nova-host/Cargo.toml", "runtime"]
+text_markers = { "README.md" = "VICTORY_RENDERER" }
+[[variant.evidence]]
+repo = "github.com/ImperialSpy/Nova"
+commit = "61a5e0b5d3e053500832ba396ce75688d1919f10"
+note = "interface survey 2026-12-03 (README only)"
