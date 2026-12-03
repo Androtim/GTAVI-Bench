@@ -82,14 +82,62 @@
     };
   }
 
-  /** The one-line settings summary under the preset. eff: EffectiveSettings or null. */
+  /** The one-line settings summary under the preset. eff: EffectiveSettings or null.
+   *  A base preset is locked; a custom preset lists what differs from the base it was made from. */
   function settingsLine(eff) {
-    if (!eff) return { custom: false, line: "" };
+    if (!eff) return { custom: false, locked: false, line: "" };
+    const custom = eff.kind ? eff.kind !== "base" : !!eff.custom;
     const changed = eff.settings.filter((s) => s.overridden).map((s) => `${LABELS[s.key] || s.label} ${valueLabel(s.key, s.value)}`);
     const unsupported = eff.settings.filter((s) => !s.supportedByLayer).map((s) => LABELS[s.key] || s.label);
-    let line = changed.length ? "Custom: " + changed.join(", ") : "Preset settings";
+    let line;
+    if (!custom) line = "Base preset, locked";
+    else if (eff.basedOn) line = `Custom, from ${eff.basedOn.name} ${eff.basedOn.version}` + (changed.length ? ": " + changed.join(", ") : ": same settings");
+    else line = "Preset from the definitions folder";
     if (unsupported.length) line += ` · not applied by this layer: ${unsupported.join(", ")}`;
-    return { custom: eff.custom, line };
+    return { custom, locked: !custom, line };
+  }
+
+  const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+
+  /** Problem with a new custom preset name, or null. Nothing is said while the name is blank.
+   *  except: the preset being renamed (its own name is fine). Mirrors bench-core presets::check_name. */
+  function checkPresetName(name, presets, except) {
+    if (blank(name)) return null;
+    name = String(name).trim();
+    if (!NAME_RE.test(name)) return "Use up to 40 letters, digits, - or _, starting with a letter or digit.";
+    const same = (presets || []).find((p) => p.id.toLowerCase() === name.toLowerCase() && (!except || p.id.toLowerCase() !== except.toLowerCase()));
+    if (!same) return null;
+    return same.kind === "base" ? `"${same.id}" is a base preset; choose another name.` : `A preset called "${same.id}" already exists.`;
+  }
+
+  /** A free name for a custom preset made from `baseId`: "<base>-custom", then "-custom-2", ... */
+  function suggestPresetName(baseId, presets) {
+    const taken = new Set((presets || []).map((p) => p.id.toLowerCase()));
+    const stem = `${baseId}-custom`.slice(0, 33);
+    if (!taken.has(stem.toLowerCase())) return stem;
+    for (let i = 2; ; i++) if (!taken.has(`${stem}-${i}`.toLowerCase())) return `${stem}-${i}`;
+  }
+
+  /** Dropdown groups: base presets (locked) first, then custom ones, then definitions-folder ones. */
+  function presetGroups(presets) {
+    const groups = [["base", "Base presets (locked)"], ["custom", "Custom presets"], ["local", "Definitions folder"]];
+    return groups.map(([kind, label]) => ({
+      kind, label,
+      items: (presets || []).filter((p) => (p.kind || "base") === kind).map((p) => ({
+        id: p.id, text: kind === "base" ? p.title : `${p.id} (custom${p.basedOn ? `, from ${p.basedOn.name}` : ""})`, locked: kind === "base",
+      })),
+    })).filter((g) => g.items.length);
+  }
+
+  /** One row of the preset list in the settings view. */
+  function presetRow(p) {
+    const kind = p.kind || "base";
+    const locked = kind === "base";
+    const sub = locked ? `Base preset ${p.version} · locked`
+      : kind === "custom" ? `Custom · revision ${p.version}` + (p.basedOn ? ` · from ${p.basedOn.name} ${p.basedOn.version}` : "")
+      : `Definitions folder · ${p.version}`;
+    return { id: p.id, name: locked ? p.title : p.id, sub, locked, editable: kind === "custom",
+      actions: locked ? ["duplicate"] : kind === "custom" ? ["rename", "delete"] : [] };
   }
 
   /** What is missing before Run can start (Run stays clickable and shows this list). */
@@ -155,7 +203,8 @@
     return lines;
   }
 
-  const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, missing, runDecision, fmt, resultLines };
+  const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
 })(typeof self !== "undefined" ? self : this);

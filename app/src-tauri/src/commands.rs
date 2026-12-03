@@ -61,6 +61,26 @@ pub fn list_presets(state: State<'_, AppState>) -> ServiceResult<Vec<PresetInfo>
 }
 
 #[tauri::command]
+pub fn create_custom_preset(state: State<'_, AppState>, name: String, from: String) -> ServiceResult<PresetInfo> {
+    state.svc.create_custom_preset(&name, &from)
+}
+
+#[tauri::command]
+pub fn edit_custom_preset(state: State<'_, AppState>, name: String, changes: Overrides) -> ServiceResult<PresetInfo> {
+    state.svc.edit_custom_preset(&name, &changes)
+}
+
+#[tauri::command]
+pub fn rename_custom_preset(state: State<'_, AppState>, name: String, new_name: String) -> ServiceResult<PresetInfo> {
+    state.svc.rename_custom_preset(&name, &new_name)
+}
+
+#[tauri::command]
+pub fn delete_custom_preset(state: State<'_, AppState>, name: String) -> ServiceResult<()> {
+    state.svc.delete_custom_preset(&name)
+}
+
+#[tauri::command]
 pub fn list_settings(state: State<'_, AppState>) -> ServiceResult<Vec<SettingSpec>> {
     state.svc.list_settings()
 }
@@ -188,6 +208,10 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         detect_layer,
         validate_game_folder,
         list_presets,
+        create_custom_preset,
+        edit_custom_preset,
+        rename_custom_preset,
+        delete_custom_preset,
         list_settings,
         effective_settings,
         check_shader_cache,

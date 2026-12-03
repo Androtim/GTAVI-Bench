@@ -59,11 +59,15 @@ pub enum Cmd {
         preset: String,
         #[arg(long)]
         profile: Option<String>,
-        #[arg(long = "set", value_name = "KEY=VALUE")]
+        /// Refused: presets are not changed per run (create a custom preset: `preset create`)
+        #[arg(long = "set", value_name = "KEY=VALUE", hide = true)]
         set: Vec<String>,
     },
     /// Check every definition file (presets, scenarios, paths, profiles)
     CheckDefinitions,
+    /// Presets: list them; create, edit, rename and delete custom presets (base presets are locked)
+    #[command(subcommand)]
+    Preset(PresetCmd),
     /// Check for a newer release; --yes downloads, verifies and installs it (restart to use it)
     Update {
         /// Install without asking
@@ -79,6 +83,34 @@ pub enum Cmd {
         #[arg(long)]
         repo: Option<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PresetCmd {
+    /// Every preset: base (locked), custom, and definitions-folder ones
+    List,
+    /// Show a preset's settings and settings hash
+    Show { name: String },
+    /// Make a custom preset by duplicating a base preset
+    Create {
+        name: String,
+        /// The base preset to start from
+        #[arg(long)]
+        from: String,
+        /// Change settings of the new preset right away (repeatable)
+        #[arg(long = "set", value_name = "KEY=VALUE")]
+        set: Vec<String>,
+    },
+    /// Change settings of a custom preset
+    Edit {
+        name: String,
+        #[arg(long = "set", value_name = "KEY=VALUE", required = true)]
+        set: Vec<String>,
+    },
+    /// Rename a custom preset
+    Rename { name: String, new_name: String },
+    /// Delete a custom preset
+    Delete { name: String },
 }
 
 #[derive(Args, Debug)]
@@ -110,11 +142,11 @@ pub struct LaunchArgs {
     /// Game folder or executable
     #[arg(long)]
     pub game: Option<String>,
-    /// Base preset id (default: the remembered one, else the default preset)
+    /// Preset name, base or custom (default: the remembered one, else the default preset)
     #[arg(long)]
     pub preset: Option<String>,
-    /// Change one setting on top of the preset (repeatable)
-    #[arg(long = "set", value_name = "KEY=VALUE")]
+    /// Refused: presets are not changed per run (create a custom preset: `preset create`)
+    #[arg(long = "set", value_name = "KEY=VALUE", hide = true)]
     pub set: Vec<String>,
     /// Results folder (default: Documents\GTAVI-Bench)
     #[arg(long)]
@@ -251,6 +283,7 @@ fn dispatch(svc: &dyn Service, cmd: Cmd, out: &mut dyn Write) -> Result<i32, Box
             write!(out, "{}", svc.settings_text(&preset, profile.as_deref(), &parse_sets(&set)?)?)?;
             Ok(0)
         }
+        Cmd::Preset(p) => preset_cmd(svc, p, out),
         Cmd::CheckDefinitions => {
             let (ok, text) = svc.check_definitions()?;
             write!(out, "{text}")?;
@@ -334,6 +367,48 @@ impl RunSink for ConsoleSink {
     }
 }
 
+fn print_preset(out: &mut dyn Write, p: &PresetInfo) -> std::io::Result<()> {
+    let origin = match &p.based_on {
+        Some(b) => format!(", from {} {}", b.name, b.version),
+        None => String::new(),
+    };
+    writeln!(out, "{:24} {:6} {}{}{}  {}", p.id, p.kind, p.version, if p.locked { ", locked" } else { "" }, origin, p.title)
+}
+
+fn preset_cmd(svc: &dyn Service, c: PresetCmd, out: &mut dyn Write) -> Result<i32, Box<dyn std::error::Error>> {
+    match c {
+        PresetCmd::List => {
+            for p in svc.list_presets()? {
+                print_preset(out, &p)?;
+            }
+        }
+        PresetCmd::Show { name } => {
+            let eff = svc.effective_settings(&name, &Overrides::new(), None)?;
+            writeln!(out, "preset {} {} ({}), settings hash {}", eff.preset_id, eff.preset_version, eff.kind, eff.settings_hash)?;
+            if let Some(b) = &eff.based_on {
+                writeln!(out, "based on {} {} (settings hash {})", b.name, b.version, b.settings_hash)?;
+            }
+            for s in &eff.settings {
+                writeln!(out, "  {:24} {}{}", s.key, s.value, if s.overridden { format!(" (base {})", s.preset_value) } else { String::new() })?;
+            }
+        }
+        PresetCmd::Create { name, from, set } => {
+            let mut p = svc.create_custom_preset(&name, &from)?;
+            if !set.is_empty() {
+                p = svc.edit_custom_preset(&p.id, &parse_sets(&set)?)?;
+            }
+            print_preset(out, &p)?;
+        }
+        PresetCmd::Edit { name, set } => print_preset(out, &svc.edit_custom_preset(&name, &parse_sets(&set)?)?)?,
+        PresetCmd::Rename { name, new_name } => print_preset(out, &svc.rename_custom_preset(&name, &new_name)?)?,
+        PresetCmd::Delete { name } => {
+            svc.delete_custom_preset(&name)?;
+            writeln!(out, "deleted custom preset {name}")?;
+        }
+    }
+    Ok(0)
+}
+
 fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, Box<dyn std::error::Error>> {
     let cfg = svc.load_config().unwrap_or_default();
     let layer = a.layer.unwrap_or(cfg.layer_path);
@@ -343,14 +418,16 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         .or_else(|| presets.iter().find(|p| p.default).map(|p| p.id.clone()))
         .ok_or("no preset")?;
     let overrides = parse_sets(&a.set)?;
+    // Presets are not changed per run: --set is refused here, before anything else is checked.
+    svc.effective_settings(&preset, &overrides, None)?;
     let det = svc.detect_layer(Path::new(&layer))?;
     print_detection(out, &det)?;
     let g = svc.validate_game_folder(Path::new(&game))?;
     writeln!(out, "game: {} ({})", if g.ok { "ok" } else { "not usable" }, g.message)?;
     let eff = svc.effective_settings(&preset, &overrides, Some(Path::new(&layer)))?;
-    writeln!(out, "preset {} {}{}: {}", eff.preset_id, eff.preset_version, if eff.custom { " (custom)" } else { "" }, eff.summary)?;
+    writeln!(out, "preset {} {} ({}): {}", eff.preset_id, eff.preset_version, eff.kind, eff.summary)?;
     for s in &eff.settings {
-        writeln!(out, "  {:24} {}{}{}", s.key, s.value, if s.overridden { format!(" (preset {})", s.preset_value) } else { String::new() },
+        writeln!(out, "  {:24} {}{}{}", s.key, s.value, if s.overridden { format!(" (base {})", s.preset_value) } else { String::new() },
             if s.supported_by_layer { "" } else { "  [not applied by this layer]" })?;
     }
     let mut blockers = vec![];

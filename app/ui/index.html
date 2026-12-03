@@ -43,6 +43,7 @@
       <div class="summary">
         <span id="settings-line"></span>
         <span id="custom-badge" class="badge" hidden>custom</span>
+        <span id="lock-badge" class="lock" title="Base presets are locked" hidden></span>
         <button id="edit-settings" class="link">Change&hellip;</button>
       </div>
     </div>
@@ -132,13 +133,15 @@
     <div class="sheet-head">
       <div id="settings-title" class="h1">Settings</div>
       <div class="tabs" role="tablist">
-        <button class="tab active" data-tab="game" role="tab">Game settings</button>
+        <button class="tab active" data-tab="game" role="tab">Presets</button>
         <button class="tab" data-tab="advanced" role="tab">Advanced</button>
       </div>
     </div>
     <div class="sheet-body">
       <div id="tab-game" class="tabpane">
-        <p class="muted small">Each setting follows the preset unless you change it. Changed settings mark the run "custom" in the report.</p>
+        <p class="muted small">Base presets are locked so runs stay comparable. To change settings, create a custom preset from one; the report records it as custom and names the base preset it came from.</p>
+        <div id="preset-list" class="preset-list" role="listbox" aria-label="Presets"></div>
+        <div id="preset-head" class="preset-head"></div>
         <div id="settings-rows" class="grid"></div>
       </div>
       <div id="tab-advanced" class="tabpane" hidden>
@@ -165,7 +168,6 @@
       </div>
     </div>
     <div class="sheet-foot">
-      <button id="reset-settings" class="btn btn-quiet">Reset to preset</button>
       <button id="close-settings" class="btn btn-primary">Done</button>
     </div>
   </div>

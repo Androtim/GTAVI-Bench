@@ -63,14 +63,13 @@ fn ipc_commands_answer_with_camel_case_json() {
     assert_eq!(presets.as_array().unwrap().len(), 4);
     assert_eq!(presets.as_array().unwrap().iter().filter(|p| p["default"] == true).count(), 1);
 
-    let eff = invoke(&w, "effective_settings", json!({"presetId": "series-x-default", "overrides": {"upscaler_mode": "balanced"}, "layer": null})).unwrap();
-    assert_eq!(eff["custom"], true);
-    let row = eff["settings"].as_array().unwrap().iter().find(|s| s["key"] == "upscaler_mode").unwrap().clone();
-    assert_eq!(row["presetValue"], "quality");
-    assert_eq!(row["value"], "balanced");
-
-    let bad = invoke(&w, "effective_settings", json!({"presetId": "series-x-default", "overrides": {"frame_cap_fps": "-1"}, "layer": null})).unwrap_err();
-    assert_eq!(bad["code"], "bad-setting");
+    assert!(presets.as_array().unwrap().iter().all(|p| p["kind"] == "base" && p["locked"] == true));
+    let eff = invoke(&w, "effective_settings", json!({"presetId": "series-x-default", "overrides": {}, "layer": null})).unwrap();
+    assert_eq!(eff["custom"], false);
+    assert_eq!(eff["kind"], "base");
+    // Base presets are locked: per-setting changes are refused.
+    let locked = invoke(&w, "effective_settings", json!({"presetId": "series-x-default", "overrides": {"upscaler_mode": "balanced"}, "layer": null})).unwrap_err();
+    assert_eq!(locked["code"], "preset-locked");
 
     let cache = invoke(&w, "check_shader_cache", json!({"layer": "C:\\cold\\victory.exe", "game": "D:\\Games\\GTAVI", "presetId": "series-x-default", "overrides": {}})).unwrap();
     assert_eq!(cache["state"], "cold");
@@ -206,8 +205,8 @@ fn cli_dispatches_to_the_service() {
     assert!(o.contains("[UNSUPPORTED]"));
 
     let (c, o) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--set", "upscaler_mode=balanced"]);
-    assert_eq!(c, 1, "{o}");   // custom settings: the mock calls the cache stale, so it asks for --warmup/--no-warmup
-    assert!(o.contains("(custom)") && o.contains("--warmup"), "{o}");
+    assert_ne!(c, 0, "{o}");   // --set on a base preset is refused, with the way to a custom preset
+    assert!(o.contains("locked") && o.contains("custom preset"), "{o}");
 
     let (c, o) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--no-warmup"]);
     assert_eq!(c, 0, "{o}");

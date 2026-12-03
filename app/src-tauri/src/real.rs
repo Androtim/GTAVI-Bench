@@ -7,7 +7,7 @@ use crate::dto::*;
 use crate::platform;
 use crate::service::{RunSink, Service};
 use bench_core::defs::{self, Source};
-use bench_core::{detect, layers, report, shadercache, summarize};
+use bench_core::{detect, layers, presets, report, shadercache, summarize};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -120,8 +120,67 @@ impl RealService {
         platform::documents_dir().join("GTAVI-Bench")
     }
 
+    /// The custom presets (`<home>\presets\<name>.toml`).
+    pub fn custom_store(&self) -> presets::CustomStore {
+        presets::CustomStore::new(self.home.join("presets"))
+    }
+
     pub(crate) fn load_preset(&self, id: &str) -> ServiceResult<defs::Loaded> {
-        defs::load_preset(id, &self.src).map_err(|e| err("unknown-preset", format!("There is no preset called \"{id}\" ({e}).")))
+        presets::load_any(id, &self.src, Some(&self.custom_store()))
+            .map_err(|e| err("unknown-preset", format!("The preset \"{id}\" can't be used: {e}.")))
+    }
+
+    /// Presets are not changed per run: refuse per-setting changes, with the way to get them.
+    pub(crate) fn refuse_overrides(&self, preset: &defs::Loaded, overrides: &Overrides) -> ServiceResult<()> {
+        if overrides.is_empty() {
+            return Ok(());
+        }
+        let keys = overrides.keys().cloned().collect::<Vec<_>>().join(", ");
+        Err(err("preset-locked", if presets::is_base(preset) {
+            format!("The base preset \"{}\" is locked: its settings ({keys}) can't be changed. Create a custom preset from it \
+                     (Settings > Presets > Create custom preset, or `GTAVI-Bench preset create <name> --from {}`) and change that.",
+                    preset.id, preset.id)
+        } else {
+            format!("Settings are not changed per run ({keys}). Change the custom preset itself \
+                     (Settings > Presets, or `GTAVI-Bench preset edit {} --set KEY=VALUE`).", preset.id)
+        }))
+    }
+
+    fn kind_of(&self, p: &defs::Loaded) -> &'static str {
+        if presets::is_base(p) {
+            "base"
+        } else if p.data.get("based_on").is_some() && self.custom_store().find(&p.id).is_some() {
+            "custom"
+        } else {
+            "local"
+        }
+    }
+
+    fn based_on(p: &defs::Loaded) -> Option<BasedOn> {
+        let b = p.data.get("based_on")?;
+        Some(BasedOn { name: b.get("name").map(vstr).unwrap_or_default(), version: b.get("version").map(vstr).unwrap_or_default(),
+                       settings_hash: b.get("settings_hash").map(vstr).unwrap_or_default() })
+    }
+
+    fn preset_info(&self, p: &defs::Loaded, default: &str) -> PresetInfo {
+        let kind = self.kind_of(p);
+        PresetInfo {
+            id: p.id.clone(),
+            version: p.version.clone(),
+            title: p.data.get("title").map(vstr).unwrap_or_else(|| p.id.clone()),
+            description: p.data.get("description").map(vstr).unwrap_or_default(),
+            default: p.id == default,
+            kind: kind.into(),
+            locked: kind == "base",
+            settings_hash: presets::settings_hash(&layers::from_preset(&p.data)),
+            based_on: Self::based_on(p),
+        }
+    }
+
+    fn default_preset(&self) -> String {
+        defs::load_scenario(&self.scenario_id(), &self.src).ok()
+            .and_then(|s| s.data.get("preset").and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "series-x-default".into())
     }
 
     pub(crate) fn check_overrides(&self, overrides: &Overrides) -> ServiceResult<IndexMap<String, Value>> {
@@ -410,23 +469,58 @@ impl Service for RealService {
     }
 
     fn list_presets(&self) -> ServiceResult<Vec<PresetInfo>> {
-        let default = defs::load_scenario(&self.scenario_id(), &self.src).ok()
-            .and_then(|s| s.data.get("preset").and_then(|v| v.as_str()).map(String::from))
-            .unwrap_or_else(|| "series-x-default".into());
-        let mut ids = self.src.list("presets", ".toml");
-        ids.sort_by_key(|i| (i != &default, i.clone()));
+        let default = self.default_preset();
         let mut out = vec![];
-        for id in ids {
-            let p = self.load_preset(&id)?;
-            out.push(PresetInfo {
-                id: p.id.clone(),
-                version: p.version.clone(),
-                title: p.data.get("title").map(vstr).unwrap_or_else(|| p.id.clone()),
-                description: p.data.get("description").map(vstr).unwrap_or_default(),
-                default: p.id == default,
-            });
+        let mut bases = presets::base_names();
+        bases.sort_by_key(|i| (i != &default, i.clone()));
+        for id in &bases {
+            out.push(self.preset_info(&self.load_preset(id)?, &default));
+        }
+        let store = self.custom_store();
+        for id in store.names() {
+            if let Ok(p) = store.load(&id) {
+                out.push(self.preset_info(&p, &default));
+            }
+        }
+        // Definitions-folder presets; one shadowing a base preset is left out (check-definitions reports it).
+        for id in self.src.list("presets", ".toml") {
+            if out.iter().any(|p| p.id.eq_ignore_ascii_case(&id)) || presets::base_match(&id).is_some() {
+                continue;
+            }
+            if let Ok(p) = defs::load_preset(&id, &self.src) {
+                out.push(self.preset_info(&p, &default));
+            }
         }
         Ok(out)
+    }
+
+    fn create_custom_preset(&self, name: &str, from: &str) -> ServiceResult<PresetInfo> {
+        let p = self.custom_store().create(name.trim(), from, &self.src).map_err(|e| err("bad-preset-name", e))?;
+        Ok(self.preset_info(&p, &self.default_preset()))
+    }
+
+    fn edit_custom_preset(&self, name: &str, changes: &Overrides) -> ServiceResult<PresetInfo> {
+        if presets::base_match(name).is_some() {
+            return Err(err("preset-locked", format!("The base preset \"{name}\" is locked; create a custom preset from it and change that.")));
+        }
+        let ch: IndexMap<String, Value> = changes.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+        let p = self.custom_store().edit(name, &ch).map_err(|e| err("bad-setting", e))?;
+        Ok(self.preset_info(&p, &self.default_preset()))
+    }
+
+    fn rename_custom_preset(&self, name: &str, new_name: &str) -> ServiceResult<PresetInfo> {
+        if presets::base_match(name).is_some() {
+            return Err(err("preset-locked", format!("The base preset \"{name}\" is locked and can't be renamed.")));
+        }
+        let p = self.custom_store().rename(name, new_name.trim(), &self.src).map_err(|e| err("bad-preset-name", e))?;
+        Ok(self.preset_info(&p, &self.default_preset()))
+    }
+
+    fn delete_custom_preset(&self, name: &str) -> ServiceResult<()> {
+        if presets::base_match(name).is_some() {
+            return Err(err("preset-locked", format!("The base preset \"{name}\" is locked and can't be deleted.")));
+        }
+        self.custom_store().delete(name).map_err(|e| err("unknown-preset", e))
     }
 
     fn list_settings(&self) -> ServiceResult<Vec<SettingSpec>> {
@@ -441,9 +535,15 @@ impl Service for RealService {
 
     fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>) -> ServiceResult<EffectiveSettings> {
         let preset = self.load_preset(preset_id)?;
-        let ov = self.check_overrides(overrides)?;
-        let resolved = layers::resolve(&preset, &ov);
-        let base = layers::from_preset(&preset.data);
+        self.refuse_overrides(&preset, overrides)?;
+        let resolved = layers::resolve(&preset, &IndexMap::new());
+        let kind = self.kind_of(&preset);
+        let based_on = Self::based_on(&preset);
+        // A custom preset is compared with the base preset it was made from.
+        let base = based_on.as_ref().and_then(|b| presets::base_match(&b.name))
+            .and_then(|b| defs::load_preset(&b, &Source::embedded()).ok())
+            .map(|b| layers::from_preset(&b.data))
+            .unwrap_or_else(|| layers::from_preset(&preset.data));
         let profile = layer.filter(|l| l.exists()).and_then(|l| self.detection(l).ok()).map(|d| d.0.profile);
         let settings: Vec<EffectiveSetting> = resolved.settings.iter().map(|(k, v)| {
             let pv = base.get(k).map(vstr).unwrap_or_default();
@@ -454,14 +554,15 @@ impl Service for RealService {
             }
         }).collect();
         let changed: Vec<String> = settings.iter().filter(|s| s.overridden)
-            .map(|s| format!("{} {} (preset {})", s.label, pretty(&s.key, &s.value), pretty(&s.key, &s.preset_value))).collect();
+            .map(|s| format!("{} {} (base {})", s.label, pretty(&s.key, &s.value), pretty(&s.key, &s.preset_value))).collect();
         let summary = if changed.is_empty() {
             let v = |k: &str| settings.iter().find(|s| s.key == k).map(|s| pretty(k, &s.value)).unwrap_or_default();
             format!("{}, {}, {} {}, {}", v("console_profile"), v("output_resolution"), v("upscaler"), v("upscaler_mode"), v("frame_generation"))
         } else {
             changed.join("; ")
         };
-        Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: resolved.custom(), settings, summary })
+        Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: kind != "base", settings, summary,
+            kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on })
     }
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
@@ -470,7 +571,8 @@ impl Service for RealService {
         }
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
-        let resolved = layers::resolve(&preset, &self.check_overrides(overrides)?);
+        self.refuse_overrides(&preset, overrides)?;
+        let resolved = layers::resolve(&preset, &IndexMap::new());
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
@@ -608,8 +710,9 @@ impl Service for RealService {
 
     fn settings_text(&self, preset: &str, profile: Option<&str>, overrides: &Overrides) -> ServiceResult<String> {
         let p = self.load_preset(preset)?;
-        let r = layers::resolve(&p, &self.check_overrides(overrides)?);
-        let mut out = format!("preset {} {}{}\n", p.id, p.version, if r.custom() { " (custom)" } else { "" });
+        self.refuse_overrides(&p, overrides)?;
+        let r = layers::resolve(&p, &IndexMap::new());
+        let mut out = format!("preset {} {} ({}), settings hash {}\n", p.id, p.version, self.kind_of(&p), presets::settings_hash(&r.settings));
         for (k, v) in &r.settings {
             out.push_str(&format!("  {k:24} {}\n", vstr(v)));
         }
@@ -646,6 +749,10 @@ impl Service for RealService {
         for id in self.src.list("presets", ".toml") {
             let r = defs::load_preset(&id, &self.src).map(|p| defs::check_preset(&p.data)).unwrap_or_else(|e| vec![e.to_string()]);
             line(format!("preset {id}"), r);
+        }
+        let store = self.custom_store();
+        for id in store.names() {
+            line(format!("custom preset {id}"), store.load(&id).map(|_| vec![]).unwrap_or_else(|e| vec![e]));
         }
         for id in self.src.list("scenarios", ".toml") {
             let r = defs::load_scenario(&id, &self.src).map(|_| vec![]).unwrap_or_else(|e| vec![e.to_string()]);

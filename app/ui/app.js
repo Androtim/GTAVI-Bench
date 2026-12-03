@@ -90,6 +90,7 @@
     const s = L.settingsLine(st.eff);
     $("settings-line").textContent = s.line;
     $("custom-badge").hidden = !s.custom;
+    $("lock-badge").hidden = !s.locked;
     const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache, cfg.advanced.warmup);
     $("cache-banner").hidden = !b;
     if (b) {
@@ -165,36 +166,122 @@
     }
   }
 
-  // ---------------------------------------------------------------- settings sheet
-  function renderSettingsRows() {
-    const grid = $("settings-rows");
-    grid.replaceChildren();
-    if (!st.eff) { grid.append(el("div", { class: "muted" }, st.effErr ? st.effErr.message : "")); return; }
-    const byKey = Object.fromEntries(specs.map((s) => [s.key, s]));
-    for (const r of st.eff.settings) {
-      const def = byKey[r.key] || { choices: [] };
-      const presetLabel = L.valueLabel(r.key, r.presetValue);
-      let input;
-      if (def.kind === "choice") {
-        input = el("select", { id: `set-${r.key}` }, el("option", { value: "preset" }, `Preset (${presetLabel})`),
-          ...def.choices.map((v) => el("option", { value: v }, L.valueLabel(r.key, v))));
-        input.value = r.overridden ? r.value : "preset";
-      } else {
-        input = el("input", { id: `set-${r.key}`, type: "number", min: "0", step: "1", placeholder: `Preset (${presetLabel})` });
-        input.value = r.overridden ? r.value : "";
-      }
-      input.addEventListener("change", () => setOverride(r.key, input.value));
-      const reset = r.overridden ? el("button", { class: "link", onclick: () => setOverride(r.key, "preset") }, "Reset") : null;
-      grid.append(el("label", { for: `set-${r.key}`, title: def.help || "" }, L.LABELS[r.key] || r.label),
-        el("div", { class: "row" }, input, reset));
+  // ---------------------------------------------------------------- settings sheet: presets
+  // The list shows every preset (base ones locked); the one picked is the run's preset. A base
+  // preset's settings are read-only; "Create custom preset" duplicates it under a new name, and a
+  // custom preset's settings, name and existence can be changed here.
+  const form = { mode: null, name: "", touched: false, err: null };
+
+  async function refreshPresets(selectId) {
+    presets = (await call("list_presets")).ok || presets;
+    fillPresetSelect();
+    if (selectId) { cfg.presetId = selectId; $("preset").value = selectId; save(); }
+    await checkSettings();
+  }
+
+  function fillPresetSelect() {
+    $("preset").replaceChildren(...L.presetGroups(presets).map((g) => el("optgroup", { label: g.label },
+      ...g.items.map((i) => el("option", { value: i.id, title: (presets.find((p) => p.id === i.id) || {}).description || "" }, i.text)))));
+    $("preset").value = cfg.presetId;
+  }
+
+  function renderPresetList() {
+    const list = $("preset-list");
+    list.replaceChildren(...presets.map((p) => {
+      const r = L.presetRow(p);
+      const b = el("button", { class: "preset-item" + (p.id === cfg.presetId ? " selected" : ""), role: "option", "aria-selected": String(p.id === cfg.presetId),
+        onclick: () => { form.mode = null; setField("presetId", p.id).then(() => { $("preset").value = p.id; }); } },
+        r.locked ? el("span", { class: "lock", title: "Locked base preset" }) : el("span", { class: "badge" }, "custom"),
+        el("span", { class: "name" }, r.name), el("span", { class: "sub" }, r.sub));
+      return b;
+    }));
+  }
+
+  function renderPresetHead() {
+    const head = $("preset-head");
+    const p = presets.find((x) => x.id === cfg.presetId);
+    head.replaceChildren();
+    if (!p) return;
+    const r = L.presetRow(p);
+    if (form.mode) {
+      const isCreate = form.mode === "create";
+      const input = el("input", { id: "preset-name", type: "text", spellcheck: "false", value: form.name, "aria-label": "Preset name" });
+      const problem = () => form.err || (form.touched ? L.checkPresetName(form.name, presets, isCreate ? null : p.id) : null);
+      const ok = el("button", { class: "btn btn-primary", onclick: () => submitName(p) }, isCreate ? "Create" : "Rename");
+      input.addEventListener("input", () => { form.name = input.value; form.touched = true; form.err = null; const m = problem(); msg.textContent = m || ""; ok.disabled = !!m || !form.name.trim(); });
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") submitName(p); if (e.key === "Escape") { form.mode = null; render(); } });
+      const msg = el("div", { class: "msg" }, problem() || "");
+      ok.disabled = !!problem() || !form.name.trim();
+      head.append(el("span", {}, isCreate ? `New custom preset from ${p.id}:` : "New name:"), input, ok,
+        el("button", { class: "btn btn-quiet", onclick: () => { form.mode = null; render(); } }, "Cancel"), msg);
+      setTimeout(() => input.focus(), 0);
+      return;
+    }
+    if (r.locked) {
+      head.append(el("span", { class: "lock" }), el("strong", {}, p.id), el("span", { class: "muted" }, p.version),
+        el("button", { class: "btn", onclick: () => { form.mode = "create"; form.name = L.suggestPresetName(p.id, presets); form.touched = true; form.err = null; render(); } },
+          `Create custom preset from ${p.id}\u2026`),
+        el("div", { class: "note" }, "Locked: base presets can't be changed."));
+    } else if (r.editable) {
+      head.append(el("span", { class: "badge" }, "custom"), el("strong", {}, p.id), el("span", { class: "muted" }, r.sub),
+        el("button", { class: "link", onclick: () => { form.mode = "rename"; form.name = p.id; form.touched = false; form.err = null; render(); } }, "Rename"),
+        el("button", { class: "link", onclick: () => deletePreset(p) }, "Delete"),
+        el("div", { class: "note" }, "Changes are saved to this custom preset at once; each change gives it a new revision."));
+    } else {
+      head.append(el("strong", {}, p.id), el("div", { class: "note" }, "This preset comes from the definitions folder; edit its file to change it."));
     }
   }
 
-  async function setOverride(key, value) {
-    if (value === "" || value === "preset" || value === null) delete cfg.overrides[key];
-    else cfg.overrides[key] = String(value);
-    save();
-    await checkSettings();
+  async function submitName(p) {
+    const name = form.name.trim();
+    const problem = L.checkPresetName(name, presets, form.mode === "rename" ? p.id : null);
+    if (problem || !name) { form.err = problem || null; form.touched = true; render(); return; }
+    const r = form.mode === "create" ? await call("create_custom_preset", { name, from: p.id })
+      : await call("rename_custom_preset", { name: p.id, newName: name });
+    if (r.err) { form.err = r.err.message; render(); return; }
+    form.mode = null;
+    await refreshPresets(r.ok.id);
+  }
+
+  async function deletePreset(p) {
+    if (!window.confirm(`Delete the custom preset "${p.id}"? Reports of runs made with it keep its settings and hash.`)) return;
+    const r = await call("delete_custom_preset", { name: p.id });
+    if (r.err) { form.err = r.err.message; render(); return; }
+    cfg.presetId = (presets.find((x) => x.default) || presets[0] || { id: "" }).id;
+    await refreshPresets(cfg.presetId);
+  }
+
+  function renderSettingsRows() {
+    renderPresetList();
+    renderPresetHead();
+    const grid = $("settings-rows");
+    grid.replaceChildren();
+    if (!st.eff) { grid.append(el("div", { class: "muted" }, st.effErr ? st.effErr.message : "")); return; }
+    const p = presets.find((x) => x.id === cfg.presetId);
+    const editable = !!p && L.presetRow(p).editable;
+    const byKey = Object.fromEntries(specs.map((s) => [s.key, s]));
+    for (const r of st.eff.settings) {
+      const def = byKey[r.key] || { choices: [] };
+      let input;
+      if (def.kind === "choice") {
+        input = el("select", { id: `set-${r.key}` }, ...def.choices.map((v) => el("option", { value: v }, L.valueLabel(r.key, v))));
+      } else {
+        input = el("input", { id: `set-${r.key}`, type: "number", min: "0", step: "1" });
+      }
+      input.value = r.value;
+      input.disabled = !editable;
+      input.addEventListener("change", () => editSetting(r.key, input.value));
+      const note = editable && r.overridden ? el("span", { class: "muted small" }, `base: ${L.valueLabel(r.key, r.presetValue)}`) : null;
+      grid.append(el("label", { for: `set-${r.key}`, title: def.help || "" }, L.LABELS[r.key] || r.label),
+        el("div", { class: "row" }, input, note));
+    }
+  }
+
+  async function editSetting(key, value) {
+    if (value === "" || value === null) { render(); return; }
+    const r = await call("edit_custom_preset", { name: cfg.presetId, changes: { [key]: String(value) } });
+    if (r.err) { form.err = r.err.message; st.effErr = r.err; render(); return; }
+    await refreshPresets(r.ok.id);
   }
 
   function openSettings() {
@@ -215,7 +302,6 @@
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
     $("tab-game").hidden = name !== "game";
     $("tab-advanced").hidden = name !== "advanced";
-    $("reset-settings").style.visibility = name === "game" ? "visible" : "hidden";
   }
 
   function bindAdvanced(id, key, read) {
@@ -340,15 +426,14 @@
     shots = (await call("shots")).ok || [];
     cfg = (await call("load_config")).ok;
     if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, advanced: {} };
-    cfg.overrides = cfg.overrides || {};
+    cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;
     document.title = `GTAVI-Bench ${info.version}`;
 
     $("layer").value = cfg.layerPath; $("game").value = cfg.gamePath;
     $("output").value = cfg.outputDir || info.defaultOutputDir; $("output").placeholder = info.defaultOutputDir;
     $("overlay").checked = cfg.overlay;
-    $("preset").replaceChildren(...presets.map((p) => el("option", { value: p.id, title: p.description }, p.title)));
-    $("preset").value = cfg.presetId;
+    fillPresetSelect();
 
     bindInput("layer", "layerPath"); bindInput("game", "gamePath"); bindInput("output", "outputDir");
     $("preset").addEventListener("change", () => setField("presetId", $("preset").value));
@@ -365,7 +450,6 @@
     $("edit-settings").addEventListener("click", openSettings);
     $("open-settings").addEventListener("click", openSettings);
     $("close-settings").addEventListener("click", () => { $("sheet-settings").hidden = true; });
-    $("reset-settings").addEventListener("click", async () => { cfg.overrides = {}; save(); await checkSettings(); });
     document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
     $("close-details").addEventListener("click", () => { $("sheet-details").hidden = true; });
     bindAdvanced("adv-warmup", "warmup", (e) => e.value);

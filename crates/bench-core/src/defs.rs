@@ -131,6 +131,13 @@ impl Source {
             return std::fs::read(p).map(|b| (b, ident.to_string())).map_err(|e| DefError(e.to_string()));
         }
         let name = format!("{ident}{suffix}");
+        if folder == "presets" {
+            // Base presets are locked: a local preset may not shadow one (names compared ignoring case).
+            if let (Some(base), Some(local)) = (embedded("presets").files().filter_map(|f| f.path().file_name()?.to_str()?.strip_suffix(suffix))
+                    .find(|b| b.eq_ignore_ascii_case(ident)), self.shadowing(ident, suffix)) {
+                return err(crate::presets::shadow_message(&local, base));
+            }
+        }
         if let Some(root) = &self.root {
             let f = root.join(folder).join(&name);
             if f.is_file() {
@@ -141,6 +148,30 @@ impl Source {
             return Ok((f.contents().to_vec(), format!("{folder}/{name}")));
         }
         err(format!("no {} named {} ({folder}/{name})", &folder[..folder.len() - 1], py_repr(&json!(ident))))
+    }
+
+    /// The local preset file stem (in the definitions folder) matching `ident` ignoring case.
+    fn shadowing(&self, ident: &str, suffix: &str) -> Option<String> {
+        let root = self.root.as_ref()?;
+        std::fs::read_dir(root.join("presets")).ok()?.flatten()
+            .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(suffix)).map(String::from))
+            .find(|n| n.eq_ignore_ascii_case(ident))
+    }
+
+    /// Local presets (definitions folder) that shadow a base preset: (local name, base name).
+    pub fn shadowed_presets(&self) -> Vec<(String, String)> {
+        let Some(root) = &self.root else { return vec![] };
+        let bases: Vec<String> = Source::embedded().list("presets", ".toml");
+        let mut out = vec![];
+        for e in std::fs::read_dir(root.join("presets")).into_iter().flatten().flatten() {
+            if let Some(n) = e.file_name().to_str().and_then(|n| n.strip_suffix(".toml")) {
+                if let Some(b) = bases.iter().find(|b| b.eq_ignore_ascii_case(n)) {
+                    out.push((n.to_string(), b.clone()));
+                }
+            }
+        }
+        out.sort();
+        out
     }
 
     /// Names (without suffix) available in a folder, embedded and overlaid.

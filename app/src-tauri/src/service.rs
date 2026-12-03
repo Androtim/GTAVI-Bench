@@ -29,13 +29,29 @@ pub trait Service: Send + Sync + 'static {
     /// Does this folder (or executable) hold the game build the benchmark expects?
     fn validate_game_folder(&self, path: &Path) -> ServiceResult<GameFolderCheck>;
 
+    /// Base presets (locked) first, then custom presets, then definitions-folder presets.
     fn list_presets(&self) -> ServiceResult<Vec<PresetInfo>>;
+
+    /// Duplicate the base preset `from` as the custom preset `name` (unique, ignoring case).
+    fn create_custom_preset(&self, _name: &str, _from: &str) -> ServiceResult<PresetInfo> {
+        Err(ServiceError::new("not-implemented", "Custom presets need the real service."))
+    }
+    /// Change settings of a custom preset (`code: "preset-locked"` for a base preset).
+    fn edit_custom_preset(&self, _name: &str, _changes: &Overrides) -> ServiceResult<PresetInfo> {
+        Err(ServiceError::new("not-implemented", "Custom presets need the real service."))
+    }
+    fn rename_custom_preset(&self, _name: &str, _new_name: &str) -> ServiceResult<PresetInfo> {
+        Err(ServiceError::new("not-implemented", "Custom presets need the real service."))
+    }
+    fn delete_custom_preset(&self, _name: &str) -> ServiceResult<()> {
+        Err(ServiceError::new("not-implemented", "Custom presets need the real service."))
+    }
 
     /// The settings `overrides` may change, in display order.
     fn list_settings(&self) -> ServiceResult<Vec<SettingSpec>>;
 
-    /// Preset + overrides -> the settings in force. Overrides equal to the preset's value are
-    /// not "overridden". Unknown keys or bad values are an error (`code: "bad-setting"`).
+    /// The preset's settings in force. Presets are not changed per run: non-empty `overrides` are
+    /// refused (`code: "preset-locked"`); change a custom preset instead.
     /// `layer` (optional) marks settings the detected layer cannot apply.
     fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>)
         -> ServiceResult<EffectiveSettings>;

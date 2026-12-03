@@ -99,7 +99,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     }
     let game_exe = svc.find_game_exe(Path::new(&req.game_path)).ok_or_else(|| err("bad-game-folder", "The game folder does not hold the game executable."))?;
     let preset = svc.load_preset(&req.preset_id)?;
-    let overrides = svc.check_overrides(&req.overrides)?;
+    svc.refuse_overrides(&preset, &req.overrides)?;
+    let overrides = IndexMap::new();
     let resolved = layers::resolve(&preset, &overrides);
     let sid = svc.scenario_id();
     let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;

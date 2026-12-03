@@ -270,6 +270,7 @@ impl Service for MockService {
     fn list_presets(&self) -> ServiceResult<Vec<PresetInfo>> {
         Ok(PRESETS.iter().map(|p| PresetInfo {
             id: p.id.into(), version: "1.0.0".into(), title: p.title.into(), description: p.description.into(), default: p.default,
+            kind: "base".into(), locked: true, settings_hash: String::new(), based_on: None,
         }).collect())
     }
 
@@ -283,6 +284,9 @@ impl Service for MockService {
 
     fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>) -> ServiceResult<EffectiveSettings> {
         let p = preset(preset_id)?;
+        if !overrides.is_empty() {
+            return Err(ServiceError::new("preset-locked", format!("The base preset \"{preset_id}\" is locked: its settings can't be changed.                 Create a custom preset from it and change that.")));
+        }
         let mut checked = Overrides::new();
         for (k, v) in overrides {
             checked.insert(k.clone(), check_value(k, v)?);
@@ -303,7 +307,8 @@ impl Service for MockService {
         } else {
             changed.join("; ")
         };
-        Ok(EffectiveSettings { preset_id: p.id.into(), preset_version: "1.0.0".into(), custom: !changed.is_empty(), settings, summary })
+        Ok(EffectiveSettings { preset_id: p.id.into(), preset_version: "1.0.0".into(), custom: !changed.is_empty(), settings, summary,
+            kind: "base".into(), settings_hash: String::new(), based_on: None })
     }
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {

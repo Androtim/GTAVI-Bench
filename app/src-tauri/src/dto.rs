@@ -133,6 +133,32 @@ pub struct PresetInfo {
     pub description: String,
     /// The preset every check run uses.
     pub default: bool,
+    /// "base" (built in, locked), "custom" (made from a base preset, editable) or "local" (a
+    /// definitions-folder file; edit the file itself).
+    #[serde(default = "kind_base")]
+    pub kind: String,
+    /// Base presets are locked: their settings never change.
+    #[serde(default)]
+    pub locked: bool,
+    /// SHA-256 of the canonical settings (docs/DESIGN.md, "Presets").
+    #[serde(default)]
+    pub settings_hash: String,
+    /// A custom preset's origin.
+    #[serde(default)]
+    pub based_on: Option<BasedOn>,
+}
+
+fn kind_base() -> String {
+    "base".into()
+}
+
+/// The base preset a custom preset was made from, as it was then.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BasedOn {
+    pub name: String,
+    pub version: String,
+    pub settings_hash: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,8 +201,16 @@ pub struct EffectiveSettings {
     pub preset_id: String,
     pub preset_version: String,
     pub settings: Vec<EffectiveSetting>,
-    /// True when at least one override differs from the preset (the "custom" badge).
+    /// True for a custom preset (the "custom" badge); `presetValue`/`overridden` then compare with
+    /// the base preset it was made from.
     pub custom: bool,
+    /// "base", "custom" or "local" (see [`PresetInfo::kind`]).
+    #[serde(default = "kind_base")]
+    pub kind: String,
+    #[serde(default)]
+    pub settings_hash: String,
+    #[serde(default)]
+    pub based_on: Option<BasedOn>,
     /// One line: "Series X profile, 2560x1440, DLSS quality" plus overridden values.
     pub summary: String,
 }

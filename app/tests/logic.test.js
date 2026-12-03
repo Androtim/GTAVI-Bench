@@ -85,8 +85,11 @@ test("Run explains what is missing, asks about warm-up, then starts", () => {
 });
 
 test("settings line and custom badge", () => {
-  assert.deepEqual(L.settingsLine(eff(false)), { custom: false, line: "Preset settings" });
-  assert.deepEqual(L.settingsLine(eff(true)), { custom: true, line: "Custom: Upscaler mode Balanced" });
+  assert.deepEqual(L.settingsLine(eff(false)), { custom: false, locked: true, line: "Base preset, locked" });
+  const c = { ...eff(true), kind: "custom", basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "ab" } };
+  assert.deepEqual(L.settingsLine(c), { custom: true, locked: false, line: "Custom, from series-x-default 1.0.0: Upscaler mode Balanced" });
+  assert.equal(L.settingsLine({ ...eff(false), kind: "custom", basedOn: c.basedOn }).line, "Custom, from series-x-default 1.0.0: same settings");
+  assert.deepEqual(L.settingsLine(null), { custom: false, locked: false, line: "" });
   assert.equal(L.valueLabel("frame_cap_fps", "0"), "Uncapped");
   assert.equal(L.valueLabel("frame_generation", "2x"), "On (2x)");
   assert.equal(L.valueLabel("output_resolution", "2560x1440"), "2560 x 1440");
@@ -100,4 +103,37 @@ test("formatting", () => {
   const lines = L.resultLines({ shots: [{ name: "a", valid: true, frameTimeMedianMs: 10, frameTimeP95Ms: 13, frameTimeP99Ms: 17 }],
     privateCommitPeakGib: 20.5, workingSetPeakGib: 12, flags: ["X"], message: "done" });
   assert.deepEqual(lines, ["1/1 shots valid", "a: median 10.0 ms, p95 13.0 ms, p99 17.0 ms", "Peak private commit 20.50 GiB, peak working set 12.00 GiB", "Flags: X", "done"]);
+});
+
+const PRESETS = [
+  { id: "series-x-default", version: "1.0.0", title: "Series X default", kind: "base", locked: true },
+  { id: "series-s", version: "1.0.0", title: "Series S", kind: "base", locked: true },
+  { id: "My-FG", version: "3", title: "Custom", kind: "custom", locked: false, basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "ab" } },
+];
+
+test("custom preset names: silent while blank, unique ignoring case, never a base name", () => {
+  assert.equal(L.checkPresetName("", PRESETS), null);
+  assert.equal(L.checkPresetName("   ", PRESETS), null);
+  assert.equal(L.checkPresetName("fg-test", PRESETS), null);
+  assert.match(L.checkPresetName("SERIES-S", PRESETS), /base preset/);
+  assert.match(L.checkPresetName("my-fg", PRESETS), /already exists/);
+  assert.equal(L.checkPresetName("my-fg", PRESETS, "My-FG"), null);
+  assert.match(L.checkPresetName("bad name", PRESETS), /letters, digits/);
+  assert.match(L.checkPresetName("-x", PRESETS), /starting with/);
+  assert.match(L.checkPresetName("a".repeat(41), PRESETS), /40/);
+  assert.equal(L.suggestPresetName("series-s", PRESETS), "series-s-custom");
+  assert.equal(L.suggestPresetName("series-s", [...PRESETS, { id: "series-s-custom", kind: "custom" }]), "series-s-custom-2");
+});
+
+test("preset list: base presets locked and first, custom ones editable", () => {
+  const g = L.presetGroups(PRESETS);
+  assert.deepEqual(g.map((x) => x.kind), ["base", "custom"]);
+  assert.ok(g[0].items.every((i) => i.locked));
+  assert.equal(g[1].items[0].text, "My-FG (custom, from series-x-default)");
+  const base = L.presetRow(PRESETS[0]);
+  assert.deepEqual([base.locked, base.editable, base.actions], [true, false, ["duplicate"]]);
+  assert.match(base.sub, /locked/);
+  const cust = L.presetRow(PRESETS[2]);
+  assert.deepEqual([cust.locked, cust.editable, cust.actions], [false, true, ["rename", "delete"]]);
+  assert.equal(cust.sub, "Custom · revision 3 · from series-x-default 1.0.0");
 });

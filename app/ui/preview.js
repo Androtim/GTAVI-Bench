@@ -25,26 +25,38 @@
     ["upscaler", "Upscaler", ["dlss", "title", "none"], "dlss"], ["upscaler_mode", "Upscaler mode", ["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"], "quality"],
     ["frame_generation", "Frame generation", ["off", "2x", "3x", "4x"], "off"], ["frame_generation_type", "Frame generation type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
     ["ray_tracing", "Ray tracing", ["off", "software", "hardware"], "off"], ["frame_cap_fps", "Frame cap (fps)", [], "0"], ["window_mode", "Window mode", ["windowed", "borderless"], "windowed"]];
-  const overrides = mode === "settings" || mode === "cold" ? { upscaler_mode: "balanced" } : {};
+  const overrides = {};
+  const presetList = [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no frame generation", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
+    { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
+    { id: "fg-2x-borderless", version: "3", title: "Custom", description: "", default: false, kind: "custom", locked: false, settingsHash: "",
+      basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "" } }];
+  const customValues = { frame_generation: "2x", window_mode: "borderless" };
+  const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : "series-x-default";
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
     .map(([id, area, camera]) => ({ id, area, camera }));
   const listeners = {};
   const answers = {
     app_info: () => ({ version: "0.2.0", defaultOutputDir: "C:\\Users\\you\\Documents\\GTAVI-Bench", configPath: "", service: "preview" }),
-    list_presets: () => [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no frame generation", description: "", default: true },
-      { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false }],
+    list_presets: () => presetList,
+    create_custom_preset: (a) => { const p = { id: a.name, version: "1", title: "Custom", description: "", default: false, kind: "custom", locked: false, settingsHash: "",
+      basedOn: { name: a.from, version: "1.0.0", settingsHash: "" } }; presetList.push(p); return p; },
+    rename_custom_preset: (a) => { const p = presetList.find((x) => x.id === a.name); p.id = a.newName; return p; },
+    delete_custom_preset: (a) => { presetList.splice(presetList.findIndex((x) => x.id === a.name), 1); return null; },
+    edit_custom_preset: (a) => { const p = presetList.find((x) => x.id === a.name); Object.assign(customValues, a.changes); p.version = String(+p.version + 1); return p; },
     list_settings: () => specs.map(([key, label, choices]) => ({ key, label, help: "", kind: choices.length ? "choice" : "integer", choices })),
     shots: () => shots,
-    load_config: () => ({ layerPath: layer, gamePath: game, presetId: "series-x-default", overrides, outputDir: "", overlay: true,
+    load_config: () => ({ layerPath: layer, gamePath: game, presetId: startPreset, overrides, outputDir: "", overlay: true,
       advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable" } }),
     detect_layer: (a) => det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
     effective_settings: (a) => {
       const settings = specs.map(([key, label, , pv]) => {
-        const value = a.overrides[key] ?? pv;
+        const p = presetList.find((x) => x.id === a.presetId) || presetList[0];
+        const value = p.kind === "custom" ? (customValues[key] ?? pv) : pv;
         return { key, label, presetValue: pv, value, overridden: value !== pv, supportedByLayer: true };
       });
-      return { presetId: a.presetId, presetVersion: "1.0.0", settings, custom: settings.some((s) => s.overridden), summary: "" };
+      const p = presetList.find((x) => x.id === a.presetId) || presetList[0];
+      return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "" };
     },
     check_shader_cache: () => mode === "cold" ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
     start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
@@ -56,7 +68,8 @@
   // Drive the views the screenshot wants once the page is up.
   const until = () => new Promise((r) => { const t = setInterval(() => { if (window.__ready) { clearInterval(t); r(); } }, 20); });
   until().then(async () => {
-    if (mode === "settings") document.getElementById("open-settings").click();
+    if (mode === "settings" || mode === "custom" || mode === "create") document.getElementById("open-settings").click();
+    if (mode === "create") { await new Promise((r) => setTimeout(r, 50)); [...document.querySelectorAll("#preset-head button")].find((b) => b.textContent.startsWith("Create")).click(); }
     if (mode === "details") document.querySelector("#layer-status .link").click();
     if (mode === "missing") { document.getElementById("game").value = ""; }
     if (mode === "run" || mode === "result") {
