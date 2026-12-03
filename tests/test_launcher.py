@@ -13,7 +13,15 @@ from gtavi_bench.run import DEFAULT_OUTPUT, LAUNCH_OFF, RunRequest, launch, outp
 NOW = 1_780_000_000.0
 
 
+# What a reference build's bytes contain (switch and file names), for static detection. Never executed.
+VICTORY_STRINGS = b"\0".join([b"VICTORY_KEYS_FILE", b"VICTORY_MENU_FILE", b"VICTORY_HOME", b"VICTORY_DATA_DIR",
+                               b"VICTORY_CACHE_DIR", b"victory-settings.txt", b"Log: ", b"VICTORY_BENCH_CSV",
+                               b"VICTORY_LIVE_FILE", b"draws/frame"])
+
+
 def fake_victory(root: Path, with_exe=True) -> Path:
+    """A fake reference-layer source tree; with `with_exe`, a built executable under target/release,
+    whose path is returned (pointing at the tree itself is refused as source code)."""
     layer = root / "layer"
     (layer / "crates" / "victory-gpu").mkdir(parents=True)
     (layer / "crates" / "victory-gpu" / "Cargo.toml").write_text('[package]\nname = "victory-gpu"\n', encoding="utf-8")
@@ -31,7 +39,8 @@ def fake_victory(root: Path, with_exe=True) -> Path:
     if with_exe:
         rel = layer / "target" / "release"
         rel.mkdir(parents=True)
-        (rel / "victory.exe").write_bytes(b"")     # empty placeholder: never executed
+        (rel / "victory.exe").write_bytes(b"MZ" + VICTORY_STRINGS)     # placeholder bytes: never executed
+        return rel / "victory.exe"
     return layer
 
 
@@ -72,11 +81,14 @@ class Env:
 def test_detects_reference_layer_and_falls_back():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
-        det = detect(fake_victory(d))
-        assert det.profile.id == "victory" and det.exe.name == "victory.exe"
-        assert det.version["commit"] == "ab" * 20 and det.version["ref"] == "master" and det.version["package_version"] == "0.9.1"
+        det = detect(fake_victory(d), use_cache=False)
+        assert det.profile.id == "victory" and det.exe.name == "victory.exe" and det.confidence == "high"
+        # Git state belongs to the source tree, never to the executable
+        assert det.version["source_tree"]["commit"] == "ab" * 20 and det.version["source_tree"]["ref"] == "master"
+        assert det.version["package_version"] == "0.9.1" and "commit" not in det.version
         assert any("crate victory-gpu" in e for e in det.evidence)
-        assert detect(det.exe).profile.id == "victory"           # pointing at the exe works too
+        src = detect(d / "layer", use_cache=False)               # the source tree: refused, with the build to use
+        assert src.kind == "source" and src.suggestion == det.exe
         other = d / "other"
         other.mkdir()
         (other / "some-layer.exe").write_bytes(b"")

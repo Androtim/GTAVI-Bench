@@ -181,8 +181,8 @@ def context(req, plan: dict, sid: str, cfg: dict, opts: Options) -> Context:
                    resolved=resolve(preset, req.overrides), profile=det.profile, adapter=ProfileAdapter(det.profile),
                    layer_exe=det.exe, game_exe=find_game_exe(req.game, req.game_exe_name), out_root=out_root, out_label=label,
                    cache_dir=cache_root / sid, home=cache_root / f"home-{det.profile.id}",
-                   detection={"profile": det.profile.id, "score": det.score, "evidence": det.evidence,
-                              "alternatives": det.alternatives, "chosen_by_hand": bool(req.profile)})
+                   detection={**det.record(), "chosen_by_hand": det.override,
+                              "exe_sha256": None})
 
 
 def save_manifest(folder: Path, name: str, bundled: bool) -> dict:

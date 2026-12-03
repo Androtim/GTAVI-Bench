@@ -36,7 +36,7 @@ def test_everything_loads():
     profiles = load_profiles()
     assert set(profiles) == {"victory", "victory-menu", "victory-env", "victory-base", "darner", "sixmoon", "longroad",
                              "blackbebe", "leonida", "jaxe", "generic", "unknown", "vesper", "leila", "victory-bogdy",
-                             "nova", "openscarlett", "fitgirl"}
+                             "nova", "openscarlett", "fitgirl", "hitman-v7", "revictory", "victory-xmem"}
     assert "_template" not in profiles and "template" not in profiles
 
 

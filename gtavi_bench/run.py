@@ -18,7 +18,7 @@ from pathlib import Path
 from .adapter import ProfileAdapter
 from .appdirs import bundled_saves, default_cache, default_output
 from .definitions import ROOT, load_path, load_preset, load_scenario, path_shots
-from .layers import Detection, detect, expand, get_profile
+from .layers import Detection, detect, expand, get_profile, host_problems, support
 from .settings import resolve
 from .shadercache import banner, classify
 
@@ -85,11 +85,14 @@ def _detection(req: RunRequest) -> Detection | None:
     if not req.layer:
         return None
     det = detect(Path(req.layer))
-    if req.profile and req.profile != det.profile.id:
+    if req.profile and req.profile not in ("auto", det.profile.id):
         chosen = get_profile(req.profile)
         p = Path(req.layer)
-        exe = p if p.is_file() else det.exe
-        det = Detection(chosen, det.score, exe, det.version, [f"profile chosen by hand (detected: {det.profile.id})"])
+        exe = p if p.is_file() else (det.exe or det.suggestion)
+        kind = det.kind if det.kind in ("missing", "source", "helper") else "build"
+        det = Detection(chosen, det.score, exe, det.version, [f"profile chosen by hand (detected: {det.profile.id})", *det.evidence],
+                        confidence=det.confidence, kind=kind, suggestion=det.suggestion, exe_info=det.exe_info,
+                        notes=det.notes, override=True, content=det.content)
     return det
 
 
@@ -100,8 +103,14 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
         blockers.append("no compatibility layer folder or executable given (or it does not exist)")
     prof = det.profile if det else None
     adapter = ProfileAdapter(prof) if prof else None
+    sup = support(det) if det is not None else None
+    if det is not None and det.kind in ("source", "helper", "incomplete"):
+        blockers += [r for r in sup["reasons"]]
     if prof is not None:
         st = prof.status
+        hp = host_problems(prof)
+        if hp:
+            blockers += [f"{prof.title}: {x}" for x in hp]
         if st == "fallback":
             blockers.append("the layer was not recognised: choose a profile by hand (for example 'generic', "
                             "which launches it with settings uncontrolled)")
@@ -201,6 +210,7 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
         warnings.append(cache_banner)
     return {
         "layer": None if det is None else {"profile": prof.id, "profile_status": prof.status, "score": det.score,
+                                           "support": sup, "detection": det.record(),
                                            "exe": det.exe.name if det.exe else None, "version": det.version,
                                            "evidence": det.evidence, "alternatives": det.alternatives,
                                            "sources": prof.data.get("evidence", []),

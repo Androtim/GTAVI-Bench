@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
 
     d = sub.add_parser("detect", help="identify a compatibility layer folder and show its capability matrix")
     d.add_argument("path", type=Path)
+    d.add_argument("--json", action="store_true", help="also print the full detection record as JSON")
     sub.add_parser("layers", help="list the adapter profiles")
 
     si = sub.add_parser("sysinfo", help="system specs as JSON (no names, hostnames or serials)")
@@ -179,12 +180,22 @@ def main(argv: list[str] | None = None) -> int:
         print("gui-selftest: " + ("ok" if rc == 0 else "FAILED"))
         return rc
     if a.cmd == "detect":
-        from .layers import detect
+        from .layers import detect, support
         det = detect(a.path)
-        print(json.dumps({"profile": det.profile.id, "status": det.profile.status, "score": det.score,
-                          "exe": det.exe.name if det.exe else None, "version": det.version, "evidence": det.evidence,
-                          "capabilities": det.profile.capability_matrix()}, indent=1))
-        return 0
+        sup = support(det)
+        print(f"[{sup['word']}] {det.profile.id}: {det.profile.title}")
+        for r in sup["reasons"]:
+            print(f"  - {r}")
+        if sup["suggestion"]:
+            print(f"  use instead: {sup['suggestion']}")
+        print(f"  detection: confidence {det.confidence}, score {det.score} (content {det.content}), kind {det.kind}")
+        print("  capabilities:")
+        for line in sup["details"]:
+            print(f"    {line}")
+        if a.json:
+            print(json.dumps({**det.record(), "support": sup, "capabilities": det.profile.capability_matrix()}, indent=1,
+                             default=str))
+        return 0 if sup["level"] != "unsupported" else 1
     if a.cmd == "layers":
         from .layers import load_profiles
         for p in {p.id: p for p in load_profiles().values()}.values():

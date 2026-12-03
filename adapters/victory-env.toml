@@ -13,6 +13,24 @@ cargo_crates = ["victory-gpu", "victory-hle", "victory-loader"]
 absent_files = ["apps/victory/src/play.rs"]       # the play front-end means the victory/victory-menu profiles
 lacks = ["apps/victory/src/play.rs"]
 text_markers = { "README.md" = "VICTORY_" }
+[detect.exe_strings]            # weights; see adapters/victory.toml
+"{P}_DATA_DIR" = 1
+"{P}_CACHE_DIR" = 1
+"{P}_STREAMLINE_DIR" = 1
+"{P}_KEYS" = 2                  # the timed key list (also part of {P}_KEYS_FILE, hence the next line)
+"{P}_KEYS_FILE" = -3            # the `play` lineage (adapters/victory.toml)
+"{P}_HOME" = -2
+"{p}-settings.txt" = -2
+"unified memory is not there" = -10   # VIctory-xmem
+"launcher.txt" = -3             # ReVIctory
+"Warm Used" = -3
+
+[capability_evidence]
+key_file_input = "{P}_KEYS_FILE"
+
+[save]
+data_env = "{P}_DATA_DIR"
+layout = "victory-data"
 
 [launch]
 supported = true
@@ -72,6 +90,8 @@ status = "partial"
 title = "VIctory env-only lineage (F1c): run + VICTORY_OUTPUT, 5 s averages only"
 [variant.detect]
 files = ["crates/victory-loader/src/resolution.rs"]
+[variant.detect.exe_strings]
+"{P}_OUTPUT" = 2
 [variant.capabilities]
 settings = ["console_profile", "output_resolution", "ray_tracing"]
 [[variant.map]]
@@ -91,7 +111,65 @@ title = "VIctory base-like lineage (F1d): run --console only, 5 s averages only"
 [variant.detect]
 absent_files = ["apps/victory/src/play.rs", "crates/victory-loader/src/resolution.rs"]
 lacks = ["apps/victory/src/play.rs", "crates/victory-loader/src/resolution.rs"]
+[variant.detect.exe_strings]
+"{P}_OUTPUT" = -2
 [[variant.evidence]]
 repo = "github.com/Marvisak/VIctory"
 commit = "63bcca43c6a00a758510398fa43096ce7e4f7df0"
 note = "interface survey 2026-12-03: root project; run --console --execute, VICTORY_KEYS (timed); no output or scale switch found"
+
+[[variant]]
+id = "hitman-v7"
+status = "unverified"
+title = "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages only"
+[variant.detect.exe_strings]
+"{P}_FRAMEGEN_SMOOTH_MOTION_CHECK" = 3
+[variant.notes]
+cache = "its own Play-V7.cmd deletes <cache>/pipelines on every start; the tool keeps its own cache and never does"
+[[variant.evidence]]
+repo = "github.com/composerdemon-design/HITMAN-V7"
+commit = "b8012aca69653ba7f77af5255168151aa8544f70"
+note = "static string check 2026-12-03: VICTORY_DATA_DIR, CACHE_DIR, CONFIG, STREAMLINE_DIR, the timed VICTORY_KEYS; no KEYS_FILE, no MENU_FILE, no VICTORY_OUTPUT"
+
+[[variant]]
+id = "revictory"
+status = "unverified"
+title = "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only"
+[variant.detect]
+files = ["apps/victory/src/launcher/window.rs"]
+[variant.detect.exe_strings]
+"launcher.txt" = 3              # its launcher's saved state
+"Warm Used" = 3                 # the launcher's Translate -> Warm Used -> Play flow
+"bench_bookmarks" = 1
+"overlay.txt" = 1
+"{P}_OUTPUT" = 1
+[variant.launch]
+cwd = "{layer}"                 # it reads victory.toml from the current folder
+[variant.capabilities]
+settings = ["console_profile", "output_resolution", "ray_tracing"]
+[[variant.map]]
+setting = "output_resolution"
+channel = "env"
+key = "{P}_OUTPUT"
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }
+[[variant.evidence]]
+repo = "github.com/ReTerryDavis/ReVIctory"
+commit = "631b2ed4f2c3e41b7115198913c857a9310389c7"
+note = "static string check 2026-12-03: launcher.txt, 'Warm Used', bench_bookmarks, overlay.txt, run --execute --console, shaders and warm --used commands; no KEYS_FILE; Streamline and FidelityFX embedded"
+
+[[variant]]
+id = "victory-xmem"
+status = "unverified"
+title = "VIctory-xmem (unified-memory build): needs an AMD GPU on Linux with a patched RADV"
+[variant.detect.exe_strings]
+"unified memory is not there" = 8   # its startup check
+"{P}_BENCH_DIR" = 1
+"{P}_MENU_FILE" = 1
+[variant.requires]
+os = ["linux"]
+gpu_vendor = ["amd"]
+message = "needs an AMD GPU with resizable BAR on Linux and the patched RADV driver its setup.sh builds; it exits at start elsewhere"
+[[variant.evidence]]
+repo = "github.com/lobomfz/VIctory-xmem"
+commit = "842767a8e4a51ba3e342355176dd91e7d4d5147b"
+note = "static string check 2026-12-03: 'unified memory is not there: this needs an AMD card with resizable BAR on and the RADV that setup.sh builds'; VICTORY_DATA_DIR, CACHE_DIR, MENU_FILE, CONFIG; no KEYS_FILE"

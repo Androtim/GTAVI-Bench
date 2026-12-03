@@ -13,6 +13,26 @@ exe_names = ["victory.exe"]     # +3 when found in the folder or in target/*/ (o
 cargo_crates = ["victory-gpu", "victory-hle", "victory-loader"]   # +1 each, from crates/<name>/Cargo.toml
 files = ["apps/victory/src/play.rs"]                               # +1 each: the `play` front-end
 text_markers = { "README.md" = "VICTORY_" }                        # +1 when the file mentions the marker
+# Strings in the executable's own bytes (weights; negative = points to another lineage). Read once per
+# file, never executed. The name above only locates the file (+1): a confident match needs these.
+[detect.exe_strings]
+# Only clues that tell the `play` lineage apart: every VIctory fork has {P}_DATA_DIR, {P}_CACHE_DIR,
+# victory-image- and known-pipelines.bin, so those score nothing.
+"{P}_KEYS_FILE" = 2             # the key file the title-screen press goes through
+"{P}_MENU_FILE" = 1
+"{P}_HOME" = 1
+"{p}-settings.txt" = 1          # the F1 menu's saved file
+"Log: " = 1                     # `play` prints its play log's path
+"unified memory is not there" = -10   # VIctory-xmem (unified-memory build): another profile
+"launcher.txt" = -3             # ReVIctory's own launcher: another profile
+"Warm Used" = -3
+
+[capability_evidence]           # a capability is enabled only when its string is in the executable
+key_file_input = "{P}_KEYS_FILE"
+
+[save]                          # how the benchmark save reaches the layer (a private copy per run)
+data_env = "{P}_DATA_DIR"       # the layer reads its save folder from this variable
+layout = "victory-data"         # <data>/<user id>/<title storage>/... (see docs/DESIGN.md, "Bundled save")
 
 [launch]
 supported = true
@@ -175,7 +195,13 @@ status = "reference"
 title = "VIctory, play front-end with per-frame log (F1a)"
 [variant.detect]
 files = ["apps/victory/src/play.rs", "crates/victory-gpu/src/host/frame_log.rs"]
-priority = 10                   # a folder with only victory.exe gets this profile (pick another by hand if wrong)
+priority = 10                   # a folder with only victory.exe gets this profile
+exe_strings_required = ["{P}_BENCH_CSV"]   # -3 when a scanned executable lacks it (the F1b profile then wins)
+[variant.detect.exe_strings]
+"{P}_BENCH_CSV" = 3             # the per-frame log
+"{P}_LIVE_FILE" = 1             # live settings file
+[variant.capability_evidence]
+frame_log = "{P}_BENCH_CSV"
 [variant.launch.set]
 "{P}_FPS_LINE" = "1"            # fps line drawn into the picture (visible in the video)
 "{P}_BENCH_CSV" = "{run}/frames.csv"
@@ -202,6 +228,8 @@ title = "VIctory, play front-end without a per-frame log (F1b): 5 s averages onl
 absent_files = ["crates/victory-gpu/src/host/frame_log.rs"]   # -2 when present
 lacks = ["crates/victory-gpu/src/host/frame_log.rs"]          # +1 when a source tree lacks it
 priority = 5
+[variant.detect.exe_strings]
+"{P}_BENCH_CSV" = -3            # a per-frame log means the reference profile
 [[variant.evidence]]
 repo = "github.com/CHECK6960/Victory-Nvidia-optimized"
 commit = "ba1111436e369940fed19dfdba94cbbc53f892eb"

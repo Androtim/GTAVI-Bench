@@ -11,6 +11,18 @@ exe_names = ["{p}.exe"]
 cargo_crates = ["{p}-gpu", "{p}-hle", "{p}-loader"]
 files = ["apps/{p}/src/play.rs", "{p}.example.toml"]
 text_markers = { "README.md" = "{P}_" }
+[detect.exe_strings]            # weights; see adapters/victory.toml
+"{P}_KEYS_FILE" = 2
+"{P}_DATA_DIR" = 2
+"{P}_HOME" = 1
+"{p}-settings.txt" = 2
+
+[capability_evidence]
+key_file_input = "{P}_KEYS_FILE"
+
+[save]
+data_env = "{P}_DATA_DIR"
+layout = "victory-data"
 
 [launch]
 supported = true
@@ -140,6 +152,10 @@ id = "darner"
 prefix = "DARNER"
 status = "unverified"
 title = "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)"
+[variant.detect.exe_strings]
+"{P}_BENCH_CSV" = 2
+[variant.capability_evidence]
+frame_log = "{P}_BENCH_CSV"
 [variant.launch.set]
 "{P}_BENCH_CSV" = "{run}/frames.csv"
 [variant.capabilities]

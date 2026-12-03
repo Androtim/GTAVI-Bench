@@ -21,7 +21,6 @@ CAPABILITY_KEYS = ("key_file_input", "live_settings", "camera_pin", "clock_pin",
 # never run by this project; partial: drivable with gaps; stub: recognised, cannot launch yet;
 # unsupported: recognised, cannot reach gameplay; generic: chosen by hand; fallback: nothing matched.
 STATUSES = ("reference", "unverified", "partial", "stub", "unsupported", "generic", "fallback")
-MIN_SCORE = 3
 
 
 @dataclass(frozen=True)
@@ -117,6 +116,17 @@ def get_profile(name: str, root: Path = ROOT) -> Profile:
 
 
 # ---------------------------------------------------------------- detection
+#
+# Evidence-based and static: the folder's files, the executable's own bytes (strings, version
+# resource, debug-database name) and Git metadata files. Nothing is executed. Every profile lists
+# weighted clues in [detect]; the executable's name alone only locates it (+1) and never makes a
+# confident match. See docs/DESIGN.md, "Layer detection".
+
+SOURCE_MARKERS = ("Cargo.toml", "Cargo.lock", "CMakeLists.txt", "crates", ".git")
+HELPER_DIRS = {"deps", "build", "examples", "incremental", ".fingerprint"}
+CONFIDENT = 5          # content points for a confident match (profiles may set [detect] confident)
+MARGIN = 3             # ... and this far ahead of the next profile
+
 
 @dataclass
 class Detection:
@@ -125,25 +135,75 @@ class Detection:
     exe: Path | None
     version: dict = field(default_factory=dict)
     evidence: list = field(default_factory=list)
-    alternatives: list = field(default_factory=list)   # equally scored profiles (pick one by hand if wrong)
+    alternatives: list = field(default_factory=list)   # close runners-up (pick one by hand if wrong)
+    content: int = 0                                   # points from content clues (strings, source files), not the name
+    confidence: str = "none"                           # high | low | name-only | none
+    missed: list = field(default_factory=list)         # expected clues that were not found
+    kind: str = "build"                                # build | source | helper | incomplete | no-exe | unrelated | missing
+    suggestion: Path | None = None                     # a built executable to use instead (source trees)
+    exe_info: dict = field(default_factory=dict)       # version resource, debug-database name, size
+    notes: list = field(default_factory=list)
+    inferred_prefix: str | None = None                 # an unknown fork's switch prefix, read from its strings
+    capability_evidence: dict = field(default_factory=dict)   # capability -> "found" | "missing" | "not checked"
+    override: bool = False                             # the user chose the profile by hand
+
+    def record(self) -> dict:
+        """What a run records about the detection (run.json and the report)."""
+        return {"profile": self.profile.id, "status": self.profile.status, "score": self.score, "content": self.content,
+                "confidence": self.confidence, "kind": self.kind, "evidence": self.evidence, "missed": self.missed,
+                "alternatives": self.alternatives, "notes": self.notes, "inferred_prefix": self.inferred_prefix,
+                "capability_evidence": self.capability_evidence, "override": self.override,
+                "exe": {"name": self.exe.name if self.exe else None, **self.exe_info},
+                "version": self.version}
+
+
+def _is_helper(exe: Path) -> bool:
+    """A build-helper or test binary (target/*/deps, build-script outputs, examples), not the layer."""
+    parts = [p.lower() for p in exe.parts]
+    if "target" in parts:
+        after = parts[parts.index("target") + 1:-1]
+        return any(p in HELPER_DIRS for p in after[1:]) or (after[:1] and after[0] in HELPER_DIRS)
+    return False
+
+
+def _is_source_tree(folder: Path) -> bool:
+    return any((folder / m).exists() for m in SOURCE_MARKERS)
+
+
+def _built_candidates(folder: Path, names: set[str]) -> list[Path]:
+    """Built layer executables under a source tree: target/<profile>/, target/<triple>/<profile>/,
+    CMake build folders. Helper and test binaries are skipped. Newest first."""
+    dirs = [*folder.glob("target/*/"), *folder.glob("target/*/*/"), *folder.glob("build/"), *folder.glob("build/*/"),
+            *folder.glob("*/target/*/")]
+    out = []
+    for d in dirs:
+        try:
+            for f in d.iterdir():
+                if f.is_file() and f.name.lower() in names and not _is_helper(f):
+                    out.append(f)
+        except OSError:
+            continue
+    # the ordinary build folder (target/release) first, then the newest
+    return sorted(set(out), key=lambda p: (p.parent.name.lower() == "release" and p.parent.parent.name.lower() == "target",
+                                            p.stat().st_mtime), reverse=True)
 
 
 def _find_exe(folder: Path, names: list[str], extra_dirs: list[str] = ()) -> Path | None:
     lower = {n.lower() for n in names}
-    candidates = [folder, *(folder / d for d in extra_dirs), *(p for p in sorted(folder.glob("target/*/")) if p.is_dir())]
-    candidates += [p for p in sorted(folder.glob("target/*/*/")) if p.is_dir() and p.name in ("release", "debug")]
-    for d in candidates:
+    for d in [folder, *(folder / x for x in extra_dirs)]:
         try:
             for f in d.iterdir():
                 if f.is_file() and f.name.lower() in lower:
                     return f
         except OSError:
             continue
-    return None
+    built = _built_candidates(folder, lower)
+    return built[0] if built else None
 
 
 def _git_version(folder: Path) -> dict:
-    """Commit from .git files (HEAD -> ref file or packed-refs); no git process is started."""
+    """Commit from .git files (HEAD -> ref file or packed-refs); no git process is started. `moved_s` is
+    when HEAD last moved (the reflog's last entry), to tell whether an executable predates it."""
     git = folder / ".git"
     if git.is_file():  # worktree: "gitdir: <path>"
         m = re.match(r"gitdir:\s*(.+)", git.read_text(encoding="utf-8", errors="replace").strip())
@@ -151,9 +211,16 @@ def _git_version(folder: Path) -> dict:
     head = git / "HEAD"
     if not head.is_file():
         return {}
+    moved = None
+    try:
+        last = (git / "logs" / "HEAD").read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1]
+        mm = re.search(r"> (\d{9,11}) [+-]\d{4}\t", last)
+        moved = int(mm.group(1)) if mm else None
+    except (OSError, IndexError):
+        pass
     text = head.read_text(encoding="utf-8", errors="replace").strip()
     if re.fullmatch(r"[0-9a-f]{40}", text):
-        return {"commit": text, "ref": None}
+        return {"commit": text, "ref": None, "moved_s": moved}
     m = re.match(r"ref:\s*(\S+)", text)
     if not m:
         return {}
@@ -165,13 +232,13 @@ def _git_version(folder: Path) -> dict:
     for base in (git, common):
         f = base / ref
         if f.is_file():
-            return {"commit": f.read_text(encoding="utf-8").strip(), "ref": ref.rsplit("/", 1)[-1]}
+            return {"commit": f.read_text(encoding="utf-8").strip(), "ref": ref.rsplit("/", 1)[-1], "moved_s": moved}
     packed = common / "packed-refs"
     if packed.is_file():
         for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.endswith(" " + ref):
-                return {"commit": line.split()[0], "ref": ref.rsplit("/", 1)[-1]}
-    return {"commit": None, "ref": ref.rsplit("/", 1)[-1]}
+                return {"commit": line.split()[0], "ref": ref.rsplit("/", 1)[-1], "moved_s": moved}
+    return {"commit": None, "ref": ref.rsplit("/", 1)[-1], "moved_s": moved}
 
 
 def _cargo_version(folder: Path) -> str | None:
@@ -187,13 +254,8 @@ def _cargo_version(folder: Path) -> str | None:
     return None
 
 
-def score(profile: Profile, folder: Path) -> tuple[int, Path | None, list[str]]:
-    det = profile.data.get("detect", {})
+def _source_points(det: dict, folder: Path) -> tuple[int, list[str]]:
     pts, ev = 0, []
-    exe = _find_exe(folder, det.get("exe_names", []), det.get("exe_dirs", [])) if det.get("exe_names") else None
-    if exe:
-        pts += 3
-        ev.append(f"executable {exe.name}")
     for crate in det.get("cargo_crates", []):
         if (folder / "crates" / crate / "Cargo.toml").is_file():
             pts += 1
@@ -219,40 +281,328 @@ def score(profile: Profile, folder: Path) -> tuple[int, Path | None, list[str]]:
                 ev.append(f"{name} mentions {marker}")
         except OSError:
             continue
-    return pts, exe, ev
+    return pts, ev
 
 
-def detect(path: Path, root: Path = ROOT) -> Detection:
-    """Identify the layer family of a folder (or of an executable's folder)."""
+def score(profile: Profile, folder: Path, exe: Path | None = None, found: set[str] | None = None,
+          src_folder: Path | None = None) -> tuple[int, int, Path | None, list[str], list[str]]:
+    """(total, content, exe, evidence, missed). `found`: strings found in the executable (None: not scanned)."""
+    det = profile.data.get("detect", {})
+    names = det.get("exe_names", [])
+    if exe is None and names:
+        exe = _find_exe(folder, names, det.get("exe_dirs", []))
+    ev, missed, total, content = [], [], 0, 0
+    if exe is not None and exe.name.lower() in {n.lower() for n in names}:
+        total += 1
+        ev.append(f"executable named {exe.name}")
+    if found is not None:
+        for s, w in det.get("exe_strings", {}).items():
+            if s in found:
+                content += int(w)
+                ev.append(f"exe {'contains' if w > 0 else 'contains (against)'} {s}")
+            elif w > 0:
+                missed.append(f"exe string {s}")
+        for s in det.get("exe_strings_required", []):
+            if s not in found:
+                content -= 3
+                ev.append(f"exe lacks {s} (required by this profile)")
+    pts, sev = _source_points(det, src_folder or folder)
+    content += pts
+    ev += sev
+    return total + content, content, exe, ev, missed
+
+
+def _all_needles(profiles) -> set[str]:
+    out = set()
+    for p in profiles:
+        d = p.data.get("detect", {})
+        out |= set(d.get("exe_strings", {}))
+        out |= set(p.data.get("capability_evidence", {}).values())
+    return out
+
+
+def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profile, dict, list[str]]:
+    """Enable a capability only when its evidence string is in the executable (when the profile names one)."""
+    req = p.data.get("capability_evidence", {})
+    if not req:
+        return p, {}, []
+    status, notes = {}, []
+    caps = dict(p.capabilities)
+    for cap, s in req.items():
+        if found is None:
+            status[cap] = "not checked"
+        elif s in found:
+            status[cap] = "found"
+        else:
+            status[cap] = "missing"
+            if caps.get(cap):
+                caps[cap] = ""
+                notes.append(f"{cap} disabled: the executable does not contain {s}")
+    if caps == p.capabilities:
+        return p, status, notes
+    data = {**p.data, "capabilities": caps}
+    return Profile(p.id, p.version, p.status, p.title, data, p.file), status, notes
+
+
+def infer_fork(prefix: str, exe_name: str, root: Path = ROOT) -> Profile | None:
+    """A profile for an unknown VIctory-derived fork from its switch prefix: the renamed-fork family with
+    that prefix, status unverified."""
+    f = root / "adapters" / "victory-renamed.toml"
+    if not f.is_file():
+        return None
+    raw = tomllib.loads(f.read_text(encoding="utf-8"))
+    base = {k: v for k, v in raw.items() if k != "variant"}
+    d = _subst(base, prefix)
+    d.update(id=f"inferred-{prefix.lower()}", status="unverified", prefix=prefix.upper(),
+             title=f"Unknown VIctory-derived fork ({prefix}_* switches), inferred from its executable's strings")
+    d.setdefault("detect", {})["exe_names"] = [exe_name]
+    return Profile(d["id"], d.get("version", "0.0.0"), "unverified", d["title"], d, f)
+
+
+def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
+    """Identify the layer family of an executable or a folder. Static only."""
+    from . import exeinfo
     path = Path(path)
+    profiles = [p for p in {id(p): p for p in load_profiles(root).values()}.values()
+                if p.status not in ("fallback", "generic")]
+    profiles = list({p.id: p for p in profiles}.values())
+    all_names = {n.lower() for p in profiles for n in p.data.get("detect", {}).get("exe_names", [])}
+
+    if not path.exists():
+        return Detection(get_profile("unknown", root), 0, None, kind="missing", evidence=["the path does not exist"])
     folder = path.parent if path.is_file() else path
-    seen, scored = set(), []
-    for p in load_profiles(root).values():
-        if p.id in seen or p.status in ("fallback", "generic"):
-            continue
-        seen.add(p.id)
-        pts, exe, ev = score(p, folder)
-        if path.is_file():
-            exe = path if path.name.lower() in {n.lower() for n in p.data.get("detect", {}).get("exe_names", [])} else exe
-        if pts >= MIN_SCORE:
-            scored.append((pts, p.data.get("detect", {}).get("priority", 0), Detection(p, pts, exe, evidence=ev)))
-    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    best = scored[0][2] if scored else None
-    if best is not None:
-        best.alternatives = [s[2].profile.id for s in scored[1:] if s[0] == scored[0][0]]
-    if best is None:
-        best = Detection(get_profile("unknown", root), 0, path if path.is_file() else None,
-                         evidence=["no profile matched"])
-    # version: the folder's own repository, else the one above a build folder (target/<profile>/release)
-    for d in (folder, *folder.parents[:3]):
-        v = _git_version(d)
+    kind, suggestion, exe, notes = "build", None, None, []
+    src_folder = folder
+    if path.is_file():
+        exe = path
+        if _is_helper(path):
+            kind = "helper"
+    if path.is_file() or not _is_source_tree(folder):
+        # a build folder inside a source tree: read the tree's source clues too
+        for up in folder.parents[:3]:
+            if (up / "Cargo.toml").is_file() or (up / "crates").is_dir():
+                src_folder = up
+                break
+    if not path.is_file():
+        top = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() == ".exe"] if folder.is_dir() else []
+        top_layer = [f for f in top if f.name.lower() in all_names]
+        if top_layer:
+            exe = top_layer[0]
+        elif _is_source_tree(folder):
+            kind = "source"
+            built = _built_candidates(folder, all_names)
+            if built:
+                suggestion = exe = built[0]
+        elif top:
+            exe = top[0]
+        else:
+            kind = "no-exe"
+            built = _built_candidates(folder, all_names)
+            if built:
+                suggestion = built[0]
+
+    data = exeinfo.read(exe) if exe is not None else None
+    found = exeinfo.scan(exe, _all_needles(profiles), data=data, use_cache=use_cache) if exe is not None else None
+    inferred = None
+    if data is not None:
+        known = {(p.data.get("prefix") or "").upper() for p in profiles}
+        unknown = [x for x in exeinfo.env_prefixes(data) if x not in known and f"{x}_DATA_DIR".encode() in data]
+        if unknown:
+            inferred = infer_fork(unknown[0], exe.name, root)
+            if inferred is not None:
+                profiles.append(inferred)
+                found = (found or set()) | set(_all_needles([inferred])) & {
+                    s for s in _all_needles([inferred]) if s.encode() in data}
+
+    scored = []
+    for p in profiles:
+        names = {n.lower() for n in p.data.get("detect", {}).get("exe_names", [])}
+        if exe is not None and names and exe.name.lower() not in names and p is not inferred:
+            continue                       # another executable name: not this family's build
+        total, content, pexe, ev, missed = score(p, folder, exe if exe is not None and (not names or exe.name.lower() in names) else None,
+                                                 found, src_folder)
+        if pexe is None and p.data.get("detect", {}).get("exe_names"):
+            if content < 3:
+                continue
+        if total >= 1 and (pexe is not None or content >= 3):
+            scored.append((total, content, p.data.get("detect", {}).get("priority", 0), p, pexe, ev, missed))
+    scored.sort(key=lambda x: (x[0], x[2]), reverse=True)
+
+    if not scored:
+        k = kind if kind in ("source", "no-exe", "helper") else ("unrelated" if exe is not None else "no-exe")
+        d = Detection(get_profile("unknown", root), 0, exe, kind=k, suggestion=suggestion,
+                      evidence=["no profile matched"], inferred_prefix=None)
+    else:
+        total, content, _, p, pexe, ev, missed = scored[0]
+        p, cap_ev, cap_notes = _with_capability_evidence(p, found)
+        d = Detection(p, total, pexe, evidence=ev, content=content, missed=missed, kind=kind, suggestion=suggestion,
+                      capability_evidence=cap_ev, notes=notes + cap_notes,
+                      inferred_prefix=p.data.get("prefix") if p.id.startswith("inferred-") else None)
+        close = [s for s in scored[1:] if s[0] >= total - 2]
+        d.alternatives = [s[3].id for s in close]
+        need = int(p.data.get("detect", {}).get("confident", CONFIDENT))
+        if found is None:
+            d.confidence = "low" if content >= 3 else "name-only"
+            if exe is not None and data is None:
+                d.notes.append("the executable could not be read (empty or too large): name and folder clues only")
+        elif content <= 0:
+            d.confidence = "name-only"
+        elif content >= need and not [s for s in scored[1:] if s[1] > content - MARGIN]:
+            d.confidence = "high"
+        else:
+            d.confidence = "low"
+        against = [e[len("exe contains (against) "):] for e in ev if e.startswith("exe contains (against) ")]
+        if (close or against) and d.confidence == "high":
+            d.confidence = "low"
+        if close:
+            d.notes.append("conflicting clues: also looks like " + ", ".join(s[3].id for s in close))
+        if against:
+            d.notes.append("conflicting clues: the executable also contains " + ", ".join(against))
+        if kind == "build" and pexe is not None and p.data.get("detect", {}).get("runtime_files"):
+            gone = [r for r in p.data["detect"]["runtime_files"] if not (pexe.parent / r).exists()]
+            if gone:
+                d.kind = "incomplete"
+                d.notes.append("incomplete build: missing " + ", ".join(gone))
+
+    if d.exe is not None and data is not None:
+        d.exe_info = {k: v for k, v in {"bytes": len(data), "pdb": exeinfo.pdb_name(data),
+                                        "version_resource": exeinfo.version_info(d.exe) or None}.items() if v}
+        stamp_rx = d.profile.data.get("detect", {}).get("build_stamp_regex")
+        if stamp_rx:
+            m = re.search(stamp_rx.encode(), data)
+            if m:
+                d.version["build_stamp"] = m.group(m.lastindex or 0).decode("ascii", errors="replace")
+    # the source tree's Git state, attributed to the tree, never to the executable
+    for up in (folder, *folder.parents[:3]):
+        v = _git_version(up)
         if v:
-            best.version = {**v, "source": "git"}
+            d.version["source_tree"] = {k: v[k] for k in ("commit", "ref") if k in v}
+            if d.exe is not None and v.get("moved_s"):
+                try:
+                    if d.exe.stat().st_mtime < v["moved_s"]:
+                        d.notes.append("the source tree's HEAD moved after this executable was built: "
+                                       "the executable is probably not that commit")
+                        d.version["source_tree"]["exe_older_than_head"] = True
+                except OSError:
+                    pass
             break
-    cv = _cargo_version(folder) or next((cv for d in folder.parents[:3] if (cv := _cargo_version(d))), None)
+    cv = _cargo_version(src_folder) or next((cv for up in folder.parents[:3] if (cv := _cargo_version(up))), None)
     if cv:
-        best.version["package_version"] = cv
-    return best
+        d.version["package_version"] = cv
+    return d
+
+
+# ---------------------------------------------------------------- support indicator
+
+def host_gpu_vendors() -> list[str]:
+    try:
+        from .sysinfo import gpus
+        names = " ".join(g.get("model", "") for g in gpus()).lower()
+    except Exception:  # noqa: BLE001
+        return []
+    return [v for v, keys in (("nvidia", ("nvidia", "geforce", "rtx")), ("amd", ("amd", "radeon")), ("intel", ("intel", "arc")))
+            if any(k in names for k in keys)]
+
+
+def host_problems(p: Profile, vendors: list[str] | None = None, platform: str | None = None) -> list[str]:
+    req = p.data.get("requires") or {}
+    out = []
+    import sys as _sys
+    plat = platform or ("windows" if _sys.platform == "win32" else _sys.platform)
+    if req.get("os") and plat not in req["os"]:
+        out.append(req.get("message") or f"needs {' or '.join(req['os'])}")
+    if req.get("gpu_vendor"):
+        vs = host_gpu_vendors() if vendors is None else vendors
+        if vs and not set(vs) & set(req["gpu_vendor"]):
+            out.append(req.get("message") or f"needs an {' or '.join(req['gpu_vendor']).upper()} GPU")
+    return list(dict.fromkeys(out))
+
+
+def support(d: Detection, vendors: list[str] | None = None, platform: str | None = None) -> dict:
+    """The launcher's coloured indicator: green OK, amber PARTIAL, red UNSUPPORTED, each with reasons
+    (colour is never the only cue: the word and the reasons come with it)."""
+    p = d.profile
+    red, amber = [], []
+    if d.kind == "missing":
+        red.append("the path does not exist")
+    elif d.kind == "source":
+        red.append("This is source code, not a build" + (f": use {d.suggestion} instead" if d.suggestion
+                                                          else ": build it first (see the layer's README)"))
+    elif d.kind == "helper":
+        red.append("this executable is a build helper or test binary, not the layer")
+    elif d.kind == "incomplete":
+        red.append(next((n for n in d.notes if n.startswith("incomplete build")), "incomplete build"))
+    elif d.kind == "no-exe":
+        red.append("no layer executable in this folder" + (f": use {d.suggestion} instead" if d.suggestion else ""))
+    elif d.kind == "unrelated" or p.status == "fallback":
+        red.append("not a known compatibility layer" + (f" ({d.exe.name})" if d.exe else ""))
+    if p.status == "unsupported":
+        red.append(p.data.get("reason", "this layer cannot reach gameplay"))
+    elif p.status == "stub" or (p.status not in ("fallback",) and not p.launchable):
+        red.append(f"recognised, but the tool cannot drive it yet{': ' + p.data['todo'] if p.data.get('todo') else ''}")
+    red += host_problems(p, vendors, platform)
+    if not red:
+        if p.status in ("unverified", "generic"):
+            amber.append(f"{p.status} profile: never validated by this tool")
+        if p.status == "partial":
+            amber.append("partial support")
+        if d.override:
+            amber.append("profile chosen by hand")
+        if d.confidence == "name-only":
+            amber.append("identified by its file name only")
+        elif d.confidence == "low":
+            amber.append("low-confidence detection")
+        amber += [n for n in d.notes if n.startswith("conflicting clues")]
+        if d.inferred_prefix:
+            amber.append(f"untested fork ({d.inferred_prefix}_* switches) inferred from its strings")
+        ver = p.data.get("detect", {}).get("verified_sha256") or []
+        if ver and d.exe is not None:
+            from .exeinfo import sha256
+            if sha256(d.exe) not in ver:
+                amber.append("untested build of this layer")
+        caps = p.capabilities
+        if caps.get("frame_log") in ("", None) and caps.get("frame_log_summary"):
+            amber.append("5 s stats only: approximate frame times")
+        if not caps.get("camera_pin"):
+            amber.append("no camera control: shots run with the game's own camera")
+        if not caps.get("key_file_input"):
+            amber.append("no key file: press A on the title screen yourself (or use Start test now)")
+        if not save_env(p) and p.status != "generic":
+            amber.append("can't place the benchmark save: this layer's save folder switch is unknown")
+    level = "unsupported" if red else "partial" if amber else "ok"
+    return {"level": level, "color": {"ok": "green", "partial": "amber", "unsupported": "red"}[level],
+            "word": {"ok": "OK", "partial": "PARTIAL", "unsupported": "UNSUPPORTED"}[level],
+            "profile": p.id, "title": p.title, "reasons": list(dict.fromkeys(red or amber)),
+            "suggestion": str(d.suggestion) if d.suggestion else None,
+            "details": capability_lines(p) + [n for n in d.notes if " disabled: " in n]}
+
+
+def save_env(p: Profile) -> str | None:
+    """The switch through which the layer reads its save folder ([save] data_env, else the launch
+    variable whose value is {save}); None when unknown."""
+    s = (p.data.get("save") or {}).get("data_env")
+    if s:
+        return s
+    for table in ("env", "set"):
+        for k, v in p.data.get("launch", {}).get(table, {}).items():
+            if "{save}" in str(v):
+                return k
+    return None
+
+
+def capability_lines(p: Profile) -> list[str]:
+    """The capability matrix in words: what works, what degrades, which report flags it sets."""
+    caps = p.capabilities
+    rows = [("settings", f"settings controlled: {', '.join(caps.get('settings', [])) or 'none'} "
+                         f"(others: SETTINGS_UNCONTROLLED)"),
+            ("frame_log", f"per-frame log: {caps.get('frame_log') or 'no (5 s averages: APPROXIMATE_FRAME_TIMES)'}"),
+            ("camera_pin", f"camera pin: {caps.get('camera_pin') or 'no (CAMERA_UNCONTROLLED)'}"),
+            ("camera_path_player", f"moving shots: {caps.get('camera_path_player') or 'no path player (CAMERA_PATH_UNAVAILABLE)'}"),
+            ("clock_pin", f"clock pin: {caps.get('clock_pin') or 'no (CLOCK_NOT_PINNED)'}"),
+            ("key_file_input", f"title-screen press: {caps.get('key_file_input') or 'no key file'}"),
+            ("shader_compile_log", f"compile count: {caps.get('shader_compile_log') or 'not measured'}"),
+            ("effective_settings_readback", f"settings read back: {caps.get('effective_settings_readback') or 'no'}")]
+    return [r for _, r in rows]
 
 
 # ---------------------------------------------------------------- settings mapping

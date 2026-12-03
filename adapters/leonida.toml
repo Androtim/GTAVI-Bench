@@ -13,6 +13,20 @@ cargo_crates = ["{p}-gpu", "{p}-hle", "{p}-loader", "{p}-menu"]
 files = ["d3d12/crates/{p}-gpu/Cargo.toml", "d3d12/crates/{p}-hle/Cargo.toml", "d3d12/crates/{p}-loader/Cargo.toml",
          "{p}.example.toml", "d3d12/{p}.example.toml"]
 text_markers = { "README.md" = "{P}_" }
+[detect.exe_strings]            # weights; see adapters/victory.toml
+"{P}_KEYS_FILE" = 2
+"{P}_DATA_DIR" = 2
+"{P}_TELEPORT" = 2
+"{P}_FRAME_TIMES" = 1
+
+[capability_evidence]           # enabled only when the executable has the switch
+key_file_input = "{P}_KEYS_FILE"
+frame_log = "{P}_FRAME_TIMES"
+teleport = "{P}_TELEPORT"
+
+[save]
+data_env = "{P}_DATA_DIR"
+layout = "victory-data"
 
 [launch]
 supported = true

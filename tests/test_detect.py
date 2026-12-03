@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Layer detection on synthetic executables (placeholder bytes holding the clue strings; never executed)."""
+from __future__ import annotations
+
+import struct
+import tempfile
+from pathlib import Path
+
+from gtavi_bench import exeinfo
+from gtavi_bench.layers import detect, support
+
+NVIDIA = ["nvidia"]
+
+
+def exe(path: Path, *strings: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"MZ\0\0" + b"".join(s.encode() for s in strings) + b"\0tail")   # back to back, as compilers store them
+    return path
+
+
+def det(p: Path):
+    return detect(p, use_cache=False)
+
+
+def level(d) -> str:
+    return support(d, vendors=NVIDIA, platform="windows")["level"]
+
+
+def test_each_family_by_its_strings_not_its_name():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        ref = det(exe(t / "ref/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_HOME", "victory-settings.txt",
+                      "Log: ", "VICTORY_BENCH_CSV", "VICTORY_LIVE_FILE", "VICTORY_DATA_DIR"))
+        assert (ref.profile.id, ref.confidence) == ("victory", "high")
+        menu = det(exe(t / "menu/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_HOME", "victory-settings.txt", "Log: "))
+        assert menu.profile.id == "victory-menu"
+        hit = det(exe(t / "hit/victory.exe", "VICTORY_DATA_DIR", "VICTORY_CACHE_DIR", "VICTORY_STREAMLINE_DIR", "VICTORY_KEYSG",
+                      "VICTORY_FRAMEGEN_SMOOTH_MOTION_CHECK"))
+        assert (hit.profile.id, hit.confidence) == ("hitman-v7", "high")
+        assert hit.capability_evidence["key_file_input"] == "missing" and not hit.profile.capabilities["key_file_input"]
+        rev = det(exe(t / "rev/victory.exe", "VICTORY_DATA_DIR", "VICTORY_CACHE_DIR", "launcher.txt", "Warm Used", "bench_bookmarks"))
+        assert (rev.profile.id, rev.confidence) == ("revictory", "high")
+        xm = det(exe(t / "xm/victory.exe", "VICTORY_DATA_DIR", "VICTORY_MENU_FILE",
+                     "unified memory is not there: this needs an AMD card"))
+        assert xm.profile.id == "victory-xmem"
+        s = support(xm, vendors=NVIDIA, platform="windows")
+        assert s["color"] == "red" and "Linux" in s["reasons"][0]
+        dar = det(exe(t / "d/darner.exe", "DARNER_KEYS_FILE", "DARNER_DATA_DIR", "darner-settings.txt", "DARNER_BENCH_CSV"))
+        assert (dar.profile.id, dar.confidence) == ("darner", "high") and dar.capability_evidence["frame_log"] == "found"
+        lr = det(exe(t / "l/longroad.exe", "LONGROAD_KEYS_FILE", "LONGROAD_DATA_DIR", "longroad-settings.txt"))
+        assert lr.profile.id == "longroad"
+        le = det(exe(t / "m/leonida.exe", "LEONIDA_KEYS_FILE", "LEONIDA_DATA_DIR", "LEONIDA_TELEPORT"))
+        assert le.profile.id == "leonida" and le.capability_evidence["frame_log"] == "missing"
+        assert not le.profile.capabilities["frame_log"]          # no per-frame file in this build: 5 s stats instead
+
+
+def test_name_alone_is_never_green():
+    with tempfile.TemporaryDirectory() as t:
+        d = det(exe(Path(t) / "x/victory.exe", "nothing useful"))
+        assert d.confidence == "name-only" and level(d) != "ok"
+
+
+def test_unknown_renamed_fork_is_inferred_and_amber():
+    with tempfile.TemporaryDirectory() as t:
+        d = det(exe(Path(t) / "x/zephyr.exe", "VICTORY_STREAMLINE_LOG", "ZEPHYR_KEYS_FILE", "ZEPHYR_HOME", "ZEPHYR_CACHE_DIR",
+                    "ZEPHYR_DATA_DIR", "zephyr-settings.txt"))
+        assert d.inferred_prefix == "ZEPHYR" and d.profile.id == "inferred-zephyr"
+        s = support(d, vendors=NVIDIA, platform="windows")
+        assert s["color"] == "amber" and any("untested fork" in r for r in s["reasons"])
+        assert d.profile.data["launch"]["env"]["ZEPHYR_DATA_DIR"] == "{save}"
+
+
+def test_conflicting_clues_are_amber():
+    with tempfile.TemporaryDirectory() as t:
+        d = det(exe(Path(t) / "x/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_HOME", "launcher.txt", "Warm Used",
+                    "VICTORY_DATA_DIR", "VICTORY_CACHE_DIR", "VICTORY_STREAMLINE_DIR"))
+        assert d.confidence != "high" and level(d) != "ok"
+
+
+def test_not_a_layer_and_source_trees_and_helpers_are_red():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        d = det(exe(t / "other/notepad.exe", "hello"))
+        assert d.kind == "unrelated" and level(d) == "unsupported"
+        src = t / "src"
+        (src / "crates/victory-gpu").mkdir(parents=True)
+        (src / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+        d = det(src)
+        assert d.kind == "source" and d.suggestion is None
+        s = support(d, vendors=NVIDIA, platform="windows")
+        assert s["color"] == "red" and "source code, not a build" in s["reasons"][0] and "build it first" in s["reasons"][0]
+        built = exe(src / "target/release/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_BENCH_CSV")
+        exe(src / "target/release/deps/victory-0123.exe", "VICTORY_KEYS_FILE")
+        d = det(src)
+        assert d.kind == "source" and d.suggestion == built
+        assert f"use {built} instead" in support(d, vendors=NVIDIA, platform="windows")["reasons"][0]
+        h = det(src / "target/release/deps/victory-0123.exe")
+        assert h.kind == "helper" and level(h) == "unsupported"
+        assert det(t / "nowhere").kind == "missing"
+
+
+def test_colour_per_level_and_version_is_not_git():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        ref = det(exe(t / "r/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_HOME", "victory-settings.txt",
+                      "Log: ", "VICTORY_BENCH_CSV", "VICTORY_LIVE_FILE"))
+        s = support(ref, vendors=NVIDIA, platform="windows")
+        assert (s["level"], s["color"], s["word"]) == ("ok", "green", "OK") and s["details"]
+        lr = det(exe(t / "l/longroad.exe", "LONGROAD_KEYS_FILE", "LONGROAD_DATA_DIR", "longroad-settings.txt"))
+        s = support(lr, vendors=NVIDIA, platform="windows")
+        assert (s["color"], s["word"]) == ("amber", "PARTIAL") and "5 s stats only: approximate frame times" in s["reasons"]
+        assert "commit" not in ref.version and "source_tree" not in ref.version
+        rec = ref.record()
+        assert rec["profile"] == "victory" and rec["confidence"] == "high" and rec["exe"]["name"] == "victory.exe"
+
+
+def test_env_prefix_and_pdb_readers():
+    data = b"..VICTORY_STREAMLINE_LOGFOO_KEYS_FILEFOO_DATA_DIR.."
+    assert exeinfo.env_prefixes(data) == ["FOO"]
+    # a minimal PE with a CodeView debug record, plus an embedded DLL's record earlier in the file
+    sect_raw, sect_rva = 0x200, 0x1000
+    pe = bytearray(0x400)
+    pe[:2] = b"MZ"
+    struct.pack_into("<I", pe, 0x3C, 0x80)
+    pe[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", pe, 0x86, 1)                  # one section
+    struct.pack_into("<H", pe, 0x94, 0xF0)               # optional header size (PE32+)
+    struct.pack_into("<H", pe, 0x98, 0x20B)
+    struct.pack_into("<II", pe, 0x98 + 112 + 6 * 8, sect_rva, 28)          # debug directory
+    struct.pack_into("<IIII", pe, 0x98 + 0xF0 + 8, 0x200, sect_rva, 0x200, sect_raw)
+    struct.pack_into("<IIII", pe, sect_raw + 12, 2, 40, sect_rva + 0x40, sect_raw + 0x40)
+    pe[sect_raw + 0x40:sect_raw + 0x40 + 24] = b"RSDS" + bytes(20)
+    pe[sect_raw + 0x58:sect_raw + 0x58 + 14] = b"C:/x/mine.pdb\0"
+    pe[0x100:0x118] = b"RSDS" + bytes(20)
+    pe[0x118:0x128] = b"C:/y/other.pdb\0\0"
+    assert exeinfo.pdb_name(bytes(pe)) == "mine.pdb"
