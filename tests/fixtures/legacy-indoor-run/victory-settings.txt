@@ -1,0 +1,7 @@
+# Saved by the F1 menu; applied over the play settings at every start (an empty value: unset).
+VICTORY_MENU_RES=1440
+VICTORY_MENU_FG_TYPE=auto
+VICTORY_MENU_S_RES=720
+VICTORY_MENU_DLSS=quality
+VICTORY_MENU_CONSOLE=series-x
+VICTORY_MENU_FRAMEGEN=0

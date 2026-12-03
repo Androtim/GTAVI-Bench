@@ -1,0 +1,43 @@
+{
+  "schema": "gtavi-bench/camera-path/1.0.0",
+  "id": "indoor-kitchen",
+  "version": "1.0.0",
+  "status": "scouted",
+  "title": "Indoor: kitchen wall of the first save's house, camera and clock pinned",
+  "description": "The spawn view of save 'first' (house interior) yawed 300 degrees to a kitchen wall with little window light. Two identical measured holds back to back: the second checks the first for drift within the run.",
+  "game_build": "1.0.2.1",
+  "save": "first",
+  "area": "indoor",
+  "clock": {
+    "pin_time_of_day": true,
+    "time_of_day": null,
+    "pin_weather": false,
+    "weather": null,
+    "notes": "The clock is paused at the save's own time (recorded runs show 08:03:07). Weather is indoors and not pinned."
+  },
+  "timing": {
+    "world_entry_to_pin_s": 3.0,
+    "settle_s": 10.0,
+    "warmup_s": 20.0,
+    "boundary_rule": "present_time"
+  },
+  "requires": ["camera_pin", "clock_pin"],
+  "poses": {
+    "kitchen": {
+      "position_m": [-16.6005, -26.4732, 7.6043],
+      "forward": [0.81592, -0.55735, -0.15374],
+      "up": [0.12537, -0.08903, 0.98811],
+      "right": [-0.56441, -0.82549, -0.00277],
+      "yaw_deg": 300.0,
+      "pitch_deg": 0.0,
+      "fov_deg": 49.07,
+      "source": "Captured from the rendered camera at the first save's spawn on game build 1.0.2.1 (2026-12-01), then yawed 300 degrees."
+    }
+  },
+  "segments": [
+    {"id": "kitchen-hold-a", "kind": "hold", "measured": true, "duration_s": 45.0, "pose": "kitchen",
+     "description": "Static view, pinned camera and clock."},
+    {"id": "kitchen-hold-b", "kind": "hold", "measured": true, "duration_s": 45.0, "pose": "kitchen",
+     "description": "Same view again: compare with hold-a for drift inside one run."}
+  ]
+}

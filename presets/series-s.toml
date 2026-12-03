@@ -1,0 +1,32 @@
+schema = "gtavi-bench/preset/1.0.0"
+id = "series-s"
+version = "1.0.0"
+title = "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no frame generation"
+description = """
+The lighter console profile. The title's Series S picture is 1920x1080; the scene is 1280x720
+(DLSS quality's share of the picture). Not the check setting: use it for low-end comparisons.
+"""
+check_settings = false
+
+[settings]
+console_profile = "series-s"
+output_width = 1920
+output_height = 1080
+upscaler = "dlss"
+upscaler_mode = "quality"
+frame_generation = "off"
+frame_generation_type = "auto"
+ray_tracing = "off"
+frame_cap_fps = 0
+window_mode = "windowed"
+
+[layer_map.kilo-nvidia]
+console_profile = "menu:VICTORY_MENU_CONSOLE=series-s"
+output_resolution = "fixed: the Series S profile's picture is 1920x1080 (menu:VICTORY_MENU_S_RES=720 picks the scene size)"
+upscaler = "menu:VICTORY_MENU_DLSS=quality"
+upscaler_mode = "menu:VICTORY_MENU_S_RES=720"
+frame_generation = "menu:VICTORY_MENU_FRAMEGEN=0"
+frame_generation_type = "menu:VICTORY_MENU_FG_TYPE=auto"
+ray_tracing = "unsupported: the layer has no hardware ray tracing; the title's rays always miss"
+frame_cap_fps = "menu:VICTORY_MENU_FPS=1000"
+window_mode = "set:VICTORY_FULLSCREEN=0"

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gtavi-bench"
+version = "0.1.0"
+description = "Offline automated benchmark harness for a console game running under a Windows compatibility layer"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["jsonschema==4.26.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+gtavi-bench = "gtavi_bench.__main__:main"
+
+[tool.setuptools]
+packages = ["gtavi_bench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

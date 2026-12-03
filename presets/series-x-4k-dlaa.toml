@@ -1,0 +1,32 @@
+schema = "gtavi-bench/preset/1.0.0"
+id = "series-x-4k-dlaa"
+version = "1.0.0"
+title = "Series X profile, 3840x2160, DLAA (native-resolution anti-aliasing), no frame generation"
+description = """
+The heaviest supported picture: the title's stock 3840x2160 output with DLSS at native
+resolution (DLAA). A stress preset, not the check setting.
+"""
+check_settings = false
+
+[settings]
+console_profile = "series-x"
+output_width = 3840
+output_height = 2160
+upscaler = "dlss"
+upscaler_mode = "dlaa"
+frame_generation = "off"
+frame_generation_type = "auto"
+ray_tracing = "off"
+frame_cap_fps = 0
+window_mode = "windowed"
+
+[layer_map.kilo-nvidia]
+console_profile = "menu:VICTORY_MENU_CONSOLE=series-x"
+output_resolution = "menu:VICTORY_MENU_RES=4k"
+upscaler = "menu:VICTORY_MENU_DLSS=dlaa"
+upscaler_mode = "menu:VICTORY_MENU_DLSS=dlaa"
+frame_generation = "menu:VICTORY_MENU_FRAMEGEN=0"
+frame_generation_type = "menu:VICTORY_MENU_FG_TYPE=auto"
+ray_tracing = "unsupported: the layer has no hardware ray tracing; the title's rays always miss"
+frame_cap_fps = "menu:VICTORY_MENU_FPS=1000"
+window_mode = "set:VICTORY_FULLSCREEN=0"

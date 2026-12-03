@@ -1,0 +1,38 @@
+# The default preset: the settings every check run uses.
+schema = "gtavi-bench/preset/1.0.0"
+id = "series-x-default"
+version = "1.0.0"
+title = "Series X profile, 2560x1440, DLSS quality, no frame generation"
+description = """
+The check settings of the earlier in-house automation (its "B1 F1" settings: the settings-menu
+file of bench run B1). Series X console profile, 2560x1440 output, DLSS in quality mode (scene at
+2/3 of the output's lines), frame generation off, no frame-rate cap, windowed.
+"""
+check_settings = true
+
+[settings]
+console_profile = "series-x"     # series-x | series-s
+output_width = 2560
+output_height = 1440
+upscaler = "dlss"                # dlss | title (the game's own FidelityFX path) | none
+upscaler_mode = "quality"        # dlaa | quality | balanced | performance | ultraperformance
+frame_generation = "off"         # off | 2x .. 6x
+frame_generation_type = "auto"   # auto | dlss | fsr | fsr4 (only read when frame generation is on)
+ray_tracing = "off"              # off only: see layer_map
+frame_cap_fps = 0                # 0 = uncapped
+window_mode = "windowed"         # windowed | borderless
+
+# How each field reaches the kilo-nvidia layer. "menu:" entries go into the run's own
+# settings-menu file (VICTORY_HOME/victory-settings.txt), which the layer applies over its
+# command line; "set:" entries are passed with `play --set`. The adapter generates these from
+# [settings]; tests check that the two agree.
+[layer_map.kilo-nvidia]
+console_profile = "menu:VICTORY_MENU_CONSOLE=series-x"
+output_resolution = "menu:VICTORY_MENU_RES=1440"
+upscaler = "menu:VICTORY_MENU_DLSS=quality"
+upscaler_mode = "menu:VICTORY_MENU_DLSS=quality"
+frame_generation = "menu:VICTORY_MENU_FRAMEGEN=0"
+frame_generation_type = "menu:VICTORY_MENU_FG_TYPE=auto"
+ray_tracing = "unsupported: the layer has no hardware ray tracing; the title's rays always miss"
+frame_cap_fps = "menu:VICTORY_MENU_FPS=1000"
+window_mode = "set:VICTORY_FULLSCREEN=0"

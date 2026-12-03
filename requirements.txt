@@ -1,0 +1,2 @@
+# Runtime: schema validation. Everything else is the standard library (Python 3.11+).
+jsonschema==4.26.0

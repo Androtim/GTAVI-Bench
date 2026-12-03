@@ -1,0 +1,5 @@
+upscaling      DLSS on, frame generation off, scene at the quality scale (0.6666667)
+build          Xbox Series master (b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93)
+title patch    none: the title's FidelityFX path is asked for, its choice of upscaler is left to it
+display        2560x1440 SDR, scene 1706x960 through the title's FidelityFX path (quality)
+display        the screen stays on while the title runs

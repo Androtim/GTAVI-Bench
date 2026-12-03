@@ -1,0 +1,24 @@
+# Copy to config.toml (git-ignored) and fill in. Everything machine-specific lives here or in
+# environment variables; nothing in the repository names a user, a machine or a drive.
+
+[layer]
+adapter = "kilo-nvidia"
+
+[paths]
+layer_exe = "D:/path/to/layer/victory.exe"          # the layer build under test
+game_exe = "D:/path/to/game/game_scarlett_master.exe"
+game_exe_sha256 = ""                                 # refuse any other game build when set
+saves = "D:/path/to/frozen-saves"                    # <saves>/<name>/ is copied into each run
+runs = "D:/path/to/runs"                             # one folder per run
+cache = "C:/path/on/an/ssd/gtavi-bench-cache"        # shader/pipeline caches: keep them on an SSD
+
+[camera]
+map = ""          # local camera/clock address map for the game build (not distributed with this repository)
+
+[recording]
+video = true
+fps = 10
+
+[run]
+allow_launch = false      # launching is refused unless true (and not implemented in this milestone)
+close_apps = []           # process names to close before a measured run, e.g. ["browser.exe"]

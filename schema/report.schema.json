@@ -1,0 +1,327 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gtavi-bench.invalid/schema/report/1.0.0",
+  "title": "gtavi-bench performance report",
+  "description": "One benchmark run: per-segment and whole-run frame times, process memory, CPU, secondary host context, provenance and validity. Units are in field names (_ms, _s, _gib, _mib, _pct, _fps, _per_s). Times relative to the run are seconds from path t0 (the moment the camera was pinned).",
+  "type": "object",
+  "required": ["schema", "report_id", "generated_utc", "generator", "run", "provenance", "frame_time_source",
+               "process_scope", "segments", "run_summary", "host_context", "validity", "recording"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "gtavi-bench/report/1.0.0"},
+    "report_id": {"type": "string", "description": "<run_id>/<scenario id>/<sha-256 of the inputs, 12 hex>"},
+    "generated_utc": {"$ref": "#/$defs/utc"},
+    "generator": {
+      "type": "object", "required": ["name", "version", "stats_definitions"], "additionalProperties": false,
+      "properties": {
+        "name": {"const": "gtavi-bench"},
+        "version": {"type": "string"},
+        "git_commit": {"type": ["string", "null"]},
+        "stats_definitions": {"type": "string", "description": "Id of the frame-time metric definitions (docs/DESIGN.md)."}
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["run_id", "source_layout", "scenario", "path", "preset", "timeline_s", "exit"],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {"type": "string"},
+        "source_layout": {"enum": ["gtavi-bench/run/1", "legacy-bench"]},
+        "source_files": {"type": "array", "items": {
+          "type": "object", "required": ["name", "bytes", "sha256"], "additionalProperties": false,
+          "properties": {"name": {"type": "string"}, "bytes": {"type": "integer", "minimum": 0}, "sha256": {"$ref": "#/$defs/sha256"}}}},
+        "started_utc": {"oneOf": [{"$ref": "#/$defs/utc"}, {"type": "null"}]},
+        "scenario": {"$ref": "#/$defs/definitionRef"},
+        "path": {"allOf": [{"$ref": "#/$defs/definitionRef"}, {"type": "object", "required": ["status"],
+                  "properties": {"status": {"enum": ["scouted", "unscouted", "retired"]}}}]},
+        "preset": {"$ref": "#/$defs/definitionRef"},
+        "t0_utc": {"oneOf": [{"$ref": "#/$defs/utc"}, {"type": "null"}], "description": "Path t0: when the camera was pinned."},
+        "t0_source": {"enum": ["camera_pin_event", "world_entry_plus_offset", "markers"]},
+        "timeline_s": {
+          "type": "object", "additionalProperties": false,
+          "required": ["launch_to_window_s", "launch_to_world_s", "world_to_t0_s", "t0_to_close_s"],
+          "properties": {
+            "launch_to_window_s": {"type": ["number", "null"]},
+            "launch_to_world_s": {"type": ["number", "null"]},
+            "world_to_t0_s": {"type": ["number", "null"]},
+            "t0_to_close_s": {"type": ["number", "null"]}
+          }
+        },
+        "exit": {
+          "type": "object", "required": ["graceful", "method"], "additionalProperties": false,
+          "properties": {
+            "graceful": {"type": ["boolean", "null"], "description": "true: the process ended after a window close request, without a forced stop."},
+            "method": {"type": ["string", "null"]},
+            "graceful_s": {"type": ["number", "null"]},
+            "forced": {"type": ["boolean", "null"]}
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["game", "layer", "effective_settings", "env", "save", "machine"],
+      "additionalProperties": false,
+      "properties": {
+        "game": {"type": "object", "required": ["exe_sha256", "build"], "additionalProperties": false, "properties": {
+          "exe_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+          "build": {"type": ["string", "null"], "description": "e.g. 1.0.2.1"},
+          "build_label": {"type": ["string", "null"]},
+          "build_id": {"type": ["string", "null"], "description": "The layer's identifier of the loaded title build."}}},
+        "layer": {"type": "object", "required": ["name", "exe_sha256", "commit", "commit_status"], "additionalProperties": false, "properties": {
+          "name": {"type": "string"},
+          "exe_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+          "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{7,40}$"},
+          "commit_status": {"enum": ["recorded", "unknown"]}}},
+        "effective_settings": {
+          "type": "object",
+          "required": ["console_profile", "output_width", "output_height", "upscaler", "upscaler_mode", "frame_generation",
+                       "ray_tracing", "frame_cap_fps", "window_mode", "matches_preset", "mismatches"],
+          "additionalProperties": false,
+          "description": "What the run actually used, read back from the layer's own record of its switches; null where the run does not say.",
+          "properties": {
+            "console_profile": {"type": ["string", "null"]},
+            "output_width": {"type": ["integer", "null"]},
+            "output_height": {"type": ["integer", "null"]},
+            "upscaler": {"type": ["string", "null"]},
+            "upscaler_mode": {"type": ["string", "null"]},
+            "frame_generation": {"type": ["string", "null"]},
+            "ray_tracing": {"type": ["string", "null"]},
+            "frame_cap_fps": {"type": ["integer", "null"], "description": "0 = uncapped"},
+            "window_mode": {"type": ["string", "null"]},
+            "matches_preset": {"type": ["boolean", "null"]},
+            "mismatches": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "env": {"type": "object", "additionalProperties": {"type": "string"},
+                "description": "Effective layer switches (name -> value) with absolute paths reduced to <path>/<basename>."},
+        "menu_file": {"type": "object", "additionalProperties": {"type": "string"}},
+        "save": {"type": "object", "required": ["name"], "additionalProperties": false, "properties": {
+          "name": {"type": ["string", "null"]}, "tree_sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}}},
+        "machine": {"type": "object", "additionalProperties": false,
+          "description": "Hardware description only: never user or machine names.",
+          "properties": {
+            "os": {"type": ["string", "null"]},
+            "cpu": {"type": ["string", "null"]},
+            "logical_processors": {"type": ["integer", "null"]},
+            "gpu": {"type": ["string", "null"]},
+            "gpu_memory_mib": {"type": ["integer", "null"]},
+            "ram_gib": {"type": ["number", "null"]}}},
+        "harness": {"type": "object"}
+      }
+    },
+    "frame_time_source": {
+      "type": "object", "required": ["kind", "clock", "boundary_rule", "exact"], "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["per_frame_csv", "per_second_log_summary"]},
+        "clock": {"type": "string", "description": "Which clock stamps the frames and how it is aligned with segment boundaries."},
+        "boundary_rule": {"type": "string"},
+        "exact": {"type": "boolean", "description": "false: percentiles and lows are reconstructed from per-second summaries (see approximate_fields)."}
+      }
+    },
+    "process_scope": {
+      "type": "object", "required": ["pid", "process_name", "label"], "additionalProperties": false,
+      "properties": {
+        "pid": {"type": ["integer", "null"]},
+        "process_name": {"type": "string"},
+        "label": {"type": "string", "description": "e.g. 'combined game+layer': the title runs inside the layer's process."},
+        "auxiliary_processes": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}},
+    "run_summary": {
+      "type": "object", "required": ["segments_measured", "window_s", "frame_time", "memory", "cpu"], "additionalProperties": false,
+      "description": "All measured segments together (frames pooled, memory over the union of their windows).",
+      "properties": {
+        "segments_measured": {"type": "integer", "minimum": 0},
+        "window_s": {"type": "number"},
+        "frame_time": {"$ref": "#/$defs/frameStats"},
+        "memory": {"$ref": "#/$defs/memory"},
+        "cpu": {"$ref": "#/$defs/cpu"}
+      }
+    },
+    "host_context": {
+      "type": "object", "required": ["secondary", "note"], "additionalProperties": false,
+      "description": "SECONDARY: machine-wide pressure and load during the measured window. Not the game's memory or CPU use and never evidence of a saving.",
+      "properties": {
+        "secondary": {"const": true},
+        "note": {"type": "string"},
+        "available_physical_mib": {"$ref": "#/$defs/stat"},
+        "host_pages_input_per_s": {"$ref": "#/$defs/stat"},
+        "host_cpu_pct": {"$ref": "#/$defs/stat"},
+        "disk_busy_pct": {"type": "object", "additionalProperties": {"$ref": "#/$defs/stat"}},
+        "layer_memory_pressure_events": {"type": ["integer", "null"]}
+      }
+    },
+    "validity": {
+      "type": "object", "required": ["valid", "flags"], "additionalProperties": false,
+      "properties": {
+        "valid": {"type": "boolean", "description": "false when any flag has severity 'invalid'."},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}}
+      }
+    },
+    "recording": {
+      "type": "object", "required": ["video"], "additionalProperties": false,
+      "properties": {"video": {"type": "object", "required": ["path", "present"], "additionalProperties": false, "properties": {
+        "path": {"type": ["string", "null"], "description": "Relative to the run folder."},
+        "present": {"type": "boolean", "description": "Whether the video was found next to the data this report was built from."},
+        "bytes": {"type": ["integer", "null"]},
+        "sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+        "note": {"type": "string"}}}}
+    },
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "utc": {"type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "definitionRef": {
+      "type": "object", "required": ["id", "version", "sha256"],
+      "properties": {
+        "id": {"type": "string"}, "version": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256", "description": "SHA-256 of the definition file's bytes."},
+        "status": {"type": "string"}
+      }
+    },
+    "num": {"type": ["number", "null"]},
+    "stat": {
+      "type": "object", "required": ["status", "median", "peak", "samples"], "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["measured", "not_measured"]},
+        "median": {"type": ["number", "null"]},
+        "peak": {"type": ["number", "null"], "description": "Largest sample in the window."},
+        "samples": {"type": "integer", "minimum": 0}
+      }
+    },
+    "hitch": {
+      "type": "object", "required": ["count", "bound", "time_s"], "additionalProperties": false,
+      "properties": {
+        "count": {"type": ["integer", "null"], "minimum": 0},
+        "bound": {"enum": ["exact", "exact_strictly_greater", "lower_bound", "unavailable"],
+                  "description": "exact: frames >= threshold; exact_strictly_greater: frames > threshold (log summaries); lower_bound: at least this many."},
+        "time_s": {"type": ["number", "null"], "description": "Total duration of those frames."}
+      }
+    },
+    "frameStats": {
+      "type": "object",
+      "required": ["definitions", "method", "frames", "duration_s", "mean_ms", "median_ms", "min_ms", "max_ms", "p1_ms", "p5_ms",
+                   "p95_ms", "p99_ms", "p99_9_ms", "mean_fps", "low_1pct_fps", "low_0_1pct_fps", "jitter_ms", "hitches", "stutter",
+                   "approximate_fields", "unavailable_fields"],
+      "additionalProperties": false,
+      "description": "Frame time = interval between consecutive presents. Percentiles: linear interpolation between closest ranks (type 7). low_1pct_fps / low_0_1pct_fps: 1000 * k / (sum of the k slowest frames' ms), k = ceil(n * 0.01) / ceil(n * 0.001). Stutter (stutter/1): a frame >= 2x the median of the 30 frames before it and >= 8 ms above it.",
+      "properties": {
+        "definitions": {"type": "string"},
+        "method": {"enum": ["exact_per_frame", "approx_per_second_summary"]},
+        "frames": {"type": "integer", "minimum": 0},
+        "duration_s": {"$ref": "#/$defs/num"},
+        "mean_ms": {"$ref": "#/$defs/num"},
+        "median_ms": {"$ref": "#/$defs/num"},
+        "min_ms": {"$ref": "#/$defs/num"},
+        "max_ms": {"$ref": "#/$defs/num"},
+        "p1_ms": {"$ref": "#/$defs/num"},
+        "p5_ms": {"$ref": "#/$defs/num"},
+        "p95_ms": {"$ref": "#/$defs/num"},
+        "p99_ms": {"$ref": "#/$defs/num"},
+        "p99_9_ms": {"$ref": "#/$defs/num"},
+        "mean_fps": {"$ref": "#/$defs/num"},
+        "low_1pct_fps": {"$ref": "#/$defs/num"},
+        "low_0_1pct_fps": {"$ref": "#/$defs/num"},
+        "jitter_ms": {"$ref": "#/$defs/num", "description": "Mean absolute difference between consecutive frame times."},
+        "hitches": {
+          "type": "object", "required": ["ge_50ms", "ge_100ms", "ge_250ms", "ge_1000ms"], "additionalProperties": false,
+          "properties": {"ge_50ms": {"$ref": "#/$defs/hitch"}, "ge_100ms": {"$ref": "#/$defs/hitch"},
+                         "ge_250ms": {"$ref": "#/$defs/hitch"}, "ge_1000ms": {"$ref": "#/$defs/hitch"}}
+        },
+        "stutter": {
+          "type": "object", "required": ["definition", "count", "per_minute", "excess_time_share_pct"], "additionalProperties": false,
+          "properties": {
+            "definition": {"const": "stutter/1"},
+            "count": {"type": ["integer", "null"]},
+            "per_minute": {"$ref": "#/$defs/num"},
+            "excess_time_share_pct": {"$ref": "#/$defs/num", "description": "Sum of stutter frames' excess over their local median, as % of the window."}
+          }
+        },
+        "approximate_fields": {"type": "array", "items": {"type": "string"}},
+        "unavailable_fields": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "faults": {
+      "type": "object", "required": ["status", "count", "per_s"], "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["measured", "not_measured"]},
+        "count": {"type": ["integer", "null"]},
+        "per_s": {"$ref": "#/$defs/num"},
+        "note": {"type": "string"}
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["interval_s", "private_commit_gib", "working_set_gib", "private_working_set_gib", "hard_faults",
+                   "page_faults_all", "paged_out", "gpu_dedicated_gib", "gpu_shared_gib"],
+      "additionalProperties": false,
+      "description": "Memory of the exact process in process_scope over the window. Commit is a backing guarantee, not residency; working set includes shared/mapped pages. Paged-out bytes are never inferred from commit minus working set.",
+      "properties": {
+        "interval_s": {"type": ["number", "null"], "description": "Sampling interval."},
+        "private_commit_gib": {"$ref": "#/$defs/stat"},
+        "working_set_gib": {"$ref": "#/$defs/stat"},
+        "private_working_set_gib": {"$ref": "#/$defs/stat"},
+        "shared_commit_gib": {"$ref": "#/$defs/stat"},
+        "hard_faults": {"$ref": "#/$defs/faults"},
+        "page_faults_all": {"$ref": "#/$defs/faults", "description": "Soft and hard faults together: a churn signal only."},
+        "paged_out": {"type": "object", "required": ["status"], "additionalProperties": false, "properties": {
+          "status": {"const": "not_measured"}, "note": {"type": "string"}}},
+        "gpu_dedicated_gib": {"$ref": "#/$defs/stat"},
+        "gpu_shared_gib": {"$ref": "#/$defs/stat", "description": "Shared GPU memory is system RAM and may overlap the working set: never add the two."}
+      }
+    },
+    "cpu": {
+      "type": "object", "required": ["process_pct_of_all_logical"], "additionalProperties": false,
+      "properties": {"process_pct_of_all_logical": {"$ref": "#/$defs/stat"}}
+    },
+    "camera": {
+      "type": "object", "required": ["pinned", "samples", "max_abs_dev", "clock_pinned"], "additionalProperties": false,
+      "properties": {
+        "pinned": {"type": ["boolean", "null"]},
+        "samples": {"type": "integer", "minimum": 0},
+        "max_abs_dev": {"$ref": "#/$defs/num", "description": "Largest deviation of any camera matrix element from the pinned pose."},
+        "clock_pinned": {"type": ["boolean", "null"]},
+        "clock_hms": {"type": ["string", "null"]}
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["id", "kind", "measured", "planned_start_s", "planned_end_s", "start_s", "end_s", "frame_time", "memory", "cpu",
+                   "camera", "context", "flags"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"enum": ["settle", "warmup", "hold", "move"]},
+        "measured": {"type": "boolean"},
+        "planned_start_s": {"type": "number"},
+        "planned_end_s": {"type": "number"},
+        "start_s": {"type": ["number", "null"], "description": "Actual start: first frame (or summary line) counted."},
+        "end_s": {"type": ["number", "null"]},
+        "frame_time": {"$ref": "#/$defs/frameStats"},
+        "memory": {"$ref": "#/$defs/memory"},
+        "cpu": {"$ref": "#/$defs/cpu"},
+        "camera": {"$ref": "#/$defs/camera"},
+        "context": {"type": "object", "additionalProperties": false, "properties": {
+          "draws_per_frame": {"$ref": "#/$defs/stat"},
+          "boundary_units_excluded": {"type": ["integer", "null"], "description": "Summary lines straddling a boundary, left out."}}},
+        "flags": {"type": "array", "items": {"type": "string"}, "description": "Codes of validity flags that apply to this segment."}
+      }
+    },
+    "flag": {
+      "type": "object", "required": ["code", "severity", "detail"], "additionalProperties": false,
+      "properties": {
+        "code": {"enum": ["APPROXIMATE_FRAME_TIMES", "LAYER_COMMIT_UNKNOWN", "PRESET_MISMATCH", "PATH_UNSCOUTED", "CAMERA_NOT_PINNED",
+                          "CAMERA_DRIFT", "CLOCK_NOT_PINNED", "SEGMENT_INCOMPLETE", "SEGMENT_TIMING_DEVIATION", "FRAMES_MISSING",
+                          "SAMPLES_DROPPED", "MEMORY_NOT_SAMPLED", "HOST_LOAD", "DISK_ACTIVITY", "LAYER_MEMORY_PRESSURE",
+                          "SETTING_CHANGED_IN_SEGMENT", "WINDOW_MINIMIZED", "WINDOW_FOREGROUND", "UNGRACEFUL_EXIT", "VIDEO_MISSING",
+                          "T0_FALLBACK"]},
+        "severity": {"enum": ["info", "warn", "invalid"]},
+        "segments": {"type": "array", "items": {"type": "string"}},
+        "detail": {"type": "string"}
+      }
+    }
+  }
+}

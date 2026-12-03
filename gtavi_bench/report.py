@@ -1,0 +1,370 @@
+"""Build a gtavi-bench/report/1.0.0 document from a recorded run and its definitions."""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from datetime import datetime, timezone
+from statistics import median
+
+from . import __version__
+from .adapter import compare_settings, get as get_adapter
+from .definitions import ROOT, Loaded, plan
+from .runfolder import RunData
+from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
+
+SCHEMA_ID = "gtavi-bench/report/1.0.0"
+GIB = float(1 << 30)
+
+# Validity thresholds (docs/DESIGN.md, "Validity flags").
+HOST_CPU_WARN_PCT = 90.0          # whole-machine CPU median over a measured segment
+DISK_BUSY_WARN_PCT = 50.0         # any volume's busy % median over a measured segment
+LOG_GAP_S = 2.0                   # a silence in the layer's per-second records longer than this
+SAMPLE_GAP_FACTOR = 3.0           # a memory sample gap longer than 3x the interval counts as dropped
+CAMERA_DEV_EPS = 1e-4
+TIMING_TOLERANCE_S = 0.05
+
+
+def utc(t: float | None) -> str | None:
+    if t is None:
+        return None
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")[:-4] + "Z"
+
+
+def _git_commit() -> str | None:
+    try:
+        r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return r.stdout.strip() or None
+
+
+class Flags:
+    def __init__(self):
+        self.items: dict[str, dict] = {}
+
+    def add(self, code: str, severity: str, detail: str, segment: str | None = None):
+        f = self.items.setdefault(code, {"code": code, "severity": severity, "detail": detail, "segments": []})
+        order = {"info": 0, "warn": 1, "invalid": 2}
+        if order[severity] > order[f["severity"]]:
+            f["severity"], f["detail"] = severity, detail
+        if segment and segment not in f["segments"]:
+            f["segments"].append(segment)
+
+    def out(self) -> list[dict]:
+        res = []
+        for f in self.items.values():
+            g = dict(f)
+            if not g["segments"]:
+                g.pop("segments")
+            res.append(g)
+        return res
+
+
+def _window(samples, a: float, b: float, key=lambda s: s[0]):
+    return [s for s in samples if a <= key(s) < b]
+
+
+def _interval(times: list[float]) -> float | None:
+    if len(times) < 2:
+        return None
+    return round(median(b - a for a, b in zip(times, times[1:])), 3)
+
+
+def memory_block(run: RunData, a: float, b: float) -> tuple[dict, list[str]]:
+    """Process memory per the project's reporting standard over [a, b)."""
+    notes = []
+    rows = _window(run.procmem, a, b, key=lambda r: r["t"])
+    times = [r["t"] for r in rows]
+
+    def col(name, scale=GIB):
+        return [r[name] / scale for r in rows if r.get(name) is not None]
+
+    def faults(name, label_note):
+        vals = [r[name] for r in rows if r.get(name) is not None]
+        if len(vals) < 2:
+            return {"status": "not_measured", "count": None, "per_s": None, "note": label_note}
+        span = times[-1] - times[0]
+        n = int(vals[-1] - vals[0])
+        return {"status": "measured", "count": n, "per_s": round(n / span, 3) if span > 0 else None, "note": label_note}
+
+    gpu = _window(run.gpumem, a, b)
+    mem = {
+        "interval_s": _interval(times),
+        "private_commit_gib": series_stat(col("private_bytes")),
+        "working_set_gib": series_stat(col("working_set")),
+        "private_working_set_gib": series_stat(col("private_working_set")),
+        "shared_commit_gib": series_stat(col("shared_commit")),
+        "hard_faults": faults("hard_faults", "process hard faults (pages read from disk or the page file), cumulative counter difference"),
+        "page_faults_all": faults("page_faults", "soft and hard faults together: a churn signal, not paging"),
+        "paged_out": {"status": "not_measured",
+                      "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"},
+        "gpu_dedicated_gib": series_stat([g[1] / GIB for g in gpu if g[1] is not None]),
+        "gpu_shared_gib": series_stat([g[2] / GIB for g in gpu if g[2] is not None]),
+    }
+    if times and mem["interval_s"]:
+        gaps = [y - x for x, y in zip(times, times[1:]) if y - x > SAMPLE_GAP_FACTOR * mem["interval_s"]]
+        if gaps:
+            notes.append(f"{len(gaps)} memory sample gaps, longest {max(gaps):.1f} s")
+    return mem, notes
+
+
+def cpu_block(run: RunData, a: float, b: float) -> dict:
+    return {"process_pct_of_all_logical": series_stat([v for _, v in _window(run.proc_cpu, a, b)], nd=2)}
+
+
+def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, float | None, int]:
+    """Frame statistics over [a, b): per-frame by present time, or per-second lines fully inside."""
+    if run.frames is not None:
+        sel = [(t, ms) for t, ms in run.frames if a <= t < b]
+        st = frame_stats([ms for _, ms in sel]) if sel else empty_stats("exact_per_frame")
+        return st, (sel[0][0] if sel else None), (sel[-1][0] if sel else None), 0
+    lines = run.summary_lines or []
+    inside = [l for l in lines if l.t_end - l.span_s >= a and l.t_end <= b]
+    straddle = sum(1 for l in lines if l not in inside and l.t_end > a and l.t_end - l.span_s < b)
+    st = summary_stats(inside) if inside else empty_stats("approx_per_second_summary")
+    start = (inside[0].t_end - inside[0].span_s) if inside else None
+    end = inside[-1].t_end if inside else None
+    return st, start, end, straddle
+
+
+def camera_block(run: RunData, a: float, b: float, pinned_expected: bool) -> dict:
+    cam = [c for c in run.camera if a <= c["t"] < b]
+    if not cam:
+        return {"pinned": None, "samples": 0, "max_abs_dev": None, "clock_pinned": None, "clock_hms": None}
+    hms = {c["clock_hms"] for c in cam}
+    return {"pinned": all(c["identical"] for c in cam), "samples": len(cam),
+            "max_abs_dev": max(c["max_abs_dev"] for c in cam),
+            "clock_pinned": all(c["clock_flag"] == 1 for c in cam) and len(hms) == 1,
+            "clock_hms": next(iter(hms)) if len(hms) == 1 else None}
+
+
+def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: str = "kilo-nvidia",
+          t0: float | None = None, game_build: str | None = None) -> dict:
+    flags = Flags()
+    notes: list[str] = []
+    adapter = get_adapter(layer)
+
+    # --- path t0: the camera pin (or a marker), else world entry + the path's pin offset
+    t0_source = "camera_pin_event"
+    if t0 is None:
+        t0 = run.t_pin
+        if run.markers:
+            m = next((m for m in run.markers if m.get("event") == "t0"), None)
+            if m:
+                t0, t0_source = m["t"], "markers"
+    if t0 is None and run.t_world is not None:
+        t0 = run.t_world + path.data["timing"].get("world_entry_to_pin_s", 0.0)
+        t0_source = "world_entry_plus_offset"
+        flags.add("T0_FALLBACK", "warn", "no camera-pin event: t0 is world entry plus the path's pin offset")
+    if t0 is None:
+        raise ValueError("cannot place the path: no camera-pin event, marker or world entry in the run")
+
+    if path.data["status"] != "scouted":
+        flags.add("PATH_UNSCOUTED", "invalid", f"path {path.id} is {path.data['status']}: its poses are placeholders")
+
+    # --- frame source
+    if run.frames is not None:
+        source = {"kind": "per_frame_csv",
+                  "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
+                  "boundary_rule": "a frame belongs to the segment containing its present time", "exact": True}
+    else:
+        source = {"kind": "per_second_log_summary",
+                  "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
+                  "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment",
+                  "exact": False}
+        flags.add("APPROXIMATE_FRAME_TIMES", "info",
+                  "frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and "
+                  "stutter are unavailable, >=250/1000 ms counts are lower bounds")
+
+    # --- segments
+    timeline = plan(path.data)
+    live_sets = [e for e in run.events if e.get("event") == "live-set"]
+    pinned_needed = "camera_pin" in path.data.get("requires", [])
+    clock_needed = "clock_pin" in path.data.get("requires", [])
+    segments = []
+    measured_windows = []
+    for seg in timeline:
+        a, b = t0 + seg["start"], t0 + seg["end"]
+        sflags = []
+        ft, s_start, s_end, straddle = frame_block(run, a, b)
+        mem, mem_notes = memory_block(run, a, b)
+        cam = camera_block(run, a, b, pinned_needed)
+        draws = [h["draws"] for h in run.host_lines if a <= h["t"] < b]
+        if seg["measured"]:
+            measured_windows.append((a, b))
+            if ft["frames"] == 0:
+                flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", seg["id"])
+                sflags.append("SEGMENT_INCOMPLETE")
+            elif s_end is not None and s_start is not None:
+                covered = s_end - s_start
+                if covered < (b - a) * 0.9:
+                    flags.add("SEGMENT_INCOMPLETE", "warn", "frame data cover less than 90% of a measured segment", seg["id"])
+                    sflags.append("SEGMENT_INCOMPLETE")
+            if run.markers:
+                ms = next((m for m in run.markers if m.get("event") == "segment-start" and m.get("id") == seg["id"]), None)
+                if ms and abs(ms["t"] - a) > TIMING_TOLERANCE_S:
+                    flags.add("SEGMENT_TIMING_DEVIATION", "warn",
+                              f"segment started {ms['t'] - a:+.3f} s off its planned time", seg["id"])
+                    sflags.append("SEGMENT_TIMING_DEVIATION")
+            if mem["private_commit_gib"]["samples"] == 0:
+                flags.add("MEMORY_NOT_SAMPLED", "warn", "no process memory samples in a measured segment", seg["id"])
+                sflags.append("MEMORY_NOT_SAMPLED")
+            if mem_notes:
+                flags.add("SAMPLES_DROPPED", "warn", "; ".join(mem_notes), seg["id"])
+                sflags.append("SAMPLES_DROPPED")
+            if pinned_needed:
+                if cam["samples"] == 0 and not run.event("camfreeze", action="patch") and not run.event("camera-pinned"):
+                    flags.add("CAMERA_NOT_PINNED", "invalid", "the path needs a pinned camera and the run has no pin", seg["id"])
+                    sflags.append("CAMERA_NOT_PINNED")
+                elif cam["samples"] and (cam["max_abs_dev"] or 0) > CAMERA_DEV_EPS:
+                    flags.add("CAMERA_DRIFT", "invalid", f"camera moved {cam['max_abs_dev']} from its pose", seg["id"])
+                    sflags.append("CAMERA_DRIFT")
+            if clock_needed and cam["samples"] and cam["clock_pinned"] is False:
+                flags.add("CLOCK_NOT_PINNED", "warn", "the game clock moved during a measured segment", seg["id"])
+                sflags.append("CLOCK_NOT_PINNED")
+            if any(a <= e["t"] < b for e in live_sets):
+                flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a layer switch was changed live inside a measured segment", seg["id"])
+                sflags.append("SETTING_CHANGED_IN_SEGMENT")
+            gaps = [y - x for x, y in zip(run.log_times, run.log_times[1:]) if a <= x < b and y - x > LOG_GAP_S]
+            if gaps:
+                flags.add("FRAMES_MISSING", "warn", f"layer records stop for up to {max(gaps):.1f} s", seg["id"])
+                sflags.append("FRAMES_MISSING")
+            cpu_host = [v for t, v in run.host_cpu if a <= t < b]
+            if cpu_host and median(cpu_host) > HOST_CPU_WARN_PCT:
+                flags.add("HOST_LOAD", "warn", f"whole-machine CPU median {median(cpu_host):.0f}%", seg["id"])
+                sflags.append("HOST_LOAD")
+            for col, vals in _disk_cols(run, a, b).items():
+                if vals and median(vals) > DISK_BUSY_WARN_PCT:
+                    flags.add("DISK_ACTIVITY", "warn", f"{col} median {median(vals):.0f}% busy", seg["id"])
+                    sflags.append("DISK_ACTIVITY")
+            if any(a <= t < b for t in run.pressure_times):
+                flags.add("LAYER_MEMORY_PRESSURE", "warn", "the layer reported host memory pressure (it limits prefetch)",
+                          seg["id"])
+                sflags.append("LAYER_MEMORY_PRESSURE")
+        segments.append({
+            "id": seg["id"], "kind": seg["kind"], "measured": seg["measured"],
+            "planned_start_s": round(seg["start"], 3), "planned_end_s": round(seg["end"], 3),
+            "start_s": None if s_start is None else round(s_start - t0, 3),
+            "end_s": None if s_end is None else round(s_end - t0, 3),
+            "frame_time": ft, "memory": mem, "cpu": cpu_block(run, a, b), "camera": cam,
+            "context": {"draws_per_frame": series_stat(draws, nd=0), "boundary_units_excluded": straddle},
+            "flags": sorted(set(sflags)),
+        })
+
+    # --- run summary over all measured segments
+    if run.frames is not None:
+        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in measured_windows)]
+        run_ft = frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
+    else:
+        pooled_lines = [l for l in (run.summary_lines or [])
+                        if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in measured_windows)]
+        run_ft = summary_stats(pooled_lines) if pooled_lines else empty_stats("approx_per_second_summary")
+    wa = min((a for a, _ in measured_windows), default=t0)
+    wb = max((b for _, b in measured_windows), default=t0)
+    run_mem, _ = memory_block(run, wa, wb)
+    summary = {"segments_measured": len(measured_windows), "window_s": round(sum(b - a for a, b in measured_windows), 3),
+               "frame_time": run_ft, "memory": run_mem, "cpu": cpu_block(run, wa, wb)}
+
+    # --- host context (secondary)
+    host = {"secondary": True,
+            "note": "Machine-wide context over the measured window. Not the game's usage; never evidence of a saving.",
+            "available_physical_mib": series_stat([r["host_available_mb"] for r in run.procmem
+                                                   if wa <= r["t"] < wb and r.get("host_available_mb") is not None], nd=0),
+            "host_pages_input_per_s": series_stat([r["host_pages_input_s"] for r in run.procmem
+                                                   if wa <= r["t"] < wb and r.get("host_pages_input_s") is not None], nd=1),
+            "host_cpu_pct": series_stat([v for t, v in run.host_cpu if wa <= t < wb], nd=1),
+            "disk_busy_pct": {k: series_stat(v, nd=1) for k, v in _disk_cols(run, wa, wb).items()},
+            "layer_memory_pressure_events": sum(1 for t in run.pressure_times if wa <= t < wb)}
+
+    # --- provenance and settings
+    eff = adapter.effective_settings(run)
+    mism = compare_settings(eff, preset.data)
+    eff.update(matches_preset=(not mism) if any(v is not None for v in eff.values()) else None, mismatches=mism)
+    if mism:
+        flags.add("PRESET_MISMATCH", "invalid", "; ".join(mism))
+    commit = run.provenance.get("layer_commit")
+    if not commit:
+        flags.add("LAYER_COMMIT_UNKNOWN", "info", "the run folder does not record the layer's source commit")
+
+    # --- launch/exit timeline and window state
+    launch, world = run.t_launch, run.t_world
+    win = run.event("window")
+    kill = run.event("kill")
+    info = (win or {}).get("info", {})
+    if info.get("minimized"):
+        flags.add("WINDOW_MINIMIZED", "invalid", "the game window was minimised (presents may be throttled)")
+    if info.get("foreground"):
+        flags.add("WINDOW_FOREGROUND", "info", "the game window had focus at launch")
+    exit_ = {"graceful": None, "method": None, "graceful_s": None, "forced": None}
+    if kill:
+        exit_ = {"graceful": kill.get("graceful"), "method": "window close request" if kill.get("close_via") else "forced",
+                 "graceful_s": kill.get("graceful_s"), "forced": not kill.get("graceful", False)}
+        if not kill.get("graceful", False):
+            flags.add("UNGRACEFUL_EXIT", "warn", "the game did not close on request and was stopped")
+    else:
+        flags.add("UNGRACEFUL_EXIT", "warn", "no record of how the game was closed")
+    if not run.video.get("sha256") and not run.video.get("present"):
+        flags.add("VIDEO_MISSING", "warn", "no recording of the run")
+
+    inputs = json.dumps([run.run_id, scenario.sha256, path.sha256, preset.sha256, [f["sha256"] for f in run.files]])
+    report = {
+        "schema": SCHEMA_ID,
+        "report_id": f"{run.run_id}/{scenario.id}/{hashlib.sha256(inputs.encode()).hexdigest()[:12]}",
+        "generated_utc": utc(datetime.now(timezone.utc).timestamp()),
+        "generator": {"name": "gtavi-bench", "version": __version__, "git_commit": _git_commit(),
+                      "stats_definitions": STATS_DEFINITIONS},
+        "run": {
+            "run_id": run.run_id, "source_layout": run.layout, "source_files": run.files,
+            "started_utc": utc(launch), "scenario": scenario.ref(), "path": path.ref(), "preset": preset.ref(),
+            "t0_utc": utc(t0), "t0_source": t0_source,
+            "timeline_s": {
+                "launch_to_window_s": win.get("after_s") if win else None,
+                "launch_to_world_s": round(world - launch, 3) if world and launch else None,
+                "world_to_t0_s": round(t0 - world, 3) if world else None,
+                "t0_to_close_s": round(kill["t"] - t0, 3) if kill else None,
+            },
+            "exit": exit_,
+        },
+        "provenance": {
+            "game": {"exe_sha256": run.provenance.get("game_exe_sha256"),
+                     "build": game_build or path.data.get("game_build"),
+                     "build_label": run.provenance.get("game_build_label"),
+                     "build_id": run.provenance.get("game_build_id")},
+            "layer": {"name": adapter.name, "exe_sha256": run.provenance.get("layer_exe_sha256"),
+                      "commit": commit, "commit_status": "recorded" if commit else "unknown"},
+            "effective_settings": eff,
+            "env": dict(sorted(run.switches.items())),
+            "menu_file": dict(sorted(run.menu.items())),
+            "save": {"name": scenario.data.get("save"), "tree_sha256": run.provenance.get("save_tree_sha256")},
+            "machine": {"os": run.provenance.get("os"), "cpu": run.provenance.get("cpu"),
+                        "logical_processors": run.provenance.get("logical_processors"), "gpu": run.adapter,
+                        "gpu_memory_mib": run.provenance.get("gpu_memory_mib"), "ram_gib": run.provenance.get("ram_gib")},
+            "harness": {"version": __version__},
+        },
+        "frame_time_source": source,
+        "process_scope": {"pid": run.pid, "process_name": run.process_name,
+                          "label": "combined game+layer (the title runs inside the layer's process)",
+                          "auxiliary_processes": []},
+        "segments": segments,
+        "run_summary": summary,
+        "host_context": host,
+        "validity": {"valid": not any(f["severity"] == "invalid" for f in flags.items.values()), "flags": flags.out()},
+        "recording": {"video": run.video},
+        "notes": notes,
+    }
+    return report
+
+
+def _disk_cols(run: RunData, a: float, b: float) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    for r in run.disk:
+        t = r.get("epoch")
+        if t is None or not a <= t < b:
+            continue
+        for k, v in r.items():
+            if k.endswith("disktime_pct") or k == "disk_busy_pct":
+                out.setdefault(k, []).append(v)
+    return out

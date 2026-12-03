@@ -1,0 +1,28 @@
+{"t": 1796275976.391, "event": "launch", "pid": 17384}
+{"t": 1796275983.216, "event": "window", "after_s": 6.8, "info": {"client": [2458, 1353], "minimized": false, "foreground": false}}
+{"t": 1796276004.453, "event": "screen", "phase": "menu", "fps": 588.0, "draws": 11.0}
+{"t": 1796276004.881, "event": "record-start", "fps": 10}
+{"t": 1796276007.467, "event": "key", "key": "Enter", "hold": 0.2, "why": "boot press"}
+{"t": 1796276008.168, "event": "boot-press", "after_s": 3.0}
+{"t": 1796276044.004, "event": "screen", "phase": "world?", "fps": 10.0, "draws": 14774.0}
+{"t": 1796276054.146, "event": "screen", "phase": "world", "fps": 22.0, "draws": 7056.0}
+{"t": 1796276054.146, "event": "nav-done", "after_s": 49.7}
+{"t": 1796276054.147, "event": "freeze-camera-start"}
+{"t": 1796276054.162, "event": "stay-start", "seconds": 330.0}
+{"t": 1796276054.164, "event": "screen", "phase": "world", "fps": 22.0, "draws": 7056.0}
+{"t": 1796276057.708, "event": "camfreeze", "pid": 17384, "action": "patch", "freeze_clock": true}
+{"t": 1796276185.284, "event": "live-set", "why": "compare round 1 window 1", "change": "VICTORY_OFF_LINE=0 VICTORY_LIVE_WINDOW=1796276185-1", "settings": {"VICTORY_OFF_LINE": "0", "VICTORY_LIVE_WINDOW": "1796276185-1"}}
+{"t": 1796276206.707, "event": "live-set", "why": "compare round 1 window 2", "change": "VICTORY_OFF_LINE=1 VICTORY_LIVE_WINDOW=1796276206-2", "settings": {"VICTORY_OFF_LINE": "1", "VICTORY_LIVE_WINDOW": "1796276206-2"}}
+{"t": 1796276228.315, "event": "live-set", "why": "compare round 2 window 3", "change": "VICTORY_LIVE_WINDOW=1796276228-3", "settings": {"VICTORY_OFF_LINE": "1", "VICTORY_LIVE_WINDOW": "1796276228-3"}}
+{"t": 1796276249.718, "event": "live-set", "why": "compare round 2 window 4", "change": "VICTORY_OFF_LINE=0 VICTORY_LIVE_WINDOW=1796276249-4", "settings": {"VICTORY_OFF_LINE": "0", "VICTORY_LIVE_WINDOW": "1796276249-4"}}
+{"t": 1796276271.322, "event": "live-set", "why": "compare round 3 window 5", "change": "VICTORY_LIVE_WINDOW=1796276271-5", "settings": {"VICTORY_OFF_LINE": "0", "VICTORY_LIVE_WINDOW": "1796276271-5"}}
+{"t": 1796276292.929, "event": "live-set", "why": "compare round 3 window 6", "change": "VICTORY_OFF_LINE=1 VICTORY_LIVE_WINDOW=1796276292-6", "settings": {"VICTORY_OFF_LINE": "1", "VICTORY_LIVE_WINDOW": "1796276292-6"}}
+{"t": 1796276314.333, "event": "live-set", "why": "compare round 4 window 7", "change": "VICTORY_LIVE_WINDOW=1796276314-7", "settings": {"VICTORY_OFF_LINE": "1", "VICTORY_LIVE_WINDOW": "1796276314-7"}}
+{"t": 1796276335.94, "event": "live-set", "why": "compare round 4 window 8", "change": "VICTORY_OFF_LINE=0 VICTORY_LIVE_WINDOW=1796276335-8", "settings": {"VICTORY_OFF_LINE": "0", "VICTORY_LIVE_WINDOW": "1796276335-8"}}
+{"t": 1796276357.347, "event": "live-set", "why": "compare done", "change": "VICTORY_OFF_LINE->start VICTORY_LIVE_WINDOW->start", "settings": {}}
+{"t": 1796276379.771, "event": "camfreeze", "pid": 17384, "action": "hold", "samples": 1283, "changed_samples": 0, "max_abs_dev": 0.0, "seconds": 322.06}
+{"t": 1796276379.772, "event": "camfreeze", "pid": 17384, "action": "restore"}
+{"t": 1796276384.617, "event": "stay-end"}
+{"t": 1796276384.617, "event": "freeze-camera-end", "rc": 0}
+{"t": 1796276384.868, "event": "record-end", "frames": 3798}
+{"t": 1796276386.391, "event": "kill", "pid": 17384, "reason": "done", "close_via": "game_window", "graceful": true, "graceful_s": 0.5, "stopped": true}
