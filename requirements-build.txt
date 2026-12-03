@@ -1,0 +1,3 @@
+# Build-only (scripts/build_exe.ps1 installs these into .venv-build, never globally).
+jsonschema==4.26.0
+pyinstaller==6.22.3

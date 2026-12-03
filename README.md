@@ -15,13 +15,44 @@ in the layer. Run is refused until you set `[run] allow_launch = true` in `confi
 
 Offline use only. This tool has nothing to do with online play.
 
-## Requirements
+## For users
+
+1. Download `GTAVI-Bench.exe` from the repository's **Releases** page. It is one file: nothing
+   else is needed beside it.
+2. Double-click it. The launcher opens.
+3. Pick your compatibility layer's folder, your game folder and a preset, then **Run**.
+   (Running is off until you set `allow_launch = true` under `[run]` in your
+   `%LOCALAPPDATA%\GTAVI-Bench\config.toml`; the launcher tells you when it is needed.)
+4. Results go to `Documents\GTAVI-Bench\` (changeable in the launcher): one folder per run with
+   `report.json` and `summary.md`. **Open results folder** opens it.
+
+The benchmark save is built in; the tool copies it into each run and never touches your own saves.
+Your settings, remembered choices and caches live in `%LOCALAPPDATA%\GTAVI-Bench\`.
+
+**The exe is not signed.** Windows SmartScreen may say "Windows protected your PC": click
+**More info**, then **Run anyway**. To check that your download is the released file, compare its
+hash with the release's `SHA256SUMS` asset:
+
+```
+Get-FileHash .\GTAVI-Bench.exe -Algorithm SHA256
+```
+
+The hash printed must equal the line for `GTAVI-Bench.exe` in `SHA256SUMS`.
+
+The same exe runs the command line: `GTAVI-Bench.exe selftest`, `GTAVI-Bench.exe validate report.json`,
+`GTAVI-Bench.exe launch ...` (all commands below, without `python -m gtavi_bench`). It is a windowed
+program, so the shell does not wait for it: in PowerShell use
+`Start-Process -Wait -NoNewWindow .\GTAVI-Bench.exe selftest`, in cmd `start /wait GTAVI-Bench.exe selftest`.
+
+## From source
+
+### Requirements
 
 - Windows 10/11 (the collectors use Windows APIs; the report tools run anywhere), Python 3.11+
 - `pip install -r requirements.txt` (one dependency: `jsonschema`)
 - Your own copy of the game and of a compatibility layer. None are included, and none are downloaded.
 
-## Quick start
+### Quick start
 
 ```
 python -m gtavi_bench selftest                 # offline self-test: no game, no network
@@ -43,6 +74,13 @@ Copy `config.example.toml` to `config.toml` for machine-specific settings (it is
 The launcher remembers its last choices in your user config folder, not in the repository.
 Results go to `benchmark-output/` (git-ignored) unless you choose another folder: one timestamped
 folder per run.
+
+### Building the exe
+
+`.\scripts\build_exe.ps1` builds `dist\GTAVI-Bench.exe` (PyInstaller, pinned in
+`requirements-build.txt`, in a project-local `.venv-build`; nothing installed globally) and
+`dist\SHA256SUMS`. A `v*` tag builds the same on GitHub Actions and attaches both to the release
+(`.github/workflows/release.yml`).
 
 ## Layout
 

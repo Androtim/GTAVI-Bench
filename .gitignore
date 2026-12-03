@@ -7,3 +7,6 @@ benchmark-output/
 runs/
 *.mp4
 .update-backup/
+.venv-build/
+build/
+dist/

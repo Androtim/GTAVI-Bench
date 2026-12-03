@@ -504,6 +504,31 @@ Described, not copied; the earlier tooling stays where it is.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.
 - Metric definitions: `gtavi-bench/stats/<n>`.
 
+## The packaged exe
+
+`GTAVI-Bench.exe` is one file (PyInstaller one-file, windowed), built by `scripts/build_exe.ps1`
+(a project-local `.venv-build` with `requirements-build.txt`; `scripts/build_exe.py` does the
+build). Inside it: the code, presets, paths, scenarios, adapter profiles, schemas, the benchmark
+save, the self-test and the licence; `build-info.json` records the version and source commit, which
+reports carry as `generator.git_commit`. Nothing is shipped or written beside the exe.
+
+- **GUI and command line in one file.** No arguments: the launcher window, no console. With
+  arguments: the same commands as `python -m gtavi_bench`. A windowed program has no console of
+  its own, so it attaches to the console of the shell it was started from (or keeps writing to a
+  file or pipe it was given; with neither, to `%LOCALAPPDATA%\GTAVI-Bench\logs\last-command.txt`).
+  The shell does not wait for a windowed program: use `start /wait` (cmd) or
+  `Start-Process -Wait -NoNewWindow` (PowerShell) for the exit code.
+- **User data** (`gtavi_bench/appdirs.py`): config, remembered choices, caches and logs in
+  `%LOCALAPPDATA%\GTAVI-Bench\`, created on first use; results in `Documents\GTAVI-Bench\` by
+  default (shown and changeable in the launcher). `GTAVI_BENCH_HOME` relocates the user folder
+  (tests, portable use). From a source checkout nothing moves (config.toml and benchmark-output/
+  beside the code).
+- **Checks.** `GTAVI-Bench.exe selftest` runs the offline self-test from inside the exe;
+  `GTAVI-Bench.exe gui-selftest` builds the launcher window withdrawn (never shown) and destroys it.
+- **Unsigned.** The release workflow has a commented signing step only. README explains
+  SmartScreen ("More info", "Run anyway") and checking the download with `Get-FileHash` against
+  `SHA256SUMS`.
+
 ## Updates (GitHub Releases)
 
 `python -m gtavi_bench update` (and the launcher's **Check for updates**) query
@@ -516,8 +541,9 @@ Release format:
 
 - tag `v<semver>` (for example `v0.2.0`, `v0.3.0-rc.1`); versions compare by semantic-versioning
   rules (a release sorts after its prereleases);
+- asset `GTAVI-Bench.exe`: the packaged tool, used by the exe's own update;
 - asset `gtavi-bench-<semver>.zip` containing one top folder `gtavi-bench-<semver>/` with the tool
-  (it must contain `gtavi_bench/__init__.py`);
+  (it must contain `gtavi_bench/__init__.py`), used by source copies;
 - asset `SHA256SUMS`, lines `<sha256 hex>  <asset name>` (the `sha256sum` format).
 
 Nothing is installed silently: the version and release notes are shown and the user must answer
@@ -530,6 +556,13 @@ folders are merged, so user-added presets, paths, scenarios and adapter profiles
 removed file is first copied to `.update-backup/<stamp>-<old version>/` with an `update.json`
 record; `update --rollback` restores the newest backup. A Git checkout refuses to self-update
 (use Git) unless `--force`. Every report records the tool version (`generator.version`).
+
+**The exe updates itself** the same way (asked, downloaded, checked against `SHA256SUMS`): the
+new exe is written beside it as `GTAVI-Bench.exe.new`, the running exe is renamed to
+`GTAVI-Bench.exe.old` (Windows allows renaming a running program), the new one takes its name,
+and the user is told to restart; the `.old` file is removed at the next start. A failed rename
+puts the old exe back. `.github/workflows/release.yml` builds, self-tests and publishes the exe,
+the source zip and `SHA256SUMS` on a `v*` tag.
 
 Fetching compatibility-layer releases (to benchmark a layer's published builds) is a possible
 future option and out of scope here.

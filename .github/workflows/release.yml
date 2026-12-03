@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# On a v* tag: run the self-test, build the one-file GTAVI-Bench.exe, check it, and attach the exe,
+# the source zip and SHA256SUMS (the updater's format: "<sha256>  <asset name>") to the release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Self-test (source)
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m gtavi_bench selftest
+      - name: Build the exe
+        shell: pwsh
+        run: .\scripts\build_exe.ps1
+      # Code signing: none for now (the exe is published unsigned; README explains SmartScreen).
+      # - name: Sign
+      #   shell: pwsh
+      #   run: signtool sign /fd SHA256 /tr <timestamp url> /td SHA256 /f <certificate> dist\GTAVI-Bench.exe
+      - name: Self-test (exe) and hidden GUI smoke test
+        shell: pwsh
+        run: |
+          $env:GTAVI_BENCH_HOME = Join-Path $env:RUNNER_TEMP "gtavi-bench-home"
+          $p = Start-Process -FilePath dist\GTAVI-Bench.exe -ArgumentList "selftest" -Wait -NoNewWindow -PassThru -RedirectStandardOutput selftest.txt
+          Get-Content selftest.txt -Tail 3
+          if ($p.ExitCode -ne 0) { throw "exe selftest failed" }
+          $p = Start-Process -FilePath dist\GTAVI-Bench.exe -ArgumentList "gui-selftest" -Wait -NoNewWindow -PassThru -RedirectStandardOutput gui.txt
+          if ($p.ExitCode -ne 0) { throw "exe gui-selftest failed" }
+      - name: Source zip and SHA256SUMS
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          $top = "gtavi-bench-$v"
+          git archive --format=zip --prefix="$top/" -o "dist\$top.zip" HEAD
+          $lines = foreach ($f in @("GTAVI-Bench.exe", "$top.zip")) {
+            "$((Get-FileHash -Algorithm SHA256 "dist\$f").Hash.ToLower())  $f"
+          }
+          [IO.File]::WriteAllText("dist\SHA256SUMS", ($lines -join "`n") + "`n")
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/GTAVI-Bench.exe
+            dist/gtavi-bench-*.zip
+            dist/SHA256SUMS

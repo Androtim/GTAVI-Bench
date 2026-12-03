@@ -77,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     la = sub.add_parser("launch", help="choose layer, game, preset, settings, scenarios and output; plan (and --run)")
     _launch_args(la)
     sub.add_parser("launcher", help="open the launcher window")
+    sub.add_parser("gui-selftest", help="build the launcher window hidden and destroy it (never shown)")
 
     d = sub.add_parser("detect", help="identify a compatibility layer folder and show its capability matrix")
     d.add_argument("path", type=Path)
@@ -172,6 +173,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "launcher":
         from . import launcher
         return launcher.gui()
+    if a.cmd == "gui-selftest":
+        from . import launcher
+        rc = launcher.gui(headless=True)
+        print("gui-selftest: " + ("ok" if rc == 0 else "FAILED"))
+        return rc
     if a.cmd == "detect":
         from .layers import detect
         det = detect(a.path)

@@ -3,8 +3,14 @@
 
 Release format (see docs/DESIGN.md, "Updates"):
   - tag `v<semver>` (for example v0.2.0 or v0.3.0-rc.1);
-  - asset `gtavi-bench-<semver>.zip` holding one top folder `gtavi-bench-<semver>/` with the tool;
+  - asset `GTAVI-Bench.exe`: the packaged tool (one file), used by the exe;
+  - asset `gtavi-bench-<semver>.zip` holding one top folder `gtavi-bench-<semver>/` with the tool,
+    used by source copies;
   - asset `SHA256SUMS` with lines `<sha256 hex>  <asset name>` (sha256sum format).
+
+The packaged exe replaces itself: the new exe is downloaded beside it, verified, the running exe
+is renamed to `GTAVI-Bench.exe.old` (Windows allows renaming a running program), the new one takes
+its name, and the user is asked to restart; the `.old` file is deleted at the next start.
 
 Nothing is installed silently: `check` only reports; `install` shows the version and notes and
 needs a yes (`--yes` on the command line). The archive is downloaded to a temporary folder and
@@ -33,6 +39,7 @@ from .definitions import ROOT
 
 API = "https://api.github.com"
 ASSET = "gtavi-bench-{version}.zip"
+EXE_ASSET = "GTAVI-Bench.exe"
 SUMS = "SHA256SUMS"
 BACKUP_DIR = ".update-backup"
 # Never written by an update, whatever the archive holds.
@@ -205,9 +212,56 @@ def rollback(root: Path = ROOT) -> dict:
     return {"restored": rec["from"], "from": rec["to"], "backup": b}
 
 
+def swap_exe(data: bytes, exe: Path) -> dict:
+    """Put verified exe bytes in place of `exe` (which may be running): write `<exe>.new`, rename the
+    current one to `<exe>.old`, rename the new one to `<exe>`. On any failure the current exe is put back."""
+    exe = Path(exe)
+    new, old = exe.with_name(exe.name + ".new"), exe.with_name(exe.name + ".old")
+    new.write_bytes(data)
+    if old.exists():
+        old.unlink()
+    exe.rename(old)
+    try:
+        new.rename(exe)
+    except OSError:
+        old.rename(exe)
+        new.unlink(missing_ok=True)
+        raise
+    return {"exe": str(exe), "previous": str(old)}
+
+
+def cleanup_old_exe(exe: Path) -> None:
+    """At start: remove the previous exe left by an update (it was running then)."""
+    old = Path(exe).with_name(Path(exe).name + ".old")
+    try:
+        old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def update_exe(cfg: dict, confirm: Callable[[str], bool], exe: Path, current: str = __version__,
+               fetch: Fetch = http_fetch) -> str:
+    info = check_for_update(cfg, current, fetch)
+    if info["status"] != "available":
+        return info["message"]
+    if not confirm(info["message"] + "\n\nDownload and install it?"):
+        return "Update cancelled; nothing changed."
+    rel, version = info["release"], info["version"]
+    exe_asset, sums_asset = _asset(rel, EXE_ASSET), _asset(rel, SUMS)
+    sums = fetch(sums_asset["browser_download_url"]).decode("utf-8", errors="replace")
+    data = fetch(exe_asset["browser_download_url"])
+    verify(data, sums, EXE_ASSET)
+    swap_exe(data, exe)
+    return f"Updated {current} -> {version}. Close and start GTAVI-Bench again to use the new version."
+
+
 def update(cfg: dict, confirm: Callable[[str], bool], root: Path = ROOT, current: str = __version__,
            fetch: Fetch = http_fetch, allow_git_checkout: bool = False) -> str:
     """Check, ask, download, verify, install. Returns a message; raises UpdateError on refusal."""
+    from .appdirs import frozen
+    if frozen() and Path(root) == ROOT:
+        import sys
+        return update_exe(cfg, confirm, Path(sys.executable), current, fetch)
     info = check_for_update(cfg, current, fetch)
     if info["status"] != "available":
         return info["message"]

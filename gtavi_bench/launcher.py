@@ -120,13 +120,17 @@ def cli(args) -> int:
     return 0 if plan["ready"] else 1
 
 
-def gui() -> int:  # pragma: no cover - opens a window; only when the user asks for it
+def gui(headless: bool = False) -> int:
+    """The launcher window. headless: build every widget in a withdrawn (never shown) root, then destroy
+    it: the packaged exe's GUI smoke test. Nothing is saved and no dialog opens."""
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
 
     state = load_state()
     root = tk.Tk()
-    root.title("gtavi-bench launcher")
+    if headless:
+        root.withdraw()          # before the first event loop pass: the window is never mapped
+    root.title("GTAVI-Bench")
     frm = ttk.Frame(root, padding=10)
     frm.grid(sticky="nsew")
     v_layer, v_game = tk.StringVar(value=state["layer"]), tk.StringVar(value=state["game"])
@@ -191,7 +195,8 @@ def gui() -> int:  # pragma: no cover - opens a window; only when the user asks 
                      overrides={k: v.get() for k, v in setting_vars.items() if v.get() not in ("", "preset")},
                      scenarios=[s for s, v in scen_vars.items() if v.get()],
                      output="" if v_output.get().strip() in ("", str(DEFAULT_OUTPUT)) else v_output.get().strip())
-        save_state(state)
+        if not headless:
+            save_state(state)
         return state
 
     def check(warmup=None, quiet=False):
@@ -249,6 +254,18 @@ def gui() -> int:  # pragma: no cover - opens a window; only when the user asks 
         threading.Thread(target=work, name="benchmark-run", daemon=True).start()
         root.after(500, pump)
 
+    def start_now():
+        from .engine import request_manual_start
+        done = request_manual_start()
+        v_banner.set("Starting the test now (manual start; the report is flagged MANUAL_START)" if done
+                     else "No test is waiting to start.")
+
+    def open_output():
+        p = Path(v_output.get().strip() or str(DEFAULT_OUTPUT))
+        p.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(str(p))     # opens Explorer on the results folder (the user's own click)
+
     def updates():
         from .update import check_for_update
         msg = check_for_update(load_config()["update"])
@@ -262,9 +279,16 @@ def gui() -> int:  # pragma: no cover - opens a window; only when the user asks 
     btns.grid(row=row, column=0, columnspan=3, pady=8)
     ttk.Button(btns, text="Check", command=check).grid(row=0, column=0, padx=4)
     ttk.Button(btns, text="Run", command=run).grid(row=0, column=1, padx=4)
-    ttk.Button(btns, text="Check for updates", command=updates).grid(row=0, column=2, padx=4)
+    ttk.Button(btns, text="Start test now", command=start_now).grid(row=0, column=2, padx=4)
+    ttk.Button(btns, text="Open results folder", command=open_output).grid(row=0, column=3, padx=4)
+    ttk.Button(btns, text="Check for updates", command=updates).grid(row=0, column=4, padx=4)
     detect_now()
     check(quiet=True)
+    if headless:
+        root.update_idletasks()
+        n = len(frm.winfo_children())
+        root.destroy()
+        return 0 if n > 5 else 1
     if load_config()["update"].get("check_on_startup"):
         root.after(500, updates)
     root.protocol("WM_DELETE_WINDOW", lambda: (collect(), root.destroy()))

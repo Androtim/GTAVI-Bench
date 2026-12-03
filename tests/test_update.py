@@ -7,8 +7,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from gtavi_bench.update import (SUMS, UpdateError, check_for_update, install, is_newer, latest_release, parse_version,
-                                rollback, update, verify)
+from gtavi_bench.update import (EXE_ASSET, SUMS, UpdateError, check_for_update, cleanup_old_exe, install, is_newer,
+                                latest_release, parse_version, rollback, update, update_exe, verify)
 
 REPO = "example/gtavi-bench"
 
@@ -151,3 +151,28 @@ def test_update_refuses_bad_releases():
         else:
             raise AssertionError("updated a git checkout")
         assert (root / "gtavi_bench" / "old_module.py").is_file()
+
+
+def test_exe_update_swaps_and_keeps_the_previous_exe():
+    with tempfile.TemporaryDirectory() as d:
+        exe = Path(d) / EXE_ASSET
+        exe.write_bytes(b"MZ old exe")
+        new = b"MZ new exe 0.2.0"
+        url = "https://example.invalid/v0.2.0/"
+        r = rel("v0.2.0", assets=(EXE_ASSET, SUMS))
+        good = {url + EXE_ASSET: new, url + SUMS: f"{hashlib.sha256(new).hexdigest()}  {EXE_ASSET}\n".encode()}
+        bad = {url + EXE_ASSET: new, url + SUMS: f"{'0' * 64}  {EXE_ASSET}\n".encode()}
+        try:
+            update_exe({"repo": REPO}, lambda m: True, exe, "0.1.0", fake_api([r], bad))
+        except UpdateError as e:
+            assert "mismatch" in str(e)
+        else:
+            raise AssertionError("installed an exe with a wrong checksum")
+        assert exe.read_bytes() == b"MZ old exe"
+        assert "cancelled" in update_exe({"repo": REPO}, lambda m: False, exe, "0.1.0", fake_api([r], good))
+        msg = update_exe({"repo": REPO}, lambda m: True, exe, "0.1.0", fake_api([r], good))
+        assert "0.2.0" in msg and exe.read_bytes() == new
+        old = exe.with_name(EXE_ASSET + ".old")
+        assert old.read_bytes() == b"MZ old exe"
+        cleanup_old_exe(exe)
+        assert not old.exists()
