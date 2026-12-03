@@ -445,6 +445,11 @@ pub fn sizing_lines(shot_names: &[String]) -> Vec<Line> {
     out.sort_by(|a, b| b.text.chars().count().cmp(&a.text.chars().count()).then_with(|| a.text.cmp(&b.text)));
     out.dedup();
     out.truncate(12);
+    // the closing lines (Big type, wider than the same text in Normal): the final panel keeps the width
+    for result in [format!("all {n} shot{} recorded. The game will close now.", if n == 1 { "" } else { "s" }),
+                   "warm-up pass finished. The game closes now and starts again for the measured pass.".to_string()] {
+        out.extend(overlay_lines(&Status { stage: Stage::Done, result: Some(result), ..Default::default() }));
+    }
     out
 }
 
@@ -584,7 +589,9 @@ mod tests {
         let names = vec!["Short".to_string(), "Kitchen, slow dolly toward the fridge".to_string()];
         let l = sizing_lines(&names);
         assert!(l.iter().any(|l| l.text.contains("Kitchen, slow dolly toward the fridge")), "{l:?}");
-        assert!(l.len() <= 12 && !l.is_empty());
+        assert!(l.len() <= 16 && !l.is_empty());
+        // defect 22: the final DONE panel must not be wider than the run's panel
+        assert!(l.iter().any(|l| l.text == "DONE: all 2 shots recorded. The game will close now."), "{l:?}");
     }
 
     #[test]

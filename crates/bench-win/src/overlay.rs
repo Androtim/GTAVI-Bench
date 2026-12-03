@@ -877,6 +877,24 @@ mod tests {
         assert!(rh.text_w <= scaled(MAX_TEXT_LOGICAL, rh.dpi));
     }
 
+    /// Defect 22: the final DONE panel is as wide as the run's panel (it was 831 px against 767 px
+    /// because the DONE text was not part of the sizing lines).
+    #[test]
+    fn the_done_panel_keeps_the_runs_width() {
+        use bench_core::status as st;
+        let names: Vec<String> = (1..=16).map(|i| format!("Shot {i}")).collect();
+        let sizing = st::sizing_lines(&names);
+        let wide = logical(render(&sizing, 128, 2560, 1440).unwrap().text_w, 128).min(MAX_TEXT_LOGICAL);
+        let measuring = st::overlay_lines(&st::Status { stage: st::Stage::Measuring, total_left_s: Some(100.0), ..Default::default() });
+        let done = st::overlay_lines(&st::Status { stage: st::Stage::Done, result: Some("all 16 shots recorded. The game will close now.".into()), ..Default::default() });
+        let (m, d) = (render_wide(&measuring, 128, 2560, 1440, wide).unwrap(), render_wide(&done, 128, 2560, 1440, wide).unwrap());
+        assert_eq!(m.w, d.w, "the DONE panel changed the width");
+        // without the DONE lines in the sizing, the DONE panel is wider
+        let old: Vec<Line> = sizing.iter().filter(|l| !l.text.starts_with("DONE:")).cloned().collect();
+        let wide_old = logical(render(&old, 128, 2560, 1440).unwrap().text_w, 128).min(MAX_TEXT_LOGICAL);
+        assert!(wide > wide_old, "{wide} vs {wide_old}");
+    }
+
     #[test]
     fn rounded_corners() {
         assert!(rounded_dist(0, 0, 100, 40, 8) > 0.0, "the very corner is outside");

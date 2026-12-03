@@ -972,9 +972,11 @@ fn contact_sheet(path: &Path, stills: &[(String, Vec<u8>)], w: u32, h: u32) -> R
         SetTextColor(dc, windows::Win32::Foundation::COLORREF(0x00F0_F0F0));
         for (i, (label, _)) in stills.iter().enumerate() {
             let (ox, oy) = (PAD + (i % cols) * (TW + PAD), PAD + (i / cols) * (th + LABEL + PAD) + th + 3);
+            // one line inside the tile's width, ellipsized when longer (the full name stays in
+            // video-markers.json); never past the tile's right edge (defect 21)
             let mut t: Vec<u16> = label.encode_utf16().collect();
-            t.truncate(44);
-            let _ = TextOutW(dc, ox as i32 + 2, oy as i32, &t);
+            let mut rc = RECT { left: ox as i32 + 2, top: oy as i32, right: (ox + TW) as i32 - 2, bottom: oy as i32 + LABEL as i32 - 3 };
+            DrawTextW(dc, &mut t, &mut rc, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
         let _ = GdiFlush();
         let copy = px.to_vec();
@@ -1129,7 +1131,10 @@ mod tests {
             }
             v
         };
-        let stills: Vec<(String, Vec<u8>)> = (0..16).map(|i| (format!("Shot {}", i + 1), still(i))).collect();
+        // long captions in every column: none may reach past its tile (defect 21)
+        let stills: Vec<(String, Vec<u8>)> = (0..16)
+            .map(|i| (if i % 4 == 3 { format!("Shot {}: a long caption that would run on past the tile's right edge (traffic)", i + 1) } else { format!("Shot {}", i + 1) }, still(i)))
+            .collect();
         let dir = std::env::temp_dir().join(format!("bench-win-contact-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("contact.jpg");
@@ -1153,6 +1158,17 @@ mod tests {
                     }
                 }
             }
+            // the caption band: nothing but background right of the tile (to the next tile / the sheet's edge)
+            let mut ink = 0usize;
+            for y in oy + th + 3..oy + th + label {
+                for x in ox + tw..(ox + tw + pad).min(sw as usize) {
+                    let d = (y * sw as usize + x) * 3;
+                    if (0..3).any(|c| (px[d + c] as i32 - 24).abs() > 40) {
+                        ink += 1;
+                    }
+                }
+            }
+            assert_eq!(ink, 0, "tile {i}: caption ink right of the tile");
             let mean = diff as f64 / n as f64;
             assert!(mean < 4.0, "tile {i}: mean difference {mean:.1} from its still");
             tiles += 1;
