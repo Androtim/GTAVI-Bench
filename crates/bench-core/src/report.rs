@@ -14,7 +14,8 @@ use serde_json::{json, Map, Value};
 pub const SCHEMA_ID: &str = "gtavi-bench/report/1.5.0";
 /// Earlier report versions, checked against `schema/report-1.4.schema.json`.
 pub const OLD_SCHEMA_IDS: [&str; 4] = ["gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0"];
-pub const GENERATOR_VERSION: &str = "0.1.0";
+/// The program's version, from the one place it is set: `[workspace.package] version`.
+pub const GENERATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
 const DISK_BUSY_WARN_PCT: f64 = 50.0;
@@ -322,6 +323,9 @@ pub struct BuildOptions {
     pub git_commit: Option<String>,
     /// fixed generation time (epoch seconds) for reproducible output; default: now
     pub generated_at: Option<f64>,
+    /// the version written as the generator's and harness's (default: [`GENERATOR_VERSION`];
+    /// the golden tests pin the Python prototype's)
+    pub generator_version: Option<String>,
 }
 
 fn sha_list(run: &RunData) -> Vec<Value> {
@@ -813,7 +817,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "schema": SCHEMA_ID,
         "report_id": report_id,
         "generated_utc": utc(Some(generated)),
-        "generator": {"name": "gtavi-bench", "version": GENERATOR_VERSION, "git_commit": opt.git_commit, "stats_definitions": STATS_DEFINITIONS},
+        "generator": {"name": "gtavi-bench", "version": opt.generator_version.as_deref().unwrap_or(GENERATOR_VERSION), "git_commit": opt.git_commit, "stats_definitions": STATS_DEFINITIONS},
         "run": {
             "run_id": run.run_id, "source_layout": run.layout, "source_files": run.files,
             "started_utc": utc(launch), "scenario": scenario.reference(), "path": path.reference(), "preset": preset_ref,
@@ -846,7 +850,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "menu_file": sorted(&run.menu),
             "machine": {"os": pv("os"), "cpu": pv("cpu"), "logical_processors": pv("logical_processors"), "gpu": run.adapter,
                         "gpu_memory_mib": pv("gpu_memory_mib"), "ram_gib": pv("ram_gib")},
-            "harness": {"version": GENERATOR_VERSION},
+            "harness": {"version": opt.generator_version.as_deref().unwrap_or(GENERATOR_VERSION)},
         },
         "system": run.system.clone().filter(truthy).unwrap_or(json!({"status": "not_measured"})),
         "collectors": collectors,

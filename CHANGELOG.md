@@ -47,6 +47,8 @@ First public release. Set the date when the release is published.
 - The overlay panel kept changing width with its text, so its left edge jumped. It now keeps one
   width for the whole run, sized to the run's longest lines (at most 640 logical pixels; longer
   lines wrap).
+- Reports and `summary.md` named the generator as version 0.1.0. They now carry the program's
+  version from `[workspace.package]`.
 
 ### Notes
 

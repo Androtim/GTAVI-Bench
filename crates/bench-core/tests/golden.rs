@@ -251,7 +251,7 @@ fn report_case_with(run_dir: &Path, preset_file: &str) -> Value {
     let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
     let preset = defs::load_preset(preset_file, &fixture).unwrap();
     let run = runfolder::load(run_dir, true).unwrap();
-    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let opt = BuildOptions { generated_at: Some(1767225600.0), generator_version: Some("0.1.0".into()), ..Default::default() };
     report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap()
 }
 
@@ -261,8 +261,26 @@ fn report_case(run_dir: &Path, overrides: Option<IndexMap<String, Value>>) -> Va
     let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
     let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
     let run = runfolder::load(run_dir, true).unwrap();
-    let opt = BuildOptions { overrides, generated_at: Some(1767225600.0), ..Default::default() };
+    // the goldens come from the Python prototype, version 0.1.0
+    let opt = BuildOptions { overrides, generated_at: Some(1767225600.0), generator_version: Some("0.1.0".into()), ..Default::default() };
     report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap()
+}
+
+#[test]
+fn the_report_and_summary_carry_the_workspace_version() {
+    let ws = std::fs::read_to_string(repo().join("Cargo.toml")).unwrap();
+    let v = ws.split("[workspace.package]").nth(1).unwrap().lines().find_map(|l| l.trim().strip_prefix("version = ")).unwrap().trim_matches('"').to_string();
+    assert_eq!(report::GENERATOR_VERSION, v);
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &BuildOptions::default()).unwrap();
+    assert_eq!((r["generator"]["version"].as_str(), r["provenance"]["harness"]["version"].as_str()), (Some(v.as_str()), Some(v.as_str())));
+    let sum = summarize::summarize(&r);
+    assert!(sum.contains(&format!("by gtavi-bench {v}")) && !sum.contains("gtavi-bench 0.1.0"), "{}", sum.lines().take(5).collect::<Vec<_>>().join("
+"));
 }
 
 #[test]
