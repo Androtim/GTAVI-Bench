@@ -25,8 +25,8 @@ Product:
   launcher state, caches, logs); results by default in `Documents\GTAVI-Bench` (Known Folder API),
   shown in the window. The CLI is the same exe. `SHA256SUMS` is a release asset only.
 - Run starts the game only when config says `[run] allow_launch = true`; otherwise it explains.
-- Before every launch the tool closes Firefox, Chrome, Discord (all channels) and Spotify when the
-  config lists them (`[run] close_apps`), gently then forced.
+- Before every launch the tool closes only the image names listed in `[run] close_apps` (empty by
+  default, e.g. `close_apps = ["firefox.exe", "Spotify.exe"]` in `config.toml`), gently then forced.
 
 Window (owner verdict on the tkinter version: "god ugly and also blurry"; on the profile list:
 "layer profile should not be selectable"):
@@ -338,3 +338,8 @@ warm-up steps); overlay window and `--overlay-check`; menu retry presses and `ME
 frame-generation series; renamed save; layer-independent camera pin; `FRAME_LOG_MISSING` /
 `SETTINGS_UNCONFIRMED` after launch; reports from 5 s-average-only layers; video recorder; path player
 for moving shots; scouting the four shots in game; the first real game run (docs/GAME-RUN-PLAN.md).
+
+- Release build: `scripts\build-release.ps1` builds with `--remap-path-prefix` for the user profile,
+  cargo home, rustup toolchain and repository root (all taken from the environment at build time),
+  copies the exe to `dist\GTAVI-Bench.exe`, prints its SHA-256 and fails if the exe still contains
+  the user-profile path (UTF-8 or UTF-16, either slash form).

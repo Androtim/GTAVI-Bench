@@ -17,8 +17,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub const SCENARIO: &str = "standard";
-/// Programs closed before a run (normal close, then forced), unless `[run] close_apps` says otherwise.
-pub const DEFAULT_CLOSE_APPS: [&str; 6] = ["firefox.exe", "chrome.exe", "Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe", "Spotify.exe"];
+/// Programs closed before a run (normal close, then forced): none by default; `[run] close_apps` lists image names.
+pub const DEFAULT_CLOSE_APPS: [&str; 0] = [];
 
 /// Test seams (never set by the app or the CLI): the end-to-end tests run bench-win's `fake_game`
 /// in place of the layer executable, with test definitions and gates.
@@ -697,4 +697,13 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
 pub(crate) fn read_json(p: &Path) -> ServiceResult<Value> {
     let t = std::fs::read_to_string(p).map_err(|e| io_err(p, e))?;
     serde_json::from_str(&t).map_err(|e| err("bad-report", format!("{} is not JSON: {e}", p.display())))
+}
+
+#[cfg(test)]
+mod close_apps_default_tests {
+    /// The published tool closes no user programs unless `[run] close_apps` lists them.
+    #[test]
+    fn close_apps_is_empty_by_default() {
+        assert!(super::DEFAULT_CLOSE_APPS.is_empty());
+    }
 }

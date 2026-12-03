@@ -2,8 +2,8 @@
 //! The launch sequence (port of the Python `run.launch` + `engine.run_once`): one benchmark run,
 //! from preflight to report.
 //!
-//!   preflight  refuse a cold cache without a decision; `[run] allow_launch`; close the listed apps
-//!              (Firefox, Chrome, Discord, Discord PTB, Discord Canary, Spotify by default); gates (RAM
+//!   preflight  refuse a cold cache without a decision; `[run] allow_launch`; close the apps listed in
+//!              `[run] close_apps` (none by default); gates (RAM
 //!              and commit headroom, no other layer process, quiet disks and CPU); host state before
 //!              the test; system specs
 //!   start      the layer with the profile's command line, environment and settings file, in the
