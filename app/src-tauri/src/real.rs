@@ -94,7 +94,14 @@ impl RealService {
         });
         let p = self.home.join("config.toml");
         if let Ok(text) = std::fs::read_to_string(&p) {
-            if let Ok(user) = defs::parse_toml(&text) {
+            // Notepad and PowerShell 5 write a UTF-8 BOM: never let it make the file silently ignored
+            let parsed = defs::parse_toml(strip_bom(&text));
+            if let Err(e) = &parsed {
+                let msg = format!("config.toml could not be read, its settings are NOT in effect: {e}");
+                eprintln!("GTAVI-Bench: {msg}");
+                cfg["config_error"] = json!(msg);
+            }
+            if let Ok(user) = parsed {
                 for (sec, vals) in user.as_object().into_iter().flatten() {
                     match (cfg.get_mut(sec), vals) {
                         (Some(Value::Object(base)), Value::Object(over)) => {
@@ -831,5 +838,20 @@ mod close_apps_default_tests {
     #[test]
     fn close_apps_is_empty_by_default() {
         assert!(super::DEFAULT_CLOSE_APPS.is_empty());
+    }
+}
+
+/// The text without a leading UTF-8 byte-order mark.
+pub fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+#[cfg(test)]
+mod bom_tests {
+    #[test]
+    fn a_config_with_a_bom_parses() {
+        let text = "\u{feff}[run]\nallow_launch = true\n";
+        let v = bench_core::defs::parse_toml(super::strip_bom(text)).unwrap();
+        assert_eq!(v["run"]["allow_launch"], true);
     }
 }
