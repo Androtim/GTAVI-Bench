@@ -1,0 +1,1670 @@
+{
+ "schema": "gtavi-bench/report/1.1.0",
+ "report_id": "synthetic-native/indoor/d82ef58200c2",
+ "generated_utc": "2026-01-01T00:00:00.000Z",
+ "generator": {
+  "name": "gtavi-bench",
+  "version": "0.1.0",
+  "git_commit": null,
+  "stats_definitions": "gtavi-bench/stats/1"
+ },
+ "run": {
+  "run_id": "synthetic-native",
+  "source_layout": "gtavi-bench/run/1",
+  "source_files": [
+   {
+    "name": "run.json",
+    "bytes": 715,
+    "sha256": "dcc33090d6d760e80cb96b6e4b3ccd7f84d1dc185c6f101b17329a26cd8023c3"
+   },
+   {
+    "name": "frames.csv",
+    "bytes": 224982,
+    "sha256": "ba5c27609c20d5a5359d03db23c7cf32ecc65f3eccdf4ff71275492d2b3873b4"
+   },
+   {
+    "name": "markers.jsonl",
+    "bytes": 169,
+    "sha256": "15ba0aa34db0e29f01231000bdb3de76902ce053b3d98efbdda3156cdc51933c"
+   },
+   {
+    "name": "procmem.csv",
+    "bytes": 10402,
+    "sha256": "fceffbf90e7a84da923e728a9cbd272b4f712207d78b3114f88f351a9d42f674"
+   },
+   {
+    "name": "gpumem.csv",
+    "bytes": 4485,
+    "sha256": "9bbd688ee2b8acfef2363d6c20723781ed964a1ec29de7a9da22e0c90702bd6e"
+   },
+   {
+    "name": "host.csv",
+    "bytes": 616,
+    "sha256": "1542a710e72cd9a2b280a937a564289176fb5b590a86bf0937636483a5adf3bd"
+   },
+   {
+    "name": "events.jsonl",
+    "bytes": 331,
+    "sha256": "52fd8379a92191b42cc4db871415ba926ef281f02e882c9ec13f2dcfc7facf0d"
+   }
+  ],
+  "started_utc": "1970-01-12T13:45:00.000Z",
+  "scenario": {
+   "id": "indoor",
+   "version": "1.0.0",
+   "sha256": "c5accc7e269f008f22382a663abc88e8583a5bc746f26f92a09e8ba3e1b3f383",
+   "status": "ready"
+  },
+  "path": {
+   "id": "indoor-kitchen",
+   "version": "1.0.0",
+   "sha256": "35bc1b62cb3ecee969b79575f9d63a2e318c6f763473125fc5b16d625da48b61",
+   "status": "scouted"
+  },
+  "preset": {
+   "id": "series-x-default",
+   "version": "1.0.0",
+   "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+  },
+  "settings": {
+   "base_preset": {
+    "id": "series-x-default",
+    "version": "1.0.0",
+    "sha256": "ba93183f363f627f4aa284a703a4553877929b86d4d4d6709852663d39547e2a"
+   },
+   "overrides": [],
+   "custom": false,
+   "resolved": {
+    "console_profile": "series-x",
+    "output_resolution": "2560x1440",
+    "upscaler": "dlss",
+    "upscaler_mode": "quality",
+    "frame_generation": "off",
+    "frame_generation_type": "auto",
+    "ray_tracing": "off",
+    "frame_cap_fps": 0,
+    "window_mode": "windowed"
+   }
+  },
+  "output": {
+   "root_label": null,
+   "run_folder": null
+  },
+  "t0_utc": "1970-01-12T13:46:40.000Z",
+  "t0_source": "markers",
+  "timeline_s": {
+   "launch_to_window_s": 5.0,
+   "launch_to_menu_s": null,
+   "launch_to_world_s": 97.0,
+   "world_to_ready_s": null,
+   "world_to_t0_s": 3.0,
+   "t0_to_close_s": 126.0
+  },
+  "exit": {
+   "graceful": true,
+   "method": "window close request",
+   "graceful_s": 1.5,
+   "forced": false
+  },
+  "readiness": null
+ },
+ "provenance": {
+  "save": {
+   "name": "first",
+   "tree_sha256": null
+  },
+  "game": {
+   "exe_sha256": "ff4c043cc3d8723cb24ad0f12c88984b24f2c856ea3ff9fb29ee5f8e5881245c",
+   "build": "1.0.2.1",
+   "build_label": null,
+   "build_id": null
+  },
+  "layer": {
+   "name": "victory",
+   "exe_sha256": "ff4c043cc3d8723cb24ad0f12c88984b24f2c856ea3ff9fb29ee5f8e5881245c",
+   "commit": "0123abc",
+   "commit_status": "recorded",
+   "profile": {
+    "id": "victory",
+    "version": "1.1.0",
+    "status": "reference"
+   },
+   "detection": null,
+   "capabilities": {
+    "settings": [
+     "console_profile",
+     "output_resolution",
+     "upscaler",
+     "upscaler_mode",
+     "frame_generation",
+     "frame_generation_type",
+     "ray_tracing",
+     "frame_cap_fps",
+     "window_mode"
+    ],
+    "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
+    "camera_pin": "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
+    "weather_pin": null,
+    "time_of_day": null,
+    "teleport": null,
+    "camera_path_player": null,
+    "frame_log": "csv-header",
+    "frame_log_summary": "victory-play-log",
+    "graceful_close": "wm-close",
+    "effective_settings_readback": "victory-play-log",
+    "shader_compile_log": "stats-line-being-made",
+    "launch": true
+   }
+  },
+  "effective_settings": {
+   "console_profile": "series-x",
+   "output_resolution": "2560x1440",
+   "upscaler": "dlss",
+   "upscaler_mode": "quality",
+   "frame_generation": "off",
+   "frame_generation_type": null,
+   "ray_tracing": "off",
+   "frame_cap_fps": 0,
+   "window_mode": "windowed",
+   "matches_requested": true,
+   "mismatches": []
+  },
+  "env": {
+   "VICTORY_DLSS": "1",
+   "VICTORY_DLSS_MODE": "quality",
+   "VICTORY_FRAME_INTERVAL_US": "1000",
+   "VICTORY_FULLSCREEN": "0",
+   "VICTORY_KEYS_FILE": "<path>/keys.txt"
+  },
+  "menu_file": {},
+  "machine": {
+   "os": null,
+   "cpu": null,
+   "logical_processors": null,
+   "gpu": "Synthetic GPU",
+   "gpu_memory_mib": null,
+   "ram_gib": null
+  },
+  "harness": {
+   "version": "0.1.0"
+  }
+ },
+ "system": {
+  "status": "not_measured"
+ },
+ "collectors": [
+  {
+   "name": "host_state",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "GlobalMemoryStatusEx + PDH counters",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "process_memory",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "GetProcessMemoryInfo + system process list + GetProcessIoCounters",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "gpu_process_memory",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "PDH GPU Process Memory",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "layer_frame_log",
+   "implementation": "implemented",
+   "status": "measured",
+   "source": "layer per-frame CSV (adapter profile frame_log)",
+   "interval_s": null,
+   "external_tool": null
+  },
+  {
+   "name": "nvidia_smi",
+   "implementation": "implemented",
+   "status": "not_measured",
+   "source": "nvidia-smi --query-gpu",
+   "interval_s": 1.0,
+   "external_tool": "nvidia-smi"
+  },
+  {
+   "name": "presentmon",
+   "implementation": "stub",
+   "status": "not_measured",
+   "source": "PresentMon CSV",
+   "interval_s": null,
+   "external_tool": "PresentMon"
+  },
+  {
+   "name": "shader_compiles",
+   "implementation": "stub",
+   "status": "not_measured",
+   "source": "layer log pattern",
+   "interval_s": null,
+   "external_tool": null
+  },
+  {
+   "name": "video",
+   "implementation": "stub",
+   "status": "not_measured",
+   "source": "Windows Graphics Capture of the game window",
+   "interval_s": null,
+   "external_tool": null
+  }
+ ],
+ "shader_cache": {
+  "before_run": {
+   "state": "unknown",
+   "evidence": {
+    "notes": [
+     "not recorded for this run"
+    ]
+   }
+  },
+  "warmup_pass_before": null,
+  "this_run_is_warmup": false,
+  "compiles": {
+   "source": "stats-line-being-made",
+   "per_segment": [
+    {
+     "id": "settle",
+     "measured": false,
+     "status": "not_measured",
+     "lines": 0,
+     "lines_with_compiles": null,
+     "max_being_made": null
+    },
+    {
+     "id": "warmup",
+     "measured": false,
+     "status": "not_measured",
+     "lines": 0,
+     "lines_with_compiles": null,
+     "max_being_made": null
+    },
+    {
+     "id": "kitchen-hold-a",
+     "measured": true,
+     "status": "not_measured",
+     "lines": 0,
+     "lines_with_compiles": null,
+     "max_being_made": null
+    },
+    {
+     "id": "kitchen-hold-b",
+     "measured": true,
+     "status": "not_measured",
+     "lines": 0,
+     "lines_with_compiles": null,
+     "max_being_made": null
+    }
+   ],
+   "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"
+  }
+ },
+ "frame_time_source": {
+  "kind": "per_frame_csv",
+  "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
+  "boundary_rule": "a frame belongs to the segment containing its present time",
+  "exact": true
+ },
+ "process_scope": {
+  "pid": 4242,
+  "process_name": "victory.exe",
+  "label": "combined game+layer (the title runs inside the layer's process)",
+  "auxiliary_processes": []
+ },
+ "segments": [
+  {
+   "id": "settle",
+   "kind": "settle",
+   "measured": false,
+   "shot": null,
+   "role": "settle",
+   "planned_start_s": 0.0,
+   "planned_end_s": 10.0,
+   "start_s": 0.008,
+   "end_s": 9.992,
+   "frame_time": {
+    "definitions": "gtavi-bench/stats/1",
+    "method": "exact_per_frame",
+    "frames": 625,
+    "duration_s": 10.0,
+    "mean_ms": 16.0,
+    "median_ms": 16.0,
+    "min_ms": 16.0,
+    "max_ms": 16.0,
+    "p1_ms": 16.0,
+    "p5_ms": 16.0,
+    "p95_ms": 16.0,
+    "p99_ms": 16.0,
+    "p99_9_ms": 16.0,
+    "mean_fps": 62.5,
+    "low_1pct_fps": 62.5,
+    "low_0_1pct_fps": 62.5,
+    "jitter_ms": 0.0,
+    "hitches": {
+     "ge_50ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_100ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_250ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_1000ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     }
+    },
+    "stutter": {
+     "definition": "stutter/1",
+     "count": 0,
+     "per_minute": 0.0,
+     "excess_time_share_pct": 0.0
+    },
+    "approximate_fields": [],
+    "unavailable_fields": []
+   },
+   "memory": {
+    "interval_s": 1.0,
+    "private_commit_gib": {
+     "status": "measured",
+     "median": 10.0,
+     "peak": 10.0,
+     "samples": 10
+    },
+    "working_set_gib": {
+     "status": "measured",
+     "median": 8.0,
+     "peak": 8.0,
+     "samples": 10
+    },
+    "private_working_set_gib": {
+     "status": "measured",
+     "median": 6.0,
+     "peak": 6.0,
+     "samples": 10
+    },
+    "shared_commit_gib": {
+     "status": "measured",
+     "median": 1.0,
+     "peak": 1.0,
+     "samples": 10
+    },
+    "hard_faults": {
+     "status": "measured",
+     "count": 90,
+     "per_s": 10.0,
+     "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+    },
+    "page_faults_all": {
+     "status": "measured",
+     "count": 9000,
+     "per_s": 1000.0,
+     "note": "soft and hard faults together: a churn signal, not paging"
+    },
+    "paged_out": {
+     "status": "not_measured",
+     "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+    },
+    "gpu_dedicated_gib": {
+     "status": "measured",
+     "median": 9.0,
+     "peak": 9.0,
+     "samples": 10
+    },
+    "gpu_shared_gib": {
+     "status": "measured",
+     "median": 0.5,
+     "peak": 0.5,
+     "samples": 10
+    }
+   },
+   "cpu": {
+    "process_pct_of_all_logical": {
+     "status": "measured",
+     "median": 20.0,
+     "peak": 20.0,
+     "samples": 2
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "camera": {
+    "pinned": null,
+    "samples": 0,
+    "max_abs_dev": null,
+    "clock_pinned": null,
+    "clock_hms": null
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "context": {
+    "draws_per_frame": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "boundary_units_excluded": 0
+   },
+   "flags": []
+  },
+  {
+   "id": "warmup",
+   "kind": "warmup",
+   "measured": false,
+   "shot": null,
+   "role": "settle",
+   "planned_start_s": 10.0,
+   "planned_end_s": 30.0,
+   "start_s": 10.008,
+   "end_s": 29.992,
+   "frame_time": {
+    "definitions": "gtavi-bench/stats/1",
+    "method": "exact_per_frame",
+    "frames": 1250,
+    "duration_s": 20.0,
+    "mean_ms": 16.0,
+    "median_ms": 16.0,
+    "min_ms": 16.0,
+    "max_ms": 16.0,
+    "p1_ms": 16.0,
+    "p5_ms": 16.0,
+    "p95_ms": 16.0,
+    "p99_ms": 16.0,
+    "p99_9_ms": 16.0,
+    "mean_fps": 62.5,
+    "low_1pct_fps": 62.5,
+    "low_0_1pct_fps": 62.5,
+    "jitter_ms": 0.0,
+    "hitches": {
+     "ge_50ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_100ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_250ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_1000ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     }
+    },
+    "stutter": {
+     "definition": "stutter/1",
+     "count": 0,
+     "per_minute": 0.0,
+     "excess_time_share_pct": 0.0
+    },
+    "approximate_fields": [],
+    "unavailable_fields": []
+   },
+   "memory": {
+    "interval_s": 1.0,
+    "private_commit_gib": {
+     "status": "measured",
+     "median": 10.0,
+     "peak": 10.0,
+     "samples": 20
+    },
+    "working_set_gib": {
+     "status": "measured",
+     "median": 8.0,
+     "peak": 8.0,
+     "samples": 20
+    },
+    "private_working_set_gib": {
+     "status": "measured",
+     "median": 6.0,
+     "peak": 6.0,
+     "samples": 20
+    },
+    "shared_commit_gib": {
+     "status": "measured",
+     "median": 1.0,
+     "peak": 1.0,
+     "samples": 20
+    },
+    "hard_faults": {
+     "status": "measured",
+     "count": 190,
+     "per_s": 10.0,
+     "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+    },
+    "page_faults_all": {
+     "status": "measured",
+     "count": 19000,
+     "per_s": 1000.0,
+     "note": "soft and hard faults together: a churn signal, not paging"
+    },
+    "paged_out": {
+     "status": "not_measured",
+     "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+    },
+    "gpu_dedicated_gib": {
+     "status": "measured",
+     "median": 9.0,
+     "peak": 9.0,
+     "samples": 20
+    },
+    "gpu_shared_gib": {
+     "status": "measured",
+     "median": 0.5,
+     "peak": 0.5,
+     "samples": 20
+    }
+   },
+   "cpu": {
+    "process_pct_of_all_logical": {
+     "status": "measured",
+     "median": 20.0,
+     "peak": 20.0,
+     "samples": 4
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "camera": {
+    "pinned": null,
+    "samples": 0,
+    "max_abs_dev": null,
+    "clock_pinned": null,
+    "clock_hms": null
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "context": {
+    "draws_per_frame": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "boundary_units_excluded": 0
+   },
+   "flags": []
+  },
+  {
+   "id": "kitchen-hold-a",
+   "kind": "hold",
+   "measured": true,
+   "shot": "kitchen-hold-a",
+   "role": "measure",
+   "planned_start_s": 30.0,
+   "planned_end_s": 75.0,
+   "start_s": 30.008,
+   "end_s": 74.996,
+   "frame_time": {
+    "definitions": "gtavi-bench/stats/1",
+    "method": "exact_per_frame",
+    "frames": 2718,
+    "duration_s": 45.004,
+    "mean_ms": 16.558,
+    "median_ms": 16.0,
+    "min_ms": 16.0,
+    "max_ms": 1100.0,
+    "p1_ms": 16.0,
+    "p5_ms": 16.0,
+    "p95_ms": 16.0,
+    "p99_ms": 16.0,
+    "p99_9_ms": 76.98,
+    "mean_fps": 60.395,
+    "low_1pct_fps": 14.257,
+    "low_0_1pct_fps": 1.974,
+    "jitter_ms": 1.116,
+    "hitches": {
+     "ge_50ms": {
+      "count": 4,
+      "bound": "exact",
+      "time_s": 1.58
+     },
+     "ge_100ms": {
+      "count": 3,
+      "bound": "exact",
+      "time_s": 1.52
+     },
+     "ge_250ms": {
+      "count": 2,
+      "bound": "exact",
+      "time_s": 1.4
+     },
+     "ge_1000ms": {
+      "count": 1,
+      "bound": "exact",
+      "time_s": 1.1
+     }
+    },
+    "stutter": {
+     "definition": "stutter/1",
+     "count": 4,
+     "per_minute": 5.333,
+     "excess_time_share_pct": 3.369
+    },
+    "approximate_fields": [],
+    "unavailable_fields": []
+   },
+   "memory": {
+    "interval_s": 1.0,
+    "private_commit_gib": {
+     "status": "measured",
+     "median": 10.0,
+     "peak": 10.0,
+     "samples": 45
+    },
+    "working_set_gib": {
+     "status": "measured",
+     "median": 8.0,
+     "peak": 8.0,
+     "samples": 45
+    },
+    "private_working_set_gib": {
+     "status": "measured",
+     "median": 6.0,
+     "peak": 6.0,
+     "samples": 45
+    },
+    "shared_commit_gib": {
+     "status": "measured",
+     "median": 1.0,
+     "peak": 1.0,
+     "samples": 45
+    },
+    "hard_faults": {
+     "status": "measured",
+     "count": 440,
+     "per_s": 10.0,
+     "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+    },
+    "page_faults_all": {
+     "status": "measured",
+     "count": 44000,
+     "per_s": 1000.0,
+     "note": "soft and hard faults together: a churn signal, not paging"
+    },
+    "paged_out": {
+     "status": "not_measured",
+     "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+    },
+    "gpu_dedicated_gib": {
+     "status": "measured",
+     "median": 9.0,
+     "peak": 9.0,
+     "samples": 45
+    },
+    "gpu_shared_gib": {
+     "status": "measured",
+     "median": 0.5,
+     "peak": 0.5,
+     "samples": 45
+    }
+   },
+   "cpu": {
+    "process_pct_of_all_logical": {
+     "status": "measured",
+     "median": 20.0,
+     "peak": 20.0,
+     "samples": 9
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "camera": {
+    "pinned": null,
+    "samples": 0,
+    "max_abs_dev": null,
+    "clock_pinned": null,
+    "clock_hms": null
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "context": {
+    "draws_per_frame": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "boundary_units_excluded": 0
+   },
+   "flags": []
+  },
+  {
+   "id": "kitchen-hold-b",
+   "kind": "hold",
+   "measured": true,
+   "shot": "kitchen-hold-b",
+   "role": "measure",
+   "planned_start_s": 75.0,
+   "planned_end_s": 120.0,
+   "start_s": 75.012,
+   "end_s": 119.988,
+   "frame_time": {
+    "definitions": "gtavi-bench/stats/1",
+    "method": "exact_per_frame",
+    "frames": 2812,
+    "duration_s": 44.992,
+    "mean_ms": 16.0,
+    "median_ms": 16.0,
+    "min_ms": 16.0,
+    "max_ms": 16.0,
+    "p1_ms": 16.0,
+    "p5_ms": 16.0,
+    "p95_ms": 16.0,
+    "p99_ms": 16.0,
+    "p99_9_ms": 16.0,
+    "mean_fps": 62.5,
+    "low_1pct_fps": 62.5,
+    "low_0_1pct_fps": 62.5,
+    "jitter_ms": 0.0,
+    "hitches": {
+     "ge_50ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_100ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_250ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_1000ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     }
+    },
+    "stutter": {
+     "definition": "stutter/1",
+     "count": 0,
+     "per_minute": 0.0,
+     "excess_time_share_pct": 0.0
+    },
+    "approximate_fields": [],
+    "unavailable_fields": []
+   },
+   "memory": {
+    "interval_s": 1.0,
+    "private_commit_gib": {
+     "status": "measured",
+     "median": 11.0,
+     "peak": 11.0,
+     "samples": 45
+    },
+    "working_set_gib": {
+     "status": "measured",
+     "median": 8.0,
+     "peak": 8.0,
+     "samples": 45
+    },
+    "private_working_set_gib": {
+     "status": "measured",
+     "median": 6.0,
+     "peak": 6.0,
+     "samples": 45
+    },
+    "shared_commit_gib": {
+     "status": "measured",
+     "median": 1.0,
+     "peak": 1.0,
+     "samples": 45
+    },
+    "hard_faults": {
+     "status": "measured",
+     "count": 440,
+     "per_s": 10.0,
+     "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+    },
+    "page_faults_all": {
+     "status": "measured",
+     "count": 44000,
+     "per_s": 1000.0,
+     "note": "soft and hard faults together: a churn signal, not paging"
+    },
+    "paged_out": {
+     "status": "not_measured",
+     "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+    },
+    "gpu_dedicated_gib": {
+     "status": "measured",
+     "median": 9.0,
+     "peak": 9.0,
+     "samples": 45
+    },
+    "gpu_shared_gib": {
+     "status": "measured",
+     "median": 0.5,
+     "peak": 0.5,
+     "samples": 45
+    }
+   },
+   "cpu": {
+    "process_pct_of_all_logical": {
+     "status": "measured",
+     "median": 20.0,
+     "peak": 20.0,
+     "samples": 9
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "camera": {
+    "pinned": null,
+    "samples": 0,
+    "max_abs_dev": null,
+    "clock_pinned": null,
+    "clock_hms": null
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "process_io": {
+    "read_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "write_mib_per_s": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "context": {
+    "draws_per_frame": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "boundary_units_excluded": 0
+   },
+   "flags": []
+  }
+ ],
+ "shots": [
+  {
+   "id": "kitchen-hold-a",
+   "title": null,
+   "area": "indoor",
+   "camera": "static",
+   "status": "scouted",
+   "planned": {
+    "start_s": 30.0,
+    "settle_s": 0,
+    "measured_s": 45.0,
+    "end_s": 75.0
+   },
+   "measured_segment": "kitchen-hold-a",
+   "valid": true,
+   "flags": [],
+   "frame_time": {
+    "definitions": "gtavi-bench/stats/1",
+    "method": "exact_per_frame",
+    "frames": 2718,
+    "duration_s": 45.004,
+    "mean_ms": 16.558,
+    "median_ms": 16.0,
+    "min_ms": 16.0,
+    "max_ms": 1100.0,
+    "p1_ms": 16.0,
+    "p5_ms": 16.0,
+    "p95_ms": 16.0,
+    "p99_ms": 16.0,
+    "p99_9_ms": 76.98,
+    "mean_fps": 60.395,
+    "low_1pct_fps": 14.257,
+    "low_0_1pct_fps": 1.974,
+    "jitter_ms": 1.116,
+    "hitches": {
+     "ge_50ms": {
+      "count": 4,
+      "bound": "exact",
+      "time_s": 1.58
+     },
+     "ge_100ms": {
+      "count": 3,
+      "bound": "exact",
+      "time_s": 1.52
+     },
+     "ge_250ms": {
+      "count": 2,
+      "bound": "exact",
+      "time_s": 1.4
+     },
+     "ge_1000ms": {
+      "count": 1,
+      "bound": "exact",
+      "time_s": 1.1
+     }
+    },
+    "stutter": {
+     "definition": "stutter/1",
+     "count": 4,
+     "per_minute": 5.333,
+     "excess_time_share_pct": 3.369
+    },
+    "approximate_fields": [],
+    "unavailable_fields": []
+   },
+   "memory": {
+    "interval_s": 1.0,
+    "private_commit_gib": {
+     "status": "measured",
+     "median": 10.0,
+     "peak": 10.0,
+     "samples": 45
+    },
+    "working_set_gib": {
+     "status": "measured",
+     "median": 8.0,
+     "peak": 8.0,
+     "samples": 45
+    },
+    "private_working_set_gib": {
+     "status": "measured",
+     "median": 6.0,
+     "peak": 6.0,
+     "samples": 45
+    },
+    "shared_commit_gib": {
+     "status": "measured",
+     "median": 1.0,
+     "peak": 1.0,
+     "samples": 45
+    },
+    "hard_faults": {
+     "status": "measured",
+     "count": 440,
+     "per_s": 10.0,
+     "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+    },
+    "page_faults_all": {
+     "status": "measured",
+     "count": 44000,
+     "per_s": 1000.0,
+     "note": "soft and hard faults together: a churn signal, not paging"
+    },
+    "paged_out": {
+     "status": "not_measured",
+     "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+    },
+    "gpu_dedicated_gib": {
+     "status": "measured",
+     "median": 9.0,
+     "peak": 9.0,
+     "samples": 45
+    },
+    "gpu_shared_gib": {
+     "status": "measured",
+     "median": 0.5,
+     "peak": 0.5,
+     "samples": 45
+    }
+   },
+   "cpu": {
+    "process_pct_of_all_logical": {
+     "status": "measured",
+     "median": 20.0,
+     "peak": 20.0,
+     "samples": 9
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "camera_hold": {
+    "pinned": null,
+    "samples": 0,
+    "max_abs_dev": null,
+    "clock_pinned": null,
+    "clock_hms": null
+   }
+  },
+  {
+   "id": "kitchen-hold-b",
+   "title": null,
+   "area": "indoor",
+   "camera": "static",
+   "status": "scouted",
+   "planned": {
+    "start_s": 75.0,
+    "settle_s": 0,
+    "measured_s": 45.0,
+    "end_s": 120.0
+   },
+   "measured_segment": "kitchen-hold-b",
+   "valid": true,
+   "flags": [],
+   "frame_time": {
+    "definitions": "gtavi-bench/stats/1",
+    "method": "exact_per_frame",
+    "frames": 2812,
+    "duration_s": 44.992,
+    "mean_ms": 16.0,
+    "median_ms": 16.0,
+    "min_ms": 16.0,
+    "max_ms": 16.0,
+    "p1_ms": 16.0,
+    "p5_ms": 16.0,
+    "p95_ms": 16.0,
+    "p99_ms": 16.0,
+    "p99_9_ms": 16.0,
+    "mean_fps": 62.5,
+    "low_1pct_fps": 62.5,
+    "low_0_1pct_fps": 62.5,
+    "jitter_ms": 0.0,
+    "hitches": {
+     "ge_50ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_100ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_250ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     },
+     "ge_1000ms": {
+      "count": 0,
+      "bound": "exact",
+      "time_s": 0.0
+     }
+    },
+    "stutter": {
+     "definition": "stutter/1",
+     "count": 0,
+     "per_minute": 0.0,
+     "excess_time_share_pct": 0.0
+    },
+    "approximate_fields": [],
+    "unavailable_fields": []
+   },
+   "memory": {
+    "interval_s": 1.0,
+    "private_commit_gib": {
+     "status": "measured",
+     "median": 11.0,
+     "peak": 11.0,
+     "samples": 45
+    },
+    "working_set_gib": {
+     "status": "measured",
+     "median": 8.0,
+     "peak": 8.0,
+     "samples": 45
+    },
+    "private_working_set_gib": {
+     "status": "measured",
+     "median": 6.0,
+     "peak": 6.0,
+     "samples": 45
+    },
+    "shared_commit_gib": {
+     "status": "measured",
+     "median": 1.0,
+     "peak": 1.0,
+     "samples": 45
+    },
+    "hard_faults": {
+     "status": "measured",
+     "count": 440,
+     "per_s": 10.0,
+     "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+    },
+    "page_faults_all": {
+     "status": "measured",
+     "count": 44000,
+     "per_s": 1000.0,
+     "note": "soft and hard faults together: a churn signal, not paging"
+    },
+    "paged_out": {
+     "status": "not_measured",
+     "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+    },
+    "gpu_dedicated_gib": {
+     "status": "measured",
+     "median": 9.0,
+     "peak": 9.0,
+     "samples": 45
+    },
+    "gpu_shared_gib": {
+     "status": "measured",
+     "median": 0.5,
+     "peak": 0.5,
+     "samples": 45
+    }
+   },
+   "cpu": {
+    "process_pct_of_all_logical": {
+     "status": "measured",
+     "median": 20.0,
+     "peak": 20.0,
+     "samples": 9
+    },
+    "host_busiest_core_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "gpu": {
+    "source": null,
+    "utilisation_pct": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "memory_clock_mhz": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "temperature_c": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    },
+    "power_w": {
+     "status": "not_measured",
+     "median": null,
+     "peak": null,
+     "samples": 0
+    }
+   },
+   "camera_hold": {
+    "pinned": null,
+    "samples": 0,
+    "max_abs_dev": null,
+    "clock_pinned": null,
+    "clock_hms": null
+   }
+  }
+ ],
+ "run_summary": {
+  "segments_measured": 2,
+  "window_s": 90.0,
+  "shots_total": 2,
+  "shots_valid": 2,
+  "fixed_length_s": null,
+  "timeline_s": 120.0,
+  "frame_time": {
+   "definitions": "gtavi-bench/stats/1",
+   "method": "exact_per_frame",
+   "frames": 5530,
+   "duration_s": 89.996,
+   "mean_ms": 16.274,
+   "median_ms": 16.0,
+   "min_ms": 16.0,
+   "max_ms": 1100.0,
+   "p1_ms": 16.0,
+   "p5_ms": 16.0,
+   "p95_ms": 16.0,
+   "p99_ms": 16.0,
+   "p99_9_ms": 16.0,
+   "mean_fps": 61.447,
+   "low_1pct_fps": 23.217,
+   "low_0_1pct_fps": 3.722,
+   "jitter_ms": 0.548,
+   "hitches": {
+    "ge_50ms": {
+     "count": 4,
+     "bound": "exact",
+     "time_s": 1.58
+    },
+    "ge_100ms": {
+     "count": 3,
+     "bound": "exact",
+     "time_s": 1.52
+    },
+    "ge_250ms": {
+     "count": 2,
+     "bound": "exact",
+     "time_s": 1.4
+    },
+    "ge_1000ms": {
+     "count": 1,
+     "bound": "exact",
+     "time_s": 1.1
+    }
+   },
+   "stutter": {
+    "definition": "stutter/1",
+    "count": 4,
+    "per_minute": 2.667,
+    "excess_time_share_pct": 1.685
+   },
+   "approximate_fields": [],
+   "unavailable_fields": []
+  },
+  "memory": {
+   "interval_s": 1.0,
+   "private_commit_gib": {
+    "status": "measured",
+    "median": 10.5,
+    "peak": 11.0,
+    "samples": 90
+   },
+   "working_set_gib": {
+    "status": "measured",
+    "median": 8.0,
+    "peak": 8.0,
+    "samples": 90
+   },
+   "private_working_set_gib": {
+    "status": "measured",
+    "median": 6.0,
+    "peak": 6.0,
+    "samples": 90
+   },
+   "shared_commit_gib": {
+    "status": "measured",
+    "median": 1.0,
+    "peak": 1.0,
+    "samples": 90
+   },
+   "hard_faults": {
+    "status": "measured",
+    "count": 890,
+    "per_s": 10.0,
+    "note": "process hard faults (pages read from disk or the page file), cumulative counter difference"
+   },
+   "page_faults_all": {
+    "status": "measured",
+    "count": 89000,
+    "per_s": 1000.0,
+    "note": "soft and hard faults together: a churn signal, not paging"
+   },
+   "paged_out": {
+    "status": "not_measured",
+    "note": "bytes stored in the page file are not measured; never inferred from commit minus working set"
+   },
+   "gpu_dedicated_gib": {
+    "status": "measured",
+    "median": 9.0,
+    "peak": 9.0,
+    "samples": 90
+   },
+   "gpu_shared_gib": {
+    "status": "measured",
+    "median": 0.5,
+    "peak": 0.5,
+    "samples": 90
+   }
+  },
+  "cpu": {
+   "process_pct_of_all_logical": {
+    "status": "measured",
+    "median": 20.0,
+    "peak": 20.0,
+    "samples": 18
+   },
+   "host_busiest_core_pct": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   }
+  },
+  "gpu": {
+   "source": null,
+   "utilisation_pct": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "clock_mhz": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "memory_clock_mhz": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "temperature_c": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "power_w": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   }
+  },
+  "process_io": {
+   "read_mib_per_s": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   },
+   "write_mib_per_s": {
+    "status": "not_measured",
+    "median": null,
+    "peak": null,
+    "samples": 0
+   }
+  }
+ },
+ "host_context": {
+  "secondary": true,
+  "note": "Machine-wide context over the measured window. Not the game's usage; never evidence of a saving.",
+  "available_physical_mib": {
+   "status": "measured",
+   "median": 16000.0,
+   "peak": 16000.0,
+   "samples": 90
+  },
+  "host_pages_input_per_s": {
+   "status": "measured",
+   "median": 0.0,
+   "peak": 0.0,
+   "samples": 90
+  },
+  "host_cpu_pct": {
+   "status": "measured",
+   "median": 40.0,
+   "peak": 40.0,
+   "samples": 18
+  },
+  "disk_busy_pct": {
+   "disk_busy_pct": {
+    "status": "measured",
+    "median": 1.0,
+    "peak": 1.0,
+    "samples": 18
+   }
+  },
+  "layer_memory_pressure_events": 0,
+  "before_test": {
+   "label": "before test",
+   "status": "not_measured"
+  }
+ },
+ "validity": {
+  "valid": true,
+  "flags": []
+ },
+ "recording": {
+  "video": {
+   "path": "video.mp4",
+   "present": true,
+   "bytes": 16,
+   "sha256": "0633fae713ca40c80e211ea83e6883003ad81a26c2f6bce70f832ae077e1a153"
+  }
+ },
+ "notes": []
+}

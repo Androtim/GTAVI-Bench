@@ -1,0 +1,88 @@
+{
+ "stats_lines": [
+  {
+   "line": "2026-12-03T06:33:30.123456Z INFO victory_gpu::host: 59.9 fps, 16.69 ms/frame (cpu 3.2 ms), 7056 draws/frame",
+   "parsed": {
+    "fps": 59.9,
+    "ms": 16.69,
+    "draws": 7056.0,
+    "making": null
+   }
+  },
+  {
+   "line": "2026-12-03T06:33:35Z INFO victory_gpu::host: 22.0 fps, 45.45 ms/frame, dropped 12 draws or dispatches (4 being made), 14774 draws/frame",
+   "parsed": {
+    "fps": 22.0,
+    "ms": 45.45,
+    "draws": 14774.0,
+    "making": 4
+   }
+  },
+  {
+   "line": "no stats here",
+   "parsed": null
+  },
+  {
+   "line": "x: 120 fps, 8.3 ms/frame 3 draws/frame",
+   "parsed": {
+    "fps": 120.0,
+    "ms": 8.3,
+    "draws": 3.0,
+    "making": null
+   }
+  }
+ ],
+ "csv": {
+  "text": "frame,elapsed_ms,frame_ms,draws\n1,16.5,16.5,10\n2,33.0,16.5,10\n3,,,\n4,60.0,27.0,10\n",
+  "origin": 100.0,
+  "rows": [
+   [
+    100.0165,
+    16.5
+   ],
+   [
+    100.033,
+    16.5
+   ],
+   [
+    100.06,
+    27.0
+   ]
+  ]
+ },
+ "epoch_us": {
+  "text": "0 1000000\n1 1016000\nbad line\n2 1032500\n3 1032500\n4 1050000\n",
+  "rows": [
+   [
+    1.016,
+    16.0
+   ],
+   [
+    1.0325,
+    16.5
+   ],
+   [
+    1.05,
+    17.5
+   ]
+  ]
+ },
+ "present": {
+  "text": "a,b,c,d,e,f,g,h\n0,0,0,0,0,0,0,0\n1,1,1,1,16000,1,1,1\n2,2,2,2,33500,2,2\n3,3,3,3,50000,3,3,3\n",
+  "origin": 50.0,
+  "rows": [
+   [
+    50.016,
+    16.0
+   ],
+   [
+    50.0335,
+    17.5
+   ],
+   [
+    50.05,
+    16.5
+   ]
+  ]
+ }
+}

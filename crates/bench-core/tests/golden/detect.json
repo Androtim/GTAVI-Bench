@@ -1,0 +1,1835 @@
+[
+ {
+  "name": "ref",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "ref",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.199479
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [
+      "Log: ",
+      "VICTORY_BENCH_CSV",
+      "VICTORY_DATA_DIR",
+      "VICTORY_HOME",
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE",
+      "VICTORY_LIVE_FILE",
+      "VICTORY_MENU_FILE",
+      "victory-settings.txt"
+     ],
+     "env_prefixes": [
+      "VICTORY"
+     ],
+     "bytes": 130,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "victory",
+   "status": "reference",
+   "score": 11,
+   "content": 10,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_KEYS_FILE",
+    "exe contains VICTORY_MENU_FILE",
+    "exe contains VICTORY_HOME",
+    "exe contains victory-settings.txt",
+    "exe contains Log: ",
+    "exe contains VICTORY_BENCH_CSV",
+    "exe contains VICTORY_LIVE_FILE"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found",
+    "frame_log": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 130
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
+   "profile": "victory",
+   "title": "VIctory, play front-end with per-frame log (F1a)",
+   "reasons": [],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: csv-header",
+    "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: external: the title's clock-pause flag (same map)",
+    "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log"
+   ]
+  }
+ },
+ {
+  "name": "menu",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "menu",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.2321172
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [
+      "Log: ",
+      "VICTORY_HOME",
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE",
+      "VICTORY_MENU_FILE",
+      "victory-settings.txt"
+     ],
+     "env_prefixes": [],
+     "bytes": 80,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "victory-menu",
+   "status": "partial",
+   "score": 7,
+   "content": 6,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_KEYS_FILE",
+    "exe contains VICTORY_MENU_FILE",
+    "exe contains VICTORY_HOME",
+    "exe contains victory-settings.txt",
+    "exe contains Log: "
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 80
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "victory-menu",
+   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+   "reasons": [
+    "partial support",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log"
+   ]
+  }
+ },
+ {
+  "name": "hitman",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "hit",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.2621765
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [
+      "VICTORY_CACHE_DIR",
+      "VICTORY_DATA_DIR",
+      "VICTORY_FRAMEGEN_SMOOTH_MOTION_CHECK",
+      "VICTORY_KEYS",
+      "VICTORY_STREAMLINE_DIR"
+     ],
+     "env_prefixes": [],
+     "bytes": 113,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "hitman-v7",
+   "status": "unverified",
+   "score": 9,
+   "content": 8,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_DATA_DIR",
+    "exe contains VICTORY_CACHE_DIR",
+    "exe contains VICTORY_STREAMLINE_DIR",
+    "exe contains VICTORY_KEYS",
+    "exe contains VICTORY_FRAMEGEN_SMOOTH_MOTION_CHECK"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "missing"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 113
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "hitman-v7",
+   "title": "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages only",
+   "reasons": [
+    "unverified profile: never validated by this tool",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera",
+    "no key file: press A on the title screen yourself (or use Start test now)"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: stats-line-being-made",
+    "settings read back: no",
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ]
+  }
+ },
+ {
+  "name": "revictory",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "rev",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.2863748
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [
+      "VICTORY_CACHE_DIR",
+      "VICTORY_DATA_DIR",
+      "Warm Used",
+      "bench_bookmarks",
+      "launcher.txt"
+     ],
+     "env_prefixes": [],
+     "bytes": 78,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "revictory",
+   "status": "unverified",
+   "score": 10,
+   "content": 9,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_DATA_DIR",
+    "exe contains VICTORY_CACHE_DIR",
+    "exe contains launcher.txt",
+    "exe contains Warm Used",
+    "exe contains bench_bookmarks"
+   ],
+   "missed": [
+    "exe string VICTORY_STREAMLINE_DIR",
+    "exe string VICTORY_KEYS",
+    "exe string overlay.txt",
+    "exe string VICTORY_OUTPUT"
+   ],
+   "alternatives": [],
+   "notes": [
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "missing"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 78
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "revictory",
+   "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
+   "reasons": [
+    "unverified profile: never validated by this tool",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera",
+    "no key file: press A on the title screen yourself (or use Start test now)"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: stats-line-being-made",
+    "settings read back: no",
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ]
+  }
+ },
+ {
+  "name": "xmem",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "xm",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.338874
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [
+      "VICTORY_DATA_DIR",
+      "VICTORY_MENU_FILE",
+      "unified memory is not there"
+     ],
+     "env_prefixes": [],
+     "bytes": 93,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "victory-xmem",
+   "status": "unverified",
+   "score": 11,
+   "content": 10,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_DATA_DIR",
+    "exe contains unified memory is not there",
+    "exe contains VICTORY_MENU_FILE"
+   ],
+   "missed": [
+    "exe string VICTORY_CACHE_DIR",
+    "exe string VICTORY_STREAMLINE_DIR",
+    "exe string VICTORY_KEYS",
+    "exe string VICTORY_BENCH_DIR"
+   ],
+   "alternatives": [],
+   "notes": [
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "missing"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 93
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "victory-xmem",
+   "title": "VIctory-xmem (unified-memory build): needs an AMD GPU on Linux with a patched RADV",
+   "reasons": [
+    "needs an AMD GPU with resizable BAR on Linux and the patched RADV driver its setup.sh builds; it exits at start elsewhere"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: stats-line-being-made",
+    "settings read back: no",
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ]
+  }
+ },
+ {
+  "name": "darner",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "darner.exe",
+   "folder": "d",
+   "entries": [
+    {
+     "rel": "darner.exe",
+     "dir": false,
+     "mtime": 1796295761.3697126
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "darner.exe": {
+     "found": [
+      "DARNER_BENCH_CSV",
+      "DARNER_DATA_DIR",
+      "DARNER_KEYS_FILE",
+      "darner-settings.txt"
+     ],
+     "env_prefixes": [
+      "DARNER"
+     ],
+     "bytes": 75,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "darner",
+   "status": "unverified",
+   "score": 9,
+   "content": 8,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named darner.exe",
+    "exe contains DARNER_KEYS_FILE",
+    "exe contains DARNER_DATA_DIR",
+    "exe contains darner-settings.txt",
+    "exe contains DARNER_BENCH_CSV"
+   ],
+   "missed": [
+    "exe string DARNER_HOME"
+   ],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found",
+    "frame_log": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "darner.exe",
+    "bytes": 75
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "darner",
+   "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
+   "reasons": [
+    "unverified profile: never validated by this tool",
+    "no camera control: shots run with the game's own camera"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: csv-header",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: DARNER_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
+    "compile count: stats-line-being-made",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "longroad",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "longroad.exe",
+   "folder": "l",
+   "entries": [
+    {
+     "rel": "longroad.exe",
+     "dir": false,
+     "mtime": 1796295761.4749677
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "longroad.exe": {
+     "found": [
+      "LONGROAD_DATA_DIR",
+      "LONGROAD_KEYS_FILE",
+      "longroad-settings.txt"
+     ],
+     "env_prefixes": [
+      "LONGROAD"
+     ],
+     "bytes": 65,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "longroad",
+   "status": "partial",
+   "score": 7,
+   "content": 6,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named longroad.exe",
+    "exe contains LONGROAD_KEYS_FILE",
+    "exe contains LONGROAD_DATA_DIR",
+    "exe contains longroad-settings.txt"
+   ],
+   "missed": [
+    "exe string LONGROAD_HOME"
+   ],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "longroad.exe",
+    "bytes": 65
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "longroad",
+   "title": "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only",
+   "reasons": [
+    "partial support",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: LONGROAD_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
+    "compile count: stats-line-being-made",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "leonida",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "leonida.exe",
+   "folder": "m",
+   "entries": [
+    {
+     "rel": "leonida.exe",
+     "dir": false,
+     "mtime": 1796295761.5066264
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "leonida.exe": {
+     "found": [
+      "LEONIDA_DATA_DIR",
+      "LEONIDA_KEYS_FILE",
+      "LEONIDA_TELEPORT"
+     ],
+     "env_prefixes": [
+      "LEONIDA"
+     ],
+     "bytes": 58,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "leonida",
+   "status": "unverified",
+   "score": 7,
+   "content": 6,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named leonida.exe",
+    "exe contains LEONIDA_KEYS_FILE",
+    "exe contains LEONIDA_DATA_DIR",
+    "exe contains LEONIDA_TELEPORT"
+   ],
+   "missed": [
+    "exe string LEONIDA_FRAME_TIMES"
+   ],
+   "alternatives": [],
+   "notes": [
+    "frame_log disabled: the executable does not contain LEONIDA_FRAME_TIMES"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found",
+    "frame_log": "missing",
+    "teleport": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "leonida.exe",
+    "bytes": 58
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "leonida",
+   "title": "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport",
+   "reasons": [
+    "unverified profile: never validated by this tool",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: LEONIDA_KEYS_FILE (same line format as the VIctory family)",
+    "compile count: not measured",
+    "settings read back: no",
+    "frame_log disabled: the executable does not contain LEONIDA_FRAME_TIMES"
+   ]
+  }
+ },
+ {
+  "name": "name-only",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "x",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.5386376
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [],
+     "env_prefixes": [],
+     "bytes": 23,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "victory-menu",
+   "status": "partial",
+   "score": 1,
+   "content": 0,
+   "confidence": "name-only",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe"
+   ],
+   "missed": [
+    "exe string VICTORY_KEYS_FILE",
+    "exe string VICTORY_MENU_FILE",
+    "exe string VICTORY_HOME",
+    "exe string victory-settings.txt",
+    "exe string Log: "
+   ],
+   "alternatives": [
+    "victory-env",
+    "victory-base",
+    "hitman-v7",
+    "revictory",
+    "victory-xmem"
+   ],
+   "notes": [
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE",
+    "conflicting clues: also looks like victory-env, victory-base, hitman-v7, revictory, victory-xmem"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "missing"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 23
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "victory-menu",
+   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+   "reasons": [
+    "partial support",
+    "identified by its file name only",
+    "conflicting clues: also looks like victory-env, victory-base, hitman-v7, revictory, victory-xmem",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera",
+    "no key file: press A on the title screen yourself (or use Start test now)"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log",
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+   ]
+  }
+ },
+ {
+  "name": "zephyr",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "zephyr.exe",
+   "folder": "z",
+   "entries": [
+    {
+     "rel": "zephyr.exe",
+     "dir": false,
+     "mtime": 1796295761.5723925
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "zephyr.exe": {
+     "found": [
+      "ZEPHYR_DATA_DIR",
+      "ZEPHYR_HOME",
+      "ZEPHYR_KEYS_FILE",
+      "zephyr-settings.txt"
+     ],
+     "env_prefixes": [
+      "ZEPHYR"
+     ],
+     "bytes": 108,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "inferred-zephyr",
+   "status": "unverified",
+   "score": 8,
+   "content": 7,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named zephyr.exe",
+    "exe contains ZEPHYR_KEYS_FILE",
+    "exe contains ZEPHYR_DATA_DIR",
+    "exe contains ZEPHYR_HOME",
+    "exe contains zephyr-settings.txt"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": "ZEPHYR",
+   "capability_evidence": {
+    "key_file_input": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "zephyr.exe",
+    "bytes": 108
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "inferred-zephyr",
+   "title": "Unknown VIctory-derived fork (ZEPHYR_* switches), inferred from its executable's strings",
+   "reasons": [
+    "unverified profile: never validated by this tool",
+    "untested fork (ZEPHYR_* switches) inferred from its strings",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: ZEPHYR_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
+    "compile count: stats-line-being-made",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "conflicting",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "c",
+   "entries": [
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.6114025
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "victory.exe": {
+     "found": [
+      "VICTORY_CACHE_DIR",
+      "VICTORY_DATA_DIR",
+      "VICTORY_HOME",
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE",
+      "VICTORY_STREAMLINE_DIR",
+      "Warm Used",
+      "launcher.txt"
+     ],
+     "env_prefixes": [
+      "VICTORY"
+     ],
+     "bytes": 114,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "revictory",
+   "status": "unverified",
+   "score": 7,
+   "content": 6,
+   "confidence": "low",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_DATA_DIR",
+    "exe contains VICTORY_CACHE_DIR",
+    "exe contains VICTORY_STREAMLINE_DIR",
+    "exe contains VICTORY_KEYS",
+    "exe contains (against) VICTORY_KEYS_FILE",
+    "exe contains (against) VICTORY_HOME",
+    "exe contains launcher.txt",
+    "exe contains Warm Used"
+   ],
+   "missed": [
+    "exe string bench_bookmarks",
+    "exe string overlay.txt",
+    "exe string VICTORY_OUTPUT"
+   ],
+   "alternatives": [],
+   "notes": [
+    "conflicting clues: the executable also contains VICTORY_KEYS_FILE, VICTORY_HOME"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 114
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "revictory",
+   "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
+   "reasons": [
+    "unverified profile: never validated by this tool",
+    "low-confidence detection",
+    "conflicting clues: the executable also contains VICTORY_KEYS_FILE, VICTORY_HOME",
+    "5 s stats only: approximate frame times",
+    "no camera control: shots run with the game's own camera"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
+    "compile count: stats-line-being-made",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "notepad",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "notepad.exe",
+   "folder": "other",
+   "entries": [
+    {
+     "rel": "notepad.exe",
+     "dir": false,
+     "mtime": 1796295761.649168
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "notepad.exe": {
+     "found": [],
+     "env_prefixes": [],
+     "bytes": 14,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "unknown",
+   "status": "fallback",
+   "score": 0,
+   "content": 0,
+   "confidence": "none",
+   "kind": "unrelated",
+   "evidence": [
+    "no profile matched"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {},
+   "override": false,
+   "exe": {
+    "name": "notepad.exe",
+    "bytes": 14
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "unknown",
+   "title": "Unknown layer (no profile matched)",
+   "reasons": [
+    "not a known compatibility layer (notepad.exe)"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: not measured",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "source",
+  "clues": {
+   "exists": true,
+   "is_file": false,
+   "name": "src",
+   "folder": "src",
+   "entries": [
+    {
+     "rel": "Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates",
+     "dir": true,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates/victory-gpu",
+     "dir": true,
+     "mtime": 1796295761.6883724
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {},
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "unknown",
+   "status": "fallback",
+   "score": 0,
+   "content": 0,
+   "confidence": "none",
+   "kind": "source",
+   "evidence": [
+    "no profile matched"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {},
+   "override": false,
+   "exe": {
+    "name": null
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "unknown",
+   "title": "Unknown layer (no profile matched)",
+   "reasons": [
+    "This is source code, not a build: build it first (see the layer's README)"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: not measured",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "source-built",
+  "clues": {
+   "exists": true,
+   "is_file": false,
+   "name": "src",
+   "folder": "src",
+   "entries": [
+    {
+     "rel": "Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates",
+     "dir": true,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates/victory-gpu",
+     "dir": true,
+     "mtime": 1796295761.6883724
+    },
+    {
+     "rel": "target",
+     "dir": true,
+     "mtime": 1796295761.7461028
+    },
+    {
+     "rel": "target/release",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "target/release/deps",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "target/release/deps/victory-0123.exe",
+     "dir": false,
+     "mtime": 1796295761.7472405
+    },
+    {
+     "rel": "target/release/victory.exe",
+     "dir": false,
+     "mtime": 1796295761.7461028
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {
+    "target/release/deps/victory-0123.exe": {
+     "found": [
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE"
+     ],
+     "env_prefixes": [],
+     "bytes": 26,
+     "pdb": null,
+     "version_resource": null
+    },
+    "target/release/victory.exe": {
+     "found": [
+      "VICTORY_BENCH_CSV",
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE"
+     ],
+     "env_prefixes": [],
+     "bytes": 43,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "victory",
+   "status": "reference",
+   "score": 6,
+   "content": 5,
+   "confidence": "high",
+   "kind": "source",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_KEYS_FILE",
+    "exe contains VICTORY_BENCH_CSV"
+   ],
+   "missed": [
+    "exe string VICTORY_MENU_FILE",
+    "exe string VICTORY_HOME",
+    "exe string victory-settings.txt",
+    "exe string Log: ",
+    "exe string VICTORY_LIVE_FILE"
+   ],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found",
+    "frame_log": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 43
+   },
+   "version": {}
+  },
+  "suggestion": "src/target/release/victory.exe",
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "victory",
+   "title": "VIctory, play front-end with per-frame log (F1a)",
+   "reasons": [
+    "This is source code, not a build: use src/target/release/victory.exe instead"
+   ],
+   "suggestion": "src/target/release/victory.exe",
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: csv-header",
+    "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: external: the title's clock-pause flag (same map)",
+    "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log"
+   ]
+  }
+ },
+ {
+  "name": "helper",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory-0123.exe",
+   "folder": "src/target/release/deps",
+   "entries": [
+    {
+     "rel": "victory-0123.exe",
+     "dir": false,
+     "mtime": 1796295761.7472405
+    }
+   ],
+   "source_up": 3,
+   "source_entries": [
+    {
+     "rel": "Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates",
+     "dir": true,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates/victory-gpu",
+     "dir": true,
+     "mtime": 1796295761.6883724
+    },
+    {
+     "rel": "target",
+     "dir": true,
+     "mtime": 1796295761.7461028
+    },
+    {
+     "rel": "target/release",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "target/release/deps",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "target/release/deps/victory-0123.exe",
+     "dir": false,
+     "mtime": 1796295761.7472405
+    },
+    {
+     "rel": "target/release/victory.exe",
+     "dir": false,
+     "mtime": 1796295761.7461028
+    }
+   ],
+   "texts": {},
+   "exes": {
+    "victory-0123.exe": {
+     "found": [
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE"
+     ],
+     "env_prefixes": [],
+     "bytes": 26,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "unknown",
+   "status": "fallback",
+   "score": 0,
+   "content": 0,
+   "confidence": "none",
+   "kind": "helper",
+   "evidence": [
+    "no profile matched"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {},
+   "override": false,
+   "exe": {
+    "name": "victory-0123.exe",
+    "bytes": 26
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "unknown",
+   "title": "Unknown layer (no profile matched)",
+   "reasons": [
+    "this executable is a build helper or test binary, not the layer"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: not measured",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "built-in-tree",
+  "clues": {
+   "exists": true,
+   "is_file": true,
+   "name": "victory.exe",
+   "folder": "src/target/release",
+   "entries": [
+    {
+     "rel": "deps",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "deps/victory-0123.exe",
+     "dir": false,
+     "mtime": 1796295761.7472405
+    },
+    {
+     "rel": "victory.exe",
+     "dir": false,
+     "mtime": 1796295761.7461028
+    }
+   ],
+   "source_up": 2,
+   "source_entries": [
+    {
+     "rel": "Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates",
+     "dir": true,
+     "mtime": 1796295761.688899
+    },
+    {
+     "rel": "crates/victory-gpu",
+     "dir": true,
+     "mtime": 1796295761.6883724
+    },
+    {
+     "rel": "target",
+     "dir": true,
+     "mtime": 1796295761.7461028
+    },
+    {
+     "rel": "target/release",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "target/release/deps",
+     "dir": true,
+     "mtime": 1796295761.746699
+    },
+    {
+     "rel": "target/release/deps/victory-0123.exe",
+     "dir": false,
+     "mtime": 1796295761.7472405
+    },
+    {
+     "rel": "target/release/victory.exe",
+     "dir": false,
+     "mtime": 1796295761.7461028
+    }
+   ],
+   "texts": {},
+   "exes": {
+    "deps/victory-0123.exe": {
+     "found": [
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE"
+     ],
+     "env_prefixes": [],
+     "bytes": 26,
+     "pdb": null,
+     "version_resource": null
+    },
+    "victory.exe": {
+     "found": [
+      "VICTORY_BENCH_CSV",
+      "VICTORY_KEYS",
+      "VICTORY_KEYS_FILE"
+     ],
+     "env_prefixes": [],
+     "bytes": 43,
+     "pdb": null,
+     "version_resource": null
+    }
+   },
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "victory",
+   "status": "reference",
+   "score": 6,
+   "content": 5,
+   "confidence": "high",
+   "kind": "build",
+   "evidence": [
+    "executable named victory.exe",
+    "exe contains VICTORY_KEYS_FILE",
+    "exe contains VICTORY_BENCH_CSV"
+   ],
+   "missed": [
+    "exe string VICTORY_MENU_FILE",
+    "exe string VICTORY_HOME",
+    "exe string victory-settings.txt",
+    "exe string Log: ",
+    "exe string VICTORY_LIVE_FILE"
+   ],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "found",
+    "frame_log": "found"
+   },
+   "override": false,
+   "exe": {
+    "name": "victory.exe",
+    "bytes": 43
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
+   "profile": "victory",
+   "title": "VIctory, play front-end with per-frame log (F1a)",
+   "reasons": [],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: csv-header",
+    "camera pin: external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: external: the title's clock-pause flag (same map)",
+    "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log"
+   ]
+  }
+ },
+ {
+  "name": "tree-source",
+  "clues": {
+   "exists": true,
+   "is_file": false,
+   "name": "tree",
+   "folder": "tree",
+   "entries": [
+    {
+     "rel": "apps",
+     "dir": true,
+     "mtime": 1796295761.8973904
+    },
+    {
+     "rel": "apps/victory",
+     "dir": true,
+     "mtime": 1796295761.8984306
+    },
+    {
+     "rel": "apps/victory/Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.8984306
+    },
+    {
+     "rel": "apps/victory/src",
+     "dir": true,
+     "mtime": 1796295761.8973904
+    },
+    {
+     "rel": "apps/victory/src/play.rs",
+     "dir": false,
+     "mtime": 1796295761.8973904
+    },
+    {
+     "rel": "Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.8994362
+    },
+    {
+     "rel": "crates",
+     "dir": true,
+     "mtime": 1796295761.8953888
+    },
+    {
+     "rel": "crates/victory-gpu",
+     "dir": true,
+     "mtime": 1796295761.8953888
+    },
+    {
+     "rel": "crates/victory-gpu/Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.8953888
+    },
+    {
+     "rel": "crates/victory-hle",
+     "dir": true,
+     "mtime": 1796295761.8963904
+    },
+    {
+     "rel": "crates/victory-hle/Cargo.toml",
+     "dir": false,
+     "mtime": 1796295761.8963904
+    },
+    {
+     "rel": "README.md",
+     "dir": false,
+     "mtime": 1796295761.8984306
+    }
+   ],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {
+    "README.md": "set VICTORY_DLSS=1\n"
+   },
+   "exes": {},
+   "git": null,
+   "package_version": "1.2.3"
+  },
+  "record": {
+   "profile": "victory-menu",
+   "status": "partial",
+   "score": 5,
+   "content": 5,
+   "confidence": "low",
+   "kind": "source",
+   "evidence": [
+    "crate victory-gpu",
+    "crate victory-hle",
+    "has apps/victory/src/play.rs",
+    "source tree without crates/victory-gpu/src/host/frame_log.rs",
+    "README.md mentions VICTORY_"
+   ],
+   "missed": [],
+   "alternatives": [
+    "victory"
+   ],
+   "notes": [
+    "conflicting clues: also looks like victory"
+   ],
+   "inferred_prefix": null,
+   "capability_evidence": {
+    "key_file_input": "not checked"
+   },
+   "override": false,
+   "exe": {
+    "name": null
+   },
+   "version": {
+    "package_version": "1.2.3"
+   }
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "victory-menu",
+   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+   "reasons": [
+    "This is source code, not a build: build it first (see the layer's README)"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, frame_generation, frame_generation_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log"
+   ]
+  }
+ },
+ {
+  "name": "missing",
+  "clues": {
+   "exists": false,
+   "is_file": false,
+   "name": "nowhere",
+   "folder": "",
+   "entries": [],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {},
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "unknown",
+   "status": "fallback",
+   "score": 0,
+   "content": 0,
+   "confidence": "none",
+   "kind": "missing",
+   "evidence": [
+    "the path does not exist"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {},
+   "override": false,
+   "exe": {
+    "name": null
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "unknown",
+   "title": "Unknown layer (no profile matched)",
+   "reasons": [
+    "the path does not exist"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: not measured",
+    "settings read back: no"
+   ]
+  }
+ },
+ {
+  "name": "no-exe",
+  "clues": {
+   "exists": true,
+   "is_file": false,
+   "name": "empty",
+   "folder": "empty",
+   "entries": [],
+   "source_up": null,
+   "source_entries": [],
+   "texts": {},
+   "exes": {},
+   "git": null,
+   "package_version": null
+  },
+  "record": {
+   "profile": "unknown",
+   "status": "fallback",
+   "score": 0,
+   "content": 0,
+   "confidence": "none",
+   "kind": "no-exe",
+   "evidence": [
+    "no profile matched"
+   ],
+   "missed": [],
+   "alternatives": [],
+   "notes": [],
+   "inferred_prefix": null,
+   "capability_evidence": {},
+   "override": false,
+   "exe": {
+    "name": null
+   },
+   "version": {}
+  },
+  "suggestion": null,
+  "support": {
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
+   "profile": "unknown",
+   "title": "Unknown layer (no profile matched)",
+   "reasons": [
+    "no layer executable in this folder"
+   ],
+   "suggestion": null,
+   "details": [
+    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: not measured",
+    "settings read back: no"
+   ]
+  }
+ }
+]

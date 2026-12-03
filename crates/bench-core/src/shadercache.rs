@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Is the layer's shader/pipeline cache warm? Classifies a directory *listing* (bench-win lists the
+//! folder and reads the harness stamp; nothing here touches the disk). States: warm, cold, stale,
+//! unknown (never guessed upward). Also counts compiles from 5 s stats lines.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+pub const STAMP: &str = ".gtavi-bench-cache.json";
+pub const STAMP_SCHEMA: &str = "gtavi-bench/cache-stamp/1";
+
+/// One entry of the cache folder listing (recursive), path relative to the cache folder with '/'.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CacheEntry {
+    pub path: String,
+    pub dir: bool,
+    pub bytes: u64,
+}
+
+/// What bench-win gathers about a cache folder.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CacheListing {
+    /// a cache folder is configured
+    pub configured: bool,
+    pub exists: bool,
+    pub entries: Vec<CacheEntry>,
+    /// the parsed harness stamp, if present and readable
+    pub stamp: Option<Value>,
+    /// the stamp file exists but could not be read
+    pub stamp_unreadable: bool,
+    /// the layer's warm-up marks: number of files and whether this executable's mark exists
+    /// ("match" | "mismatch" | "unknown"); None when the profile names no marks folder
+    pub warm_marks: Option<(u64, String)>,
+}
+
+/// Python's json.dumps(settings, sort_keys=True) → sha256 → first 16 hex.
+pub fn settings_key(settings: &Value) -> String {
+    hex::encode(Sha256::digest(py_json_sorted(settings).as_bytes()))[..16].to_string()
+}
+
+/// json.dumps with sort_keys=True and default separators (", ", ": "), ensure_ascii.
+pub fn py_json_sorted(v: &Value) -> String {
+    match v {
+        Value::Object(o) => {
+            let mut keys: Vec<&String> = o.keys().collect();
+            keys.sort();
+            format!("{{{}}}", keys.iter().map(|k| format!("{}: {}", py_json_str(k), py_json_sorted(&o[*k]))).collect::<Vec<_>>().join(", "))
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(py_json_sorted).collect::<Vec<_>>().join(", ")),
+        Value::String(s) => py_json_str(s),
+        Value::Number(n) if n.is_f64() => crate::pyfmt::repr_f64(n.as_f64().unwrap()),
+        Value::Null => "null".into(),
+        other => other.to_string(),
+    }
+}
+
+fn py_json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+                let mut b = [0u16; 2];
+                for u in c.encode_utf16(&mut b) {
+                    o.push_str(&format!("\\u{:04x}", u));
+                }
+            }
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The stamp the harness writes after a run that used the cache.
+pub fn stamp(layer_exe_sha256: &str, settings: &Value, profile_id: &str, when_utc: &str) -> Value {
+    json!({"schema": STAMP_SCHEMA, "layer_exe_sha256": layer_exe_sha256, "profile": profile_id,
+           "settings_key": settings_key(settings), "settings": settings, "written_utc": when_utc})
+}
+
+/// The cache's state before a run, with its evidence. `spec` is the profile's [shader_cache] table.
+pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_exe_sha256: Option<&str>, label: &str) -> Value {
+    let mut notes: Vec<String> = vec![];
+    let mut ev = json!({"path": label, "exists": null, "files": null, "bytes": null, "layer_files": null,
+                        "build_match": "unknown", "settings_match": "unknown", "notes": []});
+    let finish = |state: &str, mut ev: Value, notes: Vec<String>| {
+        ev["notes"] = json!(notes);
+        json!({"state": state, "evidence": ev})
+    };
+    if !l.configured {
+        notes.push("no cache folder configured".into());
+        return finish("unknown", ev, notes);
+    }
+    ev["exists"] = json!(l.exists);
+    let kind = spec.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+    if !l.exists {
+        if kind.is_empty() {
+            notes.push("the profile does not say where this layer keeps its shader cache".into());
+            return finish("unknown", ev, notes);
+        }
+        notes.push("the cache folder does not exist yet".into());
+        return finish("cold", ev, notes);
+    }
+    let files: Vec<&CacheEntry> = l.entries.iter().filter(|e| !e.dir).collect();
+    let nfiles = files.len() as i64;
+    let bytes: u64 = files.iter().map(|e| e.bytes).sum();
+    ev["files"] = json!(nfiles);
+    ev["bytes"] = json!(bytes);
+    if l.stamp_unreadable {
+        notes.push("unreadable harness stamp".into());
+    }
+    let stamp = l.stamp.as_ref().filter(|s| s.as_object().map(|o| !o.is_empty()).unwrap_or(false));
+    if let Some(st) = stamp {
+        if let Some(h) = layer_exe_sha256 {
+            ev["build_match"] = json!(if st.get("layer_exe_sha256").and_then(|v| v.as_str()) == Some(h) { "match" } else { "mismatch" });
+        }
+        if let Some(s) = settings {
+            ev["settings_match"] = json!(if st.get("settings_key").and_then(|v| v.as_str()) == Some(&settings_key(s)) { "match" } else { "mismatch" });
+        }
+    }
+    let min_bytes = spec.get("min_bytes").and_then(|v| v.as_u64()).unwrap_or(1 << 20);
+    let real = nfiles - if stamp.is_some() { 1 } else { 0 };
+    if real <= 0 || bytes < min_bytes {
+        notes.push(format!("empty or under {min_bytes} bytes"));
+        return finish("cold", ev, notes);
+    }
+    if kind == "victory-pipelines" {
+        let pipes = spec.get("pipelines_dir").and_then(|v| v.as_str()).unwrap_or("pipelines");
+        let book = format!("{pipes}/{}", spec.get("book").and_then(|v| v.as_str()).unwrap_or("known-pipelines.bin"));
+        let prefix = spec.get("compiled_prefix").and_then(|v| v.as_str()).unwrap_or("host-pipelines.bin");
+        let book_present = files.iter().any(|e| e.path == book);
+        let compiled: Vec<&&CacheEntry> = files.iter().filter(|e| {
+            e.path.starts_with(&format!("{pipes}/")) && e.path.rsplit('/').next().map(|n| n.starts_with(prefix)).unwrap_or(false) && e.bytes > 0
+        }).collect();
+        let mut lf = json!({"pipeline_book": book_present, "compiled_pipeline_files": compiled.len(),
+                            "compiled_pipeline_bytes": compiled.iter().map(|e| e.bytes).sum::<u64>()});
+        if let Some((n, mark)) = &l.warm_marks {
+            lf["warm_marks"] = json!(n);
+            lf["warm_mark_for_this_exe"] = json!(mark);
+            if mark == "mismatch" && ev["build_match"] == "unknown" {
+                ev["build_match"] = json!("mismatch");
+                notes.push("the layer has not finished a first-start preload for this executable".into());
+            }
+        }
+        ev["layer_files"] = lf;
+        if compiled.is_empty() {
+            notes.push(if book_present {
+                "pipeline book present but no compiled pipelines (the layer's own sign of a cache made for another version)".into()
+            } else {
+                "no compiled pipelines".into()
+            });
+            return finish(if book_present { "stale" } else { "cold" }, ev, notes);
+        }
+    } else if kind.is_empty() {
+        notes.push("the profile does not describe this layer's cache files: contents not checked".into());
+        if stamp.is_none() {
+            return finish("unknown", ev, notes);
+        }
+    }
+    let state = if ev["build_match"] == "mismatch" {
+        notes.push("made by another layer executable".into());
+        "stale"
+    } else if ev["settings_match"] == "mismatch" {
+        notes.push("warmed with other settings (pipelines for these settings may be missing)".into());
+        "stale"
+    } else {
+        if ev["build_match"] == "unknown" {
+            notes.push("build match not checked (no harness stamp yet)".into());
+        }
+        "warm"
+    };
+    finish(state, ev, notes)
+}
+
+pub fn needs_attention(state: &Value) -> bool {
+    state.get("state").and_then(|v| v.as_str()) != Some("warm")
+}
+
+/// One warning text for the launcher and the console, or None when every cache is warm.
+pub fn banner(states: &[(String, Value)]) -> Option<String> {
+    let bad: Vec<&(String, Value)> = states.iter().filter(|(_, v)| needs_attention(v)).collect();
+    if bad.is_empty() {
+        return None;
+    }
+    let mut lines = vec!["WARNING: shaders may not be preloaded / warmed for this run.".to_string()];
+    for (k, v) in bad {
+        let st = v["state"].as_str().unwrap_or("");
+        let notes: Vec<String> = v["evidence"]["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
+        let why = if notes.is_empty() { st.to_string() } else { notes.join("; ") };
+        lines.push(format!("  {k}: {} ({why})", st.to_uppercase()));
+    }
+    lines.push("Compiles during a measured segment cause hitches and invalidate the comparison.".into());
+    lines.push("Options: run a warm-up pass first (results discarded), proceed anyway (flagged), or cancel.".into());
+    Some(lines.join("\n"))
+}
+
+/// A 5 s stats line's time and its "being made" count (None: not printed).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CompileLine {
+    pub t: f64,
+    pub making: Option<i64>,
+}
+
+/// Compile activity from stats lines whose interval ends inside [start, end).
+pub fn compiles_in(lines: &[CompileLine], start: f64, end: f64) -> Value {
+    let inside: Vec<&CompileLine> = lines.iter().filter(|h| start <= h.t && h.t < end).collect();
+    let known: Vec<i64> = inside.iter().filter_map(|h| h.making).collect();
+    if known.is_empty() {
+        return json!({"status": "not_measured", "lines": inside.len(), "lines_with_compiles": null, "max_being_made": null});
+    }
+    json!({"status": "measured", "lines": known.len(), "lines_with_compiles": known.iter().filter(|m| **m > 0).count(),
+           "max_being_made": known.iter().max()})
+}
