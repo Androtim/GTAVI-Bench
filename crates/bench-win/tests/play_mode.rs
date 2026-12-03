@@ -65,7 +65,7 @@ fn play_mode_menu_world_close_cache() {
         assert!(t0.elapsed() < Duration::from_secs(5), "no stats line");
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_eq!(stats(0.0), Some(20.0));
+    assert_eq!(stats(0.0), Some(11.0), "the title's level (frames cycle 11/22/0)");
     assert!(windows_of(p.pid).iter().all(|w| !w.visible), "the fake's window must stay hidden");
     // A press, then the world within ~5 s
     KeyFile::new(&keys).unwrap().press_a().unwrap();

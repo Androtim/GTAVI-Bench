@@ -287,7 +287,9 @@ for the top-level window (ignoring console, IME and the layer's backdrop windows
 `Log: ` stdout line; frame watcher (per-frame CSV tail) and play-log watcher (5 s stats line); the
 title gate (2026-12-03, after run 2's lost press: bench-core `title.rs`; A presses through the key
 file, `<key> [<hold s> [<after s>]]` lines, A = Enter, once the title's draws have settled, retried
-after 10 s, at most 3; `TITLE_NOT_REACHED` after 240 s with no title; a layer without draw counts
+after 10 s, at most 3; after run 3, title = 1 s median >= 9, or max >= 20 with median >= 6, since
+landing11's title frames cycle 11/22/0; the detectors sit in bench-core `nav.rs`, replayed against
+the recorded val2/val3 data in `tests/replay.rs`; `TITLE_NOT_REACHED` after 240 s with no title; a layer without draw counts
 keeps the old single press 3 s after the first frame); world entry (deadline from the gate's end);
 ready; t0 = ready + 3 s; camera pin; the timeline (never extended or delayed);
 graceful close (`PostMessageW(WM_CLOSE)` to the game window, wait, then `taskkill /PID <pid> /T /F`; recorded as graceful or not);

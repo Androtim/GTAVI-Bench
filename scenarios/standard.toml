@@ -17,10 +17,14 @@ status = "unverified"        # calibrated by earlier in-house runs (with a save 
                              # after one A at the start); not yet run by this harness
 boot_press = ["a"]           # pad names: the title screen's press
 boot_press_after_s = 3.0     # only for a layer with no draw counts: one press this long after its first frame
-title_draws_min = 20         # the title screen draws at least this many a frame (boot screens 0-2, title ~22)
+title_draws_min = 9          # the title: draws' 1 s median at least this (landing11 val2/val3: title frames
+                             # cycle 11/22/0, median 11; boot screens 0-2; loading after the press 4/8, median 4)
+title_peak_min = 20          # ... or a 1 s maximum at least this (title 22, loading 8) ...
+title_peak_median_min = 6    # ... with a median at least this
 title_settle_s = 3           # ... held this long before the press (a press during the boot screens is lost)
-title_draws_window_s = 1.0   # draws judged by their median over this window
-title_change_frac = 0.25     # the title is left when the draws move off its level by > 25 % (and >= 3 draws)
+title_draws_window_s = 1.0   # draws judged by their median and maximum over this window
+title_change_frac = 0.25     # the title is left when the test above fails, or the median moves off the
+                             # title's level by > 25 % (and >= 3 draws) ...
 title_change_min_draws = 3
 title_change_s = 0.5         # ... for this long
 title_retry_s = 10           # press again when the title has not been left this long after a press

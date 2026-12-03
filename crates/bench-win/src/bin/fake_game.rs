@@ -18,8 +18,8 @@
 //! key wait). The prefix P is the part before `_KEYS_FILE` of a `--set *_KEYS_FILE=`, default
 //! VICTORY. It prints `Log: <path>` first (`{P}_HOME/logs/play-<pid>.log`), writes the image-base,
 //! switches, window-size and adapter lines, then a stats line a second; writes `{P}_BENCH_CSV`
-//! (`frame,elapsed_ms,frame_ms,draws`, ~60 rows/s); polls `{P}_KEYS_FILE` every 50 ms (menu: 20
-//! draws, an `Enter` line: 0.5 s load at 0 draws, then the world at 3000); keeps a camera block
+//! (`frame,elapsed_ms,frame_ms,draws`, ~60 rows/s); polls `{P}_KEYS_FILE` every 50 ms (menu: 11
+//! draws a frame on average, cycling 11/22/0 like landing11's title, an `Enter` line: 0.5 s load at 0 draws, then the world at 3000); keeps a camera block
 //! at the image base like fakegame.py; on WM_CLOSE saves a pipeline cache into `{P}_CACHE_DIR`
 //! and exits 0; exits 3 after `FAKEGAME_MAX_S` seconds (default 300).
 //!
@@ -178,7 +178,8 @@ mod play {
     const BLOCK: usize = 0x100;
     const SITE_MAIN_BYTES: [u8; 5] = [0xe8, 0x81, 0xd8, 0x45, 0x04];
     const SITE_ALT_BYTES: [u8; 5] = [0xe8, 0xdd, 0x0f, 0x33, 0x05];
-    const MENU_DRAWS: u32 = 20;
+    /// The title's level (its stats line's mean); its frames cycle 11/22/0 like landing11's.
+    const MENU_DRAWS: u32 = 11;
     const WORLD_DRAWS: u32 = 3000;
 
     static STOP: AtomicBool = AtomicBool::new(false);
@@ -373,7 +374,14 @@ mod play {
                 Some(s) if s < 0.5 => 0,
                 Some(_) => WORLD_DRAWS,
             };
-            let draws = if level == WORLD_DRAWS && boot.world_low_every > 0 && (n + 1) % boot.world_low_every == 0 { 95 } else { level };
+            let draws = if level == WORLD_DRAWS && boot.world_low_every > 0 && (n + 1) % boot.world_low_every == 0 {
+                95
+            } else if level == MENU_DRAWS {
+                // landing11's title cycles 11, 22, 0 a frame (2/3 at 11: median and mean 11)
+                [11, 11, 11, 11, 22, 0][(n % 6) as usize]
+            } else {
+                level
+            };
             let frame_ms = (now - last).as_secs_f64() * 1000.0;
             last = now;
             n += 1;

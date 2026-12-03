@@ -9,6 +9,7 @@ pub mod defs;
 pub mod detect;
 pub mod framelogs;
 pub mod layers;
+pub mod nav;
 pub mod presets;
 pub mod pyfmt;
 pub mod ready;

@@ -1,23 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The title gate: after its boot screens the game waits on the title screen for one A (Enter).
 //! A press sent before the title is up is lost (run 2: the press went 6 s before the title first
-//! drew, under load). The gate reads the layer's draw counts: the boot screens draw 0-2 a frame,
-//! the title a steady ~20; once the title has held for `settle_s` the tool presses, and presses
-//! again when the draws have not left the title's level `retry_s` later (at most `max_presses`).
-//! Pure logic: the runner feeds samples and acts on [`TitleGate::next`].
+//! drew, under load). The gate reads the layer's draw counts over a rolling `window_s`, by their
+//! median and maximum. Recorded on landing11 (runs val2 and val3, replayed in `tests/replay.rs`):
+//! the boot screens draw 0-2 a frame; the title cycles 11, 22, 0 (about 2/3 at 11: 1 s median 11,
+//! max 22; the stats line's 5 s mean 11.0); the loading screen after the press draws 4 or 8 (median
+//! 4, max 8); a later loading artwork draws 9-12 (max 18-24), indistinguishable from the title but
+//! only reached after it was left. The title is up when the median is at least `draws_min`, or
+//! the maximum at least `peak_min` with the median at least `peak_median_min`. Once that has held
+//! for `settle_s` the tool presses, and presses again when the title has not been left `retry_s`
+//! later (at most `max_presses`). The title is left when, for `change_s`, the same test fails or
+//! the median moves off the title's level. Pure logic: the runner feeds samples (through
+//! [`crate::nav::NavDetectors`]) and acts on [`TitleGate::next`].
 
 use crate::pyfmt::median;
-use crate::ready::RollingMedian;
+use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TitleCriteria {
-    /// The title draws at least this many a frame (boot screens: 0-2).
+    /// The title's draws have a rolling median of at least this many a frame (title 11; boot 0-2,
+    /// loading 4) ...
     pub draws_min: f64,
+    /// ... or a rolling maximum of at least this many (title 22; loading 8) ...
+    #[serde(default = "d_peak_min")]
+    pub peak_min: f64,
+    /// ... with a median of at least this many.
+    #[serde(default = "d_peak_median_min")]
+    pub peak_median_min: f64,
     /// ... for this long without a break before the press.
     pub settle_s: f64,
-    /// Draws are judged by their median over this many seconds.
+    /// Draws are judged by their median and maximum over this many seconds.
     pub window_s: f64,
     /// The title is left when the draws move off its level by more than this fraction ...
     pub change_frac: f64,
@@ -34,9 +48,16 @@ pub struct TitleCriteria {
     pub world_draws_min: f64,
 }
 
+fn d_peak_min() -> f64 {
+    20.0
+}
+fn d_peak_median_min() -> f64 {
+    6.0
+}
+
 impl Default for TitleCriteria {
     fn default() -> Self {
-        TitleCriteria { draws_min: 20.0, settle_s: 3.0, window_s: 1.0, change_frac: 0.25, change_min_draws: 3.0, change_s: 0.5,
+        TitleCriteria { draws_min: 9.0, peak_min: d_peak_min(), peak_median_min: d_peak_median_min(), settle_s: 3.0, window_s: 1.0, change_frac: 0.25, change_min_draws: 3.0, change_s: 0.5,
                         retry_s: 10.0, max_presses: 3, timeout_s: 240.0, world_draws_min: 1000.0 }
     }
 }
@@ -53,10 +74,37 @@ pub enum Action {
     Passed,
 }
 
+impl TitleCriteria {
+    /// Do draws with this rolling median and maximum look like the title screen?
+    pub fn is_title(&self, median: f64, max: f64) -> bool {
+        median >= self.draws_min || (max >= self.peak_min && median >= self.peak_median_min)
+    }
+}
+
+/// Median and maximum of the samples of the last `window_s` seconds (the newest always counts).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RollingStats {
+    q: VecDeque<(f64, f64)>,
+    scratch: Vec<f64>,
+}
+
+impl RollingStats {
+    pub fn push(&mut self, t: f64, v: f64, window_s: f64) -> (f64, f64) {
+        self.q.push_back((t, v));
+        while self.q.front().is_some_and(|f| f.0 <= t - window_s) && self.q.len() > 1 {
+            self.q.pop_front();
+        }
+        self.scratch.clear();
+        self.scratch.extend(self.q.iter().map(|x| x.1));
+        let max = self.scratch.iter().cloned().fold(f64::MIN, f64::max);
+        (median(&self.scratch), max)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TitleGate {
     pub crit: TitleCriteria,
-    recent: RollingMedian,
+    recent: RollingStats,
     run_start: Option<f64>,
     run_samples: Vec<f64>,
     /// When the settled title run began (the title's first frames).
@@ -80,14 +128,14 @@ impl TitleGate {
         if self.left_t.is_some() {
             return;
         }
-        let m = self.recent.push(t, draws, self.crit.window_s);
+        let (m, mx) = self.recent.push(t, draws, self.crit.window_s);
         match self.title_draws {
             None => {
                 if m >= self.crit.world_draws_min {
                     self.left_t = Some(t);
                     self.left_draws = Some(m);
                     self.world_first = true;
-                } else if m >= self.crit.draws_min {
+                } else if self.crit.is_title(m, mx) {
                     let rs = *self.run_start.get_or_insert(t);
                     self.run_samples.push(m);
                     if t - rs >= self.crit.settle_s {
@@ -102,7 +150,7 @@ impl TitleGate {
             }
             Some(td) => {
                 let tol = (td * self.crit.change_frac).max(self.crit.change_min_draws);
-                if (m - td).abs() > tol {
+                if !self.crit.is_title(m, mx) || (m - td).abs() > tol {
                     let os = *self.off_since.get_or_insert(t);
                     if t - os >= self.crit.change_s {
                         self.left_t = Some(os);

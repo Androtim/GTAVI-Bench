@@ -188,6 +188,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "csv",
+ "flate2",
  "hex",
  "include_dir",
  "indexmap 2.14.2",

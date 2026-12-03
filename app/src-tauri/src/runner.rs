@@ -23,7 +23,7 @@ use crate::dto::*;
 use crate::real::{vstr, RealService, RunCtl};
 use crate::service::RunSink;
 use bench_core::defs::{self, Loaded};
-use bench_core::{layers, ready, report, runfolder, shadercache, summarize};
+use bench_core::{layers, report, runfolder, shadercache, summarize};
 use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
@@ -545,16 +545,12 @@ impl Sampler {
 }
 
 /// World entry and readiness from the layer's per-frame log (layer clock) or its 5 s stats line
-/// (UTC-stamped play log), both through bench-core's ready detector.
+/// (UTC-stamped play log), and the title gate: the tails here, the detectors in bench-core's
+/// [`bench_core::nav::NavDetectors`] (replayed against recorded runs in its tests).
 struct Watch {
     frames: Option<framewatch::FrameTail>,
-    frames_det: ready::ReadyDetector,
-    frames_has_draws: bool,
     play: Option<framewatch::Tail>,
-    play_det: ready::ReadyDetector,
-    pending_compiles: Vec<(f64, Option<i64>)>,
-    /// The title screen, fed from the per-frame log's draws (else the stats line's).
-    title: bench_core::title::TitleGate,
+    nav: bench_core::nav::NavDetectors,
 }
 
 fn log_ts(line: &str) -> Option<f64> {
@@ -586,19 +582,12 @@ impl Watch {
     fn poll(&mut self, live: &Mutex<Live>) {
         if let Some(ft) = self.frames.as_mut() {
             let rows = ft.poll();
-            if !self.frames_has_draws && ft.has_column(&ft.cols.draws.clone()) {
-                self.frames_has_draws = true;
+            if !self.nav.frames_has_draws && ft.has_column(&ft.cols.draws.clone()) {
+                self.nav.frames_has_draws = true;
             }
-            if let Some(o) = ft.origin {
-                for (te, n) in self.pending_compiles.drain(..) {
-                    self.frames_det.compiling(te - o, n);
-                }
-            }
+            self.nav.set_frames_origin(ft.origin);
             for r in &rows {
-                if let (true, Some(d)) = (self.frames_has_draws, r.draws) {
-                    self.frames_det.feed(r.elapsed_ms / 1000.0, d, r.frame_ms);
-                    self.title.feed(r.seen_at, d);
-                }
+                self.nav.frame_row(r.elapsed_ms / 1000.0, r.seen_at, r.draws, r.frame_ms);
             }
             if let Some(ms) = rows.last().and_then(|r| r.frame_ms) {
                 live.lock().unwrap().frame_ms = Some(ms);
@@ -611,46 +600,16 @@ impl Watch {
                 }
                 let Some(h) = bench_core::framelogs::parse_stats_line(&line) else { continue };
                 let te = log_ts(&line).unwrap_or_else(now);
-                self.play_det.compiling(te, h.making);
-                self.play_det.feed(te, h.draws, Some(h.ms));
-                if !self.frames_has_draws {
-                    self.title.feed(te, h.draws);
-                }
-                if self.frames.is_some() {
-                    self.pending_compiles.push((te, h.making));
-                } else {
+                self.nav.stats_line(te, h.draws, h.ms, h.making);
+                if self.frames.is_none() {
                     live.lock().unwrap().frame_ms = Some(h.ms);
                 }
             }
         }
     }
 
-    fn origin(&self) -> Option<f64> {
-        self.frames.as_ref().and_then(|f| f.origin)
-    }
-
-    /// Every source with draw counts: (world epoch, ready epoch, source name, detector).
-    fn sources(&self) -> Vec<(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)> {
-        let mut v = vec![];
-        if let (true, true, Some(o)) = (self.frames.is_some(), self.frames_has_draws, self.origin()) {
-            v.push((self.frames_det.world_t.map(|t| o + t), self.frames_det.ready_t.map(|t| o + t), "frame log", &self.frames_det));
-        }
-        if self.play.is_some() {
-            v.push((self.play_det.world_t, self.play_det.ready_t, "stats line", &self.play_det));
-        }
-        v
-    }
-
-    /// The source that fired first: the first ready, else the first in the world, else the per-frame
-    /// log (or the stats line when there is no per-frame draw count). Both are watched: run 2's
-    /// per-frame log never held 15 s unbroken (interleaved low-draw frames) while the 5 s stats line
-    /// did.
-    fn source(&self) -> Option<(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)> {
-        let c = self.sources();
-        let first = |k: fn(&(Option<f64>, Option<f64>, &'static str, &ready::ReadyDetector)) -> Option<f64>| {
-            c.iter().filter_map(|s| k(s).map(|t| (t, *s))).min_by(|a, b| a.0.partial_cmp(&b.0).unwrap()).map(|x| x.1)
-        };
-        first(|s| s.1).or_else(|| first(|s| s.0)).or_else(|| c.first().copied())
+    fn source(&self) -> Option<bench_core::nav::Source<'_>> {
+        self.nav.source()
     }
 
     fn first_seen(&self) -> Option<f64> {
@@ -710,7 +669,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
 
     let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
                          "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0,
-                         "world_draws_window_s": 1.0, "title_draws_min": 20.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
+                         "world_draws_window_s": 1.0, "title_draws_min": 9.0, "title_peak_min": 20.0, "title_peak_median_min": 6.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
                          "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
                          "title_max_presses": 3.0, "title_timeout_s": 240.0});
     let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0});
@@ -1052,16 +1011,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             ev.ev(json!({"event": "play-log", "found": play_log.is_some()}));
         }
         let fl_spec = prof.data.get("frame_log").cloned().unwrap_or(json!({}));
-        let crit = ready::Criteria { draws_min: f(&nav, "world_draws_min"), stable_s: f(&nav, "world_stable_s"), quiet_s: f(&nav, "ready_quiet_s"),
-            ft_tolerance: f(&nav, "ready_frame_time_tolerance"), draws_window_s: 0.0 };
-        // the per-frame log judges draws by a rolling median (single low-draw frames in the world)
-        let frames_crit = ready::Criteria { draws_window_s: f(&nav, "world_draws_window_s"), ..crit.clone() };
-        let title_crit = bench_core::title::TitleCriteria {
-            draws_min: f(&nav, "title_draws_min"), settle_s: f(&nav, "title_settle_s"), window_s: f(&nav, "title_draws_window_s"),
-            change_frac: f(&nav, "title_change_frac"), change_min_draws: f(&nav, "title_change_min_draws"), change_s: f(&nav, "title_change_s"),
-            retry_s: f(&nav, "title_retry_s"), max_presses: f(&nav, "title_max_presses").max(1.0) as u32, timeout_s: f(&nav, "title_timeout_s"),
-            world_draws_min: f(&nav, "world_draws_min"),
-        };
+        let nav_crit = bench_core::nav::NavCriteria::from_navigation(&nav);
+        let crit = nav_crit.stats.clone();
         let mut frames_path = None;
         if caps["frame_log"] == "csv-header" {
             if let Some(sw) = fl_spec["switch"].as_str() {
@@ -1078,10 +1029,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         frames_file = frames_path.as_ref().map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         watch = Some(Watch {
             frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
-            frames_det: ready::ReadyDetector::new(frames_crit), frames_has_draws: false,
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
-            play_det: ready::ReadyDetector::new(crit.clone()), pending_compiles: vec![],
-            title: bench_core::title::TitleGate::new(title_crit),
+            nav: bench_core::nav::NavDetectors::new(&nav_crit, frames_path.is_some(), use_play && play_log.is_some()),
         });
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
@@ -1126,7 +1075,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     }
                 }
             };
-            let draws_known = w.frames_has_draws || w.play.is_some();
+            let draws_known = w.nav.frames_has_draws || w.play.is_some();
             if !draws_known {
                 std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
                 press("boot press (no draw counts from this layer: one A a fixed time after the first frame)".into(), &mut title_presses, None);
@@ -1139,17 +1088,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                         break;
                     }
                     let t = now();
-                    if let (false, Some(d)) = (detected_logged, w.title.detected_t) {
+                    if let (false, Some(d)) = (detected_logged, w.nav.title.detected_t) {
                         detected_logged = true;
                         let r = |x: Option<f64>| x.map(|x| ((x - first_frame) * 1000.0).round() / 1000.0);
-                        ev.ev(json!({"event": "title_detected", "t": d, "after_first_frame_s": r(Some(d)), "first_drawn_after_first_frame_s": r(w.title.first_drawn_t),
-                                     "title_draws": w.title.title_draws}));
+                        ev.ev(json!({"event": "title_detected", "t": d, "after_first_frame_s": r(Some(d)), "first_drawn_after_first_frame_s": r(w.nav.title.first_drawn_t),
+                                     "title_draws": w.nav.title.title_draws}));
                     }
-                    match w.title.next(t, first_frame, &title_presses) {
+                    match w.nav.title.next(t, first_frame, &title_presses) {
                         Action::Wait => {}
                         Action::Press => {
                             let n = title_presses.len() + 1;
-                            press(format!("title screen press {n} of at most {}", w.title.crit.max_presses), &mut title_presses, w.title.detected_t);
+                            press(format!("title screen press {n} of at most {}", w.nav.title.crit.max_presses), &mut title_presses, w.nav.title.detected_t);
                         }
                         Action::Exhausted => {
                             ev.ev(json!({"event": "title-presses-exhausted", "presses": title_presses.len(),
@@ -1158,13 +1107,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                             break;
                         }
                         Action::Passed => {
-                            ev.ev(json!({"event": "title-passed", "t": w.title.left_t, "passed_by": w.title.passed_by(&title_presses),
-                                         "draws": w.title.left_draws}));
+                            ev.ev(json!({"event": "title-passed", "t": w.nav.title.left_t, "passed_by": w.nav.title.passed_by(&title_presses),
+                                         "draws": w.nav.title.left_draws}));
                             break;
                         }
                         Action::NotReached => {
-                            return Err(format!("TITLE_NOT_REACHED: no title screen within {} s of the layer's first frame (draws never held at {} or more for {} s)",
-                                w.title.crit.timeout_s, w.title.crit.draws_min, w.title.crit.settle_s));
+                            return Err(format!("TITLE_NOT_REACHED: no title screen within {} s of the layer's first frame (draws never held at a 1 s median of {} or more, or a maximum of {} with a median of {}, for {} s)",
+                                w.nav.title.crit.timeout_s, w.nav.title.crit.draws_min, w.nav.title.crit.peak_min, w.nav.title.crit.peak_median_min,
+                                w.nav.title.crit.settle_s));
                         }
                     }
                     if !proc.running() {
@@ -1173,9 +1123,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                     if cancelled() {
                         return Err("cancelled".into());
                     }
-                    let what = if w.title.detected_t.is_some() { "On the title screen" } else { "Waiting for the title screen" };
+                    let what = if w.nav.title.detected_t.is_some() { "On the title screen" } else { "Waiting for the title screen" };
                     pr.send(RunPhase::Loading, &format!("{what}{warm_label}"), Some(format!("{} press(es) sent", title_presses.len())), None, None, None,
-                        Some((first_frame + w.title.crit.timeout_s - t).max(0.0)));
+                        Some((first_frame + w.nav.title.crit.timeout_s - t).max(0.0)));
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
@@ -1561,8 +1511,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         "collectors_enabled": collectors_enabled,
         "external_tools": external_tools, "present_trace": present_trace,
         "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
-                       "title": watch.as_ref().filter(|w| w.title.detected_t.is_some() || !title_presses.is_empty() || w.title.left_t.is_some())
-                                     .map(|w| w.title.record(title_first_frame, &title_presses))},
+                       "title": watch.as_ref().filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
+                                     .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
         "failure": failure,
     });
     let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
