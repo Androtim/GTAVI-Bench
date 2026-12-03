@@ -236,5 +236,5 @@ fn ui_assets_are_embedded_in_the_binary() {
         let bytes = ctx.assets().get(&f.into()).unwrap_or_else(|| panic!("{f} is not embedded"));
         assert!(!bytes.is_empty());
     }
-    assert_eq!(ctx.config().version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(ctx.package_info().version.to_string(), env!("CARGO_PKG_VERSION"));
 }
