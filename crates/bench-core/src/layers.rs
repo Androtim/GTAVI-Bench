@@ -645,6 +645,20 @@ pub struct RuntimeLookup {
     pub flag: String,
 }
 
+/// Whether these settings ask for the profile's `[launch.runtime]` (its `wanted_when`: DLSS
+/// Quality asks for NVIDIA's DLSS files). False without such a runtime.
+pub fn runtime_wanted(p: &Profile, settings: &IndexMap<String, Value>) -> bool {
+    let Some(rt) = p.data.get("launch").and_then(|l| l.get("runtime")).filter(|r| r.is_object()) else { return false };
+    let matches = |when: &Value| when.as_object().map(|o| o.iter().all(|(k, want)| {
+        let have = settings.get(k).map(py_str).unwrap_or_default();
+        match want {
+            Value::Array(a) => a.iter().any(|w| py_str(w) == have),
+            w => py_str(w) == have,
+        }
+    })).unwrap_or(false);
+    rt.get("wanted_when").and_then(|w| w.as_array()).map(|a| a.iter().any(matches)).unwrap_or(false)
+}
+
 /// `[launch.runtime]` against the settings, the port exe and the environment. `getenv` reads the
 /// harness's environment; `is_file` checks a path (tests use fakes). None: the profile has no such runtime.
 pub fn find_runtime(p: &Profile, settings: &IndexMap<String, Value>, layer_exe: &str, getenv: &dyn Fn(&str) -> Option<String>,
@@ -653,14 +667,7 @@ pub fn find_runtime(p: &Profile, settings: &IndexMap<String, Value>, layer_exe: 
     let env = str_of(rt, "env").unwrap_or("").to_string();
     let file = str_of(rt, "file").unwrap_or("").to_string();
     let flag = str_of(rt, "flag").unwrap_or("RUNTIME_UNAVAILABLE").to_string();
-    let matches = |when: &Value| when.as_object().map(|o| o.iter().all(|(k, want)| {
-        let have = settings.get(k).map(py_str).unwrap_or_default();
-        match want {
-            Value::Array(a) => a.iter().any(|w| py_str(w) == have),
-            w => py_str(w) == have,
-        }
-    })).unwrap_or(false);
-    let wanted = rt.get("wanted_when").and_then(|w| w.as_array()).map(|a| a.iter().any(matches)).unwrap_or(false);
+    let wanted = runtime_wanted(p, settings);
     let layer_dir = std::path::Path::new(layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
     let mut vals = IndexMap::new();
     vals.insert("layer".to_string(), layer_dir);

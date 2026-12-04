@@ -214,6 +214,10 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     if let Some(l) = f(ft, "/low_1pct_fps") {
         timing.push(format!("1 % low {l:.1} fps"));
     }
+    // the run's row leaves the streaming shots out (they are measured on their own): said here
+    if !timing.is_empty() && crate::report::excludes_streaming(rep) {
+        timing.push(crate::report::EXCLUDING_STREAMING.to_string());
+    }
     let sep = "  \u{00b7}  ";
     let first = timing.join(sep);
     let page = d.paging.as_ref().map(|p| (if first.is_empty() { p.text.clone() } else { format!("{sep}{}", p.text) }, p.high));

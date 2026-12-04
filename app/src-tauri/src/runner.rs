@@ -271,7 +271,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     // Windows' display settings. Decided before the shader cache is checked: the settings key it.
     let portwatch_run = portwatch::is_portwatch(&preset);
     let pw_plan = if portwatch_run {
-        Some(svc.portwatch_gate(&profile, &resolved).map_err(|why| err("portwatch-output", why))?)
+        Some(svc.portwatch_gate_for(&profile, &resolved, Some(&layer_exe)).map_err(|why| err("portwatch-output", why))?)
     } else {
         None
     };
@@ -550,6 +550,7 @@ fn finalize_folder(ctx: &Ctx, o: &Outcome) -> Option<RunFiles> {
     let fin = crate::resultfile::finalize(&o.run_dir, &crate::resultfile::Options {
         keep_raw: ctx.keep_raw, stills_mosaic: ctx.stills_mosaic, video: ctx.video, run_ok: o.ok,
         failure: o.reason.clone().or_else(|| o.failure.clone()), tool: format!("GTAVI-Bench {}", crate::real::VERSION),
+        report_problems: !o.report_problems.is_empty(),
     });
     Some(fin.to_dto())
 }
@@ -567,7 +568,7 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         format!("The test failed: Windows ran out of memory (the commit limit was reached), so the tool closed the game to keep running ({}).",
                 o.reason.clone().unwrap_or_else(|| "the game closed".into()))
     } else if o.ok {
-        format!("Done: {}/{} shots valid.", o.shots_valid, o.shots_total)
+        format!("Done: {}/{} shots valid.{}", o.shots_valid, o.shots_total, report_problems_note(&o.report_problems))
     } else if cancelled {
         "The test was cancelled; the game was closed.".into()
     } else {
@@ -589,7 +590,25 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
         report_path, shots: o.shots,
         private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
-        loading: o.loading, loading_cache: o.loading_cache, result, not_exact: ctx.not_exact.clone(),
+        loading: o.loading, loading_cache: o.loading_cache, result,
+        // closest PortWatch planned before the launch, and what the report found after the run
+        not_exact: match (&ctx.not_exact, &o.pw_closest) {
+            (Some(ne), Some(ms)) if ms.len() > ne.mismatches.len() => Some(NotExact::from_mismatches(ms,
+                format!("{}\n{}", ne.warning, portwatch::after_run_warning(&ms[ne.mismatches.len()..])))),
+            (Some(ne), _) => Some(ne.clone()),
+            (None, Some(ms)) => Some(NotExact::from_mismatches(ms, portwatch::after_run_warning(ms))),
+            (None, None) => None,
+        },
+    }
+}
+
+/// The result's note for a report that did not pass its schema check: the run's figures stand, the
+/// report file says what to fix (data/report-problems.txt).
+fn report_problems_note(problems: &[String]) -> String {
+    match problems.first() {
+        None => String::new(),
+        Some(first) => format!(" The report has {} schema problem{} (data/report-problems.txt; the run's figures are kept): {first}{}",
+            problems.len(), if problems.len() == 1 { "" } else { "s" }, if problems.len() > 1 { "; ..." } else { "" }),
     }
 }
 
@@ -739,6 +758,13 @@ struct Outcome {
     /// A warm-up pass: its record (duration, route, drain wait, compile totals), carried into the
     /// measured run's run.json (`warmup_summary`) and so its report's `run.loading.warmup`
     warm_summary: Option<Value>,
+    /// The report's schema or semantic problems (report-problems.txt). A completed run stays
+    /// completed: the result names them instead of turning into "Failed" (mandy run 2026-12-04,
+    /// readiness method "warmup-capped")
+    report_problems: Vec<String>,
+    /// The report says closest PortWatch (`run.preset.match`), planned before the launch or found
+    /// after the run (DLSS_UNAVAILABLE, PORTWATCH_OUTPUT_NOT_4K): its mismatches
+    pw_closest: Option<Vec<portwatch::Mismatch>>,
 }
 
 /// The results screen's loading lines from the report's `run.loading`: each phase's time and its
@@ -4295,21 +4321,38 @@ fn evidence_file(ctx: &Ctx) -> &'static str {
 }
 
 fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::FullFrame>, shot: Option<&str>, error: Option<&str>, out: &mut Outcome) {
-    let png = run_dir.join(evidence_file(ctx));
-    let mut rec = json!({"file": evidence_file(ctx), "match": if ctx.not_exact.is_some() { "closest" } else { "exact" }, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
+    // closest when planned so, or when the report found it after the run (DLSS_UNAVAILABLE,
+    // PORTWATCH_OUTPUT_NOT_4K): such a picture never passes for an exact PortWatch one
+    let closest = ctx.not_exact.is_some() || out.pw_closest.is_some()
+        || frame.as_ref().is_some_and(|f| !portwatch::frame_is_4k(f.width, f.height));
+    let file = if closest { portwatch::EVIDENCE_FILE_CLOSEST } else { portwatch::EVIDENCE_FILE };
+    let png = run_dir.join(file);
+    let mut rec = json!({"file": file, "match": if closest { "closest" } else { "exact" }, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
                          "shot": shot, "frame_error": error, "gpu_vendor": ctx.gpu_vendor});
+    if ctx.not_exact.is_none() {
+        if let Some(ms) = &out.pw_closest {
+            rec["found_after_run"] = json!(true);
+            rec["mismatches"] = json!(ms);
+        }
+    }
     let mut problem: Option<String> = None;
     match frame {
         None => problem = Some(error.unwrap_or("no picture was captured").to_string()),
         Some(mut f) => {
             let shots: Vec<(String, bool, f64)> = out.shots.iter().map(|s| (s.name.clone(), s.valid, s.fps_mean)).collect();
             let fps = portwatch::evidence_fps(shot, &shots);
-            let mut text = portwatch::stamp_text(fps, &ctx.settings, f.width, f.height);
+            // the upscaler the run really had: not DLSS when the report found its runtime missing
+            let mut used = ctx.settings.clone();
+            if ctx.not_exact.is_none() && out.pw_closest.as_ref().is_some_and(|ms| ms.iter().any(|m| m.setting == "upscaler")) {
+                used.shift_remove("upscaler");
+                used.shift_remove("upscaler_mode");
+            }
+            let mut text = portwatch::stamp_text(fps, &used, f.width, f.height);
             if let Some(t) = portwatch::override_stamp(&ctx.gpu_vendor) {
                 text = format!("{text} \u{b7} {t}");
             }
             // a closest run's picture says so on its face
-            if ctx.not_exact.is_some() {
+            if closest {
                 text = format!("{text} \u{b7} {} \u{b7} NOT EXACT", portwatch::CLOSEST_LABEL);
             }
             rec["stamp"] = json!(text);
@@ -4390,12 +4433,16 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
                     flags: s["flags"].as_array().into_iter().flatten().map(|f| f.as_str().map(String::from).unwrap_or_else(|| vstr(&f["code"]))).collect(),
                 }
             }).collect();
-            out.ok = failure.is_none() && problems.is_empty() && (warmup_pass || out.shots_valid > 0);
-            out.reason = failure.or_else(|| (!problems.is_empty()).then(|| problems.join("; ")))
-                .or_else(|| (!out.ok).then(|| format!("no valid shot: {}", out.flags.join(", "))));
+            out.pw_closest = portwatch::report_mismatches(&rep);
+            // a report that does not pass its schema check is still the run's report: the problems
+            // go to report-problems.txt and the result's message, and never fail a run that
+            // completed (a value the schema did not know yet is the tool's fault, not the run's)
+            out.ok = failure.is_none() && (warmup_pass || out.shots_valid > 0);
+            out.reason = failure.or_else(|| (!out.ok).then(|| format!("no valid shot: {}", out.flags.join(", "))));
             if !problems.is_empty() {
                 let _ = std::fs::write(run_dir.join("report-problems.txt"), problems.join("\n"));
             }
+            out.report_problems = problems;
         }
     }
 }

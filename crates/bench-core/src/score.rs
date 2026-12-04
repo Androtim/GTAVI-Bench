@@ -768,16 +768,19 @@ pub fn display(rep: &Value) -> Display {
     }).collect();
 
     let ft = &rep["run_summary"]["frame_time"];
+    // the run's row pools the steady-state shots only when the path has streaming shots: said on each line
+    let ex = if crate::report::excludes_streaming(rep) { format!(" ({})", crate::report::EXCLUDING_STREAMING) } else { String::new() };
     let mut k = vec![];
     if let (Some(m), Some(p95)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
-        k.push(format!("Frame time: {m:.1} ms median, {p95:.1} ms at the 95th percentile, {} ms at the 99th",
+        k.push(format!("Frame time{ex}: {m:.1} ms median, {p95:.1} ms at the 95th percentile, {} ms at the 99th",
             f(ft, "/p99_ms").map(|x| format!("{x:.1}")).unwrap_or_else(|| "not measured".into())));
     }
     if let Some(l) = f(ft, "/low_1pct_fps") {
-        k.push(format!("1 % low: {l:.1} fps"));
+        k.push(format!("1 % low{ex}: {l:.1} fps"));
     }
     if let (Some(st), Some(h1), Some(h2)) = (f(ft, "/stutter/per_minute"), f(ft, "/hitches/ge_100ms/count"), f(ft, "/hitches/ge_250ms/count")) {
-        k.push(format!("Stutters: {st:.1} per minute; frames of 100 ms or more: {h1:.0}; frames of 250 ms or more: {h2:.0}"));
+        let h3 = f(ft, "/hitches/ge_1000ms/count").map(|x| format!("; frames of 1 s or more: {x:.0}")).unwrap_or_default();
+        k.push(format!("Stutters{ex}: {st:.1} per minute; frames of 100 ms or more: {h1:.0}; frames of 250 ms or more: {h2:.0}{h3}"));
     }
     for p in sc["parts"].as_array().into_iter().flatten().filter(|p| p["id"] == "loading") {
         for c in p["components"].as_array().into_iter().flatten().filter(|c| c["input"].is_number()) {

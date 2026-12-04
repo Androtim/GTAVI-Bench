@@ -694,6 +694,17 @@ pub fn warm_then_measure(meta: &Value) -> bool {
     meta.get("warm_then_measure").map(truthy).unwrap_or(false)
 }
 
+/// The run's frame-time row (`run_summary.frame_time`) pools the steady-state shots only: the
+/// streaming shots (fast camera runs) are measured on their own. Its label says so wherever it is
+/// shown next to the shots (mandy 2026-12-04: the run row's 3 frames of 1 s or more against 6 in
+/// the shot table).
+pub const EXCLUDING_STREAMING: &str = "excluding streaming shots";
+
+/// True when the run's frame-time row leaves streaming shots out (the path has some).
+pub fn excludes_streaming(rep: &Value) -> bool {
+    rep.pointer("/run_summary/categories/streaming/shots_total").and_then(|v| v.as_u64()).unwrap_or(0) > 0
+}
+
 /// The report's line for a measured pass that followed a warm-up in the same process.
 pub const WTM_NOTE: &str = "measured after a warm-up in the same process: the warm-up's shaders were compiled in this game process just before, and the measured pass's commit and working set include the warm-up's residue";
 
@@ -811,15 +822,34 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut resolved = layers::resolve(preset, &ov);
     // closest PortWatch: the run applied the closest settings the port supports, not the preset's
     // (run.json portwatch.settings_used); never an exact PortWatch result (PORTWATCH_CLOSEST)
-    let pw_closest = meta.get("portwatch").filter(|p| p.get("match").and_then(|v| v.as_str()) == Some("closest"));
+    let pw_meta = meta.get("portwatch").filter(|p| p.is_object());
+    let pw_planned = pw_meta.filter(|p| p.get("match").and_then(|v| v.as_str()) == Some("closest"));
+    let mut pw_mismatches: Vec<crate::portwatch::Mismatch> = pw_planned.and_then(|p| p.get("mismatches"))
+        .and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    // what the run itself shows (mandy 2026-12-04): a runtime the settings asked for was missing
+    // (DLSS_UNAVAILABLE), or the captured frame is not 3840x2160 (PORTWATCH_OUTPUT_NOT_4K). Such a
+    // run is never an exact PortWatch result, however it was planned.
+    let pw_after = pw_meta.map(|pw| crate::portwatch::found_after_run(pw, &run.events, &pw_mismatches)).unwrap_or_default();
+    let pw_closest = pw_meta.filter(|_| pw_planned.is_some() || !pw_after.is_empty());
     if let Some(used) = pw_closest.and_then(|p| p.get("settings_used")).and_then(|v| v.as_object()) {
         // a setting left to the port's own default is absent there: null here (the schema lists every setting)
         resolved.settings = resolved.settings.keys().map(|k| (k.clone(), used.get(k).cloned().unwrap_or(Value::Null))).collect();
     }
-    let pw_mismatches: Vec<crate::portwatch::Mismatch> = pw_closest.and_then(|p| p.get("mismatches"))
-        .and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-    if pw_closest.is_some() {
+    if pw_after.iter().any(|m| m.setting == "upscaler") {
+        // its runtime was missing: the port ran its own upscaling, whatever the switch said
+        for k in ["upscaler", "upscaler_mode"] {
+            if resolved.settings.contains_key(k) {
+                resolved.settings.insert(k.into(), Value::Null);
+            }
+        }
+    }
+    if pw_planned.is_some() {
+        pw_mismatches.extend(pw_after.iter().cloned());
         flags.add(crate::portwatch::FLAG_CLOSEST, "warn", format!("not exact PortWatch: this port can't run PortWatch exactly, so the run used the closest settings ({}); \
+            the score is shown but is not a PortWatch result and is never ranked as one", crate::portwatch::short_line(&pw_mismatches)), None);
+    } else if !pw_after.is_empty() {
+        pw_mismatches = pw_after.clone();
+        flags.add(crate::portwatch::FLAG_CLOSEST, "warn", format!("not exact PortWatch: the run was planned as the exact PortWatch, but it ran with other settings ({}); \
             the score is shown but is not a PortWatch result and is never ranked as one", crate::portwatch::short_line(&pw_mismatches)), None);
     }
     if resolved.custom() {

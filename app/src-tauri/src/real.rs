@@ -241,14 +241,25 @@ impl RealService {
     /// the run must not start). Closest PortWatch (owner, 2026-12-04): a port that can't apply a
     /// value exactly runs the closest one with a warning; refused are only an unknown card, a port
     /// made for other cards and a port that can't apply even the closest settings.
+    #[cfg(test)]
     pub(crate) fn portwatch_gate(&self, profile: &layers::Profile, resolved: &layers::Resolved) -> Result<portwatch::Plan, String> {
+        self.portwatch_gate_for(profile, resolved, None)
+    }
+
+    /// [`Self::portwatch_gate`] for this port executable: a runtime the settings need that this
+    /// build does not have (DLSS's files, looked for as the run looks for them: the port's switch
+    /// in Bench's environment, then beside the exe) is planned around before the launch, never
+    /// found missing only after it (mandy run 2026-12-04, DLSS_UNAVAILABLE on an "exact" run).
+    pub(crate) fn portwatch_gate_for(&self, profile: &layers::Profile, resolved: &layers::Resolved, layer_exe: Option<&Path>) -> Result<portwatch::Plan, String> {
         let facts = self.vendor_facts();
         if let Some(e) = &facts.override_error {
             return Err(format!("The graphics card maker override is not valid: {e}."));
         }
         let (_, desktop) = self.machine_facts();
         let Some(vendor) = facts.used else { return Err(portwatch::vendor_unknown_message()) };
-        portwatch::plan(profile, &resolved.settings, vendor, desktop)
+        let rt = layer_exe.and_then(|exe| layers::find_runtime(profile, &resolved.settings, &exe.to_string_lossy(),
+            &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()));
+        portwatch::plan_with(profile, &resolved.settings, vendor, desktop, &portwatch::PlanFacts::from_lookup(rt.as_ref()))
     }
 
     pub(crate) fn load_preset(&self, id: &str) -> ServiceResult<defs::Loaded> {
@@ -315,11 +326,18 @@ impl RealService {
     /// preset on this port. None: not the PortWatch preset. Some(Err): why the run would be refused
     /// (without "The run was not started."); Some(Ok(plan)): the settings it would apply (exact, or
     /// the closest with the warning).
+    #[cfg(test)]
     pub(crate) fn portwatch_check(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved) -> Option<Result<portwatch::Plan, String>> {
+        self.portwatch_check_for(preset, profile, resolved, None)
+    }
+
+    /// [`Self::portwatch_check`] for this port executable (see [`Self::portwatch_gate_for`]).
+    pub(crate) fn portwatch_check_for(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved, layer_exe: Option<&Path>)
+        -> Option<Result<portwatch::Plan, String>> {
         if !portwatch::is_portwatch(preset) {
             return None;
         }
-        Some(self.portwatch_gate(profile, resolved).map_err(|why| why.replace(" The run was not started.", "")))
+        Some(self.portwatch_gate_for(profile, resolved, layer_exe).map_err(|why| why.replace(" The run was not started.", "")))
     }
 
     /// Before Run: why a run with this preset on this port would be refused, or None (tests;
@@ -875,7 +893,9 @@ impl Service for RealService {
             .and_then(|b| defs::load_preset(&b, &Source::embedded()).ok())
             .map(|b| layers::from_preset_for(&b.data, self.vendor_key(&b)))
             .unwrap_or_else(|| layers::from_preset_for(&preset.data, self.vendor_key(&preset)));
-        let profile = layer.filter(|l| l.exists()).and_then(|l| self.detection(l).ok()).map(|d| d.0.profile);
+        let det = layer.filter(|l| l.exists()).and_then(|l| self.detection(l).ok().map(|d| (l, d.0)));
+        let layer_exe = det.as_ref().and_then(|(l, d)| Self::layer_exe(l, d));
+        let profile = det.map(|(_, d)| d.profile);
         let settings: Vec<EffectiveSetting> = resolved.settings.iter().map(|(k, v)| {
             let pv = base.get(k).map(vstr).unwrap_or_default();
             let value = vstr(v);
@@ -893,7 +913,7 @@ impl Service for RealService {
             changed.join("; ")
         };
         // the PortWatch refusal or closest settings, known before Run (only with a port: the checks depend on it)
-        let pw = profile.as_ref().and_then(|p| self.portwatch_check(&preset, p, &resolved));
+        let pw = profile.as_ref().and_then(|p| self.portwatch_check_for(&preset, p, &resolved, layer_exe.as_deref()));
         let run_blocker = pw.as_ref().and_then(|r| r.as_ref().err().cloned());
         let not_exact = pw.as_ref().and_then(|r| r.as_ref().ok()).filter(|p| !p.exact()).map(NotExact::of);
         Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: kind != "base", settings, summary,
@@ -1061,7 +1081,7 @@ impl Service for RealService {
         }
         // PortWatch: the game's output must be able to reach 3840x2160
         if portwatch::is_portwatch(&preset) {
-            let file = match self.portwatch_gate(&prof, &resolved) {
+            let file = match self.portwatch_gate_for(&prof, &resolved, Some(&layer_exe)) {
                 Ok(plan) => {
                     out.lines.push(plan.note.clone());
                     if let Some(w) = plan.warning() {
@@ -1534,9 +1554,10 @@ mod portwatch_tests {
         assert!(!plan.exact(), "{plan:?}");
         let w = plan.warning().unwrap();
         assert!(w.contains("2560x1440 (desktop)") && w.contains("DSR") && w.contains("never changes Windows"), "{w}");
-        // a port whose menu file sets the resolution goes on exactly, the frame is checked afterwards
+        // a port whose menu file sets the resolution: its window is held to the desktop's size, so the
+        // 3840x2160 output can't be confirmed before the run: the desktop's size, closest (2026-12-04)
         let plan = svc.portwatch_gate(&victory(), &r).unwrap();
-        assert!(plan.exact() && plan.note.contains("PORTWATCH_OUTPUT_NOT_4K"), "{plan:?}");
+        assert!(!plan.exact() && plan.short_line() == "output 3840x2160 \u{2192} 2560x1440 (desktop)", "{plan:?}");
         // AMD gets the VSR steps
         let amd = host(&[("AMD Radeon RX 7900 XTX", 24576)], 1920, 1080);
         let r = amd.resolve(&amd.load_preset("portwatch").unwrap());

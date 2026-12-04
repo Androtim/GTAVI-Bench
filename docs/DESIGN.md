@@ -182,13 +182,18 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   `GPU_VENDOR_OVERRIDDEN` (invalid). A value other than nvidia, amd or intel refuses the run.
 - **Output check before the run** (`RealService::portwatch_gate`, also a blocker in the launch
   preview; error code `portwatch-output`). It reads the primary display mode
-  (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. Otherwise, when the layer's
-  profile maps `output_resolution` to a channel it applies (the VIctory profile's menu file does),
-  the run goes on with a note and the captured frame decides afterwards. Otherwise the run is
-  refused with the steps for the detected vendor: turn on driver supersampling (NVIDIA DSR 2.25x
+  (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. A smaller desktop: the
+  output can't be confirmed before the run, even for a port that can be told 3840x2160, since a
+  game window is held to the desktop's size and the evidence is that window (2026-12-04 PortWatch
+  runs on a 2560x1440 desktop, the port told 3840x2160: longroad captured 2560x1369, mandy
+  2458x1353); the closest PortWatch below runs at the desktop's size. When the desktop's size is
+  unknown and the port applies `output_resolution`, the run goes on with a note and the captured
+  frame decides afterwards. (Before the closest PortWatch, the run was refused with the steps for
+  the detected vendor: turn on driver supersampling (NVIDIA DSR 2.25x
   DL on a 2560x1440 screen or 4.00x on 1920x1080; AMD Virtual Super Resolution; Intel: a 3840x2160
   display, the driver has no switch the tool can name), set Windows' display resolution to
-  3840x2160, run again, set it back. An unreadable graphics card vendor also refuses the run.
+  3840x2160, run again, set it back; these steps now come with the closest run's warning.) An
+  unreadable graphics card vendor still refuses the run.
   **The tool never changes Windows' display settings.**
 - **Evidence picture.** In the middle of the first measured segment the run grabs one frame of the
   game window's client area at its own size (`video::grab_full_frame`: Windows Graphics Capture
@@ -209,6 +214,11 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
     `fixed_output_when`, victory-xmem's FSR 4K profile), which counts as exact; a port that can set
     it but not 3840x2160 takes the desktop's size, then 2560x1440, then 1920x1080. The warning keeps
     the steps to the exact output (DSR / VSR, never done by the tool).
+  - *A runtime the build lacks* (mandy 2026-12-04): before the launch the gate looks for the
+    profile's `[launch.runtime]` for the port's exe exactly as the run does (`layers::find_runtime`,
+    `PlanFacts`); when it is missing, settings that ask for it (`wanted_when`, DLSS) are not
+    planned, and the upscaler step below skips them, the mismatch saying "DLSS is unavailable for
+    this port build: <why> (DLSS_UNAVAILABLE)" (Leonida: the port's own upscaling).
   - *Upscaler and mode*: the same upscaler at the nearest mode by render scale (Quality 0.667,
     Ultra Quality 1/1.3, Balanced 0.58, Performance 0.5, Ultra Performance 1/3; a tie goes to the
     sharper mode), then the other upscalers at their nearest mode in the card maker's order (NVIDIA:
@@ -234,6 +244,13 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   "not like for like" (the settings hash differs too), so a closest run is never ranked or labelled
   as an exact PortWatch result. The evidence picture is saved as
   `portwatch-closest-evidence.png` and its stamp ends with `· PortWatch (closest) · NOT EXACT`.
+  **Found after the run** (`portwatch::found_after_run`): a run planned exact whose own records
+  show a runtime the settings asked for was missing (`layer-runtime` found false, wanted:
+  DLSS_UNAVAILABLE) or a captured frame that is not 3840x2160 (PORTWATCH_OUTPUT_NOT_4K) is
+  reported as closest too: `run.preset.match` "closest" with those mismatches ("DLSS Quality →
+  the port's own upscaling", "output 3840x2160 → 2458x1353 (captured)"), PORTWATCH_CLOSEST, the
+  upscaler null in the settings used, the closest evidence name and stamp, and the result's Not
+  exact badge. A run with either flag is never labelled exact PortWatch.
 - **Flags** (warn): `PORTWATCH_OUTPUT_NOT_4K` (the captured frame is not exactly 3840x2160; the
   report builds it from run.json `portwatch.frame`), `PORTWATCH_NO_EVIDENCE` (no frame could be
   captured, no fps reading, or the file could not be saved or verified), `PORTWATCH_CLOSEST` (the
@@ -664,9 +681,13 @@ needed; dev automation) still starts the timeline at once: flag `MANUAL_START` (
 A layer with no ready signal starts after `no_detection_wait_s` unless started by hand: flag
 `READY_NOT_DETECTED` (warn).
 
-The report records `run.readiness` (method `automatic`, `manual` or `fixed-wait`, source, criteria,
-which checks applied) and `run.timeline_s` (`launch_to_menu_s`, `launch_to_first_3d_frame_s`,
-`first_3d_frame_to_ready_s`, `first_3d_frame_to_t0_s`).
+The report records `run.readiness` (method `automatic`, `manual` or `fixed-wait`, or for a shader
+warm-up's world settle, also the one before a measured pass in the same process, `warmup-quiet` or
+`warmup-capped`; source, criteria, which checks applied) and `run.timeline_s` (`launch_to_menu_s`, `launch_to_first_3d_frame_s`,
+`first_3d_frame_to_ready_s`, `first_3d_frame_to_t0_s`). A report that does not pass its schema
+check never turns a completed run into a failed one (mandy 2026-12-04, `warmup-capped` before the
+schema knew it): the problems go to `report-problems.txt` and the result's message, and the raw
+data is kept.
 
 The first 3D frame is not the start of play. The `first_3d_frame` event (run.json `clock.first_3d_frame_s`;
 it was called `world`) fires when the draw-count detector first sees a sustained 3D scene. In the bundled

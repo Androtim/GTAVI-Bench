@@ -385,6 +385,47 @@ pub fn report_mismatches(rep: &Value) -> Option<Vec<Mismatch>> {
     Some(serde_json::from_value(p.get("mismatches").cloned().unwrap_or(Value::Null)).unwrap_or_default())
 }
 
+/// What a PortWatch run that was planned exact turned out to differ in, from its own records
+/// (mandy run 2026-12-04: planned exact, then DLSS_UNAVAILABLE and PORTWATCH_OUTPUT_NOT_4K): the
+/// upscaler when the settings asked for a runtime the run did not find (`layer-runtime` event,
+/// found false, wanted), the output when the captured frame (`portwatch.frame`) is not
+/// 3840x2160. A setting already among `planned` (the closest plan's) is not listed twice. `pw` is
+/// run.json `portwatch`. Such a run is never an exact PortWatch result.
+pub fn found_after_run(pw: &Value, events: &[Value], planned: &[Mismatch]) -> Vec<Mismatch> {
+    let mut out: Vec<Mismatch> = vec![];
+    let has = |out: &[Mismatch], k: &str| planned.iter().chain(out.iter()).any(|m| m.setting == k);
+    let used = pw.get("settings_used");
+    for e in events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("layer-runtime")) {
+        if e["found"] != Value::Bool(false) || e["wanted"] != Value::Bool(true) || has(&out, "upscaler") {
+            continue;
+        }
+        let flag = e["flag"].as_str().unwrap_or("DLSS_UNAVAILABLE");
+        let asked = match used.and_then(|u| u.get("upscaler")) {
+            Some(u) if !u.is_null() => upscaler_words(Some(u), used.and_then(|u| u.get("upscaler_mode"))),
+            _ => runtime_name(flag).to_string(),
+        };
+        out.push(Mismatch { setting: "upscaler".into(), asked, used: "the port's own upscaling".into(),
+            why: format!("{} is unavailable for this port build: {} ({flag})", runtime_name(flag), e["reason"].as_str().unwrap_or("its runtime was not found")) });
+    }
+    if let (Some(w), Some(h)) = (pw.pointer("/frame/width").and_then(|v| v.as_u64()), pw.pointer("/frame/height").and_then(|v| v.as_u64())) {
+        if !frame_is_4k(w as u32, h as u32) && !has(&out, "output_resolution") {
+            out.push(Mismatch { setting: "output_resolution".into(), asked: format!("{}x{}", REQUIRED.0, REQUIRED.1), used: format!("{w}x{h} (captured)"),
+                why: format!("the captured game frame is {w}x{h}, not {}x{} ({FLAG_NOT_4K})", REQUIRED.0, REQUIRED.1) });
+        }
+    }
+    out
+}
+
+/// The result's warning for a run found not exact after it ran ([`found_after_run`]).
+pub fn after_run_warning(ms: &[Mismatch]) -> String {
+    let mut w = format!("This run was not exact PortWatch: {}.", short_line(ms));
+    for m in ms {
+        w.push_str(&format!("\n- {}: {}", m.short(), m.why));
+    }
+    w.push_str("\nIts result is marked \"not exact PortWatch\" (PORTWATCH_CLOSEST) and is never ranked as a PortWatch result.");
+    w
+}
+
 /// The badge's hover text: every mismatch on its own line.
 pub fn badge_title(ms: &[Mismatch]) -> String {
     let mut t = "The settings don't exactly match PortWatch:".to_string();
@@ -486,16 +527,49 @@ pub fn fixed_4k(p: &Profile, s: &IndexMap<String, Value>) -> bool {
     t.get("fixed_output").and_then(|v| v.as_str()) == Some("3840x2160") && crate::layers::settings_match(t.get("fixed_output_when"), s)
 }
 
-/// The settings a PortWatch run applies on this port and card: the exact row when the port can
-/// apply it (the same checks as before: [`upscaler_check`], [`output_check`], no refused value),
-/// else the closest settings with every difference listed. Err only for what no setting can fix: a
-/// port made for other graphics cards, or one that still refuses the closest settings.
+/// What the tool can tell before the launch beyond the profile (mandy run 2026-12-04).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlanFacts {
+    /// The profile's `[launch.runtime]` was not found for this port build: (its flag, why). Settings
+    /// that ask for it (`wanted_when`: DLSS on Leonida and VIctory) are not planned: the port would
+    /// run without it (DLSS_UNAVAILABLE).
+    pub runtime_missing: Option<(String, String)>,
+}
+
+impl PlanFacts {
+    /// From [`crate::layers::find_runtime`] for the port's exe (None: the profile has no runtime).
+    pub fn from_lookup(rt: Option<&crate::layers::RuntimeLookup>) -> PlanFacts {
+        PlanFacts { runtime_missing: rt.filter(|r| r.dir.is_none()).map(|r| (r.flag.clone(), r.reason.clone().unwrap_or_default())) }
+    }
+}
+
+/// [`plan_with`] without facts about the port build (no runtime known missing).
 pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, desktop: (Option<u32>, Option<u32>)) -> Result<Plan, String> {
+    plan_with(p, wanted, vendor, desktop, &PlanFacts::default())
+}
+
+/// The settings a PortWatch run applies on this port and card: the exact row when the port can
+/// apply it (the same checks as before: [`upscaler_check`], [`output_check`], no refused value,
+/// and the runtime the settings need is there), else the closest settings with every difference
+/// listed. Err only for what no setting can fix: a port made for other graphics cards, or one that
+/// still refuses the closest settings.
+///
+/// The output is exact only when it can be confirmed before the run: a 3840x2160 desktop, a port
+/// that draws 3840x2160 itself (`fixed_output`), or a port told 3840x2160 when the desktop's size
+/// is unknown. On a smaller desktop a game window is held to the desktop's size, and the evidence is
+/// that window (2026-12-04 PortWatch runs on a 2560x1440 desktop, the port told 3840x2160:
+/// longroad captured 2560x1369, mandy 2458x1353): the closest output is the desktop's.
+pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, desktop: (Option<u32>, Option<u32>), facts: &PlanFacts) -> Result<Plan, String> {
     use crate::layers::map_settings;
     let mapping = map_settings(p, wanted);
     let up = upscaler_check(p, &mapping, wanted, vendor);
     let out = output_check(desktop, layer_sets_resolution(&mapping) || fixed_4k(p, wanted), Some(vendor));
-    if let (Ok(upn), false, true) = (&up, matches!(out, OutputCheck::Block(_)), mapping.unsupported.is_empty()) {
+    // settings that need a runtime this build does not have (DLSS without its files)
+    let blocked = |s: &IndexMap<String, Value>| facts.runtime_missing.is_some() && crate::layers::runtime_wanted(p, s);
+    let desk_known_small = matches!(desktop, (Some(w), Some(h)) if (w, h) != REQUIRED);
+    let out4k = |s: &IndexMap<String, Value>| desktop == (Some(REQUIRED.0), Some(REQUIRED.1)) || fixed_4k(p, s)
+        || (!desk_known_small && layer_sets_resolution(&map_settings(p, s)));
+    if let (Ok(upn), true, true, false) = (&up, out4k(wanted), mapping.unsupported.is_empty(), blocked(wanted)) {
         let output = match out {
             OutputCheck::LayerSets(n) => n,
             _ if desktop == (Some(REQUIRED.0), Some(REQUIRED.1)) => format!("the Windows desktop is 3840x2160 ({} graphics card)", vendor.name()),
@@ -548,8 +622,7 @@ pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, deskt
         let asked_problems = step_problems(p, &cur, group, &decided);
         match key {
             "output_resolution" => {
-                let ok4k = |s: &IndexMap<String, Value>| desk4k || layer_sets_resolution(&map_settings(p, s)) || fixed_4k(p, s);
-                if ok4k(&cur) && asked_problems.is_empty() {
+                if out4k(&cur) && asked_problems.is_empty() {
                     continue;
                 }
                 let mut cands: Vec<(String, String)> = vec![];
@@ -563,8 +636,15 @@ pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, deskt
                         }
                     }
                 }
-                let why_desktop = format!("the Windows desktop is {}, and this port draws at the desktop's size (it can't set the resolution); \
-                                           GTAVI-Bench never changes Windows' display settings", desk.clone().unwrap_or_else(|| "an unknown size".into()));
+                let why_desktop = if supported && layer_sets_resolution(&map_settings(p, &cur)) {
+                    format!("the Windows desktop is {}, and a game window is held to the desktop's size: the port can be told 3840x2160, but the \
+                             window the evidence captures can't be confirmed at that size before the run (2026-12-04 PortWatch runs told 3840x2160 \
+                             on a 2560x1440 desktop captured 2560x1369 and 2458x1353); GTAVI-Bench never changes Windows' display settings",
+                            desk.clone().unwrap_or_else(|| "an unknown size".into()))
+                } else {
+                    format!("the Windows desktop is {}, and this port draws at the desktop's size (it can't set the resolution); \
+                             GTAVI-Bench never changes Windows' display settings", desk.clone().unwrap_or_else(|| "an unknown size".into()))
+                };
                 let why = if !asked_problems.is_empty() { asked_problems.join("; ") } else { why_desktop };
                 let mut chosen = None;
                 if !supported {
@@ -600,7 +680,7 @@ pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, deskt
                 let want_m = s(cur.get("upscaler_mode")).to_string();
                 let accept = |c: &Cand| -> bool {
                     let st = with(c);
-                    if !step_problems(p, &st, group, &decided).is_empty() {
+                    if !step_problems(p, &st, group, &decided).is_empty() || blocked(&st) {
                         return false;
                     }
                     let m = map_settings(p, &st);
@@ -646,7 +726,10 @@ pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, deskt
                 cands.push(pair("none", &want_m));
                 cands.push(vec![("upscaler", None), ("upscaler_mode", None)]);
                 let chosen = cands.into_iter().filter(|c| c.as_slice() != exact.as_slice()).find(|c| accept(c)).expect("the port's own default is always accepted");
-                let why = upscaler_why(&u, &want_u, &want_m, vendor, &asked_problems);
+                let why = match &facts.runtime_missing {
+                    Some((flag, reason)) if blocked(&with(&exact)) => format!("{} is unavailable for this port build: {reason} ({flag})", runtime_name(flag)),
+                    _ => upscaler_why(&u, &want_u, &want_m, vendor, &asked_problems),
+                };
                 let asked = upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode"));
                 cur = with(&chosen);
                 mismatches.push(Mismatch { setting: "upscaler".into(), asked, used: upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode")), why });
@@ -1287,10 +1370,86 @@ mod tests {
         let w = plan.warning().unwrap();
         assert!(w.starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160 \u{2192} 2560x1440 (desktop)."), "{w}");
         assert!(w.contains("For the exact 3840x2160 output:") && w.contains("DSR"), "the steps to the exact run: {w}");
-        // a port that sets the resolution: exact, whatever the desktop
-        assert!(plan_ok(&profile("victory"), Vendor::Nvidia, QHD).exact());
         // a port that draws a fixed 3840x2160 output itself (victory-xmem's FSR 4K): exact on a smaller desktop
         assert!(fixed_4k(&profile("victory-xmem"), &wanted(Vendor::Amd)));
+    }
+
+    #[test]
+    fn a_port_told_3840x2160_on_a_smaller_desktop_plans_the_desktop_size() {
+        // mandy run 2026-12-04 (leonida, LEONIDA_OUTPUT=3840x2160, 2560x1440 desktop): "exact", then a
+        // 2458x1353 frame (longroad's menu 4K: 2560x1369). A game window is held to the desktop's size
+        // and the evidence is that window: not confirmed before the run, so the closest, never exact
+        for id in ["leonida", "victory"] {
+            let plan = closest(&profile(id), Vendor::Nvidia, QHD);
+            assert_eq!(plan.mismatches.len(), 1, "{id}: {plan:?}");
+            let m = &plan.mismatches[0];
+            assert_eq!((m.setting.as_str(), m.asked.as_str(), m.used.as_str()), ("output_resolution", "3840x2160", "2560x1440 (desktop)"), "{id}");
+            assert!(m.why.contains("held to the desktop's size") && m.why.contains("never changes Windows"), "{id}: {}", m.why);
+            assert_eq!(plan.settings["output_resolution"], "2560x1440", "{id}: the port is told the desktop's size");
+            assert!(plan.warning().unwrap().contains("DSR"), "{id}: the steps to the exact output");
+            // a 4K desktop: exact; an unknown desktop: told 3840x2160, checked after the run (as before)
+            assert!(plan_ok(&profile(id), Vendor::Nvidia, K4).exact(), "{id}");
+            let p = plan_ok(&profile(id), Vendor::Nvidia, (None, None));
+            assert!(p.exact() && p.note.contains(FLAG_NOT_4K), "{id}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn a_build_without_dlss_plans_the_closest_upscaler_before_the_launch() {
+        // mandy run 2026-12-04: the diag build has no DLSS and no nvngx_dlss.dll was found, the run
+        // was planned exact and raised DLSS_UNAVAILABLE. Known before the launch: the closest
+        let p = profile("leonida");
+        let rt = layers::find_runtime(&p, &wanted(Vendor::Nvidia), "C:\\Users\\Alex\\mandy\\d3d12\\target\\diag\\leonida.exe", &|_| None, &|_| false);
+        let facts = PlanFacts::from_lookup(rt.as_ref());
+        let (flag, why) = facts.runtime_missing.clone().expect("not found");
+        assert_eq!(flag, "DLSS_UNAVAILABLE");
+        assert!(why.contains("nvngx_dlss.dll"), "{why}");
+        let plan = plan_with(&p, &wanted(Vendor::Nvidia), Vendor::Nvidia, K4, &facts).unwrap();
+        assert!(!plan.exact(), "{plan:?}");
+        assert_eq!(plan.mismatches.len(), 1, "{plan:?}");
+        let m = &plan.mismatches[0];
+        // leonida has no FSR or XeSS and refuses title/none: the port's own upscaling
+        assert_eq!((m.setting.as_str(), m.asked.as_str(), m.used.as_str()), ("upscaler", "DLSS Quality", "the port's own upscaling"));
+        assert!(m.why.starts_with("DLSS is unavailable for this port build: no nvngx_dlss.dll found") && m.why.ends_with("(DLSS_UNAVAILABLE)"), "{}", m.why);
+        assert!(!plan.settings.contains_key("upscaler") && !plan.settings.contains_key("upscaler_mode"), "{plan:?}");
+        assert!(!layers::runtime_wanted(&p, &plan.settings), "the plan no longer asks for DLSS");
+        // with an FSR the port can set, the card maker's next upscaler (made-up port data)
+        let mut fsr = p.clone();
+        fsr.data["upscaling"]["upscalers"]["fsr"] = json!(["quality"]);
+        fsr.data["map"].as_array_mut().unwrap().push(json!({"setting": "upscaler", "when": {"upscaler": "fsr"}, "channel": "env", "key": "LEONIDA_FSR",
+                                                             "from": "upscaler_mode", "values": {"quality": "quality"}}));
+        let plan = plan_with(&fsr, &wanted(Vendor::Nvidia), Vendor::Nvidia, K4, &facts).unwrap();
+        assert_eq!(plan.mismatches[0].used, "FSR Quality", "{plan:?}");
+        // DLSS's files found: exact, as before; no facts at all: as before
+        let found = layers::find_runtime(&p, &wanted(Vendor::Nvidia), "C:\\Users\\Alex\\mandy\\leonida.exe", &|_| None, &|_| true);
+        assert!(plan_with(&p, &wanted(Vendor::Nvidia), Vendor::Nvidia, K4, &PlanFacts::from_lookup(found.as_ref())).unwrap().exact());
+        assert!(plan_ok(&p, Vendor::Nvidia, K4).exact());
+        // both at once (the mandy run's machine): two mismatches, before the launch
+        let plan = plan_with(&p, &wanted(Vendor::Nvidia), Vendor::Nvidia, QHD, &facts).unwrap();
+        assert_eq!(plan.mismatches.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["output_resolution", "upscaler"]);
+    }
+
+    #[test]
+    fn what_a_run_planned_exact_shows_after_it_ran() {
+        let pw = json!({"frame": {"width": 2458, "height": 1353}, "settings_used": {"upscaler": "dlss", "upscaler_mode": "quality"}});
+        let ev = vec![json!({"event": "layer-runtime", "found": false, "wanted": true, "flag": "DLSS_UNAVAILABLE", "reason": "no nvngx_dlss.dll found"}),
+                      json!({"event": "launch"})];
+        let ms = found_after_run(&pw, &ev, &[]);
+        assert_eq!(ms.iter().map(|m| m.short()).collect::<Vec<_>>(),
+                   vec!["DLSS Quality \u{2192} the port's own upscaling".to_string(), "output 3840x2160 \u{2192} 2458x1353 (captured)".to_string()]);
+        assert!(ms[1].why.contains(FLAG_NOT_4K), "{}", ms[1].why);
+        let w = after_run_warning(&ms);
+        assert!(w.starts_with("This run was not exact PortWatch: ") && w.contains("PORTWATCH_CLOSEST"), "{w}");
+        // a runtime not asked for, a found runtime and a 4K frame: nothing
+        let ok = json!({"frame": {"width": 3840, "height": 2160}});
+        let quiet = vec![json!({"event": "layer-runtime", "found": false, "wanted": false, "flag": "DLSS_UNAVAILABLE"}),
+                         json!({"event": "layer-runtime", "found": true, "wanted": true, "flag": "DLSS_UNAVAILABLE"})];
+        assert!(found_after_run(&ok, &quiet, &[]).is_empty());
+        // no frame (PORTWATCH_NO_EVIDENCE is its own flag): nothing about the output
+        assert!(found_after_run(&json!({"frame": null}), &[], &[]).is_empty());
+        // what the plan already lists is not listed twice
+        let planned = vec![Mismatch { setting: "output_resolution".into(), asked: "3840x2160".into(), used: "2560x1440 (desktop)".into(), why: "the desktop".into() }];
+        assert_eq!(found_after_run(&pw, &ev, &planned).iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler"]);
     }
 
     #[test]

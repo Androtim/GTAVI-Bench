@@ -25,6 +25,8 @@ pub struct Options {
     pub video: bool,
     /// the run finished without a failure
     pub run_ok: bool,
+    /// The report did not pass its schema check (report-problems.txt): the raw data is kept.
+    pub report_problems: bool,
     pub failure: Option<String>,
     /// "GTAVI-Bench 0.3.0", for the image's footer
     pub tool: String,
@@ -316,6 +318,8 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
         Some("\"Keep raw data\" is on".to_string())
     } else if !opt.run_ok {
         Some(format!("the run did not complete ({})", opt.failure.as_deref().unwrap_or("reason not recorded")))
+    } else if opt.report_problems {
+        Some("the report did not pass its schema check (report-problems.txt)".to_string())
     } else if !valid {
         Some("the run is not valid".to_string())
     } else {
@@ -469,7 +473,7 @@ mod tests {
     }
 
     fn opts(keep: bool, video: bool, mosaic: bool) -> Options {
-        Options { keep_raw: keep, stills_mosaic: mosaic, video, run_ok: true, failure: None, tool: "GTAVI-Bench test".into() }
+        Options { keep_raw: keep, stills_mosaic: mosaic, video, run_ok: true, report_problems: false, failure: None, tool: "GTAVI-Bench test".into() }
     }
 
     fn top(d: &Path) -> Vec<String> {

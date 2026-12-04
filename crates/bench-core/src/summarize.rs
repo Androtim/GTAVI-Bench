@@ -154,7 +154,7 @@ pub fn summarize(r: &Value) -> String {
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|".into()]);
     let segs: Vec<&Value> = r["segments"].as_array().into_iter().flatten().filter(|s| truthy(&s["measured"])).collect();
     let mut rows: Vec<(String, &Value)> = segs.iter().map(|s| (py_str(&s["id"]), &s["frame_time"])).collect();
-    rows.push(("**run**".into(), &r["run_summary"]["frame_time"]));
+    rows.push((run_row_label(r), &r["run_summary"]["frame_time"]));
     for (sid, ft) in rows {
         let h = &ft["hitches"];
         out.push(format!("| {sid} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |", py_str(&ft["frames"]), f(&ft["mean_ms"], 2),
@@ -253,6 +253,12 @@ fn category_name(c: &str) -> String {
     c.replace('-', " ")
 }
 
+/// The run's frame-time row: "**run**", or "**run** (excluding streaming shots)" when its pooled
+/// frames leave the streaming shots out ([`crate::report::excludes_streaming`]).
+fn run_row_label(r: &Value) -> String {
+    if crate::report::excludes_streaming(r) { format!("**run** ({})", crate::report::EXCLUDING_STREAMING) } else { "**run**".into() }
+}
+
 /// The category table (indoor/outdoor x static/moving, then the run) and one row per shot with its
 /// name and traffic note, when the report has them (1.5.0 and later).
 fn shot_tables(r: &Value, out: &mut Vec<String>) {
@@ -273,7 +279,7 @@ fn shot_tables(r: &Value, out: &mut Vec<String>) {
         }
         let rs = &r["run_summary"];
         let all: usize = cm.values().map(n_traffic).sum();
-        out.push(row("**run**".into(), py_str(&rs["shots_total"]), py_str(&rs["shots_valid"]), f(&rs["window_s"], 1), &rs["frame_time"], shown(all)));
+        out.push(row(run_row_label(r), py_str(&rs["shots_total"]), py_str(&rs["shots_valid"]), f(&rs["window_s"], 1), &rs["frame_time"], shown(all)));
     }
     let shots: Vec<&Value> = r["shots"].as_array().into_iter().flatten().filter(|s| s.get("category").is_some()).collect();
     if shots.is_empty() {

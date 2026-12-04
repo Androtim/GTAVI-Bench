@@ -464,13 +464,15 @@
             "object",
             "null"
           ],
-          "description": "how the start of the fixed timeline was decided: automatic (ready detector), manual (start.now) or fixed-wait",
+          "description": "how the start of the fixed timeline was decided: automatic (ready detector), manual (start.now) or fixed-wait; additive (0.5.22 warm-up rules, the ready of a shader warm-up's world settle, also before a measured pass in the same process): warmup-quiet (the warm-up's settle ended once the world was drawn and nothing was being made) or warmup-capped (the warm-up's settle reached its cap and the pass went on)",
           "properties": {
             "method": {
               "enum": [
                 "automatic",
                 "manual",
-                "fixed-wait"
+                "fixed-wait",
+                "warmup-quiet",
+                "warmup-capped"
               ]
             },
             "source": {

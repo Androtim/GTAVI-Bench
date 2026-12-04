@@ -1042,6 +1042,143 @@ fn warm_then_measure_is_flagged_and_explained() {
     assert!(s.contains("Measured after a warm-up in the same process"), "{s}");
 }
 
+/// "Warm shaders and run" whose warm-up settle hit its cap (mandy run 2026-12-04: the finished run
+/// was marked Failed, run/readiness/method "warmup-capped" not in the schema): the report carries
+/// the warm-up rules' readiness methods and events and validates.
+#[test]
+fn a_warm_then_measure_report_with_a_capped_settle_validates() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    for method in ["warmup-capped", "warmup-quiet"] {
+        let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        run.meta["warm_then_measure"] = json!(true);
+        run.meta["warmup_before"] = json!(true);
+        run.meta["warm_then_measure_warmup"] = json!({"same_process": true, "warmup_s": 284.1, "route_s": 149.3, "shaders_compiled": 1208});
+        // as the 0.5.22 warm-up rules write them (warmskip / warmfast), the mandy run's values
+        run.meta["readiness"] = json!({"criteria": {"draws_min": 1000.0, "stable_s": 3.0, "quiet_s": 5.0, "frame_time_tolerance": 0.15,
+            "compile_quiet_s": 10.0, "max_frame_ms": 1000.0, "settle_s": 30.0}, "world_source": "stats line", "method": method, "source": "stats line",
+            "checks": {"draws": "applied", "no_compiles": "applied (quiet window)"}, "resets": 0});
+        run.meta["warmup_summary"] = json!({"status": "measured", "duration_s": 284.121, "route_s": 149.313, "settle_s": 28.915, "drain_s": 0.0, "drained": null,
+            "compiles": {"status": "measured", "source": "stats line: pipelines being made", "samples": 48, "samples_with_compiles": 21, "max_being_made": 1208.0,
+                         "made_total": {"status": "not_measured", "reason": "the stats line gives the pipelines being made at that moment, not a running total"},
+                         "made_counted_as": "a running total", "peak_rate_per_s": 20.9, "being_made_at_end": 0.0},
+            "expected": {"basis": "other-layers", "runs": 4, "total_s": 286.916},
+            "note": "the warm-up pass, from its first world frame to the end of its route and of the wait for the shaders still being made",
+            "time_saved": {"route_s": 106.7, "moves_s": 16.1, "gates_cut": 3, "gates_at_most_s": 38.4, "total_at_most_s": 145.1}});
+        run.events.push(json!({"event": "warmup-settle-capped", "cap_s": 10.0, "waited_s": 28.9, "expected_settle_s": 10.0}));
+        run.events.push(json!({"event": "warmup-settle-quiet", "after_detection_s": 3.2, "waited_s": 3.2, "quiet_s": 1.0, "world_stable_s": 3.0}));
+        run.events.push(json!({"event": "warmup-gate-shortened", "segment": "s", "shot": "s", "seconds": 5.1, "timeout_s": 20.0, "seconds_saved_at_most": 14.9}));
+        run.events.push(json!({"event": "warmup-move-faster", "segment": "s", "shot": "s", "planned_s": 10.0, "played_s": 8.4, "seconds_saved": 1.6, "rate": 2.0}));
+        run.events.push(json!({"event": "warmup-settle-shortened", "segment": "s", "shot": "s", "role": "settle", "planned_s": 6.0, "kept_s": 3.0}));
+        let mut r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+        score::attach(&mut r);
+        assert_eq!(report::validate(&r), Vec::<String>::new(), "{method}");
+        assert_eq!(r["run"]["readiness"]["method"], method);
+        assert_eq!(r["run"]["loading"]["warmup"]["time_saved"]["gates_cut"], 3);
+        // a value the schema does not know is still caught (and reported, not a failed run: runner::write_report)
+        r["run"]["readiness"]["method"] = json!("warmup-something-new");
+        assert!(report::validate(&r).iter().any(|e| e.contains("run/readiness/method")), "{:?}", report::validate(&r));
+    }
+}
+
+/// A PortWatch run planned exact whose own records show otherwise (mandy run 2026-12-04: DLSS
+/// runtime missing, a 2458x1353 frame) is reported as closest, never as an exact PortWatch result.
+#[test]
+fn a_portwatch_run_planned_exact_is_closest_when_dlss_was_missing_or_the_frame_was_not_4k() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset("portwatch", &Source::embedded()).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let used = json!({"console_profile": "series-x", "output_resolution": "3840x2160", "upscaler": "dlss", "upscaler_mode": "quality",
+                      "framegen": "off", "framegen_type": "auto", "ray_tracing": "off", "frame_cap_fps": 0, "window_mode": "windowed"});
+    let with = |w: u64, h: u64, dlss_found: bool| {
+        let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        run.meta["portwatch"] = json!({"required": "3840x2160", "frame": {"width": w, "height": h}, "error": null, "evidence_file": "portwatch-evidence.png",
+            "match": "exact", "mismatches": [], "settings_used": used});
+        run.events.push(json!({"event": "layer-runtime", "env": "LEONIDA_DLSS_DIR", "found": dlss_found, "dir": null, "how": null,
+            "reason": if dlss_found { Value::Null } else { json!("no nvngx_dlss.dll found (LEONIDA_DLSS_DIR unset; looked in {layer})") },
+            "wanted": true, "flag": "DLSS_UNAVAILABLE"}));
+        let mut r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+        score::attach(&mut r);
+        r
+    };
+    let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    // exact for real: a 3840x2160 frame and DLSS's files found
+    let exact = with(3840, 2160, true);
+    assert_eq!(report::validate(&exact), Vec::<String>::new());
+    assert!(exact["run"]["preset"].get("match").is_none() && !codes(&exact).contains(&"PORTWATCH_CLOSEST".to_string()), "{:?}", codes(&exact));
+
+    // the mandy run: both found after the run
+    let r = with(2458, 1353, false);
+    assert_eq!(report::validate(&r), Vec::<String>::new(), "schema-valid");
+    let c = codes(&r);
+    for f in ["DLSS_UNAVAILABLE", "PORTWATCH_OUTPUT_NOT_4K", "PORTWATCH_CLOSEST"] {
+        assert!(c.contains(&f.to_string()), "{f}: {c:?}");
+    }
+    assert_eq!(r["run"]["preset"]["match"], "closest");
+    let ms = portwatch::report_mismatches(&r).unwrap();
+    assert_eq!(ms.len(), 2, "{ms:?}");
+    assert_eq!((ms[0].setting.as_str(), ms[0].asked.as_str(), ms[0].used.as_str()), ("upscaler", "DLSS Quality", "the port's own upscaling"));
+    assert!(ms[0].why.contains("DLSS is unavailable for this port build") && ms[0].why.contains("DLSS_UNAVAILABLE"), "{}", ms[0].why);
+    assert_eq!((ms[1].setting.as_str(), ms[1].asked.as_str(), ms[1].used.as_str()), ("output_resolution", "3840x2160", "2458x1353 (captured)"));
+    assert!(r["run"]["settings"]["resolved"]["upscaler"].is_null(), "the port ran its own upscaling: {}", r["run"]["settings"]["resolved"]);
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "PORTWATCH_CLOSEST").unwrap();
+    assert!(f["detail"].as_str().unwrap().contains("planned as the exact PortWatch"), "{f}");
+    assert_eq!(r["validity"]["valid"], exact["validity"]["valid"], "a warning: the score is shown");
+    assert!(summarize::summarize(&r).contains("PortWatch (closest)"));
+    assert!(htmlreport::render(&r, &htmlreport::Assets::default()).contains("class=chip-notexact"));
+
+    // each one alone is enough
+    for (r, n) in [(with(2458, 1353, true), "output_resolution"), (with(3840, 2160, false), "upscaler")] {
+        let ms = portwatch::report_mismatches(&r).unwrap_or_else(|| panic!("{n}: not closest"));
+        assert_eq!(ms.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec![n]);
+        assert_eq!(report::validate(&r), Vec::<String>::new(), "{n}");
+    }
+
+    // planned closest already for the upscaler: the after-run output joins it, nothing twice
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["portwatch"] = json!({"frame": {"width": 2458, "height": 1353}, "evidence_file": "portwatch-closest-evidence.png", "match": "closest",
+        "mismatches": [{"setting": "upscaler", "asked": "DLSS Quality", "used": "the port's own upscaling", "why": "DLSS is unavailable for this port build: x (DLSS_UNAVAILABLE)"}],
+        "settings_used": {"console_profile": "series-x", "output_resolution": "3840x2160", "framegen": "off", "framegen_type": "auto", "ray_tracing": "off",
+                          "frame_cap_fps": 0, "window_mode": "windowed"}});
+    run.events.push(json!({"event": "layer-runtime", "found": false, "wanted": true, "flag": "DLSS_UNAVAILABLE", "reason": "x"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let ms = portwatch::report_mismatches(&r).unwrap();
+    assert_eq!(ms.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler", "output_resolution"]);
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+}
+
+/// The run's frame-time row pools the steady-state shots only (mandy run 2026-12-04: the run row
+/// counted 3 frames of 1 s or more, the shot table 6 with the streaming shots): labelled so.
+#[test]
+fn the_run_row_says_it_leaves_the_streaming_shots_out() {
+    let plain = report_case(&golden("synthetic-run"), None);
+    assert!(!report::excludes_streaming(&plain));
+    let md = summarize::summarize(&plain);
+    assert!(md.contains("| **run** |") && !md.contains("excluding streaming shots"), "unchanged without streaming shots");
+    assert!(!score::display(&plain).key_numbers.iter().any(|k| k.contains("excluding streaming shots")));
+
+    let mut r = plain.clone();
+    r["run_summary"]["categories"]["streaming"] = json!({"shots_total": 3, "shots_valid": 3, "measured_s": 62.0, "shot_ids": [],
+        "frame_time": r["run_summary"]["frame_time"].clone()});
+    r["run_summary"]["frame_time"]["hitches"]["ge_1000ms"] = json!({"count": 3, "bound": "exact", "time_s": 3.3});
+    assert!(report::excludes_streaming(&r));
+    let md = summarize::summarize(&r);
+    assert_eq!(md.matches("| **run** (excluding streaming shots) |").count(), 2, "both frame-time run rows (frame times, categories) say it: {md}");
+    assert_eq!(md.matches("| **run** |").count(), 1, "the memory row pools every window, streaming shots included: {md}");
+    let k = score::display(&r).key_numbers;
+    let st = k.iter().find(|k| k.starts_with("Stutters")).unwrap();
+    assert!(st.starts_with("Stutters (excluding streaming shots):") && st.ends_with("frames of 1 s or more: 3"), "{st}");
+    assert!(k.iter().any(|k| k.starts_with("Frame time (excluding streaming shots):")), "{k:?}");
+    let html = htmlreport::render(&r, &htmlreport::Assets::default());
+    assert!(html.contains("Stutters (excluding streaming shots)"), "the HTML's key numbers");
+}
+
 /// Closest PortWatch (owner, 2026-12-04): run.json `portwatch.match` "closest" gives the report's
 /// `run.preset.match` and `mismatches`, the settings used, the PORTWATCH_CLOSEST warning (the score
 /// stays), the summary's full list and the card/HTML labels; it never compares as an exact run.
