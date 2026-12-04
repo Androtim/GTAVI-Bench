@@ -24,7 +24,15 @@ fn input_and_focus_during_shots_are_flagged_and_the_layer_is_told_to_ignore_real
     write(&game.join("game_scarlett_master.exe"), b"MZ fake game: never run");
     write(&d.join("saves/fake-save/save.bin"), b"save");
     let defs = definitions(d, 0.1);
-    let path: Value = serde_json::from_str(&std::fs::read_to_string(defs.join("paths/fake-standard.json")).unwrap()).unwrap();
+    // no shot's own time of day: its write and readback hold the timeline (and so shift the later
+    // shots), while this script's times are fixed from t0
+    let pf = defs.join("paths/fake-standard.json");
+    let mut path: Value = serde_json::from_str(&std::fs::read_to_string(&pf).unwrap()).unwrap();
+    for sh in path["shots"].as_array_mut().unwrap() {
+        sh.as_object_mut().unwrap().remove("time_of_day");
+    }
+    std::fs::write(&pf, serde_json::to_string_pretty(&path).unwrap()).unwrap();
+    let path = path;
     let poses: Vec<String> = path["poses"].as_object().unwrap().keys().cloned().collect();
     let cmap = camera_map(d, &poses);
     let home = d.join("home");

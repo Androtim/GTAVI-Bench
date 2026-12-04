@@ -9,7 +9,7 @@ use common::*;
 use gtavi_bench_app::dto::*;
 use gtavi_bench_app::real::{RealService, TestOptions};
 use gtavi_bench_app::service::Service;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -113,13 +113,18 @@ fn start_run_end_to_end_against_the_fake_game() {
     // per-category summaries (indoor/outdoor x static/moving); the traffic shots carry their note
     let cats = &rep["run_summary"]["categories"];
     let mut counted = 0;
+    // the categories the path has (the 12-shot standard has no indoor-static shot)
     for c in ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"] {
+        if !path_shots.iter().any(|s| s["category"] == c) {
+            continue;
+        }
         let n = cats[c]["shots_total"].as_u64().unwrap();
         assert!(n >= 1, "{c}: {cats}");
         assert!(cats[c]["frame_time"]["frames"].as_u64().unwrap() > 30 * n, "{c}: {cats}");
         counted += n;
     }
-    assert_eq!(counted, path_shots.len() as u64);
+    let four = ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"];
+    assert_eq!(counted, path_shots.iter().filter(|s| four.iter().any(|c| s["category"] == *c)).count() as u64);
     for sh in path_shots.iter().filter(|s| s.get("dynamic_content").is_some()) {
         let row = rep["shots"].as_array().unwrap().iter().find(|r| r["id"] == sh["id"]).unwrap();
         assert_eq!(row["dynamic_content"], "traffic", "{}", row["id"]);
@@ -195,17 +200,22 @@ fn start_run_end_to_end_against_the_fake_game() {
     // the clock pin: paused for the whole path (flag 1, one h:m:s), restored at the end
     assert!(events.contains("\"event\":\"clock-pin\",\"pinned\":true") || events.contains("\"pinned\":true"), "{events}");
     let clocks: Vec<(String, String)> = hold.lines().skip(1).map(|l| { let c: Vec<&str> = l.split(',').collect(); (c[9].to_string(), c[10].to_string()) }).collect();
-    assert!(clocks.len() > 10 && clocks.iter().all(|c| c.0 == "1" && c.1 == clocks[0].1), "{:?}", &clocks[..clocks.len().min(5)]);
+    // each shot's own time of day (path 0.6.0) or the path's 12:00: "06:15" reads back as 6:15:0
+    let hms = |t: &str| { let v: Vec<u32> = t.split(':').map(|x| x.parse().unwrap()).collect(); format!("{}:{}:0", v[0], v[1]) };
+    let want_tod = |sh: &Value| hms(sh["time_of_day"].as_str().unwrap_or("12:00"));
+    let allowed: std::collections::BTreeSet<String> = path_shots.iter().map(want_tod).chain(["12:0:0".to_string()]).collect();
+    assert!(clocks.len() > 10 && clocks.iter().all(|c| c.0 == "1" && allowed.contains(&c.1)), "{allowed:?} {:?}", &clocks[..clocks.len().min(5)]);
     assert!(events.contains("\"event\":\"clock-restored\""), "{events}");
     assert!(!rep["validity"]["flags"].to_string().contains("CLOCK_NOT_PINNED"), "{}", rep["validity"]["flags"]);
     // the path's fixed time of day (12:00) set straight and held to the end of every shot
     let tod = &rep["run"]["time_of_day"];
     assert_eq!((tod["requested"].as_str(), tod["set"].as_bool(), tod["observed_at_pin"].as_str()), (Some("12:00"), Some(true), Some("12:0:0")), "{tod}");
     for s in rep["shots"].as_array().unwrap() {
-        assert_eq!(s["time_of_day"]["observed_at_end"], "12:0:0", "{}", s["id"]);
+        let sh = path_shots.iter().find(|p| p["id"] == s["id"]).unwrap();
+        assert_eq!(s["time_of_day"]["observed_at_end"], json!(want_tod(sh)), "{}: {}", s["id"], s["time_of_day"]);
     }
     assert!(!rep["validity"]["flags"].to_string().contains("TIME_OF_DAY_NOT_SET"), "{}", rep["validity"]["flags"]);
-    assert!(clocks.iter().all(|c| c.1 == "12:0:0"), "{:?}", &clocks[..3]);
+    assert!(!rep["validity"]["flags"].to_string().contains("CLOCK_NOT_HELD"), "{}", rep["validity"]["flags"]);
     // the path player: both moves played (keyframes from the map), the readback follows the plan
     let moves: Vec<&str> = path_shots.iter().filter(|s| s["camera"] == "moving").map(|s| s["id"].as_str().unwrap()).collect();
     assert!((3..=4).contains(&moves.len()), "{moves:?}");
