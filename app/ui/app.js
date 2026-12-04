@@ -556,7 +556,7 @@
     $("view-setup").hidden = true; $("view-run").hidden = false;
     $("hands-off").hidden = !BenchLogic.handsOffShown(warmOnly);   // a warm-up-only job has no shots and no flagged input: the card is for a Run
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
-    $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true;
+    $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true; $("run-now").hidden = true; $("back").textContent = "Done";
     $("run-result").hidden = true;
     lastResult = null;
     $("result-figure").hidden = true; $("result-score").hidden = true; $("result-card").removeAttribute("src");
@@ -645,27 +645,28 @@
     call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
   }
 
-  // The end of a warm-up-only pass: back to the setup with a green "Shaders warmed up" notice
-  // (the cache is checked again); a failed or cancelled pass stays on the run view with what happened.
+  // The end of a warm-up-only pass: stays on the run screen with a short card (what was warmed and
+  // for how long, or why not) and "Run now" / "Back"; the launcher's notice turns green on Back.
   function warmOnlyFinished(r, ok) {
-    if (ok) {
-      warmedFor = warmingFor;
-      call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
-      leaveRun();
-      return;
-    }
+    if (ok) warmedFor = warmingFor;
+    const card = L.warmCard(r, ok);
     const box = $("run-result");
     box.hidden = false;
-    box.className = "result fail";
-    $("result-title").textContent = r.status === "cancelled" ? "The warm-up was cancelled" : "The warm-up did not complete";
-    $("result-lines").replaceChildren(...L.resultLines(r).map((l) => el("li", {}, l)));
-    $("run-phase").textContent = r.status === "cancelled" ? "Cancelled" : "Stopped";
+    box.className = `result ${ok ? "ok" : "fail"}`;
+    $("result-title").textContent = card.title;
+    $("result-lines").replaceChildren();
+    $("run-phase").textContent = card.phase;
     $("run-detail").textContent = "";
     $("run-ends").textContent = "";
-    $("run-bar").parentElement.classList.remove("indeterminate");
+    $("run-shot").textContent = card.title;
+    const bar = $("run-bar").parentElement;
+    bar.classList.remove("indeterminate");
+    if (ok) $("run-bar").style.width = "100%";
     $("start-now").hidden = true; $("cancel-run").hidden = true;
-    $("open-results").hidden = !r.runFolder; $("back").hidden = false;
+    $("open-results").hidden = !r.runFolder;
     $("open-results").dataset.path = r.runFolder || "";
+    $("back").hidden = false; $("back").textContent = "Back";
+    $("run-now").hidden = !card.runNow;
     call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
   }
 
@@ -812,6 +813,7 @@
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
     $("back").addEventListener("click", leaveRun);
+    $("run-now").addEventListener("click", () => { leaveRun(); run(); });
     const updArgs = () => ({ channel: cfg.advanced.updateChannel || "stable", repo: cfg.advanced.updateRepo || "" });
     $("updates").addEventListener("click", async () => {
       $("update-text").textContent = "Checking…";

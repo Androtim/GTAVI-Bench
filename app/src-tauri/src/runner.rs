@@ -112,6 +112,8 @@ pub(crate) fn run_folder_name(stamp: &str, identity: &Value, exe: &Path, scenari
 /// Everything a run needs, resolved before the thread starts.
 #[derive(Clone)]
 pub(crate) struct Ctx {
+    /// "Warm up shaders": the warm-up pass alone, no measured run follows.
+    warm_only: bool,
     profile: layers::Profile,
     detection: Value,
     layer_exe: PathBuf,
@@ -320,6 +322,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     *slot = Some(ctl.clone());
     drop(slot);
     let ctx = Ctx {
+        warm_only: warmup_only,
         detection: det.record(),
         profile, layer_exe, game_exe, scenario, path, preset, overrides, settings: resolved.settings.clone(),
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
@@ -498,7 +501,7 @@ fn warm_only(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &A
     let (status, message) = if cancelled {
         (RunStatus::Cancelled, "The warm-up was cancelled; the game was closed.".to_string())
     } else if ok {
-        (RunStatus::Completed, "Shaders warmed up (the warm-up pass finished; nothing was measured).".to_string())
+        (RunStatus::Completed, warm_done_line(w.warm_summary.as_ref()))
     } else {
         (RunStatus::Failed, format!("The warm-up pass failed: {}",
             w.failure.clone().or_else(|| w.reason.clone()).unwrap_or_else(|| "it did not close gracefully and its shader cache did not grow".into())))
@@ -3503,7 +3506,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     {
         let n = pr.shot_count;
         let final_status = match &failure {
-            None if warmup_pass => st::Status { stage: st::Stage::Done, result: Some("warm-up pass finished. The game closes now and starts again for the measured pass.".into()), ..Default::default() },
+            None if warmup_pass => st::Status { stage: st::Stage::Done, result: Some(format!("{}. {}", warm_done_line(warm_sum.borrow().as_ref()),
+                if ctx.warm_only { "The game closes now." } else { "The game closes now; the measured run starts next." })), ..Default::default() },
             None => st::Status { stage: st::Stage::Done, result: Some(format!("all {n} shot{} recorded. The game will close now.", if n == 1 { "" } else { "s" })), ..Default::default() },
             Some(e) if e == "cancelled" => st::Status { stage: st::Stage::Failed, result: Some("cancelled. The game will close now.".into()), ..Default::default() },
             Some(e) => st::Status { stage: st::Stage::Failed, result: Some(format!("{e}. The game will close now.")), ..Default::default() },
@@ -3523,8 +3527,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             };
             ev.ev(json!({"event": "external-tools", "tools": e}));
             for (k, what) in [("presentmon", "PresentMon (displayed frames)"), ("nvidia_smi", "nvidia-smi (GPU clocks, power, memory)")] {
-                if e[k]["status"] != "measured" && e[k]["status"] != "disabled" {
-                    pr.warnings.push(format!("{what} not measured: {}", e[k]["reason"].as_str().unwrap_or("")));
+                if let Some(w) = external_tool_warning(what, &e[k]) {
+                    pr.warnings.push(w);
                 }
             }
             (e, t)
@@ -3657,7 +3661,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     // ---- collect and record
     wd.note("writing the report");
-    pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None, st::Status { stage: st::Stage::Reporting, ..Default::default() });
+    // a warm-up pass has no report worth showing: its "Shaders warmed" line stays until the next pass
+    let reporting = match (&failure, warmup_pass) {
+        (None, true) => st::Status { stage: st::Stage::Done, result: Some(warm_done_line(warm_sum.borrow().as_ref())), ..Default::default() },
+        _ => st::Status { stage: st::Stage::Reporting, ..Default::default() },
+    };
+    pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None, reporting);
     if let Some(p) = play_log.as_ref().filter(|p| p.is_file()) {
         let _ = std::fs::copy(p, run_dir.join("play-log.log"));
     }
@@ -4228,6 +4237,30 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
 }
 
 /// Whether a pass measures the PC and reads the system specs before the launch: measured passes only.
+/// The end of a warm-up pass in a few words: "Shaders warmed · 563 shaders · 9 min 24 s" (the
+/// shader count only when the layer logs a running total). Said when the pass ends, in the app and
+/// the overlay, so a good end is never mistaken for an error.
+pub(crate) fn warm_done_line(summary: Option<&Value>) -> String {
+    let mut parts = vec!["Shaders warmed".to_string()];
+    if let Some(sm) = summary.filter(|s| s["status"] == "measured") {
+        if let Some(n) = sm["compiles"]["made_total"].as_f64().filter(|n| *n >= 1.0) {
+            parts.push(format!("{n:.0} shaders"));
+        }
+        if let Some(d) = sm["duration_s"].as_f64() {
+            parts.push(st::min_s(d));
+        }
+    }
+    parts.join(" \u{b7} ")
+}
+
+/// What the run screen says about a helper tool (PresentMon, nvidia-smi) after the run: only a tool
+/// that was started and broke is a warning. One that is not installed, switched off or not allowed
+/// is already in the report's flags, so repeating it as the game closes would look like an error
+/// at the end of a good run.
+pub(crate) fn external_tool_warning(what: &str, info: &Value) -> Option<String> {
+    (info["status"] == "failed").then(|| format!("{what} not measured: {}", info["reason"].as_str().unwrap_or("")))
+}
+
 fn measures_pc(warmup_pass: bool) -> bool {
     !warmup_pass
 }
@@ -4240,6 +4273,23 @@ fn clock_pretest_s(pretest_s: f64, warmup_pass: bool) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_end_of_a_warmup_pass_is_a_short_good_line() {
+        let sm = json!({"status": "measured", "duration_s": 563.7, "compiles": {"made_total": 563.0}});
+        assert_eq!(warm_done_line(Some(&sm)), "Shaders warmed \u{b7} 563 shaders \u{b7} 9 min 24 s");
+        let none = json!({"status": "measured", "duration_s": 60.0, "compiles": {"made_total": {"status": "not_measured"}}});
+        assert_eq!(warm_done_line(Some(&none)), "Shaders warmed \u{b7} 1 min");
+        assert_eq!(warm_done_line(None), "Shaders warmed");
+    }
+
+    #[test]
+    fn a_missing_or_disabled_helper_tool_is_not_a_warning_at_the_end_of_a_run() {
+        for status in ["not_found", "disabled", "no_rights", "measured"] {
+            assert_eq!(external_tool_warning("PresentMon", &json!({"status": status, "reason": "x"})), None, "{status}");
+        }
+        assert!(external_tool_warning("PresentMon", &json!({"status": "failed", "reason": "exited"})).unwrap().contains("exited"));
+    }
 
     #[test]
     fn a_warmup_pass_neither_measures_the_pc_nor_counts_it_in_the_total() {

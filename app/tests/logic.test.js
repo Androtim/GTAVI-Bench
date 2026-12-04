@@ -443,3 +443,18 @@ test("play cache: a not-warm notice offers the copy (short words), Run copies fi
   s.running = true;
   assert.equal(L.seedButton(s, b).enabled, false, "not while a run goes");
 });
+
+test("the end of a warm-up-only job is a short card that stays: good line and Run now, or the reason", () => {
+  const ok = L.warmCard({ status: "completed", message: "Shaders warmed · 563 shaders · 9 min 24 s" }, true);
+  assert.equal(ok.title, "Shaders warmed · 563 shaders · 9 min 24 s");
+  assert.equal(ok.phase, "Shaders warmed");
+  assert.equal(ok.runNow, true);
+  assert.equal(L.warmCard({ status: "completed", message: "" }, true).title, "Shaders warmed");
+  const failed = L.warmCard({ status: "failed", message: "The warm-up pass failed: the world was not reached.\nmore" }, false);
+  assert.equal(failed.title, "The warm-up pass failed: the world was not reached.");
+  assert.equal(failed.runNow, false);
+  assert.equal(failed.phase, "Stopped");
+  const cancelled = L.warmCard({ status: "cancelled", message: "" }, false);
+  assert.equal(cancelled.title, "The warm-up was cancelled");
+  assert.equal(cancelled.phase, "Cancelled");
+});
