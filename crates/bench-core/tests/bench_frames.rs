@@ -3,6 +3,8 @@
 //! per frame: a synthetic ETW event stream goes through the present tracker into `presents.csv`,
 //! the run folder reader turns the presents into per-frame times, and the report's statistics,
 //! source and summary say who measured them (Rust only: the Python prototype has no counterpart).
+//! Since 2026-12-04 the present events are the source for a port with its own per-frame log too,
+//! when they cover the measured segments; the port's log is then the cross-check.
 
 use bench_core::presents::{self, EventIn, Tracker};
 use bench_core::*;
@@ -56,7 +58,7 @@ fn run_without_frame_log(name: &str, tools: Value, with_presents: bool) -> PathB
         (f.first().unwrap().0, f.last().unwrap().0)
     };
     if with_presents {
-        std::fs::write(dir.join("presents.csv"), presents_csv_from_events(span)).unwrap();
+        std::fs::write(dir.join("presents.csv"), presents_csv_from_events(span, FPS)).unwrap();
     }
     let mut meta: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
     meta["external_tools"] = tools;
@@ -67,9 +69,9 @@ fn run_without_frame_log(name: &str, tools: Value, with_presents: bool) -> PathB
 /// The events of the game presenting at FPS through a composed flip swap chain over `span`
 /// (epoch seconds), plus another process presenting at 30 fps, fed in time order to the tracker
 /// of the game's PID, as the ETW session does; returns its `presents.csv`.
-fn presents_csv_from_events(span: (f64, f64)) -> String {
-    let n = ((span.1 - span.0) * FPS).floor() as u64 + 1;
-    let mut events = presents::synthetic_composed_flip(PID, 1, 0, FREQ, FPS, 0, n, DROP_EVERY);
+fn presents_csv_from_events(span: (f64, f64), fps: f64) -> String {
+    let n = ((span.1 - span.0) * fps).floor() as u64 + 1;
+    let mut events = presents::synthetic_composed_flip(PID, 1, 0, FREQ, fps, 0, n, DROP_EVERY);
     events.extend(presents::synthetic_composed_flip(PID + 1, 9, 0, FREQ, 30.0, 0, n / 2, 0));
     events.sort_by_key(|e| e.5);
     let mut t = Tracker::new(PID, FREQ);
@@ -119,7 +121,7 @@ fn present_events_become_the_frame_times_of_a_layer_without_a_frame_log() {
     let fg = &r["run_summary"]["framegen"];
     assert!(fg["rendered_frames"].is_null() && fg["reason"].as_str().unwrap().contains("the frame times are its presents"), "{fg}");
     let s = summarize::summarize(&r);
-    assert!(s.contains("- Frame times: measured by Bench from present events (present_events, exact)"), "{s}");
+    assert!(s.contains("- Frame times: Windows present events, measured by Bench (present_events, exact)"), "{s}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -155,15 +157,133 @@ fn presentmon_displayed_frames_when_the_own_capture_did_not_run() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn a_layers_own_frame_log_always_wins() {
-    let mut meta_tools = json!({"present_etw": {"status": "measured", "source": "etw-native"}});
-    let dir = run_without_frame_log("own", meta_tools.take(), true);
+/// The synthetic run with its own per-frame log (16 ms frames) and `presents.csv` from the ETW
+/// stream at `fps` over `share` of the log's span, `external_tools` set to `tools`.
+fn run_with_frame_log(name: &str, tools: Value, fps: f64, share: f64, elevated: Option<bool>) -> PathBuf {
+    let dir = run_without_frame_log(name, tools, false);
     std::fs::copy(synthetic_run().join("frames.csv"), dir.join("frames.csv")).unwrap();
+    let f = runfolder::load(&synthetic_run(), false).unwrap().frames.unwrap();
+    let (a, b) = (f.first().unwrap().0, f.last().unwrap().0);
+    if fps > 0.0 {
+        std::fs::write(dir.join("presents.csv"), presents_csv_from_events((a, a + (b - a) * share), fps)).unwrap();
+    }
+    if let Some(e) = elevated {
+        let mut meta: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
+        meta["bench_elevated"] = json!(e);
+        std::fs::write(dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap()).unwrap();
+    }
+    dir
+}
+
+fn etw_measured() -> Value {
+    json!({"presentmon": {"status": "not_found"},
+           "present_etw": {"status": "measured", "source": "etw-native", "events_lost": 0, "rights": {"ok": true, "how": "administrator (elevated)"}}})
+}
+
+#[test]
+fn present_events_replace_a_layers_own_frame_log_when_elevated() {
+    let dir = run_with_frame_log("own", etw_measured(), FPS, 1.0, Some(true));
     let run = runfolder::load(&dir, false).unwrap();
-    assert!(run.frames_by.is_none());
+    // the reader keeps both: the port's log in frames, the presents beside it
+    assert!(run.frames_by.is_none() && run.present_frames.is_some());
     let r = build(&run);
-    assert_eq!((r["frame_time_source"]["by"].as_str(), r["frame_time_source"]["label"].as_str()), (Some("layer"), Some(report::FRAMES_LABEL_LAYER)));
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let src = &r["frame_time_source"];
+    assert_eq!((src["kind"].as_str(), src["by"].as_str(), src["label"].as_str()), (Some("present_events"), Some("bench"), Some(report::FRAMES_LABEL_BENCH)), "{src}");
+    assert!(src.get("fallback_reason").is_none(), "{src}");
+    // the segments' frame times are the presents' (60 fps), not the port's 16 ms frames
+    for s in r["segments"].as_array().unwrap().iter().filter(|s| s["measured"] == true) {
+        assert!((s["frame_time"]["median_ms"].as_f64().unwrap() - 1000.0 / FPS).abs() < 0.01, "{}", s["frame_time"]);
+    }
+    // the port's log is the cross-check: 16.0 against 16.7 ms agrees (within max(1 ms, 5 %))
+    let xc = &src["cross_check"];
+    assert_eq!(xc["agree"], true, "{xc}");
+    let segs = xc["segments"].as_array().unwrap();
+    assert!(!segs.is_empty());
+    for s in segs {
+        assert!((s["median_diff_ms"].as_f64().unwrap() - (1000.0 / FPS - 16.0)).abs() < 0.01, "{s}");
+        assert!(s["log_frames"].as_u64().unwrap() > 100 && s["present_frames"].as_u64().unwrap() > 100, "{s}");
+    }
+    assert!(!codes(&r).contains(&"FRAME_SOURCES_DISAGREE".to_string()), "{:?}", codes(&r));
+    // the port's log still counts as measured, and still gives the rendered frames
+    let col = |n: &str| r["collectors"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap()["status"].clone();
+    assert_eq!((col("present_etw"), col("layer_frame_log")), (json!("measured"), json!("measured")));
+    assert!(r["run_summary"]["framegen"]["rendered_frames"].as_u64().unwrap() > 0, "{}", r["run_summary"]["framegen"]);
+    // the words: the image says administrator, the HTML and summary too, with the cross-check
+    assert_eq!(report::frame_time_card_line(&r).as_deref(), Some("Frame times: Windows present events (run as administrator)"));
+    assert_eq!(report::frame_time_line(&r).as_deref(), Some("Frame times: Windows present events (run as administrator)"));
+    let s = summarize::summarize(&r);
+    assert!(s.contains("- Cross-check: the port's log agrees (largest difference: median 0.7 ms, p95 0.7 ms)"), "{s}");
+    let html = htmlreport::render(&r, &htmlreport::Assets::default());
+    assert!(html.contains("Windows present events (run as administrator)") && html.contains("Cross-check"), "html lacks the lines");
+    // the graph's frame series follows the report's source
+    let mut again = runfolder::load(&dir, false).unwrap();
+    assert!(runfolder::use_present_frames(&mut again));
+    assert_eq!(again.frames_by.as_deref(), Some(runfolder::FRAMES_BY_ETW));
+    assert_eq!(again.layer_frames, run.frames);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_capture_by_performance_log_users_is_used_without_the_administrator_words() {
+    let dir = run_with_frame_log("plu", etw_measured(), FPS, 1.0, Some(false));
+    let r = build(&runfolder::load(&dir, false).unwrap());
+    assert_eq!(r["frame_time_source"]["by"], "bench");
+    assert_eq!(report::frame_time_card_line(&r).as_deref(), Some("Frame times: Windows present events"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sparse_present_events_leave_the_port_log_and_say_why() {
+    // presents over the first fifth of the run only: the later segments have none
+    let dir = run_with_frame_log("sparse", etw_measured(), FPS, 0.2, Some(true));
+    let r = build(&runfolder::load(&dir, false).unwrap());
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let src = &r["frame_time_source"];
+    assert_eq!((src["kind"].as_str(), src["by"].as_str()), (Some("per_frame_csv"), Some("layer")), "{src}");
+    assert!(src["fallback_reason"].as_str().unwrap().starts_with("the present events were too sparse in "), "{src}");
+    assert!(src.get("cross_check").is_none());
+    // the image: the source only; the HTML line gives the reason
+    assert_eq!(report::frame_time_card_line(&r).as_deref(), Some("Frame times: from the port's log"));
+    assert!(report::frame_time_line(&r).unwrap().starts_with("Frame times: from the port's log (present events not used: the present events were too sparse in "));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn more_presents_than_frames_leave_the_port_log() {
+    // 120 presents a second against the port's 62.5 frames: frame generation, not the same frames
+    let dir = run_with_frame_log("fg", etw_measured(), 120.0, 1.0, Some(true));
+    let r = build(&runfolder::load(&dir, false).unwrap());
+    assert_eq!(r["frame_time_source"]["by"], "layer");
+    assert!(r["frame_time_source"]["fallback_reason"].as_str().unwrap().contains("frame generation"), "{}", r["frame_time_source"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sources_that_disagree_are_flagged() {
+    // 40 presents a second (25 ms) against the port's 16 ms frames: enough presents, not the same times
+    let dir = run_with_frame_log("disagree", etw_measured(), 40.0, 1.0, Some(true));
+    let r = build(&runfolder::load(&dir, false).unwrap());
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    assert_eq!(r["frame_time_source"]["by"], "bench");
+    assert_eq!(r["frame_time_source"]["cross_check"]["agree"], false);
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "FRAME_SOURCES_DISAGREE").unwrap().clone();
+    assert_eq!(f["severity"], "warn");
+    assert!(f["detail"].as_str().unwrap().contains("median 25.0 vs 16.0 ms"), "{f}");
+    assert!(summarize::summarize(&r).contains("- Cross-check: the port's log disagrees"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn not_elevated_the_port_log_stays_and_only_the_html_says_so() {
+    let dir = run_with_frame_log("notadmin", json!({"presentmon": {"status": "not_found"}, "present_etw": {"status": "no_rights", "reason": "access denied"}}), 0.0, 1.0, Some(false));
+    let r = build(&runfolder::load(&dir, false).unwrap());
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let src = &r["frame_time_source"];
+    assert_eq!(src["by"], "layer");
+    assert_eq!(src["fallback_reason"], "Bench was not run as administrator, so Windows gave it no present events");
+    assert_eq!(report::frame_time_card_line(&r).as_deref(), Some("Frame times: from the port's log"));
+    assert_eq!(report::frame_time_line(&r), Some(format!("Frame times: from the port's log ({})", report::NOT_ADMIN_NOTE)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

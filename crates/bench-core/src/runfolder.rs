@@ -101,6 +101,13 @@ pub struct RunData {
     /// `frames` were measured by the tool from the game's presents, not read from the port's log
     /// (the port logs none per frame): [`FRAMES_BY_ETW`] or [`FRAMES_BY_PRESENTMON`]; None: the port's own
     pub frames_by: Option<String>,
+    /// The game's presents as frame times (the tool's own ETW capture, main swap chain), kept beside a
+    /// port's own per-frame log: the report makes them the frame-time source when they cover the
+    /// measured segments (see [`use_present_frames`]); None when not captured or already in `frames`
+    pub present_frames: Option<Vec<(f64, f64)>>,
+    /// The port's own per-frame log once the present events took its place in `frames`: the
+    /// cross-check, the rendered frames of the framegen counts and the loading phases' frame times
+    pub layer_frames: Option<Vec<(f64, f64)>>,
     /// present-trace.csv (displayed frames, generated ones included), when recorded
     pub presents: Option<Vec<(f64, f64)>>,
     /// why `presents` is None
@@ -229,12 +236,17 @@ pub const FRAMES_BY_PRESENTMON: &str = "PresentMon";
 /// tool itself, so the report's statistics are per frame and exact instead of the port's 5 s
 /// averages. Only from a capture the runner recorded as `measured` (run.json `external_tools`): the
 /// tool's own ETW capture (every Present call of the main swap chain, `MsBetweenPresents`), else the
-/// user's PresentMon (displayed frames only). A port's own per-frame log always wins.
+/// user's PresentMon (displayed frames only). A port with its own per-frame log keeps it in `frames`
+/// and gets the ETW frames in `present_frames`: the report decides which is the source (it prefers
+/// the present events when they cover the measured segments; coordinator, 2026-12-04).
 fn frames_from_presents(run: &mut RunData) {
+    let measured = |k: &str| run.meta.pointer(&format!("/external_tools/{k}/status")).and_then(|v| v.as_str()) == Some("measured");
     if run.frames.is_some() {
+        if measured("present_etw") {
+            run.present_frames = run.present_rows.as_deref().map(crate::presents::frames_from_presents).filter(|f| !f.is_empty());
+        }
         return;
     }
-    let measured = |k: &str| run.meta.pointer(&format!("/external_tools/{k}/status")).and_then(|v| v.as_str()) == Some("measured");
     if measured("present_etw") {
         let f = run.present_rows.as_deref().map(crate::presents::frames_from_presents).unwrap_or_default();
         if !f.is_empty() {
@@ -249,6 +261,15 @@ fn frames_from_presents(run: &mut RunData) {
             run.frames_by = Some(FRAMES_BY_PRESENTMON.into());
         }
     }
+}
+
+/// Make the game's present events (`present_frames`) the run's frame times, keeping the port's own
+/// per-frame log in `layer_frames`. False (nothing changed) without present frames.
+pub fn use_present_frames(run: &mut RunData) -> bool {
+    let Some(p) = run.present_frames.take() else { return false };
+    run.layer_frames = run.frames.replace(p);
+    run.frames_by = Some(FRAMES_BY_ETW.into());
+    true
 }
 
 /// The port's present trace (one row per Present call, generated frames included), for the

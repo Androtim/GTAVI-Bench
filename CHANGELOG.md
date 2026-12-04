@@ -4,6 +4,17 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Changed
+
+- Frame times come from the Windows present events for every port when Bench's own present capture measured them (Bench run as administrator, or its user in Performance Log Users) and they cover every measured segment, so results compare across ports (owner, 2026-12-04: "last run ran as elevated but the picture still says 'frame times: from the port's log'"). Before, a port with its own per-frame log always kept it. The port's log is now the cross-check: `frame_time_source.cross_check` holds each measured segment's median and p95 from both and their difference, and `FRAME_SOURCES_DISAGREE` (warn) names the segments where the medians differ by more than max(1 ms, 5 %) or the p95s by more than max(2 ms, 10 %). The port's log stays the source, with `frame_time_source.fallback_reason`, when Bench was not elevated, the capture was off or failed, the presents were too sparse in a segment (under half the port's frames, or spanning under 90 % of its time) or outnumbered its frames by over 1.5 (frame generation). The port's log still gives the framegen counts' rendered frames, the loading phases' frame times and the `FRAMES_MISSING` gaps; the HTML graph follows the report's source.
+- The result image says "Frame times: Windows present events (run as administrator)" when Bench ran elevated and measured them, and only the source otherwise ("Frame times: from the port's log"), never anything about elevation (owner, 2026-12-04). The HTML report and summary.md say "(not run as administrator: run Bench as administrator for present-event timing and display data)" for a run that was not elevated, or why the present events were not used, and add a Cross-check line. The launcher's "More data with administrator rights" banner mentions the present-event timing.
+
+### Fixed
+
+- The present capture's clock: the epoch that places its QPC timestamps on the harness clock was read after the event session had started, so every present was late by the start's duration. The QPC and epoch are now read together (`etw::clock_pair`).
+
 ## [1.0.0] - 2026-12-04
 
 First public release: version 1.0.0 of everything in 0.5.25 and the 0.5.x builds below. No other change.

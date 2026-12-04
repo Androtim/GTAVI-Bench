@@ -649,7 +649,7 @@ test("a port with its own frame log gets the soft 'more data' banner, which can 
   assert.equal(b.shown, true);
   assert.equal(b.soft, true);
   assert.equal(b.title, "More data with administrator rights");
-  assert.equal(b.note, "Frame times come from the port's own log. Running as administrator adds displayed and dropped frames, display latency and the presentation mode, and counts real frames with frame generation.");
+  assert.equal(b.note, "Frame times come from the port's own log. As administrator, Bench times every frame from Windows present events, the same way for every port, and adds displayed and dropped frames, display latency and the presentation mode.");
   // the same button as the strong banner, a "Don't show again" link only for the soft one
   assert.match(html, /id="elevate-hide"[^>]*hidden>Don't show again/);
   assert.match(css, /\.elevate-banner\.soft \{[^}]*#3b82f6/, "info colours, not the warning orange");

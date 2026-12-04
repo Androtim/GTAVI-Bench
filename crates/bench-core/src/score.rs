@@ -851,6 +851,9 @@ pub fn display(rep: &Value) -> Display {
     if let Some(l) = crate::report::frame_time_line(rep) {
         about.push(("Frame times".into(), l.trim_start_matches("Frame times: ").to_string()));
     }
+    if let Some(l) = crate::report::frame_cross_check_line(rep) {
+        about.push(("Cross-check".into(), l.trim_start_matches("Cross-check: ").to_string()));
+    }
     about.push(("Settings".into(), format!("{preset}{}{}", if custom { " (custom)" } else { "" },
         if bits.is_empty() { String::new() } else { format!(": {}", bits.join(", ")) })));
     if let Some(d) = s(rep, "/run/started_utc") {

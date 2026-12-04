@@ -310,8 +310,13 @@ fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
 pub const FRAMES_LABEL_LAYER: &str = "from the port's log";
 pub const FRAMES_LABEL_LAYER_AVERAGES: &str = "from the port's log (its 5 s averages: approximate)";
 pub const FRAMES_LABEL_LAYER_SUMMARY: &str = "from the port's log (per-second summaries: approximate)";
-pub const FRAMES_LABEL_BENCH: &str = "measured by Bench from present events";
-pub const FRAMES_LABEL_PRESENTMON: &str = "measured by Bench from present events (PresentMon's displayed frames)";
+pub const FRAMES_LABEL_BENCH: &str = "Windows present events, measured by Bench";
+pub const FRAMES_LABEL_PRESENTMON: &str = "Windows present events, measured by PresentMon (its displayed frames)";
+/// The words for the run's own present events as the frame-time source (result image, HTML, summary).
+pub const PRESENT_EVENTS_WORDS: &str = "Windows present events";
+const ADMIN_WORDS: &str = "run as administrator";
+/// The HTML and summary's note on a run that was not elevated (never on the result image: owner, 2026-12-04).
+pub const NOT_ADMIN_NOTE: &str = "not run as administrator: run Bench as administrator for present-event timing and display data";
 
 /// `present_capture` (run.json and `frame_time_source`): what Bench's own present capture did:
 /// `measured`, `no_rights` (Windows refused it: not elevated, not in Performance Log Users),
@@ -326,28 +331,169 @@ pub fn present_capture_state(external_tools: &Value) -> &'static str {
 }
 
 pub const DISPLAY_NOT_MEASURED_TEXT: &str = "Display data not measured (not elevated): displayed and dropped frames, display latency and the presentation mode need administrator rights";
-const DISPLAY_NOT_MEASURED: &str = "display data not measured (not elevated)";
 
-/// The one readable line about where the frame times came from and whether Bench ran elevated,
-/// from a built report's `frame_time_source` (None when the report predates it):
-/// "Frame times: measured by Bench (elevated)", "Frame times: from the port's log" or
-/// "Frame times: 5 s averages only; display data not measured (not elevated)" (a run that
-/// was not elevated says the last part after any source).
+/// The source of the frame times in a few words (no elevation wording): "Windows present events",
+/// "from the port's log", "5 s averages only" or "per-second summaries only".
+fn frame_source_words(src: &Value) -> &'static str {
+    if src["by"] == "bench" {
+        PRESENT_EVENTS_WORDS
+    } else if src["exact"] == true {
+        "from the port's log"
+    } else if src["kind"] == "per_second_log_summary" {
+        "per-second summaries only"
+    } else {
+        "5 s averages only"
+    }
+}
 
+/// The one readable line about where the frame times came from and whether Bench ran elevated, for
+/// the HTML report and summary, from a built report's `frame_time_source` (None when the report
+/// predates it): "Frame times: Windows present events (run as administrator)", "Frame times: from
+/// the port's log (not run as administrator: run Bench as administrator for present-event timing
+/// and display data)", "Frame times: from the port's log (present events not used: <why>)".
 pub fn frame_time_line(rep: &Value) -> Option<String> {
     let src = rep.get("frame_time_source").filter(|v| v.is_object())?;
     let elevated = src["bench_elevated"].as_bool();
-    // a run that was not elevated has no present events: no displayed/dropped frames, latency or mode
-    let no_display = if elevated == Some(false) { format!("; {DISPLAY_NOT_MEASURED}") } else { String::new() };
-    let body = if src["by"] == "bench" {
-        format!("measured by Bench{}", if elevated == Some(true) { " (elevated)" } else { "" })
-    } else if src["exact"] == true {
-        format!("from the port's log{no_display}")
+    let words = frame_source_words(src);
+    let note = if src["by"] == "bench" {
+        if elevated == Some(true) { format!(" ({ADMIN_WORDS})") } else { String::new() }
+    } else if elevated == Some(false) {
+        // a run that was not elevated has no present events: no present timing, displayed/dropped frames, latency or mode
+        format!(" ({NOT_ADMIN_NOTE})")
+    } else if let Some(why) = src["fallback_reason"].as_str() {
+        format!(" (present events not used: {why})")
     } else {
-        let what = if src["kind"] == "per_second_log_summary" { "per-second summaries only" } else { "5 s averages only" };
-        format!("{what}{no_display}")
+        String::new()
     };
-    Some(format!("Frame times: {body}"))
+    Some(format!("Frame times: {words}{note}"))
+}
+
+/// The result image's frame-time line: the source, and "(run as administrator)" only when Bench ran
+/// elevated and the frame times are its present events. Nothing about elevation otherwise (owner,
+/// 2026-12-04: "mention administrator only when the run was elevated"); the HTML report and the
+/// JSON keep the elevation state and why the present events were not used.
+pub fn frame_time_card_line(rep: &Value) -> Option<String> {
+    let src = rep.get("frame_time_source").filter(|v| v.is_object())?;
+    let admin = src["by"] == "bench" && src["bench_elevated"].as_bool() == Some(true);
+    Some(format!("Frame times: {}{}", frame_source_words(src), if admin { format!(" ({ADMIN_WORDS})") } else { String::new() }))
+}
+
+/// The cross-check in words, when the present events replaced the port's log: "Cross-check: the
+/// port's log agrees (largest difference: median 0.1 ms, p95 0.4 ms)", or "... disagrees ...".
+pub fn frame_cross_check_line(rep: &Value) -> Option<String> {
+    let xc = rep.pointer("/frame_time_source/cross_check").filter(|v| v.is_object())?;
+    let ms = |k: &str| xc[k].as_f64().map(|v| format!("{v:.1} ms")).unwrap_or_else(|| "n/a".into());
+    Some(format!("Cross-check: the port's log {} (largest difference: median {}, p95 {})",
+        if xc["agree"] == true { "agrees" } else { "disagrees" }, ms("max_abs_median_diff_ms"), ms("max_abs_p95_diff_ms")))
+}
+
+/// Present events no fewer than this share of the port's frames in a measured segment, and no more
+/// than [`PRESENT_MAX_COUNT_RATIO`] (more presents than rendered frames: frame generation), or the
+/// port's log stays the source.
+pub const PRESENT_MIN_COUNT_RATIO: f64 = 0.5;
+pub const PRESENT_MAX_COUNT_RATIO: f64 = 1.5;
+/// The present events span at least this share of the time the port's frames span in a segment.
+pub const PRESENT_MIN_SPAN_RATIO: f64 = 0.9;
+/// The cross-check agrees when the medians differ by at most max(1 ms, 5 %) and the p95s by at
+/// most max(2 ms, 10 %) of the port's value, in every measured segment.
+pub const XCHECK_MEDIAN_MS: f64 = 1.0;
+pub const XCHECK_MEDIAN_PCT: f64 = 5.0;
+pub const XCHECK_P95_MS: f64 = 2.0;
+pub const XCHECK_P95_PCT: f64 = 10.0;
+
+/// Which frame times the report uses, decided before the segments are measured.
+#[derive(Debug, PartialEq)]
+pub enum PresentChoice {
+    /// the run's own present events replace the port's per-frame log
+    Use,
+    /// the port's log (or the stats lines) stay the source, for this reason
+    Fallback(String),
+    /// nothing to choose: the frame times already are present events, or the run recorded nothing
+    /// about Bench's own present capture (older runs)
+    Unrecorded,
+}
+
+/// The frame-time source precedence (coordinator, 2026-12-04): the game's present events from
+/// Bench's own ETW capture are the source for every port when the capture was measured (Bench
+/// elevated, or its user in Performance Log Users) and they cover every measured segment like the
+/// port's log does: at least [`PRESENT_MIN_COUNT_RATIO`] and at most [`PRESENT_MAX_COUNT_RATIO`]
+/// of its frames, over at least [`PRESENT_MIN_SPAN_RATIO`] of the time they span. Else the port's
+/// per-frame log, then its stats lines, with the reason. `windows`: (segment id, start, end) of the
+/// measured segments, on the harness clock.
+pub fn present_choice(run: &RunData, windows: &[(String, f64, f64)]) -> PresentChoice {
+    if run.frames_by.is_some() {
+        return PresentChoice::Unrecorded;
+    }
+    let e = &run.meta["external_tools"]["present_etw"];
+    let Some(status) = e["status"].as_str() else { return PresentChoice::Unrecorded };
+    let reason = e["reason"].as_str().filter(|r| !r.is_empty());
+    let with = |what: &str| match reason { Some(r) => format!("{what} ({r})"), None => what.to_string() };
+    let why = match status {
+        "measured" => None,
+        "no_rights" => Some("Bench was not run as administrator, so Windows gave it no present events".to_string()),
+        "disabled" | "not_needed" | "not_found" => Some(with("Bench's own present capture was off")),
+        _ => Some(with("Bench's own present capture failed")),
+    };
+    if let Some(w) = why {
+        return PresentChoice::Fallback(w);
+    }
+    let (Some(port), Some(pres)) = (&run.frames, &run.present_frames) else {
+        return PresentChoice::Fallback("the present capture recorded fewer than 2 presents on the game's main swap chain".into());
+    };
+    for (id, a, b) in windows {
+        let inside = |f: &[(f64, f64)]| -> (usize, f64) {
+            let sel: Vec<&(f64, f64)> = f.iter().filter(|x| frame_in(x, *a, *b)).collect();
+            let span = match (sel.first(), sel.last()) {
+                (Some(f0), Some(f1)) if sel.len() >= 2 => f1.0.min(*b) - (f0.0 - f0.1 / 1000.0).max(*a),
+                _ => 0.0,
+            };
+            (sel.len(), span)
+        };
+        let (np, sp) = inside(port);
+        if np < 2 {
+            continue; // the port's log has nothing to compare there either
+        }
+        let (ne, se) = inside(pres);
+        let ratio = ne as f64 / np as f64;
+        if ratio < PRESENT_MIN_COUNT_RATIO || se < sp * PRESENT_MIN_SPAN_RATIO {
+            return PresentChoice::Fallback(format!("the present events were too sparse in {id}: {ne} presents over {se:.1} s against the port's {np} frames over {sp:.1} s"));
+        }
+        if ratio > PRESENT_MAX_COUNT_RATIO {
+            return PresentChoice::Fallback(format!("the game presented more frames than the port logged in {id} ({ne} presents against {np} frames: frame generation?)"));
+        }
+    }
+    PresentChoice::Use
+}
+
+/// The port's per-frame log against the present events, per measured segment (median and p95 of
+/// each, and their difference: present events minus the port's log), with the agreement verdict
+/// (see [`XCHECK_MEDIAN_MS`]). None when the present events are not the source over a port's log.
+fn frame_cross_check(run: &RunData, windows: &[(String, f64, f64)]) -> Option<(Value, Vec<String>)> {
+    let (Some(pres), Some(port)) = (&run.frames, &run.layer_frames) else { return None };
+    let mut rows = vec![];
+    let mut off = vec![];
+    let mut all = true;
+    for (id, a, b) in windows {
+        let pick = |f: &[(f64, f64)]| -> Vec<f64> { f.iter().filter(|x| frame_in(x, *a, *b)).map(|x| x.1).collect() };
+        let (e, p) = (pick(pres), pick(port));
+        if e.is_empty() || p.is_empty() {
+            continue;
+        }
+        let (se, sp) = (frame_stats(&e), frame_stats(&p));
+        let (Some(em), Some(pm), Some(e95), Some(p95)) = (se.median_ms, sp.median_ms, se.p95_ms, sp.p95_ms) else { continue };
+        let ok = (em - pm).abs() <= XCHECK_MEDIAN_MS.max(pm * XCHECK_MEDIAN_PCT / 100.0) && (e95 - p95).abs() <= XCHECK_P95_MS.max(p95 * XCHECK_P95_PCT / 100.0);
+        if !ok {
+            all = false;
+            off.push(format!("{id} (median {em:.1} vs {pm:.1} ms, p95 {e95:.1} vs {p95:.1} ms)"));
+        }
+        rows.push(json!({"segment": id, "present_frames": e.len(), "log_frames": p.len(),
+            "present_median_ms": num(em), "log_median_ms": num(pm), "median_diff_ms": num(em - pm),
+            "present_p95_ms": num(e95), "log_p95_ms": num(p95), "p95_diff_ms": num(e95 - p95), "agree": ok}));
+    }
+    let max_abs = |k: &str| rows.iter().filter_map(|r| r[k].as_f64()).map(f64::abs).reduce(f64::max).map(num).unwrap_or(Value::Null);
+    Some((json!({"against": "the port's per-frame log", "agree": all,
+        "thresholds": {"median_ms": XCHECK_MEDIAN_MS, "median_pct": XCHECK_MEDIAN_PCT, "p95_ms": XCHECK_P95_MS, "p95_pct": XCHECK_P95_PCT},
+        "max_abs_median_diff_ms": max_abs("median_diff_ms"), "max_abs_p95_diff_ms": max_abs("p95_diff_ms"), "segments": rows}), off))
 }
 
 /// Why the tool's own present capture gave no frame times, appended to APPROXIMATE_FRAME_TIMES
@@ -372,12 +518,17 @@ fn framegen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
     let inside = |t: f64| windows.iter().any(|(a, b)| *a <= t && t < *b);
     let mut reasons: Vec<String> = vec![];
     let frame_log_is_trace = run.meta.get("frame_log").and_then(|v| v.get("kind")).and_then(|v| v.as_str()) == Some("present-trace");
-    let rendered: Option<Vec<f64>> = match &run.frames {
+    // when the present events are the frame times, the port's own log (kept aside) still gives the rendered frames
+    let (port_log, by_presents) = match &run.layer_frames {
+        Some(l) => (Some(l), false),
+        None => (run.frames.as_ref(), run.frames_by.is_some()),
+    };
+    let rendered: Option<Vec<f64>> = match port_log {
         None => {
             reasons.push("no per-frame log, so rendered frames are not counted".into());
             None
         }
-        Some(_) if run.frames_by.is_some() => {
+        Some(_) if by_presents => {
             reasons.push("the port logs no frames: the frame times are its presents, so rendered frames are not counted separately".into());
             None
         }
@@ -454,7 +605,7 @@ fn collectors_report(run: &RunData) -> Vec<Value> {
         "host_state" => !run.host_cpu.is_empty() || !run.disk.is_empty() || run.pretest.as_ref().map(truthy).unwrap_or(false),
         "process_memory" => !run.procmem.is_empty(),
         "gpu_process_memory" => !run.gpumem.is_empty(),
-        "layer_frame_log" => (run.frames.is_some() && run.frames_by.is_none()) || run.summary_lines.as_ref().map(|l| !l.is_empty()).unwrap_or(false),
+        "layer_frame_log" => run.layer_frames.is_some() || (run.frames.is_some() && run.frames_by.is_none()) || run.summary_lines.as_ref().map(|l| !l.is_empty()).unwrap_or(false),
         "nvidia_smi" => !run.gpu_telemetry.is_empty(),
         "presentmon" => run.meta.pointer("/external_tools/presentmon/status").and_then(|v| v.as_str()) == Some("measured") && run.presents.is_some(),
         "video" => run.video.get("present").map(truthy).unwrap_or(false),
@@ -552,7 +703,8 @@ fn med_peak(v: &[f64], nd: usize, reason: &str) -> Value {
 /// hard faults, CPU, GPU, disk reads and pipeline compiles. Anything not recorded is not_measured
 /// with the reason, never 0.
 fn load_phase_stats(run: &RunData, profile: &Profile, a: f64, b: f64) -> Value {
-    let frame_time = match &run.frames {
+    // the port's own log when it has one: the present events' coverage is checked over the measured segments only
+    let frame_time = match run.layer_frames.as_ref().or(run.frames.as_ref()) {
         None => nm(if run.summary_lines.is_some() { "the port logs no per-frame times (only interval averages)" } else { "no per-frame log from this port" }),
         Some(fr) => {
             let ms: Vec<f64> = fr.iter().filter(|f| a <= f.0 && f.0 < b).map(|f| f.1).collect();
@@ -908,8 +1060,22 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("PATH_UNSCOUTED", "invalid", format!("path {} is {pstatus}: its poses are placeholders", path.id), None);
     }
 
+    // --- frame-time source: the game's present events over the port's own log when they cover the
+    // measured segments (coordinator, 2026-12-04), the same boundary rule for both
+    let measured_windows: Vec<(String, f64, f64)> = defs::plan(&path.data).iter().filter(|s| s.measured)
+        .map(|s| { let (a, b) = seg_window(run, s, t0); (s.id.clone(), a, b) }).collect();
+    let choice = present_choice(run, &measured_windows);
+    let promoted: RunData;
+    let run: &RunData = if choice == PresentChoice::Use {
+        let mut r = run.clone();
+        crate::runfolder::use_present_frames(&mut r);
+        promoted = r;
+        &promoted
+    } else {
+        run
+    };
     let no_capture = present_capture_note(meta);
-    let source = if let Some(by) = &run.frames_by {
+    let mut source = if let Some(by) = &run.frames_by {
         let (clock, label) = if by == crate::runfolder::FRAMES_BY_PRESENTMON {
             ("the user's PresentMon: call times of the game's displayed presents (QPC), placed on the harness clock", FRAMES_LABEL_PRESENTMON)
         } else {
@@ -931,6 +1097,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment", "exact": false,
                "by": "layer", "label": FRAMES_LABEL_LAYER_SUMMARY})
     };
+    if let PresentChoice::Fallback(why) = &choice {
+        source["fallback_reason"] = json!(why);
+    }
 
     // --- segments
     let timeline = defs::plan(&path.data);
@@ -1008,6 +1177,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];
     let mut windows: Vec<(f64, f64)> = vec![];
+    let mut xcheck_windows: Vec<(String, f64, f64)> = vec![];
     // the streaming focus: asked for but not set means the world streamed around the player only
     if let Some(e) = run.event("stream-focus", &[("set", json!(false))]) {
         let off = e["reason"].as_str().is_some_and(|r| r.starts_with("turned off"));
@@ -1181,6 +1351,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("FOCUS_UNAVAILABLE");
             }
             windows.push((a, b));
+            xcheck_windows.push((id.to_string(), a, b));
             if !streaming && !no_focus {
                 steady.push((a, b));
             }
@@ -1273,7 +1444,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
             // records missing: a gap the next record's own frame time does not explain (a long frame
             // is a hitch, counted in the frame times, not missing data)
-            let gaps: Vec<f64> = match &run.frames {
+            // the port's own records (present events, when they are the frame times, have no gaps by construction)
+            let gaps: Vec<f64> = match run.layer_frames.as_ref().or(run.frames.as_ref()) {
                 Some(fr) => fr.windows(2).filter(|w| a <= w[0].0 && w[0].0 < b && w[1].0 - w[0].0 - w[1].1 / 1000.0 > LOG_GAP_S).map(|w| w[1].0 - w[0].0).collect(),
                 None => run.log_times.windows(2).filter(|w| a <= w[0] && w[0] < b && w[1] - w[0] > LOG_GAP_S).map(|w| w[1] - w[0]).collect(),
             };
@@ -1327,6 +1499,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         if let Some(p) = presents_block(run, &[(a, b)]) {
             segments.last_mut().unwrap()["presents"] = p;
         }
+    }
+
+    // the port's per-frame log as a cross-check of the present events that replaced it
+    if let Some((xc, off)) = frame_cross_check(run, &xcheck_windows) {
+        if !off.is_empty() {
+            flags.add("FRAME_SOURCES_DISAGREE", "warn", format!("the port's log and the Windows present events disagree on frame times in {} (the report uses the present events)", off.join(", ")), None);
+        }
+        source["cross_check"] = xc;
     }
 
     // --- run summary

@@ -178,5 +178,5 @@ fn html_report_shows_display_data_per_shot_or_says_it_was_not_measured() {
     let html = htmlreport::render(&r, &htmlreport::Assets::default());
     assert!(!html.contains("Display data per shot"));
     assert!(html.contains("Display data not measured (not elevated)"), "{}", html.len());
-    assert!(html.contains("display data not measured (not elevated)"), "the Frame times line too");
+    assert!(html.contains(report::NOT_ADMIN_NOTE), "the Frame times line too");
 }

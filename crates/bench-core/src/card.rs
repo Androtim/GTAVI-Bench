@@ -234,8 +234,9 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         c.text(r, sz, lx, cy + 252.0, &t, solid(col), 0.0);
     }
 
-    // where the frame times came from and whether Bench ran elevated (owner, 2026-12-04)
-    if let Some(line) = crate::report::frame_time_line(rep) {
+    // where the frame times came from; "(run as administrator)" only when Bench ran elevated and they are
+    // its present events, nothing about elevation otherwise (owner, 2026-12-04)
+    if let Some(line) = crate::report::frame_time_card_line(rep) {
         let (sz, t) = c.fit(r, 10.0, 8.0, &line, 0.0, rx - lx);
         c.text(r, sz, lx, cy + 268.0, &t, solid(GREY), 0.0);
     }

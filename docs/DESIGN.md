@@ -890,6 +890,19 @@ Memory, CPU and recording do not depend on the layer: they read Windows counters
 - **Alignment.** `frames.csv` counts `elapsed_ms` from the layer's own first present; `run.json` carries `clock.frames_epoch_origin_s`, the epoch of `elapsed_ms = 0`. Today the layer does not write a host-clock stamp, so the origin must be estimated (for example by matching per-second frame counts against the layer's UTC-stamped per-second log lines, about one frame of error). **Needed from the layer:** a QPC column in the per-frame CSV, which makes alignment exact. Until then, segment boundaries are good to about one frame.
 - **Legacy runs** (earlier in-house layout) have only per-second summary lines stamped in UTC; boundaries are then whole lines (about 1 s) and the report says so (`frame_time_source.exact = false`).
 
+### Frame-time source
+
+Which frame times the report uses, decided once per run before the segments are measured (`report::present_choice`; coordinator, 2026-12-04: results comparable across ports):
+
+1. **Windows present events**, Bench's own ETW capture of the game PID (`presents.csv`): the time between consecutive Present calls on the game's main swap chain, displayed or not, like PresentMon's `MsBetweenPresents`. Used for **every port**, its own per-frame log or not, when the capture was `measured` (Bench elevated, or its user in Performance Log Users) and the presents cover each measured segment like the port's log does: at least 0.5 and at most 1.5 times its frames, over at least 90 % of the time its frames span (`PRESENT_MIN_COUNT_RATIO`, `PRESENT_MAX_COUNT_RATIO`, `PRESENT_MIN_SPAN_RATIO`; a segment where the port logged fewer than two frames is not checked). Source `present_events`, `by` = `bench`, exact per frame, the same boundary rule (a frame belongs to the segment containing its present's call time, the tail rule for a frame straddling the end).
+2. Else **the port's per-frame log** (`per_frame_csv`), then its per-second summaries or stats-line averages (approximate). `frame_time_source.fallback_reason` says why the present events were not used: not elevated, the capture off or failed, too sparse in a segment, or more presents than the port's frames (frame generation adds presents).
+
+**Clock.** The ETW session stamps events with QPC (`ClientContext = 1`); the capture reads one QPC/epoch pair at the moment it starts (the epoch read between two QPC reads, retried when they are over 100 us apart: `etw::clock_pair`) and places every present at `epoch0 + (qpc - qpc0) / freq` on the harness clock. In Bench 1.0.0 and earlier the epoch was read after the session had started, which put every present late by the start's duration.
+
+**Cross-check.** When the present events replace a port's log, the log is kept (`RunData.layer_frames`) and compared per measured segment: median and p95 of each and their difference (present events minus the log) in `frame_time_source.cross_check`. They agree when the medians differ by at most max(1 ms, 5 %) and the p95s by at most max(2 ms, 10 %) of the log's value; otherwise `FRAME_SOURCES_DISAGREE` (warn) names the segments. The port's log also still gives the framegen counts' rendered frames, the loading phases' frame times (the coverage check is over the measured segments only) and the `FRAMES_MISSING` gaps; the HTML graph follows the report's source.
+
+**Words.** The result image says "Frame times: Windows present events (run as administrator)" when Bench ran elevated and they are the source; otherwise only the source ("Frame times: from the port's log", "5 s averages only"), never anything about elevation (owner, 2026-12-04). The HTML report and summary add, for a run that was not elevated, "(not run as administrator: run Bench as administrator for present-event timing and display data)", or the fallback reason, and a Cross-check line.
+
 ### Determinism
 
 - Frozen save copied into each run; the user's own saves are never read or written.
@@ -1288,6 +1301,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `FOCUS_UNAVAILABLE` | invalid | a shot with `requires: ["focus"]` (a far view whose world must stream around the camera) ran without the streaming focus (no `stream-focus` event that set it), so it measured the player's surroundings; its window is left out of the run's, the categories' and the lighting's pooled frames |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
+| `FRAME_SOURCES_DISAGREE` | warn | the Windows present events (the frame-time source) and the port's own per-frame log disagree in a measured segment: medians over max(1 ms, 5 %) or p95s over max(2 ms, 10 %) apart (`frame_time_source.cross_check`) |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
 | `HOST_NOT_QUIET` | warn | (no longer raised: nothing waits for a quiet PC; old reports keep it) no quiet window (`[gates]` disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct) came within `quiet_timeout_s` (600 s by default): the test started anyway; the flag gives the CPU and disk averages over the wait (`host-not-quiet` event) |
 | `HOST_LOAD`, `DISK_ACTIVITY` | warn | host CPU median over 90 %, or a volume's busy median over 50 % in a segment |
