@@ -506,6 +506,17 @@ pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path
 
 fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
     -> Value {
+    let (mut st, stamp, sha) = classify_cache_inner(profile, layer_exe, settings, cache_dir, home, label);
+    // what made it stale, by name (the launcher's notice says it instead of a generic sentence)
+    let what = shadercache::mismatch_detail(&st, stamp.as_ref(), Some(settings), sha.as_deref());
+    if !what.is_empty() {
+        st["evidence"]["mismatch"] = json!(what);
+    }
+    st
+}
+
+fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
+    -> (Value, Option<Value>, Option<String>) {
     let spec = profile.data.get("shader_cache").cloned().unwrap_or(json!({}));
     let step = crate::activity::doing(match layer_exe {
         Some(e) => format!("hashing {}", e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
@@ -553,9 +564,9 @@ fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings:
                 a.push(json!("warm mark found in the user's own layer home"));
             }
         }
-        return st;
+        return (st, listing.stamp, layer_sha);
     }
-    shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label)
+    (shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label), listing.stamp, layer_sha)
 }
 
 fn list_dir(root: &Path, dir: &Path, out: &mut Vec<shadercache::CacheEntry>) {
@@ -1326,7 +1337,16 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
         "cold" => (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made."),
         "stale" if notes.iter().any(|n| n.starts_with("warm mark missing")) => (CacheState::Stale,
             "The shader cache's warm mark is missing: no finished first-start preload is recorded for this layer executable."),
-        "stale" => (CacheState::Stale, "The shader cache was made by another layer build or with other settings."),
+        "stale" => {
+            // the notice names what differs ("warmed with upscaler fsr, this run uses dlss")
+            let what: Vec<String> = state["evidence"]["mismatch"].as_array().into_iter().flatten().map(vstr).collect();
+            if !what.is_empty() {
+                let mut m = what.join("; ");
+                m[..1].make_ascii_uppercase();
+                return ShaderCacheCheck { state: CacheState::Stale, notes, message: format!("{m}: the shaders must be rebuilt by this build."), play: None, from_play: false };
+            }
+            (CacheState::Stale, "The shader cache was made by another layer build or with other settings.")
+        }
         "partial" => {
             let w = &state["evidence"]["partial"];
             return ShaderCacheCheck { state: CacheState::Partial, notes, message: shadercache::partial_message(w), play: None, from_play: false };
@@ -1592,5 +1612,21 @@ mod portwatch_tests {
         let plain = tempfile::tempdir().unwrap();
         let f = overridden(plain.path(), None).vendor_facts();
         assert_eq!((f.used, f.overridden()), (Some(portwatch::Vendor::Nvidia), false));
+    }
+}
+
+#[cfg(test)]
+mod stale_notice_tests {
+    use super::*;
+
+    #[test]
+    fn a_stale_notice_names_what_differs() {
+        let st = json!({"state": "stale", "evidence": {"notes": ["warmed with other settings (pipelines for these settings may be missing)"],
+                        "mismatch": ["warmed with upscaler fsr, this run uses dlss"]}});
+        let c = cache_check(&st);
+        assert_eq!(c.state, CacheState::Stale);
+        assert_eq!(c.message, "Warmed with upscaler fsr, this run uses dlss: the shaders must be rebuilt by this build.");
+        let plain = json!({"state": "stale", "evidence": {"notes": ["made by another layer executable"]}});
+        assert_eq!(cache_check(&plain).message, "The shader cache was made by another layer build or with other settings.");
     }
 }

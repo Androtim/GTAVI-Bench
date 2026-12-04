@@ -81,6 +81,15 @@
     proceed: "Run will go ahead anyway; the report is flagged.",
   };
 
+  /** The notice's text for a cache that is not warm. A stale cache names what differs when the
+   *  service knows it ("Warmed with upscaler fsr, this run uses dlss: the shaders must be rebuilt by
+   *  this build."), else the general sentence. */
+  function cacheText(cache) {
+    if (cache.state === "partial") return cache.message;
+    if (cache.state === "stale" && /rebuilt by this build/.test(cache.message || "")) return cache.message;
+    return CACHE_TEXT[cache.state] || cache.message;
+  }
+
   /** A cold or stale cache always gets the warm-up pass first, whatever was chosen (the runner
    *  forces it too: runner::warmup_decision); the choice applies only to an unknown cache state. */
   function warmupForced(cache) {
@@ -138,7 +147,7 @@
         choice: forced ? "warm" : warmupChoice || "ask", choiceText: PLAY_FIRST_TEXT, canWarm: true, canSeed: true };
     }
     return {
-      state: cache.state, ok: false, message: cache.state === "partial" ? cache.message : CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
+      state: cache.state, ok: false, message: cacheText(cache), detail: cache.message, forced,
       choice: forced ? "warm" : warmupChoice || "ask",
       choiceText: forced ? WARM_FIRST_TEXT : CHOICE_TEXT[warmupChoice || "ask"] || "",
       canWarm: true, canSeed: false,
@@ -371,8 +380,25 @@
     // the play cache first (once per click: a failed copy falls through to the warm-up decision)
     if (notWarm && st.cache.play && !st.seedTried) return { action: "seed" };
     const c = warmupForced(st.cache) ? "warm" : choice || st.warmup || "ask";
-    if (notWarm && c === "ask") return { action: "ask", message: CACHE_TEXT[st.cache.state] || st.cache.message };
+    if (notWarm && c === "ask") return { action: "ask", message: cacheText(st.cache) };
     return { action: "start", warmup: notWarm ? c : "proceed" };
+  }
+
+  /** "Run now" on a warm-up's end card, once the shader cache has been checked again (st.cache set):
+   *  stay on the run screen and start (stay: true, warmup) when Run would start straight away;
+   *  anything the launcher must show first (a question, the play-cache copy, something missing)
+   *  goes back to it (stay: false). Never decided while the cache is still being checked: that
+   *  dropped the owner back to the launcher with "still being checked" (2026-12-04). */
+  function runNowPlan(st) {
+    if (!st.cache) return { stay: false, reason: "checking" };
+    const d = runDecision(st, null);
+    return d.action === "start" ? { stay: true, warmup: d.warmup } : { stay: false, reason: d.action };
+  }
+
+  /** Should a progress event bring the run screen up? Yes while the launcher is shown (running
+   *  false) for a run that has not finished: the run screen stays up while a run is active. */
+  function progressAttaches(running, finishedIds, runId) {
+    return !running && !!runId && !finishedIds.has(runId);
   }
 
   const fmt = {
@@ -513,6 +539,6 @@
   }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails,
+  Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

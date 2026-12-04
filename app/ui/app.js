@@ -565,8 +565,27 @@
     warmingFor = only ? warmKey() : "";
     enterRun();
     const r = await call("start_run", { req });
+    if (r.err && r.err.code === "busy") {
+      // a run is already going: the run screen stays up and follows it (its progress events carry
+      // its id), never the launcher over a running game
+      $("run-detail").textContent = r.err.message;
+      return;
+    }
     if (r.err) { leaveRun(); showMissing([r.err.message], only ? "Can't warm the shaders up:" : "Can't start the test:"); return; }
     runId = r.ok.runId;
+  }
+
+  // Run now, on a warm-up's end card: stays on the run screen while the shader cache is checked
+  // again, then starts from there. Only a question or a step the launcher shows goes back to it.
+  async function runNow() {
+    $("run-now").hidden = true; $("back").hidden = true; $("copy-error").hidden = true; $("open-results").hidden = true;
+    $("run-phase").textContent = "Checking the shader cache";
+    $("run-shot").textContent = "Checking the shader cache";
+    await checkCache();
+    const p = L.runNowPlan(st);
+    if (p.stay) { startRun(p.warmup, false); return; }
+    leaveRun(false);
+    run();
   }
 
   function enterRun() {
@@ -604,7 +623,9 @@
       el("div", { class: "sname" }, titles[i]), el("div", { class: "sfps" }, b.label))));
   }
 
-  function leaveRun() {
+  // recheck: false when the cache was just checked (Run now), so the launcher's Run does not find
+  // the check started again and answer "still being checked"
+  function leaveRun(recheck = true) {
     runId = null;
     st.running = false;
     warmOnly = false;
@@ -612,10 +633,19 @@
     $("setup-actions").hidden = false; $("run-actions").hidden = true;
     $("update-bar").hidden = false;
     $("copy-image").hidden = true;
-    checkCache();
+    if (recheck) checkCache(); else safeRender();
   }
 
+  // runs that have ended: a late progress event of one never brings the run screen back
+  const finishedRuns = new Set();
+
   function onProgress(s) {
+    // a run going while the launcher is shown: the run screen comes back and follows it
+    if (L.progressAttaches(st.running, finishedRuns, s.runId)) {
+      finished = false;
+      runId = s.runId;
+      enterRun();
+    }
     if (finished || (runId && s.runId !== runId)) return;
     runId = s.runId;
     $("run-phase").textContent = s.phaseLabel;
@@ -646,6 +676,7 @@
   }
 
   function onFinished(r) {
+    if (r.runId) finishedRuns.add(r.runId);
     if (runId && r.runId !== runId) return;
     finished = true;
     $("hands-off").hidden = true;       // the game is closed: hands back
@@ -828,8 +859,8 @@
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("copy-error").addEventListener("click", () => { try { navigator.clipboard.writeText($("copy-error").dataset.text || ""); } catch (e) { /* no clipboard */ } });
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
-    $("back").addEventListener("click", leaveRun);
-    $("run-now").addEventListener("click", () => { leaveRun(); run(); });
+    $("back").addEventListener("click", () => leaveRun());
+    $("run-now").addEventListener("click", runNow);
     const updArgs = () => ({ channel: cfg.advanced.updateChannel || "stable", repo: cfg.advanced.updateRepo || "" });
     $("updates").addEventListener("click", async () => {
       $("update-text").textContent = "Checking…";
