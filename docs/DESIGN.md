@@ -22,7 +22,7 @@ paths/*.json ─────┼──► launcher (window / `launch`) ──► 
 scenarios/*.toml ─┤          │  layer folder ──► detect ──► adapters/<family>.toml
 adapters/*.toml ──┘          │  preset + per-setting changes ──► resolved settings ──► layer channels
                              ▼
-       <output>/<stamp>-<scenario>-<preset>[-custom]/ : run.json, system.json, pretest.json, frames.csv,
+       <output>/<stamp>[-<layer>]-<scenario>-<preset>[-custom]/ : run.json, system.json, pretest.json, frames.csv,
        markers.jsonl, procmem.csv, gpumem.csv, host.csv, gpu.csv, events.jsonl, video.mp4, video-markers.json,
        stills/<shot-id>.jpg, stills/contact.jpg, report.json, summary.md
                              ▼
@@ -209,7 +209,16 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
 ### Output folder
 
 `--output` / the launcher field; default `<tool>/benchmark-output/`. Each run gets
-`<output>/<YYYYMMDD-HHMMSS>-<scenario>-<preset>[-custom]/`. When the run ends, the folder holds
+`<output>/<YYYYMMDD-HHMMSS>[-<layer>]-<scenario>-<preset>[-custom]/`, for example
+`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`. The timestamp stays first, so
+folders sort by time and `[:15]` still reads it. `<layer>` is the layer identity's name
+("Layer identity": user label, VERSIONINFO, window title, README or config, folder walk, exe
+name) plus its release tag when the name does not already hold it; never a commit. It is
+slugified (lowercase `a-z0-9-`, dashes collapsed, at most 32 characters, cut at a dash), and any
+word equal to the Windows user name found in the exe's path is dropped, so no user name or
+profile path reaches a folder name. Without an identity the exe's file name is used; when that
+leaves nothing the layer part is left out (the older names, which all readers still accept).
+When the run ends, the folder holds
 `<run>.html` (the self-contained report), `<run>.png` (the result image) and, optionally, the
 stills mosaic. The raw files (report JSON, Markdown summary, logs, samples) go to `data/`, which
 is deleted unless they are kept; the video stays in `data/`. See "One file per run". The report records `run.output` with
@@ -475,7 +484,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 `events.jsonl` (markers to `markers.jsonl`).
 
 1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
-2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
+2. **Prepare.** The run folder `<output>/<stamp>[-<layer>]-<scenario>-<preset>[-custom]/` ("Output folder"); the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
 3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; a failure refuses the run (except the quiet window, below):
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
@@ -1044,6 +1053,11 @@ with no measured component is not scored and makes the total *partial*. An inval
 invalid shot makes the total *provisional*. Shots flagged `IDLE_CAMERA_ACTIVE`, `HUD_VISIBLE`,
 `CAMERA_OVERRIDDEN`, `FOCUS_UNAVAILABLE` or `IMAGE_SOFTENED` are left out of every part. The
 labels are plain words: "partial: streaming not measured", "provisional: the run is invalid".
+Without the frame-rate part, the total of the other parts (loading and memory alone, say) would
+read like a real result, so the results screen, the HTML and the card withhold it: the headline
+is "Score – (not enough measured: no frame rate)" and the card's score tile shows "–" with "not
+enough measured" under it. The part tiles keep their points, and the report's `score.total`
+keeps the weighted mean of the scored parts.
 
 **Judge words.** Each part's points get one word against the 1000 reference, in its colour on
 the part tile and its bar:
@@ -1087,6 +1101,9 @@ times, the shots' thumbnails, the result image and its backdrop are embedded as 
 type="application/json">` blocks and data URLs. Next to it are the result image `<run>.png` and,
 when "Stills mosaic" is on (`[output] stills_mosaic`, `--stills-mosaic`), `<run>-mosaic.jpg`.
 The mosaic is about 3840 px wide and is skipped with a note when there are no stills.
+`<run>` is `GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>`, with the same `<layer>` slug as the
+folder name (falling back to the report's layer name or profile id); the HTML title starts with
+it.
 
 How the folder is finalized:
 

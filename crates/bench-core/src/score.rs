@@ -437,7 +437,12 @@ pub struct Display {
     pub headline: String,
     /// "(partial: streaming not measured)", "(provisional: ...)", or empty
     pub qualifier: String,
+    /// None when not scored, or withheld because the frame rate was not measured
     pub total: Option<i64>,
+    /// the measured parts had a total, but without the frame rate it is not shown (the card's
+    /// score tile reads "\u{2013}" over [`NOT_ENOUGH`])
+    #[serde(default)]
+    pub withheld: bool,
     pub provisional: bool,
     pub partial: bool,
     /// "Playable: 59.8 % (17.9 fps average)"
@@ -678,6 +683,9 @@ pub struct PartLine {
     pub judge_colour: Option<String>,
 }
 
+/// Shown under the score when the frame rate was not measured and the total is withheld.
+pub const NOT_ENOUGH: &str = "not enough measured";
+
 fn label_of(id: &str) -> &str {
     PARTS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id)
 }
@@ -685,10 +693,16 @@ fn label_of(id: &str) -> &str {
 /// The plain-word display of a report's score and key numbers.
 pub fn display(rep: &Value) -> Display {
     let sc = of(rep);
-    let total = sc["total"].as_i64();
+    // without the frame-rate part, a total of the other parts (loading and memory alone, say)
+    // reads like a real result: the display withholds it ("\u{2013}", "not enough measured");
+    // the report's `score.total` keeps the weighted mean of the scored parts
+    let frame_rate_scored = sc["parts"].as_array().into_iter().flatten()
+        .any(|p| p["id"] == PARTS[0].0 && p["points"].is_number());
+    let withheld = sc["total"].is_number() && !frame_rate_scored;
+    let total = sc["total"].as_i64().filter(|_| frame_rate_scored);
     let provisional = sc["provisional"].as_bool().unwrap_or(false);
     let not_scored: Vec<String> = sc["not_scored_parts"].as_array().into_iter().flatten().filter_map(|v| v.as_str())
-        .map(|id| label_of(id).split(' ').next().unwrap_or(id).to_lowercase()).collect();
+        .map(|id| label_of(id).split(" (").next().unwrap_or(id).to_lowercase()).collect();
     let partial = total.is_some() && !not_scored.is_empty();
     let mut q = vec![];
     if provisional {
@@ -696,12 +710,13 @@ pub fn display(rep: &Value) -> Display {
         let first = sc["provisional_reasons"][0].as_str().unwrap_or("");
         q.push(if n > 1 { format!("provisional: {first}, and {} more", n - 1) } else { format!("provisional: {first}") });
     }
-    if partial {
-        q.push(format!("partial: {} not measured", not_scored.join(", ")));
+    if partial || withheld {
+        q.push(format!("{}{} not measured", if partial { "partial: " } else { "" }, not_scored.join(", ")));
     }
     let qualifier = if q.is_empty() { String::new() } else { format!("({})", q.join("; ")) };
     let headline = match total {
         Some(t) => format!("Score {t}"),
+        None if withheld => format!("Score \u{2013} ({NOT_ENOUGH}: no frame rate)"),
         None => "Score: not scored".into(),
     };
     let playable_pct = sc["playable_pct"].as_f64();
@@ -817,7 +832,7 @@ pub fn display(rep: &Value) -> Display {
     if let Some(p) = &pc_ram {
         k.push(format!("{}{}", p.text, if p.low { " (low: explains hitches and paging)" } else { "" }));
     }
-    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram,
+    Display { headline, qualifier, total, withheld, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram,
         gpu: gpu_line(rep), bottleneck: bottleneck(rep), paging: paging(rep) }
 }
 
@@ -931,6 +946,29 @@ mod tests {
         let d = display(&r);
         assert_eq!(d.qualifier, "(partial: memory, loading, streaming not measured)");
         assert!(d.partial);
+    }
+
+    #[test]
+    fn total_is_withheld_without_the_frame_rate() {
+        // loading and memory only (int1, v0.4.0 showed "784 Score"): the report keeps the
+        // weighted mean, the display shows no number
+        let mut r = json!({});
+        r["score"] = json!({"version": VERSION, "total": 784, "total_exact": 784.0, "status": "partial", "provisional": false,
+            "not_scored_parts": ["frame_rate", "smoothness", "streaming"],
+            "parts": [{"id": "frame_rate", "points": null}, {"id": "smoothness", "points": null}, {"id": "memory", "points": 700.0},
+                {"id": "loading", "points": 900.0}, {"id": "streaming", "points": null}]});
+        let d = display(&r);
+        assert_eq!((d.total, d.withheld, d.partial), (None, true, false));
+        assert_eq!(d.headline, "Score \u{2013} (not enough measured: no frame rate)");
+        assert_eq!(d.qualifier, "(frame rate, smoothness, streaming not measured)");
+        // the parts keep their points
+        assert_eq!(d.parts.iter().filter(|p| p.points.is_some()).count(), 2);
+        // with the frame rate, the same total is shown
+        r["score"]["parts"][0]["points"] = json!(800.0);
+        r["score"]["not_scored_parts"] = json!(["smoothness", "streaming"]);
+        let d = display(&r);
+        assert_eq!((d.total, d.withheld, d.partial), (Some(784), false, true));
+        assert_eq!(d.headline, "Score 784");
     }
 
     #[test]

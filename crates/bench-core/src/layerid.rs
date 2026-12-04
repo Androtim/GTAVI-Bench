@@ -196,6 +196,49 @@ pub fn release(id: &Value) -> Option<String> {
     st(&id["git"], "release").or(st(id, "product_version")).or(st(id, "file_version")).map(String::from)
 }
 
+/// `s` as a file-name slug: lowercase ASCII letters, digits and single dashes, at most `max`
+/// characters (cut at a dash when one is near the end).
+pub fn slugify(s: &str, max: usize) -> String {
+    let mut out = String::new();
+    for c in s.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let full = out.trim_matches('-').to_string();
+    if full.len() <= max {
+        return full;
+    }
+    // ASCII only, so byte indices are character indices
+    let mut cut = full[..max].to_string();
+    if full.as_bytes()[max] != b'-' {
+        // a word cut in two is dropped when a dash leaves at least half the length
+        if let Some(i) = cut.rfind('-').filter(|i| *i >= max / 2) {
+            cut.truncate(i);
+        }
+    }
+    cut.trim_matches('-').to_string()
+}
+
+/// The layer part of a run's folder and file names: the identity's name and release (a tag or a
+/// "landingNN:" subject, never a commit), slugified, at most 32 characters: "kilo-nvidia-landing13".
+/// Any word equal to the user's name in `exe_path` (its `Users\<name>` part) is dropped; a user
+/// path never reaches the identity's name. None when nothing is left.
+pub fn run_slug(identity: &Value, exe_path: Option<&str>) -> Option<String> {
+    let name = st(identity, "name")?;
+    let release = identity["git"]["release"].as_str().map(str::trim).filter(|r| !r.is_empty());
+    let text = match release {
+        Some(r) if !name.to_ascii_lowercase().contains(&r.to_ascii_lowercase()) => format!("{name} {r}"),
+        _ => name.to_string(),
+    };
+    let user = exe_path.and_then(user_name_of).map(|u| slugify(&u, 64)).filter(|u| !u.is_empty());
+    let words: Vec<String> = slugify(&text, 200).split('-').filter(|w| Some(*w) != user.as_deref()).map(String::from).collect();
+    let slug = slugify(&words.join("-"), 32);
+    (!slug.is_empty()).then_some(slug)
+}
+
 /// The card's two lines: "kilo-nvidia · landing13" and "VIctory · commit b52df860 · built
 /// 2026-12-03 · exe 2899fece". From `provenance.layer.identity`, else the older fields.
 pub fn card_lines(rep: &Value) -> (String, String) {
@@ -327,6 +370,27 @@ mod tests {
         assert_eq!(release_of_subject("landing13: x").as_deref(), Some("landing13"));
         // older reports: the detected name
         assert_eq!(card_lines(&json!({"provenance": {"layer": {"name": "victory", "exe_sha256": "2899fece00"}}})).0, "victory");
+    }
+
+    #[test]
+    fn run_slugs() {
+        assert_eq!(slugify("Kilo NVIDIA / x__y", 32), "kilo-nvidia-x-y");
+        assert_eq!(slugify("  --é--  ", 32), "");
+        assert_eq!(slugify("a-very-long-layer-name-that-goes-on-and-on", 32), "a-very-long-layer-name-that-goes");
+        assert_eq!(slugify("a-very-long-layer-name-that-gone-wrong", 30), "a-very-long-layer-name-that");
+        assert!(slugify("abcdefghijklmnopqrstuvwxyz0123456789", 32).len() <= 32);
+        let id = json!({"name": "kilo-nvidia", "git": {"release": "landing13", "commit": "b52df860aaaa"}});
+        assert_eq!(run_slug(&id, None).as_deref(), Some("kilo-nvidia-landing13"));
+        // a release already in the name is not repeated; never the commit
+        let id = json!({"name": "VIctory landing13", "git": {"release": "landing13", "commit": "b52df860"}});
+        assert_eq!(run_slug(&id, None).as_deref(), Some("victory-landing13"));
+        let id = json!({"name": "victory", "git": {"commit": "b52df860"}});
+        assert_eq!(run_slug(&id, None).as_deref(), Some("victory"));
+        // the user's name never appears
+        let id = json!({"name": "Killian build"});
+        assert_eq!(run_slug(&id, Some(r"C:\Users\Killian\layers\victory.exe")).as_deref(), Some("build"));
+        assert_eq!(run_slug(&json!({"name": "###"}), None), None);
+        assert_eq!(run_slug(&json!({}), None), None);
     }
 
     #[test]

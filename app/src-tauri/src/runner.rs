@@ -82,6 +82,24 @@ fn local_stamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+/// A run's folder name (also its run id): the local time first, so folders sort by time, then the
+/// layer (its identity's name and release, slugified, e.g. "kilo-nvidia-landing13"; left out when
+/// there is none), the scenario and the preset: "20261204-093709-kilo-nvidia-landing13-standard-series-x-default".
+pub(crate) fn run_folder_name(stamp: &str, identity: &Value, exe: &Path, scenario: &str, preset: &str, custom: bool) -> String {
+    let exe_s = exe.to_string_lossy();
+    let layer = bench_core::layerid::run_slug(identity, Some(&exe_s))
+        .or_else(|| {
+            // no identity: the exe's own name (a user-profile folder is never used)
+            let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            Some(bench_core::layerid::slugify(&stem, 32)).filter(|s| !s.is_empty())
+        });
+    let mut parts = vec![stamp.to_string()];
+    parts.extend(layer);
+    parts.push(scenario.to_string());
+    parts.push(preset.to_string());
+    format!("{}{}", parts.join("-"), if custom { "-custom" } else { "" })
+}
+
 /// Everything a run needs, resolved before the thread starts.
 #[derive(Clone)]
 pub(crate) struct Ctx {
@@ -230,10 +248,10 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         return Err(err("busy", "A run is already going."));
     }
     let custom = resolved.custom();
-    let folder = format!("{}-{}-{}{}", local_stamp(), sid, preset.id, if custom { "-custom" } else { "" });
+    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
+    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &sid, &preset.id, custom);
     let run_id = folder.clone();
     let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
-    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
     *slot = Some(ctl.clone());
     drop(slot);
     let ctx = Ctx {
@@ -3551,6 +3569,25 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_folder_names_carry_the_layer_after_the_time() {
+        let exe = Path::new(r"C:\Users\Someone\layers\kilo-nvidia\target\release\victory.exe");
+        let id = json!({"name": "kilo-nvidia", "git": {"release": "landing13", "commit": "b52df860"}});
+        assert_eq!(run_folder_name("20261204-093709", &id, exe, "standard", "series-x-default", false),
+            "20261204-093709-kilo-nvidia-landing13-standard-series-x-default");
+        assert_eq!(run_folder_name("20261204-093709", &id, exe, "standard", "fg-2x", true),
+            "20261204-093709-kilo-nvidia-landing13-standard-fg-2x-custom");
+        // no identity: the exe's name; never the user's name from the path
+        assert_eq!(run_folder_name("20261204-093709", &json!({}), exe, "standard", "series-x-default", false),
+            "20261204-093709-victory-standard-series-x-default");
+        let id = json!({"name": "Someone"});
+        assert_eq!(run_folder_name("20261204-093709", &id, exe, "standard", "series-x-default", false),
+            "20261204-093709-victory-standard-series-x-default");
+        // nothing usable at all: the old name
+        assert_eq!(run_folder_name("20261204-093709", &json!({}), Path::new("###.exe"), "standard", "series-x-default", false),
+            "20261204-093709-standard-series-x-default");
+    }
 
     #[test]
     fn a_cold_or_stale_cache_always_gets_the_warm_up_pass() {

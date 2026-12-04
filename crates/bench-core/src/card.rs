@@ -229,6 +229,11 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         c.text(dp, vs, x + 12.0, ty + 38.0, &vt, solid(WHITE), -0.6);
         let (ls, lt) = c.fit(r, 9.5, 7.5, l, 0.0, tw - 20.0);
         c.text(r, ls, x + 12.0, ty + 58.0, &lt, solid(GREY), 0.0);
+        // the score tile when the frame rate was not measured: "\u{2013}", "not enough measured"
+        if i == 0 && d.withheld {
+            let (ns, nt) = c.fit(r, 8.0, 6.5, crate::score::NOT_ENOUGH, 0.0, tw - 20.0);
+            c.text(r, ns, x + 12.0, ty + 70.0, &nt, solid(DIM), 0.0);
+        }
     }
     // Game RAM: the exact game process (its private working set median, big), with its working
     // set, private commit and dedicated VRAM (median / peak) underneath; never the PC's free RAM
