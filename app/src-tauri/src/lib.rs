@@ -6,6 +6,7 @@ pub mod cli;
 pub mod clues;
 pub mod commands;
 pub mod dto;
+pub mod maps;
 pub mod mock;
 pub mod platform;
 pub mod real;

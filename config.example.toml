@@ -26,8 +26,9 @@ root = ""                     # empty: <output>/cache. Shader/pipeline caches an
 root = ""                     # <root>/<save name>/ is copied into each run (frozen saves); the user's own saves are never touched
 
 [camera]
-map = ""                      # local camera/clock map for your game build, JSON "gtavi-bench/camera-map/1" (format in
-                              # docs/DESIGN.md, "Camera map"); not distributed with this repository
+map = ""                      # empty: the map shipped with the tool for your game build (maps/, picked by the game
+                              # exe's SHA-256; build 1.0.2.1 today); set a path to use your own camera/clock map,
+                              # JSON "gtavi-bench/camera-map/1" (format in docs/DESIGN.md, "Camera map")
 
 # path_write_hz = 500         # the path player's frame writes a second during a moving shot (docs/DESIGN.md, "Path player")
 # stream_focus = true         # point the title's streaming focus at the pinned camera (needs a "focus" section in the map;

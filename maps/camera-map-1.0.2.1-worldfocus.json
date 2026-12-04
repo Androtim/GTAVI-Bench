@@ -1,0 +1,365 @@
+{
+ "schema": "gtavi-bench/camera-map/1",
+ "game_build": "1.0.2.1",
+ "preferred_base": "0x140000000",
+ "frame": {
+  "va": "0x14a02cf40",
+  "size": 64
+ },
+ "fov_va": "0x14a02cf90",
+ "sites": [
+  {
+   "name": "main",
+   "va": "0x140f5202a",
+   "original": "e881d84504",
+   "patch": "0f1f440000"
+  },
+  {
+   "name": "alt",
+   "va": "0x140a81bee",
+   "original": "e8dd0f3305",
+   "patch": "0f1f440000"
+  },
+  {
+   "name": "accessor",
+   "signature": "56 53 48 83 ec 28 48 83 3d ?? ?? ?? ?? 00 89 cb 74 1b e8 ?? ?? ?? ?? 80 b8 5e 02 00 00 00 75 0d 83 b8 58 02 00 00 03 0f 85 ?? ?? ?? ??",
+   "signature_offset": 6,
+   "original": "48833d4265",
+   "patch": "e9a9000000"
+  },
+  {
+   "name": "velfix_rot_a",
+   "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+   "signature_offset": 9,
+   "original": "c5fa11252c8ca508",
+   "patch": "0f1f840000000000"
+  },
+  {
+   "name": "velfix_delta",
+   "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+   "signature_offset": 39,
+   "original": "c5f8292d56f49608",
+   "patch": "0f1f840000000000"
+  },
+  {
+   "name": "velfix_vel",
+   "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+   "signature_offset": 47,
+   "original": "c5782915ee61f008",
+   "patch": "0f1f840000000000"
+  },
+  {
+   "name": "velfix_rot_b",
+   "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+   "signature_offset": 71,
+   "original": "c5fa111df28ba508",
+   "patch": "0f1f840000000000"
+  }
+ ],
+ "clock": {
+  "paused_flag_va": "0x1492e0031",
+  "hms_va": "0x14ab5cdd0",
+  "paused_value": 1,
+  "set_fields": [
+   {
+    "name": "millisecond",
+    "va": "0x14ab5cddc",
+    "encoding": "bytes",
+    "value": "00000000"
+   },
+   {
+    "name": "ms_into_minute",
+    "va": "0x147f028f0",
+    "encoding": "bytes",
+    "value": "00000000"
+   },
+   {
+    "name": "set_pulse",
+    "va": "0x1492e0030",
+    "encoding": "bytes",
+    "value": "01",
+    "optional": true
+   },
+   {
+    "name": "script_set_sticky",
+    "va": "0x147f028e9",
+    "encoding": "bytes",
+    "value": "01",
+    "optional": true
+   }
+  ]
+ },
+ "poses": {
+  "kitchen": "f87c10bf745353bf577335bb0000000037e0503f51ae0ebf966e1dbe00000000f160003e8056b6bd97f47c3f00000000302476c14767d3c15156f340b7ff54ff"
+ },
+ "focus": {
+  "signature": "c7 05 ?? ?? ?? ?? 02 00 00 00 c5 f8 28 01 c5 f8 29 05 ?? ?? ?? ?? c5 f8 28 02 c5 f8 29 05 ?? ?? ?? ?? c3",
+  "type_rip": [
+   2,
+   10
+  ],
+  "pos_rip": [
+   18,
+   22
+  ],
+  "vel_rip": [
+   30,
+   34
+  ],
+  "position_type": 2,
+  "sector_m": [
+   32,
+   32
+  ]
+ },
+ "state": [
+  {
+   "name": "cam_rot_a",
+   "at": {
+    "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+    "signature_offset": 9,
+    "rips": [
+     [
+      4,
+      8
+     ]
+    ]
+   },
+   "size": 4,
+   "mode": "hold",
+   "value": "00000000",
+   "flag": "CAMERA_MOTION_WRITTEN",
+   "severity": "warn"
+  },
+  {
+   "name": "cam_delta",
+   "at": {
+    "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+    "signature_offset": 39,
+    "rips": [
+     [
+      4,
+      8
+     ]
+    ]
+   },
+   "size": 16,
+   "mode": "hold",
+   "value": "00000000000000000000000000000000",
+   "flag": "CAMERA_MOTION_WRITTEN",
+   "severity": "warn"
+  },
+  {
+   "name": "cam_vel",
+   "at": {
+    "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+    "signature_offset": 47,
+    "rips": [
+     [
+      4,
+      8
+     ]
+    ]
+   },
+   "size": 16,
+   "mode": "hold",
+   "value": "00000000000000000000000000000000",
+   "flag": "CAMERA_MOTION_WRITTEN",
+   "severity": "warn"
+  },
+  {
+   "name": "cam_rot_b",
+   "at": {
+    "signature": "c5 e9 69 ea c5 d1 72 e5 10 c5 fa 11 25 ?? ?? ?? ?? c5 f8 5b ed c5 d1 c6 ed 03 c4 e2 69 98 2d ?? ?? ?? ?? c5 50 59 d3 c5 f8 29 2d ?? ?? ?? ?? c5 78 29 15 ?? ?? ?? ?? 77 06 c5 fa 59 db eb 05 c4 c2 79 af db 48 89 f2 c5 fa 11 1d ?? ?? ?? ??",
+    "signature_offset": 71,
+    "rips": [
+     [
+      4,
+      8
+     ]
+    ]
+   },
+   "size": 4,
+   "mode": "hold",
+   "value": "00000000",
+   "flag": "CAMERA_MOTION_WRITTEN",
+   "severity": "warn"
+  },
+  {
+   "name": "dof_v40",
+   "at": {
+    "frame_offset": 64
+   },
+   "size": 16,
+   "mode": "hold",
+   "value": "00d7233c00d7233c00d7233c00d7233c",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "fov",
+   "at": {
+    "frame_offset": 80
+   },
+   "size": 4,
+   "mode": "hold",
+   "value": "c3004b42",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid",
+   "fov": true
+  },
+  {
+   "name": "near_far",
+   "at": {
+    "frame_offset": 84
+   },
+   "size": 8,
+   "mode": "hold",
+   "value": "cdcc4c3d00004844",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "dof_v60",
+   "at": {
+    "frame_offset": 96
+   },
+   "size": 16,
+   "mode": "hold",
+   "value": "0000c03f000000000000b44200000000",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "dof_f70",
+   "at": {
+    "frame_offset": 112
+   },
+   "size": 4,
+   "mode": "hold",
+   "value": "00003041",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "dof_f74",
+   "at": {
+    "frame_offset": 116
+   },
+   "size": 32,
+   "mode": "hold",
+   "value": "d807584000000000000020410000f04100000000000000000000000000000000",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "blur_fa0",
+   "at": {
+    "frame_offset": 160
+   },
+   "size": 4,
+   "mode": "hold",
+   "value": "0000003f",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "flags_a4",
+   "at": {
+    "frame_offset": 164
+   },
+   "size": 2,
+   "mode": "hold",
+   "value": "0000",
+   "flag": "CAMERA_STATE_DRIFT",
+   "severity": "invalid"
+  },
+  {
+   "name": "letterbox_count",
+   "at": {
+    "signature": "0f b6 c9 8a 44 24 28 45 31 c0 ff c9 83 c9 01 66 03 0d ?? ?? ?? ?? 66 85 c9 44 0f 4f c1 66 44 89 05",
+    "rips": [
+     [
+      18,
+      22
+     ]
+    ]
+   },
+   "size": 2,
+   "mode": "hold",
+   "value": "0000",
+   "flag": "LETTERBOX_REQUESTED",
+   "severity": "info",
+   "restore": false
+  },
+  {
+   "name": "letterbox_amount",
+   "at": {
+    "signature": "0f b6 c9 8a 44 24 28 45 31 c0 ff c9 83 c9 01 66 03 0d ?? ?? ?? ?? 66 85 c9 44 0f 4f c1 66 44 89 05",
+    "rips": [
+     [
+      18,
+      22
+     ]
+    ],
+    "add": 4
+   },
+   "size": 4,
+   "mode": "watch",
+   "flag_when": "f32_above",
+   "threshold": 0.01,
+   "flag": "LETTERBOX_VISIBLE",
+   "severity": "invalid",
+   "wait": true
+  },
+  {
+   "name": "idle_camera",
+   "at": {
+    "signature": "48 83 ec 28 e8 ?? ?? ?? ?? 8a 80 f6 03 00 00 24 01 48 83 c4 28 c3",
+    "rips": [
+     [
+      5,
+      9
+     ],
+     [
+      3,
+      7
+     ]
+    ],
+    "deref": [
+     1014
+    ]
+   },
+   "size": 1,
+   "mode": "watch",
+   "flag_when": "differs",
+   "value": "11",
+   "mask": "11",
+   "flag": "IDLE_CAMERA_NOT_ACTIVE",
+   "severity": "info",
+   "wait": false
+  }
+ ],
+ "profile_settings": {
+  "camera.cinematic.CinematicIdleMode": false,
+  "display.0x814396ba": 0,
+  "display.playerStatus.money": false,
+  "display.playerStatus.heatIndicators": false,
+  "display.playerStatus.vehicleNames": false,
+  "display.playerStatus.0x9ac36035": false,
+  "display.playerStatus.0x4b6fbf61": false,
+  "display.hud.ammo": false,
+  "display.hud.threatIndicators": false,
+  "display.hud.areaName": false,
+  "display.hud.tickerFeed": false,
+  "display.hud.help": false,
+  "display.hud.tips": false,
+  "display.hud.objective": false,
+  "display.hud.phoneNotifications": false,
+  "display.hud.progressNotifications": false,
+  "display.hud.progressMapNotifications": false,
+  "display.hud.reticleMessages": false,
+  "display.0xb8462278.gps": false,
+  "display.prompts.interactionMarkers": false
+ }
+}

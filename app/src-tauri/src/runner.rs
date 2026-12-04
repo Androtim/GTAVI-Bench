@@ -239,7 +239,15 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let vendor_facts = svc.vendor_facts();
     // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a layer
     // that cannot pin, or no camera map, is refused before anything is launched.
-    let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
+    // The map: [camera] map when set, else the one shipped for this game build (RealService::camera_map_for,
+    // the same choice detection and the launch plan make).
+    let camera_map = match svc.camera_map_for(&cfg, Some(game_exe.as_path())) {
+        Ok(m) => Some(m),
+        Err(why) if profile.has("camera_pin") => {
+            return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
+        }
+        Err(_) => None,
+    };
     if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
     }

@@ -501,7 +501,7 @@
   },
   "record": {
    "profile": "darner",
-   "status": "unverified",
+   "status": "reference",
    "score": 9,
    "content": 8,
    "confidence": "high",
@@ -532,14 +532,12 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
    "profile": "darner",
    "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
-   "reasons": [
-    "unverified profile: never validated by this tool"
-   ],
+   "reasons": [],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",

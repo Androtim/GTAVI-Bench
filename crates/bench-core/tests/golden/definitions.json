@@ -4739,7 +4739,7 @@
   },
   "darner": {
    "version": "1.0.0",
-   "status": "unverified",
+   "status": "reference",
    "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
    "file": "victory-renamed.toml",
    "capabilities": {
@@ -5083,7 +5083,7 @@
     ],
     "id": "darner",
     "prefix": "DARNER",
-    "status": "unverified",
+    "status": "reference",
     "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
     "frame_log": {
      "kind": "csv-header",

@@ -3,7 +3,7 @@
 //! against bench-win's test-only `fake_game` (hidden window, never the real game or a real layer,
 //! no desktop input):
 //!
-//! - no camera map: the run is refused before anything is launched;
+//! - no camera map (none set, none shipped for the game build): the run is refused before anything is launched;
 //! - the pin is refused (the camera map's site bytes do not match the "game"): nothing is
 //!   measured, the game the run started is closed gracefully, report.json and summary.md say why
 //!   (CAMERA_NOT_PINNED), and the command line exits non-zero;
@@ -100,7 +100,8 @@ fn no_camera_map_refuses_the_run_before_launch() {
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
     let e = svc.start_run(request(&s), sink).expect_err("refused");
     assert_eq!(e.code, "camera-not-pinned", "{e:?}");
-    assert!(e.message.starts_with("CAMERA_NOT_PINNED: no camera map"), "{}", e.message);
+    // no [camera] map and a game build the tool ships no map for (the fake game's exe)
+    assert!(e.message.starts_with("CAMERA_NOT_PINNED: No camera map for this game build"), "{}", e.message);
     assert!(!s.d.join("out").exists() || std::fs::read_dir(s.d.join("out")).unwrap().next().is_none(), "nothing was started");
 }
 
