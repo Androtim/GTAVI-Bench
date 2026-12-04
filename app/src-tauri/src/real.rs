@@ -242,6 +242,27 @@ impl RealService {
     }
 
     /// The shader-cache verdict for a layer build, settings and cache folder (bench-core classify).
+    /// Why the scenario's path cannot pin the camera with this profile and config (no camera_pin
+    /// capability, no camera map, an unusable map), or None. The runner refuses such a run at its
+    /// start (CAMERA_NOT_PINNED); plan and detect say so first.
+    pub(crate) fn camera_problem(&self, prof: &layers::Profile, cfg: &Value) -> ServiceResult<Option<String>> {
+        let sc = defs::load_scenario(&self.scenario_id(), &self.src).map_err(|e| err("io", e.to_string()))?;
+        let path = defs::load_path(sc.data["path"].as_str().unwrap_or("standard"), &self.src).map_err(|e| err("io", e.to_string()))?;
+        if !path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "camera_pin")).unwrap_or(false) {
+            return Ok(None);
+        }
+        if !prof.has("camera_pin") {
+            return Ok(Some(format!("the {} profile cannot pin the camera, and this path needs a pinned camera", prof.id)));
+        }
+        let Some(map) = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from) else {
+            return Ok(Some("no camera map is set ([camera] map in config.toml): the camera cannot be pinned".into()));
+        };
+        Ok(match bench_win::camera::CameraMap::load(&map) {
+            Err(e) => Some(format!("camera map {} unusable: {e}", map.display())),
+            Ok(m) => bench_win::camera::site_probes(&m).err().map(|e| format!("camera map cannot locate the title image: {e}")),
+        })
+    }
+
     pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path)
         -> Value {
         cache_state_for(profile, layer_exe, settings, cache_dir, home, &format!("<cache>/{}", self.scenario_id()))
@@ -478,11 +499,20 @@ impl Service for RealService {
             "no-exe" => LayerKind::Missing,
             _ => LayerKind::Build,
         };
-        let level = match sup.level.as_str() {
+        let mut level = match sup.level.as_str() {
             "ok" => SupportLevel::Supported,
             "partial" => SupportLevel::Partial,
             _ => SupportLevel::Unsupported,
         };
+        let mut reasons = sup.reasons.clone();
+        // a run with this layer is refused at its start when the camera cannot be pinned (no
+        // capability, no camera map, an unusable map): red here already (defect 27)
+        if level != SupportLevel::Unsupported && det.profile.launchable() {
+            if let Some(p) = self.camera_problem(&det.profile, &self.tool_config())? {
+                reasons.insert(0, format!("runs are refused: {p}"));
+                level = SupportLevel::Unsupported;
+            }
+        }
         let exe = Self::layer_exe(path, &det).map(|p| p.to_string_lossy().into_owned());
         let mut facts = vec![];
         if let Some(e) = &exe {
@@ -514,7 +544,7 @@ impl Service for RealService {
             profile_status: det.profile.status.clone(),
             support: Support {
                 level,
-                reasons: sup.reasons.clone(),
+                reasons,
                 suggestion: det.suggestion.as_ref().map(|s| folder.join(s).to_string_lossy().into_owned()),
             },
             capabilities: capabilities(&det.profile),
@@ -755,31 +785,12 @@ impl Service for RealService {
             out.blockers.push("a launch variable names the user's own layer data (never allowed)".into());
         }
         // the camera: a path that needs a pinned camera is refused without one
-        let sc = defs::load_scenario(&sid, &self.src).map_err(|e| err("io", e.to_string()))?;
-        let path = defs::load_path(sc.data["path"].as_str().unwrap_or("standard"), &self.src).map_err(|e| err("io", e.to_string()))?;
-        let needs = |c: &str| path.data["requires"].as_array().map(|a| a.iter().any(|v| v == c)).unwrap_or(false);
-        if needs("camera_pin") {
-            let map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
-            let loaded = map.as_ref().map(|m| bench_win::camera::CameraMap::load(m));
-            let probes = loaded.as_ref().and_then(|r| r.as_ref().ok()).map(bench_win::camera::site_probes);
-            let problem = if !prof.has("camera_pin") {
-                Some(format!("the {} profile cannot pin the camera, and this path needs a pinned camera", prof.id))
-            } else {
-                match (&map, &loaded, &probes) {
-                    (None, _, _) => Some("no camera map is set ([camera] map in config.toml): the camera cannot be pinned".to_string()),
-                    (Some(m), Some(Err(e)), _) => Some(format!("camera map {} unusable: {e}", m.display())),
-                    (_, _, Some(Err(e))) => Some(format!("camera map cannot locate the title image: {e}")),
-                    _ => None,
-                }
-            };
-            match problem {
-                Some(p) => {
-                    out.lines.push(format!("camera: NOT PINNABLE: {p}"));
-                    out.blockers.push(p);
-                }
-                None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own \
-                    bytes (any layer), checked against the layer's log line when it has one".into()),
+        match self.camera_problem(&prof, &cfg)? {
+            Some(p) => {
+                out.lines.push(format!("camera: NOT PINNABLE: {p}"));
+                out.blockers.push(p);
             }
+            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any layer), checked against the layer's log line when it has one".into()),
         }
         Ok(out)
     }
