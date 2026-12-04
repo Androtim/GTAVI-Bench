@@ -12,6 +12,20 @@
 - Validity: **valid**
   - info APPROXIMATE_FRAME_TIMES: frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds
   - info LAYER_COMMIT_UNKNOWN: the run folder does not record the layer's source commit
+  - info LOAD_CACHE_NOT_WARM: the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state
+
+## Loading (load times and loading performance, not the shots' frame times)
+
+| phase | seconds | frames | mean ms | p95 | p99 | >=100 | >=250 | >=1000 | longest ms | commit GiB med / peak | WS GiB med / peak | private WS GiB med / peak | hard faults | process CPU % med / peak | busiest core % med / peak | GPU % med / peak | VRAM GiB dedicated / shared peak | disk read MiB/s med / peak | MiB read | compile lines (with compiles) | max being made |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Launch to game window | 6.8 | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | 1 / 3 | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+| Game window to title screen shown | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+| Title press to first world frame (the world load) | 46.7 | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | 14.27 / 23.04 | 11.47 / 18.53 | 6.00 / 9.96 | 1820 | 24 / 62 | n/m | n/m | 10.61 / 4.21 | n/m | n/m | 9 (0) | 0 |
+| First world frame to ready (the scene settling) | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+
+Totals: launch to title screen shown not measured; launch to first world frame 77.8 s; launch to ready not measured; launch to the path's start (t0) 81.3 s.
+Shader cache at launch: unknown (load times compare only between equal cache states); title presses: 1. n/m = not measured.
+Not measured: Game window to title screen shown: no title_detected event (no title gate: the layer has no draw counts, or the world came first); First world frame to ready (the scene settling): no ready event (the run stopped before the scene settled).
 
 ## Frame times (measured segments)
 

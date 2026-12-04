@@ -292,12 +292,19 @@ fn reports_summaries_and_compare_match_python() {
     ov.insert("window_mode".to_string(), json!("borderless"));
     let custom = report_case(&golden("synthetic-run"), Some(ov));
     let custom_preset = report_case_with(&golden("synthetic-run"), &golden("custom-preset-fg-test.toml").to_string_lossy());
-    for (name, r) in [("legacy", &legacy), ("synthetic", &synthetic), ("synthetic-custom", &custom), ("synthetic-custompreset", &custom_preset)] {
+    let cases = [("legacy", &legacy), ("synthetic", &synthetic), ("synthetic-custom", &custom), ("synthetic-custompreset", &custom_preset)];
+    for (name, r) in cases {
         if std::env::var_os("GTAVI_BENCH_BLESS").is_some() {
             // regenerate the summary goldens after a deliberate summary change (review the diff; the
             // report goldens are Python-formatted JSON: patch those by hand to keep their diff small)
             std::fs::write(golden(&format!("summary-{name}.md")), summarize::summarize(r)).unwrap();
         }
+        if let Some(d) = std::env::var_os("GTAVI_BENCH_DUMP") {
+            // write the Rust reports out, to patch the Python-formatted report goldens from
+            std::fs::write(Path::new(&d).join(format!("report-{name}.json")), serde_json::to_string_pretty(r).unwrap()).unwrap();
+        }
+    }
+    for (name, r) in cases {
         let want = load(&format!("report-{name}.json"));
         assert_same(r, &want, &format!("report {name}"));
         assert_eq!(report::validate(r), Vec::<String>::new(), "{name} validates");

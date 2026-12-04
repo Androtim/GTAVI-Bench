@@ -120,7 +120,131 @@
    "forced": false
   },
   "readiness": null,
-  "overlay": null
+  "overlay": null,
+  "loading": {
+   "kind": "loading",
+   "note": "wall-clock seconds between the run's events, and the shots' measurements over each phase; load times and loading performance, not the shots' frame-time statistics. Comparable only between runs with the same shader cache state",
+   "phases": [
+    {
+     "id": "launch_to_window",
+     "label": "Launch to game window",
+     "status": "measured",
+     "s": 5.0,
+     "stats": {
+      "frame_time": {
+       "status": "not_measured",
+       "reason": "no frame in this phase (the layer logs from its first presented frame)"
+      },
+      "memory": {
+       "private_commit_gib": {
+        "status": "not_measured",
+        "reason": "no process memory sample in this phase"
+       },
+       "working_set_gib": {
+        "status": "not_measured",
+        "reason": "no process memory sample in this phase"
+       },
+       "private_working_set_gib": {
+        "status": "not_measured",
+        "reason": "no process memory sample in this phase"
+       }
+      },
+      "hard_faults": {
+       "status": "not_measured",
+       "reason": "fewer than two hard-fault samples in this phase"
+      },
+      "cpu": {
+       "process_pct_of_all_logical": {
+        "status": "not_measured",
+        "reason": "no process CPU sample in this phase"
+       },
+       "host_busiest_core_pct": {
+        "status": "not_measured",
+        "reason": "no host CPU sample in this phase"
+       }
+      },
+      "gpu": {
+       "utilisation_pct": {
+        "status": "not_measured",
+        "reason": "no nvidia-smi sample in this phase"
+       },
+       "process_busiest_engine_pct": {
+        "status": "not_measured",
+        "reason": "no GPU engine sample of the game process in this phase"
+       },
+       "dedicated_gib": {
+        "status": "not_measured",
+        "reason": "no GPU memory sample of the game process in this phase"
+       },
+       "shared_gib": {
+        "status": "not_measured",
+        "reason": "no GPU memory sample of the game process in this phase"
+       }
+      },
+      "disk_read": {
+       "status": "not_measured",
+       "reason": "fewer than two process I/O samples in this phase"
+      },
+      "compiles": {
+       "status": "not_measured",
+       "reason": "no stats line with a pipeline count in this phase"
+      }
+     }
+    },
+    {
+     "id": "window_to_title",
+     "label": "Game window to title screen shown",
+     "status": "not_measured",
+     "s": null,
+     "reason": "no title_detected event (no title gate: the layer has no draw counts, or the world came first)"
+    },
+    {
+     "id": "press_to_first_world_frame",
+     "label": "Title press to first world frame (the world load)",
+     "status": "not_measured",
+     "s": null,
+     "reason": "no tool press on the title (the title gate never pressed, or the layer pressed by itself)"
+    },
+    {
+     "id": "first_world_frame_to_ready",
+     "label": "First world frame to ready (the scene settling)",
+     "status": "not_measured",
+     "s": null,
+     "reason": "no ready event (the run stopped before the scene settled)"
+    }
+   ],
+   "totals": [
+    {
+     "id": "launch_to_title",
+     "label": "Launch to title screen shown",
+     "status": "not_measured",
+     "s": null,
+     "reason": "no title_detected event (no title gate: the layer has no draw counts, or the world came first)"
+    },
+    {
+     "id": "launch_to_first_world_frame",
+     "label": "Launch to first world frame",
+     "status": "measured",
+     "s": 97.0
+    },
+    {
+     "id": "launch_to_ready",
+     "label": "Launch to ready",
+     "status": "not_measured",
+     "s": null,
+     "reason": "no ready event (the run stopped before the scene settled)"
+    },
+    {
+     "id": "launch_to_t0",
+     "label": "Launch to the path's start (t0)",
+     "status": "measured",
+     "s": 100.0
+    }
+   ],
+   "shader_cache_at_launch": "unknown",
+   "warmup_pass_before": null,
+   "title_presses": null
+  }
  },
  "provenance": {
   "save": {
@@ -166,7 +290,7 @@
     "camera_path_player": null,
     "frame_log": "csv-header",
     "frame_log_summary": "victory-play-log",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": "victory-play-log",
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -2034,6 +2158,11 @@
     "code": "PRESET_MISMATCH",
     "severity": "invalid",
     "detail": "framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'"
+   },
+   {
+    "code": "LOAD_CACHE_NOT_WARM",
+    "severity": "info",
+    "detail": "the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state"
    }
   ]
  },

@@ -564,8 +564,10 @@ pub struct ImageLocation {
     pub base: u64,
     /// "module <name>" (Toolhelp) or "pe-header" (a committed region starting with a PE header)
     pub how: String,
-    /// Candidates whose bytes were compared
-    pub candidates: usize,
+    /// Distinct candidate bases whose bytes were compared (defect 28: was `candidates`)
+    pub examined: usize,
+    /// Candidates holding every site's original bytes (1 when a base is returned)
+    pub matches: usize,
 }
 
 /// The map's address sites as (offset from the image base, original bytes): what a candidate base
@@ -601,8 +603,8 @@ pub fn pick_image_base(candidates: &[(u64, String)], probes: &[(u64, Vec<u8>)], 
         }
     }
     match hits.as_slice() {
-        [(base, how)] => Ok(ImageLocation { base: *base, how: how.clone(), candidates: seen.len() }),
-        [] => Err(format!("no mapped image holds the camera map's original bytes ({} candidates): wrong game build, the layer changed                            those bytes, or the title is not mapped yet", seen.len()).into()),
+        [(base, how)] => Ok(ImageLocation { base: *base, how: how.clone(), examined: seen.len(), matches: 1 }),
+        [] => Err(format!("no mapped image holds the camera map's original bytes ({} examined): wrong game build, the layer changed                            those bytes, or the title is not mapped yet", seen.len()).into()),
         many => Err(format!("{} mapped images hold the camera map's original bytes: ambiguous; not patching", many.len()).into()),
     }
 }
@@ -1239,7 +1241,7 @@ mod tests {
         let loc = pick_image_base(&cands, &probes, &read).unwrap();
         assert_eq!(loc.base, 0x2_4000_0000);
         assert!(loc.how.contains("darner-image"));
-        assert_eq!(loc.candidates, 2);
+        assert_eq!((loc.examined, loc.matches), (2, 1));
         // a layer that changed a site's bytes: no match, refused
         let mut changed = image_with_sites();
         changed[0x1010] = 0x90;

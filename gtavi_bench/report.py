@@ -16,7 +16,7 @@ from .definitions import ROOT, Loaded, path_shots, plan
 from .runfolder import RunData
 from .shadercache import compiles_in
 from .settings import preset_block, resolve
-from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
+from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, mark_averaged, series_stat, summary_stats
 
 SCHEMA_ID = "gtavi-bench/report/1.5.0"
 OLD_SCHEMA_IDS = ("gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0")
@@ -29,6 +29,7 @@ LOG_GAP_S = 2.0                   # a silence in the layer's per-second records 
 SAMPLE_GAP_FACTOR = 3.0           # a memory sample gap longer than 3x the interval counts as dropped
 CAMERA_DEV_EPS = 1e-4
 TIMING_TOLERANCE_S = 0.05
+SHOT_STALL_MS = 2000.0            # a frame this long in a measured window: the shot is not ready (defect 30)
 READY_DRAWS = 1000                # a measured window whose stats lines drop below this many draws is not a ready scene
 
 
@@ -159,10 +160,17 @@ def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, f
     lines = run.summary_lines or []
     inside = [l for l in lines if l.t_end - l.span_s >= a and l.t_end <= b]
     straddle = sum(1 for l in lines if l not in inside and l.t_end > a and l.t_end - l.span_s < b)
-    st = summary_stats(inside) if inside else empty_stats("approx_per_second_summary")
+    st = _averaged_stats(run, inside) if inside else empty_stats("approx_per_second_summary")
     start = (inside[0].t_end - inside[0].span_s) if inside else None
     end = inside[-1].t_end if inside else None
     return st, start, end, straddle
+
+
+def _longest_frame_in(run: RunData, a: float, b: float) -> float | None:
+    """The longest frame in [a, b): per frame, else the longest of the summary lines overlapping it."""
+    if run.frames is not None:
+        return max((ms for t, ms in run.frames if a <= t < b), default=None)
+    return max((l.longest_ms for l in (run.summary_lines or []) if l.t_end > a and l.t_end - l.span_s < b), default=None)
 
 
 FRAME_GEN_SOURCE = "present trace (displayed) + layer per-frame log (rendered)"
@@ -275,6 +283,15 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         source = {"kind": "per_frame_csv",
                   "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
                   "boundary_rule": "a frame belongs to the segment containing its present time", "exact": True}
+    elif run.summary_from_stats:
+        source = {"kind": "stats_line_average",
+                  "clock": "layer stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
+                  "boundary_rule": "a stats line counts when the interval it averages lies wholly inside the segment",
+                  "exact": False}
+        flags.add("APPROXIMATE_FRAME_TIMES", "info",
+                  "frame times come from the layer's stats lines (one average every few seconds; it logs no per-frame or "
+                  "per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the "
+                  "longest frame and hitch counts are estimates")
     else:
         source = {"kind": "per_second_log_summary",
                   "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
@@ -368,9 +385,20 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", "no path player in the layer: the moving shot held its "
                           "first keyframe instead of moving", seg["id"])
                 sflags.append("CAMERA_PATH_UNAVAILABLE")
+            not_ready = []
             if draws and min(draws) < READY_DRAWS:
-                flags.add("SHOT_NOT_READY", "invalid", f"the scene was not ready in the measured window (down to "
-                          f"{min(draws):.0f} draws a frame); the harness never extends a shot", seg["id"])
+                not_ready.append(f"down to {min(draws):.0f} draws a frame")
+            # defect 30 (Run 13): a multi-second frame is the scene still being prepared
+            longest = _longest_frame_in(run, a, b)
+            if longest is not None and longest >= SHOT_STALL_MS:
+                not_ready.append(f"a frame of {longest / 1000.0:.1f} s" + ("" if run.frames is not None else " (an interval average)"))
+            chk = next((e for e in run.events if e.get("event") == "shot-check" and e.get("segment") == seg["id"]
+                        and e.get("ok") is False), None)
+            if chk is not None:
+                not_ready.append(f"at its start: {chk.get('why') or 'not ready'}")
+            if not_ready:
+                flags.add("SHOT_NOT_READY", "invalid", f"the scene was not ready in the measured window "
+                          f"({'; '.join(not_ready)}); the harness never extends a shot", seg["id"])
                 sflags.append("SHOT_NOT_READY")
             if compiles["status"] == "measured" and compiles["lines_with_compiles"]:
                 flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn",
@@ -462,7 +490,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     else:
         pooled_lines = [l for l in (run.summary_lines or [])
                         if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in measured_windows)]
-        run_ft = summary_stats(pooled_lines) if pooled_lines else empty_stats("approx_per_second_summary")
+        run_ft = _averaged_stats(run, pooled_lines) if pooled_lines else empty_stats("approx_per_second_summary")
     wa = min((a for a, _ in measured_windows), default=t0)
     wb = max((b for _, b in measured_windows), default=t0)
     run_mem, _ = memory_block(run, wa, wb)
@@ -660,7 +688,13 @@ def _pooled_frame_time(run, windows):
         pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in windows)]
         return frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
     lines = [l for l in (run.summary_lines or []) if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in windows)]
-    return summary_stats(lines) if lines else empty_stats("approx_per_second_summary")
+    return _averaged_stats(run, lines) if lines else empty_stats("approx_per_second_summary")
+
+
+def _averaged_stats(run, lines):
+    """Statistics over summary lines, labelled as stats-line averages when they came from them (defect 31)."""
+    st = summary_stats(lines)
+    return mark_averaged(st) if run.summary_from_stats else st
 
 
 def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:

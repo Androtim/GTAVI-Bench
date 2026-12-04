@@ -24,6 +24,8 @@ const SAMPLE_GAP_FACTOR: f64 = 3.0;
 const CAMERA_DEV_EPS: f64 = 1e-4;
 const TIMING_TOLERANCE_S: f64 = 0.05;
 const READY_DRAWS: f64 = 1000.0;
+/// A frame this long (ms) in a measured window makes the shot not ready (defect 30, Run 13).
+pub const SHOT_STALL_MS: f64 = 2000.0;
 
 /// A report document. It is kept as JSON (its schema is the contract); see `schema/report.schema.json`.
 pub type Report = Value;
@@ -230,8 +232,17 @@ fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Optio
     let is_inside = |l: &crate::stats::SummaryLine| l.t_end - l.span_s >= a && l.t_end <= b;
     let inside: Vec<crate::stats::SummaryLine> = lines.iter().filter(|l| is_inside(l)).cloned().collect();
     let straddle = lines.iter().filter(|l| !is_inside(l) && l.t_end > a && l.t_end - l.span_s < b).count() as u64;
-    let st = if inside.is_empty() { empty_stats("approx_per_second_summary") } else { summary_stats(&inside) };
+    let st = if inside.is_empty() { empty_stats("approx_per_second_summary") } else { averaged_stats(run, &inside) };
     (st, inside.first().map(|l| l.t_end - l.span_s), inside.last().map(|l| l.t_end), straddle)
+}
+
+/// The longest frame (ms) in [a, b): per frame by present time, else the longest of every summary
+/// line whose interval overlaps the window (a long frame straddling its start counts).
+fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
+    if let Some(frames) = &run.frames {
+        return frames.iter().filter(|f| a <= f.0 && f.0 < b).map(|f| f.1).reduce(f64::max);
+    }
+    run.summary_lines.as_deref().unwrap_or(&[]).iter().filter(|l| l.t_end > a && l.t_end - l.span_s < b).map(|l| l.longest_ms).reduce(f64::max)
 }
 
 pub const FRAME_GEN_SOURCE: &str = "present trace (displayed) + layer per-frame log (rendered)";
@@ -332,6 +343,224 @@ fn collectors_report(run: &RunData) -> Vec<Value> {
         "status": if have(n) { "measured" } else { "not_measured" }, "source": src, "interval_s": iv, "external_tool": tool})).collect()
 }
 
+/// The loading marks on the run's clock: launch, window, title shown (`title_detected`), the
+/// press that took the game off its title (the last tool press before `title-passed`), first
+/// world frame, ready.
+pub struct LoadMarks {
+    pub launch: Option<f64>,
+    pub window: Option<f64>,
+    pub title: Option<f64>,
+    pub press: Option<f64>,
+    pub world: Option<f64>,
+    pub ready: Option<f64>,
+}
+
+pub fn load_marks(run: &RunData) -> LoadMarks {
+    let ev_t = |name: &str| run.event(name, &[]).and_then(|e| e["t"].as_f64());
+    let presses: Vec<f64> = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("key")).filter_map(|e| e["t"].as_f64()).collect();
+    let press = match ev_t("title-passed") {
+        Some(p) => presses.iter().copied().filter(|k| *k <= p).last(),
+        None => presses.last().copied(),
+    };
+    LoadMarks { launch: run.t_launch(), window: ev_t("window"), title: ev_t("title_detected"), press, world: run.t_first_3d_frame(), ready: ev_t("ready") }
+}
+
+/// The loading phases measured like the shots: (id, label, start mark, end mark).
+pub const LOAD_PHASES: [(&str, &str, &str, &str); 4] = [
+    ("launch_to_window", "Launch to game window", "launch", "window"),
+    ("window_to_title", "Game window to title screen shown", "window", "title"),
+    ("press_to_first_world_frame", "Title press to first world frame (the world load)", "press", "world"),
+    ("first_world_frame_to_ready", "First world frame to ready (the scene settling)", "world", "ready"),
+];
+
+impl LoadMarks {
+    fn get(&self, name: &str) -> Option<f64> {
+        match name {
+            "launch" => self.launch,
+            "window" => self.window,
+            "title" => self.title,
+            "press" => self.press,
+            "world" => self.world,
+            "ready" => self.ready,
+            _ => None,
+        }
+    }
+    /// Why a mark is missing.
+    fn why(name: &str) -> &'static str {
+        match name {
+            "launch" => "no launch event in the run",
+            "window" => "no window event (the game window was not found)",
+            "title" => "no title_detected event (no title gate: the layer has no draw counts, or the world came first)",
+            "press" => "no tool press on the title (the title gate never pressed, or the layer pressed by itself)",
+            "world" => "no first world frame (the run never reached the world)",
+            "ready" => "no ready event (the run stopped before the scene settled)",
+            _ => "not recorded",
+        }
+    }
+    /// The window [start, end) between two marks, or why there is none.
+    pub fn window(&self, from: &str, to: &str) -> Result<(f64, f64), String> {
+        match (self.get(from), self.get(to)) {
+            (Some(a), Some(b)) if b >= a => Ok((a, b)),
+            (Some(_), Some(_)) => Err(format!("its end ({to}) came before its start ({from})")),
+            (None, _) => Err(Self::why(from).into()),
+            (_, None) => Err(Self::why(to).into()),
+        }
+    }
+    /// The loading phases with both ends recorded, for the CSVs' `phase` column.
+    pub fn phase_windows(&self) -> Vec<(String, f64, f64)> {
+        LOAD_PHASES.iter().filter_map(|(id, _, a, b)| self.window(a, b).ok().map(|(x, y)| (id.to_string(), x, y))).collect()
+    }
+}
+
+fn nm(reason: impl Into<String>) -> Value {
+    json!({"status": "not_measured", "reason": reason.into()})
+}
+
+/// Median and peak of `v`, or not_measured with `reason`.
+fn med_peak(v: &[f64], nd: usize, reason: &str) -> Value {
+    if v.is_empty() {
+        return nm(reason);
+    }
+    let st = series_stat(v, nd);
+    json!({"status": "measured", "median": st.median, "peak": st.peak, "samples": st.samples})
+}
+
+/// The shots' measurements over one loading phase [a, b): frame times, the game PID's memory,
+/// hard faults, CPU, GPU, disk reads and pipeline compiles. Anything not recorded is not_measured
+/// with the reason, never 0.
+fn load_phase_stats(run: &RunData, profile: &Profile, a: f64, b: f64) -> Value {
+    let frame_time = match &run.frames {
+        None => nm(if run.summary_lines.is_some() { "the layer logs no per-frame times (only interval averages)" } else { "no per-frame log from this layer" }),
+        Some(fr) => {
+            let ms: Vec<f64> = fr.iter().filter(|f| a <= f.0 && f.0 < b).map(|f| f.1).collect();
+            if ms.is_empty() {
+                nm("no frame in this phase (the layer logs from its first presented frame)")
+            } else {
+                let st = frame_stats(&ms);
+                let ge = |lim: f64| ms.iter().filter(|m| **m >= lim).count();
+                json!({"status": "measured", "frames": st.frames, "mean_ms": st.mean_ms, "p95_ms": st.p95_ms, "p99_ms": st.p99_ms,
+                       "ge_100ms": ge(100.0), "ge_250ms": ge(250.0), "ge_1000ms": ge(1000.0), "longest_ms": st.max_ms})
+            }
+        }
+    };
+    let rows: Vec<&crate::runfolder::ProcMem> = run.procmem.iter().filter(|r| a <= r.t && r.t < b).collect();
+    let no_mem = if run.procmem.is_empty() { "no process memory samples in this run" } else { "no process memory sample in this phase" };
+    let col = |n: &str| -> Vec<f64> { rows.iter().filter_map(|r| r.get(n)).map(|x| x / GIB).collect() };
+    let hard: Vec<(f64, f64)> = rows.iter().filter_map(|r| r.get("hard_faults").map(|v| (r.t, v))).collect();
+    let hard_faults = if hard.len() < 2 { nm("fewer than two hard-fault samples in this phase") } else {
+        let n = hard[hard.len() - 1].1 - hard[0].1;
+        let span = hard[hard.len() - 1].0 - hard[0].0;
+        json!({"status": "measured", "count": n as i64, "per_s": if span > 0.0 { num(round(n / span, 1)) } else { Value::Null }})
+    };
+    let w = |v: &[(f64, f64)]| v.iter().filter(|x| a <= x.0 && x.0 < b).map(|x| x.1).collect::<Vec<_>>();
+    let gpu_rows: Vec<&IndexMap<String, Option<f64>>> = run.gpu_telemetry.iter().filter(|r| r.get("t").copied().flatten().is_some_and(|t| a <= t && t < b)).collect();
+    let gpu_util: Vec<f64> = gpu_rows.iter().filter_map(|r| r.get("gpu_util_pct").copied().flatten()).collect();
+    let eng: Vec<f64> = run.gpu_engine.iter().filter(|r| r.get("t").copied().flatten().is_some_and(|t| a <= t && t < b))
+        .filter_map(|r| r.get("busiest_pct").copied().flatten()).collect();
+    let gm: Vec<&(f64, Option<f64>, Option<f64>)> = run.gpumem.iter().filter(|g| a <= g.0 && g.0 < b).collect();
+    let io: Vec<(f64, f64)> = rows.iter().filter_map(|r| r.get("io_read_bytes").map(|v| (r.t, v))).collect();
+    let mib = (1u64 << 20) as f64;
+    let disk_read = if io.len() < 2 { nm("fewer than two process I/O samples in this phase") } else {
+        let rates: Vec<f64> = io.windows(2).filter(|p| p[1].0 > p[0].0).map(|p| (p[1].1 - p[0].1) / (p[1].0 - p[0].0) / mib).collect();
+        let st = series_stat(&rates, 2);
+        json!({"status": "measured", "mib_per_s_median": st.median, "mib_per_s_peak": st.peak, "total_mib": num(round((io[io.len() - 1].1 - io[0].1) / mib, 1)),
+               "note": "all reads of the game process (files and paging), between the first and last sample of the phase"})
+    };
+    let compiles = if !profile.has("shader_compile_log") { nm("the layer profile has no pipeline count in its stats line") } else {
+        let c = compiles_in(&run.compile_lines(), a, b);
+        if c["status"] == "measured" {
+            json!({"status": "measured", "lines": c["lines"], "lines_with_compiles": c["lines_with_compiles"], "max_being_made": c["max_being_made"],
+                   "total_made": nm("the stats line gives the pipelines being made at that moment, not a running total")})
+        } else {
+            nm("no stats line with a pipeline count in this phase")
+        }
+    };
+    json!({
+        "frame_time": frame_time,
+        "memory": {
+            "private_commit_gib": med_peak(&col("private_bytes"), 3, no_mem),
+            "working_set_gib": med_peak(&col("working_set"), 3, no_mem),
+            "private_working_set_gib": med_peak(&col("private_working_set"), 3, no_mem),
+        },
+        "hard_faults": hard_faults,
+        "cpu": {
+            "process_pct_of_all_logical": med_peak(&w(&run.proc_cpu), 1, "no process CPU sample in this phase"),
+            "host_busiest_core_pct": med_peak(&w(&run.busiest_core), 1, "no host CPU sample in this phase"),
+        },
+        "gpu": {
+            "utilisation_pct": med_peak(&gpu_util, 1, "no nvidia-smi sample in this phase"),
+            "process_busiest_engine_pct": med_peak(&eng, 1, "no GPU engine sample of the game process in this phase"),
+            "dedicated_gib": med_peak(&gm.iter().filter_map(|g| g.1).map(|x| x / GIB).collect::<Vec<_>>(), 3, "no GPU memory sample of the game process in this phase"),
+            "shared_gib": med_peak(&gm.iter().filter_map(|g| g.2).map(|x| x / GIB).collect::<Vec<_>>(), 3, "no GPU memory sample of the game process in this phase"),
+        },
+        "disk_read": disk_read,
+        "compiles": compiles,
+    })
+}
+
+/// Loading (the owner, 2026-12-04: "do we measure & save load time? time to get into world?", "perf
+/// during the loading of the game is actually pretty important"): each phase's wall-clock time
+/// between the run's events and the shots' measurements over it, plus the totals; kept apart from
+/// the frame-time statistics. A phase or a figure that was not recorded is not_measured with the
+/// reason, never 0.
+pub fn loading_block(run: &RunData, profile: &Profile, meta: &Value, t0: f64, title_gate: Option<&Value>) -> Value {
+    let m = load_marks(run);
+    let phases: Vec<Value> = LOAD_PHASES.iter().map(|(id, label, from, to)| match m.window(from, to) {
+        Ok((a, b)) => json!({"id": id, "label": label, "status": "measured", "s": num(round(b - a, 3)), "stats": load_phase_stats(run, profile, a, b)}),
+        Err(why) => json!({"id": id, "label": label, "status": "not_measured", "s": null, "reason": why}),
+    }).collect();
+    let total = |id: &str, label: &str, to: &str| {
+        let end = if to == "t0" { Some(t0) } else { m.get(to) };
+        match (m.launch, end) {
+            (Some(a), Some(b)) if b >= a => json!({"id": id, "label": label, "status": "measured", "s": num(round(b - a, 3))}),
+            (Some(_), Some(_)) => json!({"id": id, "label": label, "status": "not_measured", "s": null, "reason": format!("its end ({to}) came before the launch")}),
+            (None, _) => json!({"id": id, "label": label, "status": "not_measured", "s": null, "reason": LoadMarks::why("launch")}),
+            (_, None) => json!({"id": id, "label": label, "status": "not_measured", "s": null, "reason": LoadMarks::why(to)}),
+        }
+    };
+    let totals = vec![
+        total("launch_to_title", "Launch to title screen shown", "title"),
+        total("launch_to_first_world_frame", "Launch to first world frame", "world"),
+        total("launch_to_ready", "Launch to ready", "ready"),
+        total("launch_to_t0", "Launch to the path's start (t0)", "t0"),
+    ];
+    let cache = meta.pointer("/shader_cache/state").filter(|v| truthy(v)).cloned().unwrap_or(json!("unknown"));
+    let presses = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("key")).count() as u64;
+    let n_press = title_gate.and_then(|t| t.get("presses")).and_then(|v| v.as_u64()).or_else(|| (presses > 0).then_some(presses));
+    let mut out = json!({
+        "kind": "loading",
+        "note": "wall-clock seconds between the run's events, and the shots' measurements over each phase; load times and loading performance, not the shots' frame-time statistics. Comparable only between runs with the same shader cache state",
+        "phases": phases,
+        "totals": totals,
+        "shader_cache_at_launch": cache,
+        "warmup_pass_before": meta.get("warmup_before").cloned().unwrap_or(Value::Null),
+        "title_presses": n_press,
+    });
+    if let Some(w) = warmup_record(meta) {
+        out["warmup"] = w;
+    }
+    out
+}
+
+/// The shader warm-up's record (owner, 2026-12-04): its duration from the first world frame, the
+/// route, the wait for the pipelines still being made and the compile totals, from run.json's
+/// `warmup_summary` (the warm-up pass's own, or the pass before a measured run). None when no
+/// warm-up pass ran.
+fn warmup_record(meta: &Value) -> Option<Value> {
+    let this = meta.get("warmup_pass").map(truthy).unwrap_or(false);
+    let before = meta.get("warmup_before").map(truthy).unwrap_or(false);
+    match meta.get("warmup_summary").filter(|v| v.is_object()) {
+        Some(w) => {
+            let mut w = w.clone();
+            w["pass"] = json!(if this { "this run (the warm-up pass)" } else { "the warm-up pass before this run" });
+            Some(w)
+        }
+        None if this || before => Some(json!({"status": "not_measured", "pass": if this { "this run (the warm-up pass)" } else { "the warm-up pass before this run" },
+            "reason": "no warm-up record: the pass stopped before the end of its route, or the tool predates the record"})),
+        None => None,
+    }
+}
+
 fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Value {
     let before = meta.get("shader_cache").filter(|v| truthy(v)).cloned()
         .unwrap_or(json!({"state": "unknown", "evidence": {"notes": ["not recorded for this run"]}}));
@@ -373,6 +602,39 @@ fn sha_list(run: &RunData) -> Vec<Value> {
 fn id_inputs(run: &RunData, sc: &Loaded, path: &Loaded, preset: &Loaded) -> String {
     let files: Vec<String> = sha_list(run).iter().map(|s| format!("\"{}\"", py_str(s))).collect();
     format!("[\"{}\", \"{}\", \"{}\", \"{}\", [{}]]", run.run_id, sc.sha256, path.sha256, preset.sha256, files.join(", "))
+}
+
+const T0_FALLBACK_SOURCE: &str = "world_entry_plus_offset";
+
+/// The path's t0 (epoch seconds) and where it came from: `given`, else the camera-pin event (a
+/// `t0` marker wins), else world entry plus the path's pin offset (`world_entry_plus_offset`).
+pub fn find_t0(run: &RunData, path: &Value, given: Option<f64>) -> (Option<f64>, &'static str) {
+    let mut t0 = given;
+    let mut t0_source = "camera_pin_event";
+    if t0.is_none() {
+        t0 = run.t_pin();
+        if let Some(m) = run.markers.iter().find(|m| m.get("event").and_then(|v| v.as_str()) == Some("t0")) {
+            t0 = m["t"].as_f64();
+            t0_source = "markers";
+        }
+    }
+    if t0.is_none() {
+        if let Some(w) = run.t_first_3d_frame() {
+            t0 = Some(w + path.pointer("/timing/world_entry_to_pin_s").and_then(|v| v.as_f64()).unwrap_or(0.0));
+            t0_source = T0_FALLBACK_SOURCE;
+        }
+    }
+    (t0, t0_source)
+}
+
+/// The path's segments placed on the run's clock, as the report cuts them (planned windows from
+/// t0; a frame or sample belongs to the segment whose `[start, end)` holds its time). None when
+/// the run has no t0.
+pub fn segment_windows(run: &RunData, path: &Value) -> Option<Vec<crate::segcols::SegWindow>> {
+    let t0 = find_t0(run, path, None).0?;
+    Some(defs::plan(path).into_iter().map(|s| crate::segcols::SegWindow {
+        id: s.id, shot: s.shot, role: s.role, measured: s.measured, start: t0 + s.start, end: t0 + s.end,
+    }).collect())
 }
 
 /// Build the report from a loaded run folder.
@@ -421,23 +683,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
 
     // --- t0
-    let mut t0 = opt.t0;
-    let mut t0_source = "camera_pin_event";
-    if t0.is_none() {
-        t0 = run.t_pin();
-        if !run.markers.is_empty() {
-            if let Some(m) = run.markers.iter().find(|m| m.get("event").and_then(|v| v.as_str()) == Some("t0")) {
-                t0 = m["t"].as_f64();
-                t0_source = "markers";
-            }
-        }
-    }
-    if t0.is_none() {
-        if let Some(w) = run.t_first_3d_frame() {
-            t0 = Some(w + path.data.pointer("/timing/world_entry_to_pin_s").and_then(|v| v.as_f64()).unwrap_or(0.0));
-            t0_source = "world_entry_plus_offset";
-            flags.add("T0_FALLBACK", "warn", "no camera-pin event: t0 is world entry plus the path's pin offset", None);
-        }
+    let (t0, t0_source) = find_t0(run, &path.data, opt.t0);
+    if t0_source == T0_FALLBACK_SOURCE {
+        flags.add("T0_FALLBACK", "warn", "no camera-pin event: t0 is world entry plus the path's pin offset", None);
     }
     let t0 = t0.ok_or("cannot place the path: no camera-pin event, marker or world entry in the run")?;
 
@@ -451,6 +699,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let source = if run.frames.is_some() {
         json!({"kind": "per_frame_csv", "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
                "boundary_rule": "a frame belongs to the segment containing its present time", "exact": true})
+    } else if run.summary_from_stats {
+        flags.add("APPROXIMATE_FRAME_TIMES", "info", "frame times come from the layer's stats lines (one average every few seconds; it logs no per-frame or per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the longest frame and hitch counts are estimates", None);
+        json!({"kind": "stats_line_average", "clock": "layer stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
+               "boundary_rule": "a stats line counts when the interval it averages lies wholly inside the segment", "exact": false})
     } else {
         flags.add("APPROXIMATE_FRAME_TIMES", "info", "frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds", None);
         json!({"kind": "per_second_log_summary", "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
@@ -569,12 +821,25 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", why, Some(id));
                 sf.push("CAMERA_PATH_UNAVAILABLE");
             }
+            let mut not_ready: Vec<String> = vec![];
             if !draws.is_empty() {
                 let mn = draws.iter().copied().fold(f64::MAX, f64::min);
                 if mn < READY_DRAWS {
-                    flags.add("SHOT_NOT_READY", "invalid", format!("the scene was not ready in the measured window (down to {:.0} draws a frame); the harness never extends a shot", mn), Some(id));
-                    sf.push("SHOT_NOT_READY");
+                    not_ready.push(format!("down to {:.0} draws a frame", mn));
                 }
+            }
+            // defect 30 (Run 13): a multi-second frame in the window is the scene still being
+            // prepared (pipelines, streaming), not a measurement of it
+            if let Some(ms) = longest_frame_in(run, a, b).filter(|ms| *ms >= SHOT_STALL_MS) {
+                not_ready.push(format!("a frame of {:.1} s{}", ms / 1000.0, if run.frames.is_some() { "" } else { " (an interval average)" }));
+            }
+            // defect 30: the runner's check as the shot started (draws, pipelines, the picture)
+            if let Some(e) = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("shot-check") && e["segment"] == json!(id) && e["ok"] == json!(false)) {
+                not_ready.push(format!("at its start: {}", e["why"].as_str().unwrap_or("not ready")));
+            }
+            if !not_ready.is_empty() {
+                flags.add("SHOT_NOT_READY", "invalid", format!("the scene was not ready in the measured window ({}); the harness never extends a shot", not_ready.join("; ")), Some(id));
+                sf.push("SHOT_NOT_READY");
             }
             if compiles["status"] == "measured" && compiles["lines_with_compiles"].as_u64().unwrap_or(0) > 0 {
                 flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn", format!("pipelines were being compiled during measurement ({} of {} stats lines, up to {} at once)",
@@ -793,6 +1058,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let why = ovs.get("error").and_then(|v| v.as_str()).unwrap_or("unknown");
         flags.add("OVERLAY_FAILED", "warn", format!("the progress overlay failed and was turned off; the run went on without it ({why})"), None);
     }
+    // load times and loading performance compare only between runs with the same cache state
+    let cache_state = meta.pointer("/shader_cache/state").and_then(|v| v.as_str()).unwrap_or("unknown");
+    if cache_state != "warm" {
+        flags.add("LOAD_CACHE_NOT_WARM", "info", format!("the shader cache was {cache_state} at launch: this run's load times and loading performance compare only with runs that started with the same cache state"), None);
+    }
     let title_gate = meta.pointer("/navigation/title").filter(|v| v.is_object()).cloned();
     if let Some(tg) = title_gate.as_ref() {
         let n = tg.get("presses").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -935,6 +1205,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if !run_tod.is_null() {
         report["run"]["time_of_day"] = run_tod;
     }
+    report["run"]["loading"] = loading_block(run, &profile, meta, t0, title_gate.as_ref());
     if let Some(tg) = title_gate {
         report["run"]["title_gate"] = tg;
     }
@@ -1017,9 +1288,18 @@ fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
     } else {
         let pooled: Vec<crate::stats::SummaryLine> = run.summary_lines.as_deref().unwrap_or(&[]).iter()
             .filter(|l| windows.iter().any(|(a, b)| l.t_end - l.span_s >= *a && l.t_end <= *b)).cloned().collect();
-        if pooled.is_empty() { empty_stats("approx_per_second_summary") } else { summary_stats(&pooled) }
+        if pooled.is_empty() { empty_stats("approx_per_second_summary") } else { averaged_stats(run, &pooled) }
     };
     ser(&st)
+}
+
+/// Statistics over summary lines, labelled as stats-line averages when they came from them (defect 31).
+fn averaged_stats(run: &RunData, lines: &[crate::stats::SummaryLine]) -> FrameStats {
+    let mut st = summary_stats(lines);
+    if run.summary_from_stats {
+        crate::stats::mark_averaged(&mut st);
+    }
+    st
 }
 
 pub const CATEGORIES: [&str; 4] = ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"];

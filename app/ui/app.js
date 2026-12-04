@@ -380,8 +380,11 @@
     $("run-ends").textContent = measuring && s.endsInS !== null ? `Test ends in ${L.fmt.clock(s.endsInS)}`
       : s.waitLeftS !== null ? `gives up in ${L.fmt.clock(s.waitLeftS)}` : "";
     const bar = $("run-bar").parentElement;
-    bar.classList.toggle("indeterminate", !measuring);
-    $("run-bar").style.width = measuring && s.progress !== null ? `${(s.progress * 100).toFixed(1)}%` : "";
+    // a warm-up pass: the bar is the shader warm-up's progress (its percentage and time left are in the lines)
+    const warm = s.warmupFraction !== null && s.warmupFraction !== undefined;
+    bar.classList.toggle("indeterminate", !measuring && !warm);
+    $("run-bar").style.width = warm ? `${(s.warmupFraction * 100).toFixed(1)}%`
+      : measuring && s.progress !== null ? `${(s.progress * 100).toFixed(1)}%` : "";
     document.querySelectorAll("#run-shots div").forEach((d) => {
       const i = Number(d.dataset.i);
       d.classList.toggle("now", measuring && i === s.shotIndex);

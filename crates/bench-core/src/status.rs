@@ -49,6 +49,8 @@ pub enum Stage {
     Measuring,
     /// The opt-in scouting survey after the shots.
     Scouting,
+    /// A warm-up pass after its route: waiting for the shaders still being made to finish.
+    WarmupDrain,
     Closing,
     Reporting,
     Done,
@@ -124,6 +126,32 @@ pub struct Status {
     pub warnings: Vec<String>,
     /// Done/Failed: the message after "DONE: " / "FAILED: ".
     pub result: Option<String>,
+    /// A warm-up pass in the world: how far the shader warm-up is and the time it has left.
+    #[serde(default)]
+    pub warm: Option<WarmProgress>,
+}
+
+/// The shader warm-up's progress (owner, 2026-12-04: "when the tool warms shaders i want a progress
+/// % (or progress bar) and a time estimate on how much it's remaining"), from
+/// [`crate::warmprog::WarmEstimator`]. Never a made-up number: no time left while the compile rate
+/// is not known yet ("estimating"), route progress only for a layer without compile counts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WarmProgress {
+    /// 0..1 of the warm-up done: elapsed / (elapsed + time left) once the time left is known, the
+    /// route's share before (and always for a layer without compile counts).
+    pub fraction: f64,
+    /// Seconds left: the route still to play plus the pipelines being made over the recent compile
+    /// rate. None while estimating.
+    pub left_s: Option<f64>,
+    /// The layer logs no compile counts: progress and time left are the route's only.
+    pub route_only: bool,
+    /// Pipelines being made (the newest stats line or frame row).
+    pub queue: Option<f64>,
+    /// Pipelines made per second, smoothed over the last ~20 s.
+    pub rate_per_s: Option<f64>,
+    /// After the route: waiting for the queue to drain.
+    pub draining: bool,
 }
 
 /// The "Now" value of the status line, fed while the game runs: the median frame time of the last
@@ -220,6 +248,42 @@ pub fn clock(s: f64) -> String {
     }
 }
 
+/// "3 min 10 s", "45 s" (rounded up to the second); never negative.
+pub fn min_s(s: f64) -> String {
+    let t = if s.is_finite() { s.max(0.0).ceil() as u64 } else { 0 };
+    match (t / 60, t % 60) {
+        (0, x) => format!("{x} s"),
+        (m, 0) => format!("{m} min"),
+        (m, x) => format!("{m} min {x} s"),
+    }
+}
+
+/// The warm-up's lines: "Warming shaders: 42 % · about 3 min 10 s left", a bar, and what the
+/// compile count says (or that the layer has none).
+pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
+    let pct = (w.fraction.clamp(0.0, 1.0) * 100.0).floor();
+    let left = match (w.left_s, w.route_only) {
+        (Some(l), true) => format!("about {} left on the route (compile count not available for this layer)", min_s(l)),
+        (Some(l), false) => format!("about {} left", min_s(l)),
+        (None, _) => "time left: estimating\u{2026}".into(),
+    };
+    let filled = ((w.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
+    let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
+    let compiles = if w.route_only {
+        "Compiles: count not available for this layer (progress is the route's only)".to_string()
+    } else {
+        match (w.queue, w.rate_per_s) {
+            (None, _) => "Compiles: no recent count from the layer yet".into(),
+            (Some(q), _) if q <= 0.0 => "Compiles: no shaders being made now".into(),
+            (Some(q), Some(r)) => format!("Compiles: {q:.0} shaders being made, about {r:.1} made per second"),
+            (Some(q), None) => format!("Compiles: {q:.0} shaders being made, compile rate not known yet"),
+        }
+    };
+    let mut out = vec![Line::new(Style::Big, format!("Warming shaders: {pct:.0} % \u{b7} {left}")), Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %"))];
+    out.push(Line::new(Style::Normal, compiles));
+    out
+}
+
 /// The header's phase in capitals.
 pub fn stage_title(s: &Status) -> String {
     let t = match s.stage {
@@ -233,6 +297,7 @@ pub fn stage_title(s: &Status) -> String {
             _ => "MEASURING",
         },
         Stage::Scouting => "SCOUTING",
+        Stage::WarmupDrain => "WARMING SHADERS",
         Stage::Closing => "CLOSING",
         Stage::Reporting => "WRITING REPORT",
         Stage::Done => "DONE",
@@ -328,12 +393,17 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
                 out.push(Line::new(Style::Normal, format!("Scouting: {} left (not measured)", clock(c.left_s))));
             }
         }
+        Stage::WarmupDrain => out.push(Line::new(Style::Normal, wait_line("Waiting for the shaders still being made to finish", s))),
         Stage::Closing => out.push(Line::new(Style::Normal, wait_line("Closing the game", s))),
         Stage::Reporting => out.push(Line::new(Style::Normal, "Writing the report from the recorded frames")),
         Stage::Done | Stage::Failed => {}
     }
+    // the shader warm-up (a warm-up pass in the world)
+    if let Some(w) = s.warm.as_ref().filter(|_| matches!(s.stage, Stage::Settling | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain)) {
+        out.extend(warm_lines(w));
+    }
     // live status
-    let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::Measuring | Stage::Scouting);
+    let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain);
     if live_stage {
         if let Some(gap) = s.frames_stale_s.filter(|g| g.is_finite()) {
             out.push(Line::new(Style::Normal, format!("Now: no new frames for {:.0} s", gap.floor())));
@@ -442,6 +512,11 @@ pub fn sizing_lines(shot_names: &[String]) -> Vec<Line> {
         out.extend(overlay_lines(&now(Status { stage, wait_so_far_s: Some(599.0), wait_limit_s: Some(599.0), total_estimated: true, ..Default::default() })));
     }
     out.extend(overlay_lines(&Status { stage: Stage::Measuring, frames_stale_s: Some(99.0), ..Default::default() }));
+    for w in [WarmProgress { fraction: 0.99, left_s: Some(3599.0), route_only: true, ..Default::default() },
+              WarmProgress { fraction: 0.99, left_s: Some(3599.0), queue: Some(9999.0), rate_per_s: Some(99.9), ..Default::default() }] {
+        out.extend(warm_lines(&w));
+    }
+    out.extend(overlay_lines(&Status { stage: Stage::WarmupDrain, warmup_pass: true, wait_so_far_s: Some(599.0), wait_limit_s: Some(599.0), ..Default::default() }));
     out.sort_by(|a, b| b.text.chars().count().cmp(&a.text.chars().count()).then_with(|| a.text.cmp(&b.text)));
     out.dedup();
     out.truncate(12);
@@ -495,6 +570,28 @@ mod tests {
 
     fn texts(s: &Status) -> Vec<String> {
         overlay_lines(s).into_iter().map(|l| l.text).collect()
+    }
+
+    #[test]
+    fn warm_up_lines_are_labelled_and_never_made_up() {
+        let w = WarmProgress { fraction: 0.42, left_s: Some(190.0), queue: Some(120.0), rate_per_s: Some(4.2), ..Default::default() };
+        let s = Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(w), ..Default::default() };
+        let t = texts(&s);
+        assert!(t.contains(&"Warming shaders: 42 % \u{b7} about 3 min 10 s left".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 42 %")), "{t:?}");
+        assert!(t.contains(&"Compiles: 120 shaders being made, about 4.2 made per second".to_string()), "{t:?}");
+        let est = WarmProgress { fraction: 0.1, left_s: None, queue: Some(800.0), ..Default::default() };
+        let t = texts(&Status { stage: Stage::Settling, warmup_pass: true, warm: Some(est), ..Default::default() });
+        assert!(t.contains(&"Warming shaders: 10 % \u{b7} time left: estimating\u{2026}".to_string()), "{t:?}");
+        assert!(t.contains(&"Compiles: 800 shaders being made, compile rate not known yet".to_string()), "{t:?}");
+        let ro = WarmProgress { fraction: 0.5, left_s: Some(45.0), route_only: true, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(ro), ..Default::default() });
+        assert!(t.iter().any(|l| l.contains("about 45 s left on the route (compile count not available for this layer)")), "{t:?}");
+        // the measured pass shows none of it
+        assert!(!texts(&Status { stage: Stage::Measuring, ..Default::default() }).iter().any(|l| l.starts_with("Warming")));
+        assert_eq!(min_s(190.0), "3 min 10 s");
+        assert_eq!(min_s(120.0), "2 min");
+        assert_eq!(min_s(4.2), "5 s");
     }
 
     #[test]

@@ -538,6 +538,7 @@ impl RunThread {
                         run_folder: Some(self.run_folder.clone()), report_path: None, shots: vec![],
                         private_commit_peak_gib: (peak_commit > 0.0).then_some(peak_commit),
                         working_set_peak_gib: (peak_ws > 0.0).then_some(peak_ws), flags: vec!["CANCELLED".into()],
+                        loading: vec![], loading_cache: None,
                     });
                     return;
                 }
@@ -587,6 +588,7 @@ impl RunThread {
                                 role: "measure".into(), left_s: 0.0, len_s: 0.0, ..Default::default() }),
                             camera: measuring.then(|| "pinned".to_string()), ..Default::default() })
                     },
+                    warmup_fraction: None,
                 });
                 std::thread::sleep(Duration::from_secs_f64(tick * self.scale));
                 s += tick;
@@ -608,6 +610,11 @@ impl RunThread {
             run_folder: Some(self.run_folder.clone()),
             report_path: Some(Path::new(&self.run_folder).join("report.json").to_string_lossy().into_owned()),
             shots, private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
+            loading: vec![
+                LoadingPhase { label: "Launch to game window".into(), seconds: Some(4.8), detail: "mock".into() },
+                LoadingPhase { label: "Title press to first world frame (the world load)".into(), seconds: Some(35.4), detail: "mock".into() },
+            ],
+            loading_cache: Some("warm".into()),
         });
     }
 }

@@ -195,6 +195,14 @@
         lines.push(`${s.name}: median ${s.frameTimeMedianMs.toFixed(1)} ms, p95 ${s.frameTimeP95Ms.toFixed(1)} ms, p99 ${s.frameTimeP99Ms.toFixed(1)} ms`);
       }
     }
+    if (r.loading && r.loading.length) {
+      // loading, apart from the shots: load times compare only between equal shader cache states
+      lines.push(`Loading (shader cache ${r.loadingCache || "unknown"} at launch)`);
+      for (const p of r.loading) {
+        if (p.seconds === null || p.seconds === undefined) lines.push(`${p.label}: ${p.detail || "not measured"}`);
+        else lines.push(`${p.label}: ${p.seconds.toFixed(1)} s${p.detail ? " (" + p.detail + ")" : ""}`);
+      }
+    }
     if (r.privateCommitPeakGib !== null && r.privateCommitPeakGib !== undefined) {
       lines.push(`Peak private commit ${fmt.gib(r.privateCommitPeakGib)}, peak working set ${fmt.gib(r.workingSetPeakGib)}`);
     }

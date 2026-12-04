@@ -6,6 +6,10 @@ Layers that offer it (adapter capability `key_file_input`) poll a text file; eac
 the layer's: a letter, a digit, Enter, Esc, Tab, Back, Up, Down, Left, Right. Pad button names
 map onto them as the layer's stand-in pad does (A=Enter, B=Back, Menu=Esc, View=Tab, D-pad=arrows,
 LB=Q, RB=E, LS=F, RS=H, LT=Z, RT=C).
+
+Leonida's file is a held state instead (profile `[launch] keys_file_format = "held"`, defect 33):
+the keys named in it are held while named, so a press writes the key, waits the hold and empties
+the file.
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ PAD = {"a": "Enter", "b": "Back", "x": "X", "y": "Y", "menu": "Esc", "start": "E
        "lt": "Z", "rt": "C"}
 LAYER_KEYS = {"Enter", "Esc", "Tab", "Back", "Up", "Down", "Left", "Right"}
 MAX_HOLD_S = 60.0
+HELD_MIN_S = 0.2  # the layer re-reads a held-state file at most every 50 ms
 
 
 def key_name(name: str) -> str:
@@ -35,10 +40,20 @@ def key_name(name: str) -> str:
 class KeyFile:
     """Appends key lines to the run's key file; `log` receives one event per key."""
 
-    def __init__(self, path: Path, log=None):
+    def __init__(self, path: Path, log=None, held: bool = False):
         self.path = Path(path)
         self.log = log or (lambda **ev: None)
-        self.path.touch(exist_ok=True)
+        self.held = held
+        if held:
+            self.path.write_text("", encoding="utf-8")
+        else:
+            self.path.touch(exist_ok=True)
+
+    def _hold_named(self, k: str, seconds: float, sleep) -> None:
+        s = min(max(seconds, HELD_MIN_S), MAX_HOLD_S)
+        self.path.write_text(k + "\n", encoding="utf-8", newline="\n")
+        sleep(s)
+        self.path.write_text("", encoding="utf-8")
 
     def _write(self, line: str) -> None:
         with open(self.path, "a", encoding="utf-8", newline="\n") as f:
@@ -49,6 +64,10 @@ class KeyFile:
         for n in names:
             k = key_name(n)
             self.log(event="key", key=k, pad=n, hold=hold, why=why)
+            if self.held:
+                self._hold_named(k, hold, sleep)
+                sleep(gap)
+                continue
             self._write(f"{k} {hold:g}")
             sleep(hold + gap)
 
@@ -56,5 +75,8 @@ class KeyFile:
         k = key_name(name)
         s = min(seconds, MAX_HOLD_S)
         self.log(event="key", key=k, pad=name, hold=s, why=why)
+        if self.held:
+            self._hold_named(k, s, sleep)
+            return
         self._write(f"{k} {s:g}")
         sleep(s)

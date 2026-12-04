@@ -719,7 +719,7 @@
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
-    "title-screen press: LEONIDA_KEYS_FILE (same line format as the VIctory family)",
+    "title-screen press: LEONIDA_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)",
     "compile count: not measured",
     "settings read back: no",
     "frame_log disabled: the executable does not contain LEONIDA_FRAME_TIMES"

@@ -31,8 +31,11 @@ pub fn parse_stats_line(line: &str) -> Option<StatsLine> {
     if let Some(m) = re(&A, r"(?:^|[\s:])([\d.]+) fps, ([\d.]+) ms/frame.*?([\d.]+) draws/frame").captures(&line) {
         let p = |i: usize| m[i].parse::<f64>().ok();
         let mut out = StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making: None };
-        if let Some(b) = re(&B, r"dropped ([\d.]+) draws or dispatches \((\d+) being made\)").captures(&line) {
-            out.making = b[2].parse().ok();
+        // '(<n> being made)' after the dropped count, in every wording: VIctory and Darner 'dropped <d>
+        // draws or dispatches (<n> being made)', longroad, HITMAN-V7 and Leonida 'dropped <d> without
+        // a host pipeline (<n> being made)' (defect 30: longroad's count was missed)
+        if let Some(b) = re(&B, r"dropped [\d.]+ [^()]*\((\d+) being made\)").captures(&line) {
+            out.making = b[1].parse().ok();
         }
         return Some(out);
     }
@@ -352,6 +355,20 @@ mod layer_log_tests {
         let r2 = parse_stats_line("03:20:05.123 INFO  [stats] 60.0 fps | 16.7ms (prep 3.2ms, gpu 15.0ms, readback 0.1ms) | draws=12").unwrap();
         assert_eq!((r2.draws, r2.making), (12.0, Some(0)));
         assert!(parse_stats_line("image mapped base=0x1").is_none());
+    }
+
+    /// Defect 30: longroad's (and HITMAN-V7's, Leonida's) wording of the pipelines being made.
+    #[test]
+    fn pipelines_being_made_in_every_wording() {
+        let lr = "2026-12-04T04:08:08.078371Z  INFO longroad_gpu::host: 3.4 fps, 294.2 ms/frame (98.2 preparing: copies 45.8 ms 71.9 MB, textures 9.1 ms 193.3 MB; 0.0 on the GPU; 12.6 copying back 0.5 MB), 13432 draws/frame, dropped 1404 without a host pipeline (801 being made) and 1329 indirect (788 of all these left out on purpose: ray-tracing passes without the structure builder); heap buffers 1.0 passes 29.6 ms;";
+        let v = parse_stats_line(lr).unwrap();
+        assert_eq!((v.fps, v.ms, v.draws, v.making), (3.4, 294.2, 13432.0, Some(801)));
+        let le = "2026-12-04T04:08:08Z  INFO leonida_gpu::host: 60.0 fps, 16.7 ms/frame (1.0 preparing: copies 0.1 ms 0.1 MB, textures 0.0 ms 0.0 MB; 0.0 on the GPU; 0.0 copying back 0.0 MB), 5000 draws/frame, dropped 0 without a host pipeline (0 being made) and 0 indirect, of both per frame: none;";
+        assert_eq!(parse_stats_line(le).unwrap().making, Some(0));
+        let d = "2026-12-04T04:08:08Z  INFO darner_gpu::host: 60.0 fps, 16.7 ms/frame (1.0 preparing), 5000 draws/frame, dropped 12 draws or dispatches (4 being made) and 0 indirect";
+        assert_eq!(parse_stats_line(d).unwrap().making, Some(4));
+        // no count printed: unknown, not zero
+        assert_eq!(parse_stats_line("2026-12-04T04:08:08Z  INFO x: 60.0 fps, 16.7 ms/frame, 5000 draws/frame").unwrap().making, None);
     }
 
     #[test]

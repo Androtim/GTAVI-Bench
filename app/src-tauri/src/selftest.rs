@@ -66,7 +66,7 @@ pub fn run(svc: &RealService) -> ServiceResult<SelftestResult> {
         Ok(format!("{} frames, median {} ms", s.frames, s.median_ms.map(|v| v.to_string()).unwrap_or_default()))
     })());
     check("ready detector", (|| {
-        let mut d = ready::ReadyDetector::new(ready::Criteria { draws_min: 1000.0, stable_s: 2.0, quiet_s: 1.0, ft_tolerance: 0.15, draws_window_s: 1.0 });
+        let mut d = ready::ReadyDetector::new(ready::Criteria { draws_min: 1000.0, stable_s: 2.0, quiet_s: 1.0, ft_tolerance: 0.15, draws_window_s: 1.0, compile_quiet_s: 0.0, max_frame_ms: 0.0, settle_s: 0.0 });
         for i in 0..400 {
             let t = i as f64 * 0.016;
             d.feed(t, if i < 50 { 20.0 } else { 3000.0 }, Some(16.0));

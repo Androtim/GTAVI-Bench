@@ -397,7 +397,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
                  wait_deadline=time.time() + tmo["world_entry_s"])
 
         # ---- into the world
-        keys = KeyFile(keys_path, log=ev) if keys_path and caps.get("key_file_input") else None
+        keys = (KeyFile(keys_path, log=ev, held=str(prof.data.get("launch", {}).get("keys_file_format", "")).strip().lower() == "held")
+            if keys_path and caps.get("key_file_input") else None)
         if keys and nav["boot_press"]:
             first = _wait(lambda: watch.first_seen if watch else True, tmo["world_entry_s"], proc, 0.1)
             if first is None:
