@@ -791,6 +791,45 @@ impl CameraPin {
         Ok(self.site_states())
     }
 
+    /// Why the pin does not hold now, or `None` when every site holds its patch bytes (the title
+    /// no longer writes the camera). Read from the process each call: a site put back, a changed
+    /// byte or an unreadable address all count as lost.
+    pub fn lost(&self) -> Option<String> {
+        if !self.pinned {
+            return Some("the camera was never pinned".into());
+        }
+        if self.sites.is_empty() {
+            return Some("the camera map has no sites to patch".into());
+        }
+        let off: Vec<String> = self.site_states().into_iter().filter(|s| s.1 != SiteState::Patched).map(|s| format!("{}: {:?}", s.0, s.1)).collect();
+        (!off.is_empty()).then(|| format!("camera sites no longer patched ({})", off.join(", ")))
+    }
+
+    /// Verify a fresh pin by reading it back (the game running, `settle` after [`CameraPin::pin`]):
+    /// every site holds its patch bytes, the frame still holds the pinned reference, and that
+    /// reference is the pose written (floats outside `compare_skip`). Err names what failed.
+    pub fn verify(&self, pose: Option<&[u8]>, settle: std::time::Duration) -> crate::Result<f32> {
+        std::thread::sleep(settle);
+        if let Some(why) = self.lost() {
+            return Err(why.into());
+        }
+        let reference = self.reference.clone().ok_or_else(|| crate::Error("no frame was read back after pinning".into()))?;
+        let floats = |b: &[u8]| -> Vec<f32> { b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+        let differs = |a: &[f32], b: &[f32]| a.iter().zip(b).enumerate().filter(|(i, _)| !self.compare_skip.contains(i))
+            .map(|(_, (x, y))| (x - y).abs()).fold(0f32, f32::max);
+        if let Some(p) = pose {
+            let d = differs(&floats(p), &floats(&reference));
+            if d > 1e-4 {
+                return Err(format!("the frame read back after pinning is not the pose written (off by {d})").into());
+            }
+        }
+        let (_, dev) = self.read_back()?;
+        if dev > 1e-4 {
+            return Err(format!("the camera still moves after pinning (off by {dev} within {} ms)", settle.as_millis()).into());
+        }
+        Ok(dev)
+    }
+
     /// Current frame bytes and the largest float deviation from the pinned reference (skip indices excluded).
     pub fn read_back(&self) -> crate::Result<(Vec<u8>, f32)> {
         let raw = self.mem.read(self.frame_addr, self.frame_size)?;

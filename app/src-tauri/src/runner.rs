@@ -47,6 +47,25 @@ const SAMPLER_STOP: Duration = Duration::from_secs(5);
 pub const UNFINISHED_MP4: &str = "video-unfinished.mp4";
 /// Test seam ([`crate::real::TestOptions::fault`]): a post-run call that never returns.
 pub const FAULT_HANG_AFTER_CLOSE: &str = "hang-after-close";
+/// Tests only: the title takes its camera back (the sites' original bytes) a second into the path.
+pub const FAULT_UNPIN_MID_RUN: &str = "unpin-mid-run";
+/// The flag and failure prefix of a run without a verified camera pin.
+pub const CAMERA_NOT_PINNED: &str = "CAMERA_NOT_PINNED";
+/// How long the game runs after pinning before the pin is read back.
+const PIN_SETTLE: Duration = Duration::from_millis(300);
+
+/// Why a run cannot pin the camera, known before launch: the layer's profile has no camera pin,
+/// or no camera map is set. `None`: the pin is attempted (and verified) in the run.
+fn pin_impossible(profile: &layers::Profile, map: Option<&Path>) -> Option<String> {
+    if !profile.has("camera_pin") {
+        return Some(format!("the {} layer cannot pin the camera", profile.id));
+    }
+    match map {
+        None => Some("no camera map is set ([camera] map in config.toml: the camera map for this game build)".into()),
+        Some(m) if !m.is_file() => Some(format!("the camera map {} does not exist", m.display())),
+        Some(_) => None,
+    }
+}
 
 fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
@@ -138,10 +157,11 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     if !mapping.unsupported.is_empty() {
         return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
     }
+    // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a layer
+    // that cannot pin, or no camera map, is refused before anything is launched.
     let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
-    let needs_pin = path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "camera_pin")).unwrap_or(false) && profile.has("camera_pin");
-    if needs_pin && !camera_map.as_ref().map(|m| m.is_file()).unwrap_or(false) {
-        return Err(err("bad-config", "This layer pins the camera, and no camera map is set: set [camera] map in config.toml to the camera map for this game build."));
+    if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
+        return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
     }
     if !cfg["run"]["allow_launch"].as_bool().unwrap_or(false) {
         return Err(err("launch-off", LAUNCH_OFF));
@@ -1039,24 +1059,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         ev.ev(json!({"event": "save-copied", "save": name, "sha256": save_info["sha256"], "files": save_info["files"].as_array().map(|a| a.len())}));
     }
 
-    // ---- camera map (before launch: a run that needs it and lacks it is refused, not wasted)
-    let needs_pin = ctx.path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "camera_pin")).unwrap_or(false) && prof.has("camera_pin");
-    let cmap = if needs_pin {
-        match ctx.camera_map.as_ref().map(|p| bench_win::camera::CameraMap::load(p)) {
-            Some(Ok(m)) => Some(m),
-            Some(Err(e)) => {
-                out.reason = Some(format!("camera map unusable: {e}"));
-                ev.ev(json!({"event": "refused", "reason": out.reason}));
-                return out;
-            }
-            None => {
-                out.reason = Some("the path needs a pinned camera and no camera map is configured ([camera] map)".into());
-                ev.ev(json!({"event": "refused", "reason": out.reason}));
-                return out;
-            }
+    // ---- camera map (before launch: every run pins the camera, so a run that cannot is refused,
+    // not wasted; the owner, 2026-12-04)
+    let cmap = match pin_impossible(prof, ctx.camera_map.as_deref()).map(Err)
+        .unwrap_or_else(|| bench_win::camera::CameraMap::load(ctx.camera_map.as_deref().unwrap()).map_err(|e| format!("the camera map is unusable: {e}"))) {
+        Ok(m) => Some(m),
+        Err(why) => {
+            out.reason = Some(format!("{CAMERA_NOT_PINNED}: {why}"));
+            out.flags.push(CAMERA_NOT_PINNED.into());
+            ev.ev(json!({"event": "refused", "reason": out.reason}));
+            return out;
         }
-    } else {
-        None
     };
 
     // ---- preflight: the owner's apps, gates, host state before the test, system specs
@@ -1605,22 +1618,40 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             .or_else(|| path_segs.iter().find(|s| s["id"] == json!(id)).and_then(|s| s["interpolation"].as_str()).map(String::from))
             .unwrap_or_else(|| "linear".into()), &frames);
         let poses = |name: &str| frames.get(name).map(|f| f.to_vec());
-        if let Some(m) = &cmap {
-            let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
-            let base = (0..50).find_map(|_| {
-                let b = play_log.as_ref().and_then(|p| base_from_log(p, &regex));
-                if b.is_none() {
-                    std::thread::sleep(Duration::from_millis(200));
-                }
-                b
-            }).ok_or("the image base is not in the layer's log: cannot pin the camera")?;
-            let mut p = bench_win::camera::CameraPin::resolve(m, pid, Some(base)).map_err(|e| format!("camera map does not match: {e}"))?;
+        {
+            // ---- the camera pin, a hard precondition: established and verified by reading it
+            // back before t0, or nothing is measured (the run stops, CAMERA_NOT_PINNED)
             let first = timeline.first().map(|s| s.pose.clone()).unwrap_or_default();
-            let states = p.pin(poses(&first).as_deref()).map_err(|e| format!("camera pin refused: {e}"))?;
-            ev.ev(json!({"event": "camera-pin", "pose": first, "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
-            *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
-            pin = Some(p);
-            pr.pinned.set(true);
+            let pinned = (|| -> Result<(bench_win::camera::CameraPin, Vec<(String, bench_win::camera::SiteState)>, f32), String> {
+                let m = cmap.as_ref().ok_or("no camera map")?;
+                let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
+                let base = (0..50).find_map(|_| {
+                    let b = play_log.as_ref().and_then(|p| base_from_log(p, &regex));
+                    if b.is_none() {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    b
+                }).ok_or("the image base is not in the layer's log")?;
+                let mut p = bench_win::camera::CameraPin::resolve(m, pid, Some(base)).map_err(|e| format!("the camera map does not match the game: {e}"))?;
+                let pose = poses(&first);
+                let states = p.pin(pose.as_deref()).map_err(|e| format!("the pin was refused: {e}"))?;
+                let dev = p.verify(pose.as_deref(), PIN_SETTLE).map_err(|e| format!("the pin did not hold when read back: {e}"))?;
+                Ok((p, states, dev))
+            })();
+            match pinned {
+                Ok((p, states, dev)) => {
+                    ev.ev(json!({"event": "camera-pin", "pinned": true, "verified": true, "pose": first, "readback_dev": dev,
+                                 "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
+                    *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
+                    pin = Some(p);
+                    pr.pinned.set(true);
+                }
+                Err(why) => {
+                    // the CameraPin (if any) was dropped: its sites are put back
+                    ev.ev(json!({"event": "camera-pin", "pinned": false, "pose": first, "reason": why}));
+                    return Err(format!("{CAMERA_NOT_PINNED}: {why}"));
+                }
+            }
         }
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
         // path; restored with the camera (and by CameraPin's Drop on any other exit path).
@@ -1746,9 +1777,28 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         if let Some(o) = &pr.overlay {
             o.show(!ctx.overlay_hide || !window_visible);
         }
+        let pin_lost = |seg: &defs::TimelineEntry, why: String| -> String {
+            ev.ev(json!({"event": "camera-pin-lost", "segment": seg.id, "shot": seg.shot, "measured": seg.measured, "reason": why}));
+            format!("{CAMERA_NOT_PINNED}: the camera pin was lost during segment {}: {why}", seg.id)
+        };
+        let fault_unpin = ctx.fault.as_deref() == Some(FAULT_UNPIN_MID_RUN);
+        let pin_check = || -> Option<String> {
+            let p = pin.as_ref()?;
+            if fault_unpin && now() - tz > 1.0 {
+                // test only: the title takes its camera back (the sites' original bytes)
+                for s in &p.sites {
+                    let _ = p.mem.write(s.addr, &s.original, true);
+                }
+            }
+            p.lost()
+        };
         for seg in &timeline {
-            if wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass).is_err() {
-                return Err(if cancelled() { "cancelled".into() } else { format!("the process exited before segment {}", seg.id) });
+            if let Err(lost) = wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+                return Err(match lost {
+                    Some(why) => pin_lost(seg, why),
+                    None if cancelled() => "cancelled".into(),
+                    None => format!("the process exited before segment {}", seg.id),
+                });
             }
             if pin.is_some() {
                 // the path player writes the frame; this records what it does in this segment
@@ -1768,9 +1818,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
-            if wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass).is_err() {
+            if let Err(lost) = wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                 ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
-                return Err(if cancelled() { "cancelled".into() } else { format!("the process exited during segment {}", seg.id) });
+                return Err(match lost {
+                    Some(why) => pin_lost(seg, why),
+                    None if cancelled() => "cancelled".into(),
+                    None => format!("the process exited during segment {}", seg.id),
+                });
             }
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
             if tod_req.is_some() && seg.measured {
@@ -1784,6 +1838,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         failure = Some(e.clone());
         ev.ev(json!({"event": "failed", "reason": e}));
         pr.warnings.push(e);
+    }
+    if t0.is_none() && failure.as_deref().is_some_and(|f| f.starts_with(CAMERA_NOT_PINNED)) {
+        // nothing was measured: this t0 only places the path for the report, in which every shot
+        // is invalid (CAMERA_NOT_PINNED) and holds no frame data
+        let tz = now();
+        t0 = Some(tz);
+        ev.marker(json!({"event": "t0", "t": tz, "source": "none: the camera pin failed, nothing was measured"}));
     }
     ev.ev(json!({"event": "measure-end", "failure": failure}));
     wd.step("closing the game", f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s);
@@ -2110,7 +2171,8 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
 
 #[allow(clippy::too_many_arguments)]
 fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool, pr: &Progress, t0: f64, fixed_end: f64,
-                      seg: &defs::TimelineEntry, shot_ids: &[String], timeline: &[defs::TimelineEntry], warmup: bool) -> Result<(), ()> {
+                      seg: &defs::TimelineEntry, shot_ids: &[String], timeline: &[defs::TimelineEntry], warmup: bool,
+                      pin_lost: &dyn Fn() -> Option<String>) -> Result<(), Option<String>> {
     let mut last = Instant::now() - Duration::from_secs(2);
     loop {
         let left = until - now();
@@ -2118,10 +2180,15 @@ fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn()
             return Ok(());
         }
         if !proc.running() || cancelled() {
-            return Err(());
+            return Err(None);
         }
         if last.elapsed() >= Duration::from_millis(250) {
             last = Instant::now();
+            // the camera pin, every 250 ms: lost means the run stops (a process gone is reported
+            // as that, not as a lost pin)
+            if let Some(why) = pin_lost() {
+                return Err(if proc.running() { Some(why) } else { None });
+            }
             let el = now() - t0;
             let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
             let status = segment_status(el, fixed_end, seg, shot, shot_ids, timeline, &pr.shot_names);

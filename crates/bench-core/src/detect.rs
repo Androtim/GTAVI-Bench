@@ -615,6 +615,10 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         red.push(format!("recognised, but the tool cannot drive it yet{todo}"));
     }
     red.extend(host_problems(p, host));
+    // a verified camera pin is a precondition of every run (the owner, 2026-12-04)
+    if red.is_empty() && !p.has("camera_pin") {
+        red.push("cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)".into());
+    }
     if red.is_empty() {
         if p.status == "unverified" || p.status == "generic" {
             amber.push(format!("{} profile: never validated by this tool", p.status));
@@ -641,9 +645,6 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         let fl = p.cap("frame_log").map(truthy).unwrap_or(false);
         if !fl && p.cap("frame_log_summary").map(truthy).unwrap_or(false) {
             amber.push("5 s stats only: approximate frame times".into());
-        }
-        if !p.has("camera_pin") {
-            amber.push("no camera control: shots run with the game's own camera".into());
         }
         if !p.has("key_file_input") {
             amber.push("no key file: press A on the title screen yourself (or use Start test now)".into());

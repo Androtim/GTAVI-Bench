@@ -756,7 +756,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -835,7 +835,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: frame-epoch-us",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: LEONIDA_KEYS_FILE (same line format as the VIctory family)",
@@ -1130,7 +1130,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: frame-epoch-us",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: JAXE_KEYS_FILE (same line format as the VIctory family)",
@@ -1411,7 +1411,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1496,7 +1496,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1576,7 +1576,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1656,7 +1656,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1739,7 +1739,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1803,7 +1803,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1887,7 +1887,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1972,7 +1972,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
@@ -2156,7 +2156,7 @@
    "capability_lines": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
@@ -2328,7 +2328,7 @@
    "capability_lines": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
@@ -2502,7 +2502,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
@@ -2689,7 +2689,7 @@
    "capability_lines": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
@@ -2876,7 +2876,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: DARNER_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -3180,7 +3180,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: SIXMOON_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -3470,7 +3470,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: LONGROAD_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -3773,7 +3773,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: BLACKBEBE_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -4450,7 +4450,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",

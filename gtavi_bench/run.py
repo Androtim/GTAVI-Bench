@@ -26,7 +26,7 @@ DEFAULT_OUTPUT = default_output()
 DEFAULT_GAME_EXE = "game_scarlett_master.exe"
 LAUNCH_OFF = "launching is off: set [run] allow_launch = true in config.toml to let the Run button start the game"
 CAP_MESSAGES = {
-    "camera_pin": "camera not controlled: the scenario would run with the game's own camera (flagged CAMERA_UNCONTROLLED)",
+    "camera_pin": "camera not controlled: GTAVI-Bench measures only with a pinned camera, so the run is refused (CAMERA_NOT_PINNED)",
     "clock_pin": "game clock not pinned (flagged CLOCK_NOT_PINNED when it moves)",
     "weather_pin": "weather not pinned",
 }

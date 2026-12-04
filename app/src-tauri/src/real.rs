@@ -393,7 +393,7 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
     }
     out.push(fl);
     out.push(row("Shader-compile count", "shader_compile_log", "pipelines compiled during the run are not counted"));
-    out.push(row("Camera pinning", "camera_pin", "no camera control: shots run with the game's own camera (flagged)"));
+    out.push(row("Camera pinning", "camera_pin", "no camera control: runs are refused (GTAVI-Bench measures only with a pinned camera)"));
     out.push(row("Clock pinning", "clock_pin", "the game clock is not pinned (flagged when it moves)"));
     out.push(row("Live settings", "live_settings", "settings are applied at launch only"));
     out

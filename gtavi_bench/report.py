@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import subprocess
 from datetime import datetime, timezone
 from statistics import median
@@ -326,11 +327,27 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         e = next((e for e in run.events if e.get("event") == "clock-pin" and e.get("pinned") is False), None)
         if e is not None:
             flags.add("CLOCK_NOT_PINNED", "warn", f"the game clock was not paused: {e.get('reason') or 'no reason recorded'}", None)
+    # A verified camera pin is a precondition of measurement (the owner, 2026-12-04): a pin that
+    # failed before t0 means nothing was measured; one lost during the path ends the measurement
+    # there (the run stopped). Data after that moment are not counted.
+    def _why(e):
+        return e.get("reason") or "no reason recorded"
+    e_failed = next((e for e in run.events if e.get("event") == "camera-pin" and e.get("pinned") is False), None)
+    pin_failed = _why(e_failed) if e_failed is not None else None
+    e_lost = run.event("camera-pin-lost")
+    pin_lost = (e_lost.get("t", t0), str(e_lost.get("segment")), _why(e_lost)) if e_lost else None
+    if pin_failed is not None:
+        flags.add("CAMERA_NOT_PINNED", "invalid", f"the camera could not be pinned, so nothing was measured: {pin_failed}", None)
+    pin_cut = t0 if pin_failed is not None else (pin_lost[0] if pin_lost else None)
     segments = []
     compile_rows = []
     measured_windows = []
     for seg in timeline:
         a, b = t0 + seg["start"], t0 + seg["end"]
+        # without a held pin from the cut on, the segment's data stop there
+        unpinned = pin_cut if pin_cut is not None and pin_cut < b else None
+        if unpinned is not None:
+            b = max(unpinned, a)
         sflags = []
         ft, s_start, s_end, straddle = frame_block(run, a, b)
         mem, mem_notes = memory_block(run, a, b)
@@ -381,8 +398,19 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             if mem_notes:
                 flags.add("SAMPLES_DROPPED", "warn", "; ".join(mem_notes), seg["id"])
                 sflags.append("SAMPLES_DROPPED")
-            if pinned_needed and not profile.has("camera_pin"):
-                flags.add("CAMERA_UNCONTROLLED", "warn",
+            if unpinned is not None:
+                if pin_failed is not None:
+                    msg = f"the camera could not be pinned: {pin_failed}"
+                elif pin_lost and unpinned > a:
+                    msg = f"the camera pin was lost {unpinned - a:.1f} s into this segment ({pin_lost[1]}): {pin_lost[2]}"
+                elif pin_lost:
+                    msg = f"the run stopped before this segment: the camera pin was lost in {pin_lost[1]}: {pin_lost[2]}"
+                else:
+                    msg = "the camera was not pinned"
+                flags.add("CAMERA_NOT_PINNED", "invalid", msg, seg["id"])
+                sflags.append("CAMERA_NOT_PINNED")
+            elif pinned_needed and not profile.has("camera_pin"):
+                flags.add("CAMERA_UNCONTROLLED", "invalid",
                           f"the {profile.id} adapter cannot pin the camera: segments ran with the game's own camera", seg["id"])
                 sflags.append("CAMERA_UNCONTROLLED")
             elif pinned_needed:
@@ -474,7 +502,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                "frame_time": run_ft, "framegen": framegen_block(run, measured_windows),
                "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb),
-               "categories": _categories(run, shot_rows, timeline, t0)}
+               "categories": _categories(run, shot_rows, timeline, t0, pin_cut)}
 
     # --- host context (secondary)
     host = {"secondary": True,
@@ -635,13 +663,15 @@ def _pooled_frame_time(run, windows):
     return summary_stats(lines) if lines else empty_stats("approx_per_second_summary")
 
 
-def _categories(run, shot_rows, timeline, t0) -> dict:
-    """Shots summarised by category (area x camera): counts, measured time and frames pooled over their windows."""
+def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:
+    """Shots summarised by category (area x camera): counts, measured time and frames pooled over their windows
+    (cut where the camera pin failed or was lost: `cut`)."""
     seg = {x["id"]: x for x in timeline}
     out = {}
     for cat in CATEGORIES:
         rows = [r for r in shot_rows if r["category"] == cat]
-        windows = [(t0 + seg[r["measured_segment"]]["start"], t0 + seg[r["measured_segment"]]["end"])
+        windows = [(t0 + seg[r["measured_segment"]]["start"],
+                    min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))
                    for r in rows if r["measured_segment"] in seg]
         out[cat] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
                     "shots_valid": sum(1 for r in rows if r["valid"]),

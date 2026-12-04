@@ -453,7 +453,7 @@ Missing capabilities degrade instead of failing:
 | launch | the run is blocked (`unknown`, stub and unsupported profiles) |
 | a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
 | a value of a setting the layer does set | blocked: listed as unsupported in the plan (for example DLSS ultra performance on longroad) |
-| `camera_pin` | the run may proceed but is flagged `CAMERA_UNCONTROLLED` (warn) |
+| `camera_pin` | the run is refused (red in the launcher): GTAVI-Bench measures only with a verified camera pin (owner, 2026-12-04) |
 | `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
 | `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
@@ -678,7 +678,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
 | `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
-| `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | the path needs a pin and none happened, or the camera moved |
+| `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
@@ -696,7 +696,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
 | `SHADER_CACHE_NOT_WARM` | warn | the cache was cold, stale or unknown before the run and no warm-up pass ran |
 | `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
-| `CAMERA_UNCONTROLLED` | warn | the profile cannot pin the camera; segments ran with the game's own camera |
+| `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are now refused) |
 | `LAYER_UNKNOWN`, `CAPABILITY_MISSING`, `COLLECTOR_DROPPED` | warn | no profile matched / the path needs a capability the profile lacks / an enabled collector delivered nothing |
 | `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |

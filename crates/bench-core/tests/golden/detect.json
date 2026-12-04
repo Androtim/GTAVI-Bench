@@ -160,21 +160,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "victory-menu",
    "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
    "reasons": [
-    "partial support",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
@@ -251,22 +249,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "hitman-v7",
    "title": "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages only",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera",
-    "no key file: press A on the title screen yourself (or use Start test now)"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -349,22 +344,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "revictory",
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera",
-    "no key file: press A on the title screen yourself (or use Start test now)"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -455,7 +447,7 @@
    "details": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -534,20 +526,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "darner",
    "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "no camera control: shots run with the game's own camera"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: DARNER_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -622,21 +613,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "longroad",
    "title": "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only",
    "reasons": [
-    "partial support",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: LONGROAD_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -715,21 +704,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "leonida",
    "title": "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: LEONIDA_KEYS_FILE (same line format as the VIctory family)",
@@ -809,24 +796,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "victory-menu",
    "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
    "reasons": [
-    "partial support",
-    "identified by its file name only",
-    "conflicting clues: also looks like victory-env, victory-base, hitman-v7, revictory, victory-xmem",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera",
-    "no key file: press A on the title screen yourself (or use Start test now)"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -902,22 +884,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "inferred-zephyr",
    "title": "Unknown VIctory-derived fork (ZEPHYR_* switches), inferred from its executable's strings",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "untested fork (ZEPHYR_* switches) inferred from its strings",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: ZEPHYR_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms",
@@ -1006,23 +985,19 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "unsupported",
+   "color": "red",
+   "word": "UNSUPPORTED",
    "profile": "revictory",
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "low-confidence detection",
-    "conflicting clues: the executable also contains VICTORY_KEYS_FILE, VICTORY_HOME",
-    "5 s stats only: approximate frame times",
-    "no camera control: shots run with the game's own camera"
+    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
@@ -1096,7 +1071,7 @@
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1171,7 +1146,7 @@
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1423,7 +1398,7 @@
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1705,7 +1680,7 @@
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
@@ -1764,7 +1739,7 @@
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -1823,7 +1798,7 @@
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no (CAMERA_UNCONTROLLED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",

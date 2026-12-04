@@ -459,12 +459,25 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             flags.add("CLOCK_NOT_PINNED", "warn", format!("the game clock was not paused: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
         }
     }
+    // A verified camera pin is a precondition of measurement (the owner, 2026-12-04): a pin that
+    // failed before t0 means nothing was measured; one lost during the path ends the measurement
+    // there (the run stopped). Data after that moment are not counted.
+    let why = |e: &Value| e["reason"].as_str().unwrap_or("no reason recorded").to_string();
+    let pin_failed = run.event("camera-pin", &[("pinned", json!(false))]).map(why);
+    let pin_lost = run.event("camera-pin-lost", &[]).map(|e| (e["t"].as_f64().unwrap_or(t0), py_str(&e["segment"]), why(e)));
+    if let Some(w) = &pin_failed {
+        flags.add("CAMERA_NOT_PINNED", "invalid", format!("the camera could not be pinned, so nothing was measured: {w}"), None);
+    }
+    let pin_cut = if pin_failed.is_some() { Some(t0) } else { pin_lost.as_ref().map(|l| l.0) };
     let compile_lines = run.compile_lines();
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];
     let mut windows: Vec<(f64, f64)> = vec![];
     for seg in &timeline {
         let (a, b) = (t0 + seg.start, t0 + seg.end);
+        // without a held pin from `cut` on, the segment's data stop there
+        let unpinned = pin_cut.filter(|c| *c < b);
+        let b = unpinned.map(|c| c.max(a)).unwrap_or(b);
         let id = seg.id.as_str();
         let mut sf: Vec<&str> = vec![];
         let (ft, s_start, s_end, straddle) = frame_block(run, a, b);
@@ -538,8 +551,17 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("SAMPLES_DROPPED");
             }
             let samples = cam["samples"].as_u64().unwrap_or(0);
-            if pinned_needed && !profile.has("camera_pin") {
-                flags.add("CAMERA_UNCONTROLLED", "warn", format!("the {} adapter cannot pin the camera: segments ran with the game's own camera", profile.id), Some(id));
+            if let Some(c) = unpinned {
+                let msg = match (&pin_failed, &pin_lost) {
+                    (Some(w), _) => format!("the camera could not be pinned: {w}"),
+                    (None, Some((_, sid, w))) if c > a => format!("the camera pin was lost {:.1} s into this segment ({sid}): {w}", c - a),
+                    (None, Some((_, sid, w))) => format!("the run stopped before this segment: the camera pin was lost in {sid}: {w}"),
+                    (None, None) => "the camera was not pinned".into(),
+                };
+                flags.add("CAMERA_NOT_PINNED", "invalid", msg, Some(id));
+                sf.push("CAMERA_NOT_PINNED");
+            } else if pinned_needed && !profile.has("camera_pin") {
+                flags.add("CAMERA_UNCONTROLLED", "invalid", format!("the {} adapter cannot pin the camera: segments ran with the game's own camera", profile.id), Some(id));
                 sf.push("CAMERA_UNCONTROLLED");
             } else if pinned_needed {
                 if samples == 0 && run.event("camfreeze", &[("action", json!("patch"))]).is_none() && run.event("camera-pinned", &[]).is_none() {
@@ -651,7 +673,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "frame_time": ser(&run_ft), "framegen": framegen_block(run, &windows), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
         "process_io": io_block(run, wa, wb),
     });
-    summary["categories"] = categories(run, &shot_rows, &timeline, t0);
+    summary["categories"] = categories(run, &shot_rows, &timeline, t0, pin_cut);
 
     // --- host context
     let in_w = |t: f64| wa <= t && t < wb;
@@ -936,14 +958,14 @@ fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
 pub const CATEGORIES: [&str; 4] = ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"];
 
 /// The shots summarised by category (area x camera): ids, counts, measured time and frames pooled
-/// over their measured windows.
-fn categories(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntry], t0: f64) -> Value {
+/// over their measured windows (cut where the camera pin failed or was lost: `cut`).
+fn categories(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntry], t0: f64, cut: Option<f64>) -> Value {
     let mut out = Map::new();
     for cat in CATEGORIES {
         let rows: Vec<&Value> = shot_rows.iter().filter(|r| r["category"] == json!(cat)).collect();
         let windows: Vec<(f64, f64)> = rows.iter()
             .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))
-            .map(|x| (t0 + x.start, t0 + x.end)).collect();
+            .map(|x| (t0 + x.start, cut.map(|c| c.max(t0 + x.start)).unwrap_or(f64::MAX).min(t0 + x.end))).collect();
         out.insert(cat.into(), json!({
             "shots": rows.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
             "shots_total": rows.len(),

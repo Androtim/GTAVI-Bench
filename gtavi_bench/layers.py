@@ -543,6 +543,9 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
     elif p.status == "stub" or (p.status not in ("fallback",) and not p.launchable):
         red.append(f"recognised, but the tool cannot drive it yet{': ' + p.data['todo'] if p.data.get('todo') else ''}")
     red += host_problems(p, vendors, platform)
+    # a verified camera pin is a precondition of every run (the owner, 2026-12-04)
+    if not red and not p.capabilities.get("camera_pin"):
+        red.append("cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)")
     if not red:
         if p.status in ("unverified", "generic"):
             amber.append(f"{p.status} profile: never validated by this tool")
@@ -565,8 +568,6 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
         caps = p.capabilities
         if caps.get("frame_log") in ("", None) and caps.get("frame_log_summary"):
             amber.append("5 s stats only: approximate frame times")
-        if not caps.get("camera_pin"):
-            amber.append("no camera control: shots run with the game's own camera")
         if not caps.get("key_file_input"):
             amber.append("no key file: press A on the title screen yourself (or use Start test now)")
         if not save_env(p) and p.status != "generic":
@@ -598,7 +599,7 @@ def capability_lines(p: Profile) -> list[str]:
     rows = [("settings", f"settings controlled: {', '.join(caps.get('settings', [])) or 'none'} "
                          f"(others: SETTINGS_UNCONTROLLED)"),
             ("frame_log", f"per-frame log: {caps.get('frame_log') or 'no (5 s averages: APPROXIMATE_FRAME_TIMES)'}"),
-            ("camera_pin", f"camera pin: {caps.get('camera_pin') or 'no (CAMERA_UNCONTROLLED)'}"),
+            ("camera_pin", f"camera pin: {caps.get('camera_pin') or 'no: runs are refused (CAMERA_NOT_PINNED)'}"),
             ("camera_path_player", f"moving shots: {caps.get('camera_path_player') or 'no path player (CAMERA_PATH_UNAVAILABLE)'}"),
             ("clock_pin", f"clock pin: {caps.get('clock_pin') or 'no (CLOCK_NOT_PINNED)'}"),
             ("key_file_input", f"title-screen press: {caps.get('key_file_input') or 'no key file'}"),

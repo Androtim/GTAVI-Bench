@@ -60,13 +60,14 @@ def test_name_alone_is_never_green():
         assert d.confidence == "name-only" and level(d) != "ok"
 
 
-def test_unknown_renamed_fork_is_inferred_and_amber():
+def test_unknown_renamed_fork_is_inferred_and_red_without_a_camera_pin():
     with tempfile.TemporaryDirectory() as t:
         d = det(exe(Path(t) / "x/zephyr.exe", "VICTORY_STREAMLINE_LOG", "ZEPHYR_KEYS_FILE", "ZEPHYR_HOME", "ZEPHYR_CACHE_DIR",
                     "ZEPHYR_DATA_DIR", "zephyr-settings.txt"))
         assert d.inferred_prefix == "ZEPHYR" and d.profile.id == "inferred-zephyr"
         s = support(d, vendors=NVIDIA, platform="windows")
-        assert s["color"] == "amber" and any("untested fork" in r for r in s["reasons"])
+        # inferred, but it cannot pin the camera: refused (the owner, 2026-12-04)
+        assert s["color"] == "red" and any("cannot pin the camera" in r for r in s["reasons"])
         assert d.profile.data["launch"]["env"]["ZEPHYR_DATA_DIR"] == "{save}"
 
 
@@ -108,7 +109,7 @@ def test_colour_per_level_and_version_is_not_git():
         assert (s["level"], s["color"], s["word"]) == ("ok", "green", "OK") and s["details"]
         lr = det(exe(t / "l/longroad.exe", "LONGROAD_KEYS_FILE", "LONGROAD_DATA_DIR", "longroad-settings.txt"))
         s = support(lr, vendors=NVIDIA, platform="windows")
-        assert (s["color"], s["word"]) == ("amber", "PARTIAL") and "5 s stats only: approximate frame times" in s["reasons"]
+        assert (s["color"], s["word"]) == ("red", "UNSUPPORTED") and any("CAMERA_NOT_PINNED" in r for r in s["reasons"])
         assert "commit" not in ref.version and "source_tree" not in ref.version
         rec = ref.record()
         assert rec["profile"] == "victory" and rec["confidence"] == "high" and rec["exe"]["name"] == "victory.exe"

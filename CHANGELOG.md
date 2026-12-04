@@ -56,6 +56,14 @@ First public release. Set the date when the release is published.
   stop when the game exits, and a whole-run watchdog writes `run.json`, `report.json` and
   `summary.md` and ends the run if anything else never returns.
 
+- A run could measure without a pinned camera (a layer without camera pinning ran with the game's
+  own camera, flagged only as a warning). A verified camera pin is now a precondition of every
+  run: a layer that cannot pin the camera shows red and is refused, as is a run without a camera
+  map; the pin is read back before the first measured segment, and if it fails nothing is measured,
+  the game is closed and the report says why (`CAMERA_NOT_PINNED`). The pin is checked every
+  250 ms during the path; when it is lost the run stops and that shot and every later one are
+  invalid. There is no setting to measure without it.
+
 ### Removed
 
 - The `TIME_OF_DAY_NOT_SET` warning (launcher, overlay, report and summary). The requested and
