@@ -1076,7 +1076,7 @@
    "profile": "revictory",
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
-    "This is source code, not a build: build it first (see the layer's README)"
+    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."
    ],
    "suggestion": null,
    "details": [
@@ -1421,7 +1421,7 @@
    "profile": "unknown",
    "title": "Unknown layer (no profile matched)",
    "reasons": [
-    "This is source code, not a build: build it first (see the layer's README)"
+    "This is source code, not a build: pick the built exe (usually target\\release\\<name>.exe) or a release folder. To build it, see the layer's README."
    ],
    "suggestion": null,
    "details": [
@@ -1520,7 +1520,7 @@
    "score": 6,
    "content": 5,
    "confidence": "high",
-   "kind": "source",
+   "kind": "build",
    "evidence": [
     "executable named victory.exe",
     "exe contains VICTORY_KEYS_FILE",
@@ -1535,6 +1535,7 @@
    ],
    "alternatives": [],
    "notes": [
+    "source folder: its build target/release/victory.exe is used",
     "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ],
    "inferred_prefix": null,
@@ -1552,15 +1553,13 @@
   },
   "suggestion": "src/target/release/victory.exe",
   "support": {
-   "level": "unsupported",
-   "color": "red",
-   "word": "UNSUPPORTED",
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
    "profile": "victory",
    "title": "VIctory, play front-end with per-frame log (F1a)",
-   "reasons": [
-    "This is source code, not a build: use src/target/release/victory.exe instead"
-   ],
-   "suggestion": "src/target/release/victory.exe",
+   "reasons": [],
+   "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
@@ -1964,7 +1963,7 @@
    "profile": "victory-menu",
    "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
    "reasons": [
-    "This is source code, not a build: build it first (see the layer's README)"
+    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."
    ],
    "suggestion": null,
    "details": [
