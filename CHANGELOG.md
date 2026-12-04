@@ -13,6 +13,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Changed
 
+- The "Test complete" screen shows only the full result image, fitted to the window width (the duplicate score card is gone); a failed run keeps one short reason line above it. "Copy results image" now sits next to "Open results folder", and "Check for updates" is hidden on the run and result screens (launcher only).
 - Picking a layer's source folder (`<layer>\src`, or the folder above it) now uses the build kept beside it in `<layer>\target\<profile>\` (Darner, longroad, ReVIctory, VIctory-xmem as the owner builds them): build, high confidence, with the source commit. Only that one executable is read.
 - HITMAN-V7, ReVIctory and VIctory-xmem source trees are recognised by their own files and no longer scored as `victory-base` or `victory-fsr4k`.
 

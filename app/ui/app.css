@@ -214,30 +214,8 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .status-normal { color: inherit; }
 .status-warn { color: #d9480f; font-weight: 600; }
 
-/* ---------- results in the result image's style (docs/DESIGN.md, "Result image") ---------- */
-.result-score { margin-top: 12px; padding: 18px 20px; border-radius: 16px; color: #f3f5f9;
-  background: linear-gradient(135deg, #1b1530, #10131c); border: 1px solid rgba(139, 92, 246, .35);
-  box-shadow: inset 0 0 0 1px rgba(20, 200, 168, .06); position: relative; overflow: hidden; }
-.result-score::before { content: ""; position: absolute; right: -120px; top: -120px; width: 320px; height: 320px;
-  background: radial-gradient(closest-side, rgba(139, 92, 246, .16), transparent); pointer-events: none; }
-.rs-head { display: flex; align-items: flex-end; gap: 18px; }
-.rs-pct { font-size: 64px; font-weight: 900; line-height: .9; letter-spacing: -2px;
-  background: linear-gradient(90deg, #14c8a8, #3b82f6); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.rs-pct sup { font-size: 24px; font-weight: 700; margin-left: 2px; vertical-align: top; }
-.rs-playable { color: #a4abbd; font-size: 13px; }
-.rs-total { font-size: 16px; font-weight: 600; }
-.rs-qual { color: #a4abbd; font-weight: 400; font-size: 13px; }
-.rs-parts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-top: 14px; }
-.rs-part { background: rgba(27, 31, 42, .96); border-radius: 10px; padding: 9px 10px; }
-.rs-part-head { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; letter-spacing: .06em;
-  text-transform: uppercase; color: #a4abbd; }
-.rs-part-head b { font-weight: 700; }
-.rs-part-val { font-size: 17px; font-weight: 700; margin: 3px 0 6px; }
-.rs-bar { position: relative; height: 4px; border-radius: 2px; background: #1c2130; }
-.rs-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
-.rs-bar b { position: absolute; left: 50%; top: -2px; width: 1px; height: 8px; background: rgba(255, 255, 255, .5); }
-.rs-facts { margin: 12px 0 0; padding-left: 18px; color: #a4abbd; font-size: 12.5px; }
-.rs-facts .amber, .result .amber { color: #f5a524; }
+/* ---------- result: the generated result image, shown full width ---------- */
+.result .amber { color: #f5a524; }
 .result-figure { margin: 12px 0 0; }
 .result-figure img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
 .result-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }

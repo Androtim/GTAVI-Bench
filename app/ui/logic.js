@@ -392,8 +392,16 @@
     return lines;
   }
 
+  // With the result image shown, the screen keeps one short line above it: why a run did not
+  // complete (the image holds the score, parts, RAM and shots). Nothing for a clean run.
+  function resultNote(r) {
+    if (r.status === "completed") return [];
+    const why = r.message || (r.status === "cancelled" ? "The test was cancelled." : "");
+    return why ? [String(why).split("\n")[0]] : [];
+  }
+
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt, streamShotAt, shotBadgesAt };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, inputShotAt, streamShotAt, shotBadgesAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
   // The "Hands off the game" card is for a Run (its own warm-up pass included): a warm-up-only job

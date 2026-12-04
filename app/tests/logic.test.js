@@ -400,3 +400,10 @@ test("the preset's busy state clears on an answer, an error, a hung service and 
   assert.equal(c.st.eff, "new", "a slow old answer never overwrites the newer one");
   assert.equal(c.st.settingsBusy, false);
 });
+
+test("resultNote: a clean run shows nothing above the result image; a failed run keeps one line", () => {
+  assert.deepEqual(L.resultNote({ status: "completed", message: "ok" }), []);
+  assert.deepEqual(L.resultNote({ status: "failed", message: "The game closed.\nmore" }), ["The game closed."]);
+  assert.deepEqual(L.resultNote({ status: "failed" }), []);
+  assert.deepEqual(L.resultNote({ status: "cancelled" }), ["The test was cancelled."]);
+});
