@@ -1110,11 +1110,17 @@ mod release_tests {
 
     #[test]
     fn renamed_exe_is_identified_by_its_strings() {
-        let d = det(&clues("C:/r/a", &[("MiniVI.exe", PLAY, &["VICTORY"])], Some("MiniVI.exe")));
-        assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("victory-menu", Some("MiniVI.exe")));
+        let d = det(&clues("C:/r/a", &[("CustomVI.exe", PLAY, &["VICTORY"])], Some("CustomVI.exe")));
+        assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("victory-menu", Some("CustomVI.exe")));
         let s = support(&d, &host(), "C:/r/a", None);
         assert_eq!(s.level, "partial");
-        assert!(s.reasons.iter().any(|r| r.starts_with("renamed executable (MiniVI.exe)")), "{:?}", s.reasons);
+        assert!(s.reasons.iter().any(|r| r.starts_with("renamed executable (CustomVI.exe)")), "{:?}", s.reasons);
+        // MiniVI has its own profile (MiniVI.exe + minivi-play- log prefix)
+        let minivi: &[&str] = &["VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_HOME", "victory-settings.txt", "Log: ", "minivi-play-", "VICTORY_NAN_SCRUB"];
+        let d = det(&clues("C:/r/m", &[("MiniVI.exe", minivi, &["VICTORY"])], Some("MiniVI.exe")));
+        assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("minivi", Some("MiniVI.exe")));
+        let s = support(&d, &host(), "C:/r/m", None);
+        assert_eq!((s.level.as_str(), s.reasons.len()), ("ok", 0), "{:?}", s.reasons);
         let darner: &[&str] = &["DARNER_KEYS_FILE", "DARNER_DATA_DIR", "darner-settings.txt", "DARNER_BENCH_CSV", "Log: "];
         let d = det(&clues("C:/r/b/runner", &[("LinkoArts-VI.exe", darner, &["DARNER"])], Some("LinkoArts-VI.exe")));
         assert_eq!(d.profile.id, "darner");
