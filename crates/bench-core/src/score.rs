@@ -622,10 +622,15 @@ pub fn display(rep: &Value) -> Display {
     let mut about = vec![];
     let layer = s(rep, "/provenance/layer/name").or(s(rep, "/provenance/layer/profile/id")).unwrap_or("unknown layer");
     let build = s(rep, "/provenance/layer/exe_sha256").map(|h| h.chars().take(8).collect::<String>());
-    about.push(("Layer".into(), match (build, s(rep, "/provenance/layer/commit")) {
-        (Some(b), Some(c)) => format!("{layer}, build {b} (commit {})", c.chars().take(8).collect::<String>()),
-        (Some(b), None) => format!("{layer}, build {b}"),
-        _ => layer.to_string(),
+    let (lh, ld) = crate::layerid::card_lines(rep);
+    about.push(("Layer".into(), if rep.pointer("/provenance/layer/identity").is_some() {
+        if ld.is_empty() { lh } else { format!("{lh} ({ld})") }
+    } else {
+        match (build, s(rep, "/provenance/layer/commit")) {
+            (Some(b), Some(c)) => format!("{layer}, build {b} (commit {})", c.chars().take(8).collect::<String>()),
+            (Some(b), None) => format!("{layer}, build {b}"),
+            _ => layer.to_string(),
+        }
     }));
     let g = &rep["system"]["gpus"][0];
     if let Some(m) = g.get("model").and_then(Value::as_str) {

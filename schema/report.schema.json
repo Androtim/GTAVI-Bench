@@ -569,6 +569,10 @@
             "capabilities": {
               "type": "object",
               "description": "The adapter profile's capability matrix; null entries are capabilities it lacks."
+            },
+            "identity": {
+              "type": "object",
+              "description": "The layer's name and identity (bench_core::layerid, docs/DESIGN.md \"Layer identity\"): name, name_source, family, versions, build date, sha256/sha8, git, and every source considered. Never a full path."
             }
           }
         },

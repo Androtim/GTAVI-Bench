@@ -167,6 +167,12 @@ mod sample {
             }
             Err(_) => backdrop(&rep, &raw),
         };
+        // GTAVI_SAMPLE_LAYER_EXE=<exe>: the layer identity from that exe (older reports have none)
+        let mut rep = rep;
+        if let Ok(exe) = std::env::var("GTAVI_SAMPLE_LAYER_EXE") {
+            let fam = std::env::var("GTAVI_SAMPLE_LAYER_FAMILY").ok();
+            rep["provenance"]["layer"]["identity"] = crate::layerid::identify(std::path::Path::new(&exe), fam.as_deref(), None);
+        }
         let thumbs = shot_stills(&rep, &raw, 480);
         let png = bench_core::card::render(&rep, backdrop.as_ref(), &thumbs, "GTAVI-Bench 0.3.0").unwrap();
         std::fs::write(&out, png).unwrap();

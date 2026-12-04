@@ -13,6 +13,7 @@ pub mod defs;
 pub mod detect;
 pub mod framelogs;
 pub mod htmlreport;
+pub mod layerid;
 pub mod layers;
 pub mod mosaic;
 pub mod nav;

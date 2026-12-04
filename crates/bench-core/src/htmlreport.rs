@@ -338,6 +338,50 @@ fn memory_html(rep: &Value) -> String {
         + &pc_ram_html(rep)
 }
 
+/// Every field of the layer's identity, with where each came from.
+fn layer_html(rep: &Value) -> String {
+    let (head, detail) = crate::layerid::card_lines(rep);
+    let id = &rep["provenance"]["layer"]["identity"];
+    let mut h = format!("<p><b>{}</b></p><p class=muted>{}</p>", esc(&head), esc(&detail));
+    if !id.is_object() {
+        return h + "<p class=dim>This report has no layer identity record (older GTAVI-Bench): the detected name and exe hash are shown.</p>";
+    }
+    let v = |x: &Value| match x {
+        Value::Null => "<span class=dim>not found</span>".to_string(),
+        Value::String(s) => esc(s),
+        other => esc(&other.to_string()),
+    };
+    h += "<table><tr><th>Field</th><th>Value</th><th>Source</th></tr>";
+    let rows: [(&str, &Value, String); 7] = [
+        ("Name", &id["name"], v(&id["name_source"])),
+        ("Family (detected profile)", &id["family"], "detection".into()),
+        ("Product version", &id["product_version"], "exe version resource".into()),
+        ("File version", &id["file_version"], "exe version resource".into()),
+        ("Build date", &id["build_date_utc"], v(&id["build_date_source"])),
+        ("Exe sha-256", &id["sha256"], esc(id["exe"].as_str().unwrap_or(""))),
+        ("Release", &id["git"]["release"], v(&id["git"]["release_source"])),
+    ];
+    for (k, x, src) in rows {
+        h += &format!("<tr><td>{k}</td><td>{}</td><td class=muted>{src}</td></tr>", v(x));
+    }
+    let g = &id["git"];
+    if g.is_object() {
+        for (k, f) in [("Git branch", "branch"), ("Git commit", "commit"), ("Git describe", "describe"), ("Git dirty", "dirty"), ("Exe older than HEAD", "exe_older_than_head")] {
+            h += &format!("<tr><td>{k}</td><td>{}</td><td class=muted>git checkout holding the exe</td></tr>", v(&g[f]));
+        }
+        let tags: Vec<&str> = g["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        h += &format!("<tr><td>Git tags at HEAD</td><td>{}</td><td class=muted>git</td></tr>", if tags.is_empty() { "<span class=dim>none</span>".into() } else { esc(&tags.join(", ")) });
+    } else {
+        h += "<tr><td>Git</td><td class=dim>the exe is not in a git checkout</td><td></td></tr>";
+    }
+    h += "</table><h3>Name sources considered (first that exists wins)</h3><table>";
+    for (k, label) in [("user_label", "User label (launcher / [layer_names])"), ("product_name", "ProductName"), ("file_description", "FileDescription"),
+                       ("window_title", "Game window title"), ("readme", "README next to the exe"), ("folder_name", "Folder name"), ("exe_file_name", "Exe file name")] {
+        h += &format!("<tr><td>{label}</td><td>{}</td></tr>", v(&id["sources"][k]));
+    }
+    h + "</table>"
+}
+
 /// The PC's available RAM: machine-wide context, never the game's usage (amber when it ran low).
 fn pc_ram_html(rep: &Value) -> String {
     let Some(p) = score::pc_ram(rep) else {
@@ -401,6 +445,7 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         h += &format!("<h3>Every frame of the measured shots</h3>{}", frames_svg(fr));
     }
     h += "</section>";
+    h += &format!("<section class=card><h2>Layer</h2>{}</section>", layer_html(&rep));
     h += &format!("<section class=card><h2>Loading</h2>{}</section>", loading_html(&rep));
     h += &format!("<section class=card><h2>Memory</h2>{}</section>", memory_html(&rep));
     h += "<section class=card><h2>Validity</h2>";
