@@ -126,6 +126,55 @@ possible but dont allow changing base presets".
   ... not like for like"); a report before 1.5.0 has no kind or hash and is compared by preset id,
   version and file as before.
 
+### The PortWatch preset
+
+`presets/portwatch.toml` (version 1.0.0, a locked base preset like the others, listed in "Base
+presets"), `crates/bench-core/src/portwatch.rs`. It encodes the PortWatch test criteria (owner,
+2026-12-04): a **3840x2160 output**, the **upscaler on Quality** (DLSS Quality, FSR Quality, or on
+Intel XeSS **Ultra** Quality), Series X profile, framegen and ray tracing off, no frame cap,
+windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown.
+
+- **Per-vendor upscaler (the settings-model extension).** A preset may have `[vendor.nvidia]`,
+  `[vendor.amd]` and `[vendor.intel]` tables that replace `upscaler` and `upscaler_mode` (nothing
+  else may differ per vendor; `check_preset` refuses other keys and values). The effective
+  settings (`layers::resolve_for`, `from_preset_for`) take the row of the machine's main graphics
+  card: the adapter with the most video memory whose description names NVIDIA, AMD or Intel (the
+  registry's display class, as in `system.gpus`). `[settings]` is the NVIDIA row, used when no
+  vendor is asked for. A preset without vendor tables is unchanged. The settings hash is that of
+  the row in force, so reports of different rows never look equal. New values: `upscaler` `fsr`
+  and `xess`, `upscaler_mode` `ultraquality`. No layer profile maps `fsr` or `xess` yet, so on AMD
+  or Intel the run is refused (`This layer cannot apply: upscaler=fsr ...`) rather than run at
+  another setting. Custom presets made from PortWatch carry the NVIDIA row only and have neither
+  the output check nor the evidence (they are not PortWatch).
+- **Output check before the run** (`RealService::portwatch_gate`, also a blocker in the launch
+  preview; error code `portwatch-output`). It reads the primary display mode
+  (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. Otherwise, when the layer's
+  profile maps `output_resolution` to a channel it applies (the VIctory profile's menu file does),
+  the run goes on with a note and the captured frame decides afterwards. Otherwise the run is
+  refused with the steps for the detected vendor: turn on driver supersampling (NVIDIA DSR 2.25x
+  DL on a 2560x1440 screen or 4.00x on 1920x1080; AMD Virtual Super Resolution; Intel: a 3840x2160
+  display, the driver has no switch the tool can name), set Windows' display resolution to
+  3840x2160, run again, set it back. An unreadable graphics card vendor also refuses the run.
+  **The tool never changes Windows' display settings.**
+- **Evidence picture.** In the middle of the first measured segment the run grabs one frame of the
+  game window's client area at its own size (`video::grab_full_frame`: Windows Graphics Capture
+  of the HWND on a second session beside the recorder's, copied into a staging texture, no scaling;
+  never the desktop). After the report it stamps the picture (`video::stamp_bgra`: dark box, white
+  text, top-left, the font about 1/54 of the height) with `GTAVI-Bench · <fps> fps average ·
+  <upscaler> <mode> · <w>×<h>`, where the fps is the report's average of the shot the picture was
+  taken in (else the mean of the valid shots), and saves `portwatch-evidence.png` (WIC, lossless).
+  The size is read back from the saved file's own PNG header, not assumed. `portwatch.json` in the
+  run folder records the stamp, fps, captured and saved sizes and any problem.
+- **Flags** (warn): `PORTWATCH_OUTPUT_NOT_4K` (the captured frame is not exactly 3840x2160; the
+  report builds it from run.json `portwatch.frame`), `PORTWATCH_NO_EVIDENCE` (no frame could be
+  captured, no fps reading, or the file could not be saved or verified).
+- **Not verified in game.** The tests cover the preset, the vendor rows, the output check, the
+  stamp and the PNG size on synthetic 3840x2160 data and a fake game window; whether a real layer's
+  window is 3840x2160 on a given desktop is what the first PortWatch run shows. Profiles whose
+  adapter maps `output_resolution` (and so pass the check on a smaller desktop, with the frame
+  check after the run): `victory` and `victory-renamed` (menu `{P}_MENU_RES`, 1440 or 4k, Series X
+  only), `leonida`, and two `victory-env` variants; the others cannot set it.
+
 ### Output folder
 
 `--output` / the launcher field; default `<tool>/benchmark-output/`. Each run gets
@@ -809,6 +858,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |
 | `VIDEO_MISSING` | warn | no recording, with the recorder's reason (turned off, window hidden, capture or encoder refused) |
 | `VIDEO_COST_HIGH` | warn | the recorder's own CPU was above `[video] cost_high_core_share` of one core (default 0.25), or it dropped over 5 % of its frames |
+| `PORTWATCH_OUTPUT_NOT_4K` | warn | PortWatch: the captured game frame is not 3840x2160 |
+| `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |

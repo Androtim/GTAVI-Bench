@@ -20,6 +20,7 @@ pub mod nav;
 pub mod picture;
 pub mod presents;
 pub mod presets;
+pub mod portwatch;
 pub mod pyfmt;
 pub mod ready;
 pub mod title;

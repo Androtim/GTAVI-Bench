@@ -53,6 +53,12 @@ First public release. Set the date when the release is published.
 - The game process's GPU engine use (3D, compute, copy, video) from Windows performance counters,
   in `gpuengine.csv` and the report's `gpu.process_engines`.
 - Shader cache state checks before a run.
+- The **PortWatch** preset: 3840x2160 output with the upscaler on Quality (DLSS Quality, FSR Quality,
+  XeSS Ultra Quality by the main graphics card). The run is refused with plain steps when the game
+  cannot draw at 3840x2160, and saves `portwatch-evidence.png`, a full-resolution picture of the game
+  window with the fps stamped on it; `PORTWATCH_OUTPUT_NOT_4K` when it is not 3840x2160. Presets may
+  have per-vendor upscaler rows; new values `fsr`, `xess` and `ultraquality`. The tool never changes
+  Windows' display settings.
 - Video recording of the game window (checkbox "Record a video of the game window"): `video.mp4`,
   `video-markers.json`, a still per shot in `stills\` and a contact sheet, `stills\contact.jpg`.
 - `summary.md` has a category table (indoor/outdoor, static/moving) before the per-shot rows.
