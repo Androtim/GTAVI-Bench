@@ -1398,6 +1398,28 @@ embedded backdrop and thumbnails. Tools that load a run folder (`runfolder::load
 when `run.json` is not at the top, and scripts read `data/report.json` or the HTML's
 `gtavi-bench-report` block.
 
+### Disk use
+
+Kept raw data, videos and shader caches add up to tens of GB (owner, 2026-12-04: "ensure it
+doesnt happen anymore"). Thresholds are in `[retention]` of `config.toml`; 0 turns a rule off.
+
+- **Raw files** (`raw_days`, default 7): a run folder older than this (from the time in its name)
+  loses its raw files: frame logs, samplers, logs, the port's own data folder. Its reports and
+  pictures stay: the HTML, the result image, the mosaic, `report.json`, `summary.md`, `run.json`,
+  `events.jsonl` and every still. Only folders under the output folder whose name starts with the
+  run time and that hold `run.json` (or `data/.gtavi-bench-raw`) are touched; links and junctions are
+  never followed.
+- **Videos** (`video_days`, default 7): the same, for `video.mp4` and its markers, unless the run
+  is pinned: a file named `pinned` (or `pinned.txt`) in the run folder keeps its video.
+- **Shader caches** (`cache_days`, default 14): a folder of the cache root not used for this long
+  is listed in Settings, Advanced, "Old shader caches", with its size and a Remove button. Caches
+  are never removed without that click, and the current port's cache and home are never listed.
+  Every run start records its cache in `<cache root>/gtavi-bench-cache-use.json`, so a cache that is
+  only read still counts as used.
+
+The removals run when the launcher starts and after every run (never on the run going now), and
+`enabled = false` turns them off. Each cleaned run gets a line in `<output>/retention-log.txt`.
+
 ## Result image
 
 `<run>.png` (`crates/bench-core/src/card.rs`, pure Rust: ab_glyph + png) is 1920 px wide and grows

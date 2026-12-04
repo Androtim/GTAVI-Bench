@@ -69,6 +69,22 @@ pub trait Service: Send + Sync + 'static {
         Err(ServiceError::new("not-implemented", "Copying the play cache needs the real service."))
     }
 
+    /// Shader cache folders idle for `[retention] cache_days` (docs/DESIGN.md, "Disk use"), biggest
+    /// first; the cache of `layer` (the launcher's current port) is never listed. Removes nothing.
+    fn old_caches(&self, _layer: Option<&Path>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {
+        Ok(vec![])
+    }
+
+    /// Remove old runs' raw files and videos by `[retention]` (reports and pictures stay). The
+    /// launcher calls it once at start, in the background; the runner after every run.
+    fn sweep_old_runs(&self) {}
+
+    /// Delete one folder the old-cache list offered (a plain name inside the cache root). Refused
+    /// while a run goes. Returns the bytes freed.
+    fn remove_cache(&self, _name: &str) -> ServiceResult<u64> {
+        Err(ServiceError::new("not-implemented", "Removing a cache needs the real service."))
+    }
+
     /// The exact start a run would make (nothing is started): command line, variables, folders,
     /// isolation, and what would stop the run (e.g. a camera that cannot be pinned).
     fn launch_preview(&self, _layer: &Path, _game: &Path, _preset_id: &str) -> ServiceResult<LaunchPreview> {

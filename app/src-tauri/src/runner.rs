@@ -406,6 +406,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             sink.finished(r);
         }
     }));
+    // the cache counts as used now, even when the run only reads it (the settings' old-cache list)
+    crate::retention::mark_used(&ctx.cache_dir);
     std::thread::Builder::new().name("run".into()).spawn(move || {
         if let Some(h) = test_desktop {
             // tests only: before any window, so the fake's window is found and nothing shows
@@ -578,6 +580,11 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         message = format!("{prefix} {message}");
     }
     let result = finalize_folder(ctx, &o);
+    // older runs' raw files and videos past [retention] (docs/DESIGN.md, "Disk use"); never this run
+    if !ctx.legacy_layout {
+        let (root, pol, skip) = (ctx.out_root.clone(), bench_core::retention::policy(&ctx.cfg), o.run_dir.clone());
+        std::thread::spawn(move || crate::retention::sweep(&root, &pol, chrono::Local::now().naive_local(), Some(skip.as_path())));
+    }
     // report.json moved into data/ (or was deleted with it: then the HTML, which embeds it)
     let report_path = match &result {
         Some(r) => o.report.as_ref().map(|_| ()).and_then(|_| {

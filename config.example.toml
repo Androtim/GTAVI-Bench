@@ -18,6 +18,12 @@ root = ""                     # empty: benchmark-output/ next to the tool (git-i
 keep_raw = false              # keep the raw files in <run>/data/ after <run>.html is written and checked (docs/DESIGN.md, "One file per run")
 stills_mosaic = false         # also write <run>-mosaic.jpg of the shots' stills (about 3840 px wide)
 
+[retention]                   # disk use (docs/DESIGN.md, "Disk use"); 0 turns a rule off
+# enabled = true              # false: never remove raw files or videos (the old-cache list stays)
+# raw_days = 7                # older runs lose their raw files (data/ logs and samplers); reports, HTML and pictures stay
+# video_days = 7              # older runs lose their video, unless a file named "pinned" is in the run folder
+# cache_days = 14             # shader caches unused this long are listed in Settings, Advanced, with a Remove button
+
 [cache]
 root = ""                     # empty: <output>/cache. Shader/pipeline caches and the port's harness-owned home:
                               # keep them on an SSD. One cache folder per scenario.

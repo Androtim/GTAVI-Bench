@@ -654,4 +654,23 @@
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
   Object.assign(api, { runState, presetBlocker, presetNotExact, notExactBadge, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
+  /** The settings' "Old shader caches" list (docs/DESIGN.md, "Disk use"): one row per cache folder
+   *  the service offers (idle for [retention] cache_days), biggest first, with its size and how long
+   *  it has not been used. Rows: {name, size, idle, text}. `list` null: not read yet. */
+  function oldCacheRows(list) {
+    const size = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : mb(b);
+    const days = (d) => { const n = Math.floor(d || 0); return n === 1 ? "1 day" : `${n} days`; };
+    return (list || []).slice().sort((a, b) => (b.bytes || 0) - (a.bytes || 0) || String(a.name).localeCompare(String(b.name)))
+      .map((c) => ({ name: c.name, size: size(c.bytes || 0), idle: `not used for ${days(c.idleDays)}`,
+                     text: `${c.name} (${size(c.bytes || 0)}, not used for ${days(c.idleDays)})` }));
+  }
+  /** The line under the list: what it holds, or why it is empty. */
+  function oldCacheNote(list, err) {
+    if (err) return `The cache folders could not be read: ${err.message || err}`;
+    if (list === null || list === undefined) return "Reading the cache folders…";
+    if (!list.length) return "No shader cache has gone unused long enough to offer its removal.";
+    const total = list.reduce((s, c) => s + (c.bytes || 0), 0);
+    return `${list.length} cache folder${list.length === 1 ? "" : "s"} not used recently, ${(total / 1e9).toFixed(1)} GB in all. Removing one only costs a slower first run with that port or settings.`;
+  }
+  Object.assign(api, { oldCacheRows, oldCacheNote });
 })(typeof self !== "undefined" ? self : this);
