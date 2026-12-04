@@ -4,7 +4,7 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [0.5.7] - Unreleased
+## [0.5.8] - Unreleased
 
 ### Changed
 
@@ -14,6 +14,11 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 - The warm-up percent no longer reads 100 % while the warm-up runs: it is at most 99 % until the route is done and the shaders have drained, and the overlay and the app read the same number. With a pipeline total learned from earlier warm-ups it is pipelines made over that total; on a first warm-up (or once the total is passed with the route still playing) it is "about N %" by time, and the time left is a plain time (not "under a minute") while the route is still ahead. The learned total also carries over to another path of the same game build (a reordered route), so the next warm-up starts from it and the cache stamp's `expected` is filled.
 - A warm-up pass no longer says "(measured: don't touch the game)" on its shots (it says "warm-up, not measured"), and the shot card shows "Warm-up ends in ..." (or nothing) instead of "Test ends in 0:00".
+
+## [0.5.7] - Unreleased
+
+### Fixed
+
 - The shader-cache notice (cold, stale, partly warmed) now shows as soon as a usable layer is chosen, even with the game folder empty or invalid; the cache state never depended on the game folder. Run and Warm up shaders still need the game folder.
 - A stopped warm-up no longer reads "about 0 %" for a cache that has content: the percent keeps what earlier passes reached, is at least 1 % when the cache has content (never 100 % while stopped), and is left out when it is not known. The notice is shorter ("Shaders partly warmed (about N %). The last warm-up was cancelled.") and the grey line is said once ("Run warms them first (not measured, can take 10+ minutes).").
 
