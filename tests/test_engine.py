@@ -72,6 +72,9 @@ def definitions(d: Path, scale: float, scouted: bool) -> Path:
                 p["poses"][name] = dict(p["poses"]["kitchen"], source="test pose")
         for s in p["shots"]:
             s["status"] = "scouted"
+            # the fake game streams no world, so a shot's `requires: ["focus"]` (FOCUS_UNAVAILABLE without the
+            # streaming focus) is dropped; the report tests cover the flag
+            s.pop("requires", None)
         p["status"] = "scouted"
     (root / "paths" / f"{p['id']}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
     sc = (ROOT / "scenarios" / "standard.toml").read_text(encoding="utf-8")

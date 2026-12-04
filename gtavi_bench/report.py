@@ -343,6 +343,11 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     steady_windows = []
     # 0.6.0: each measured segment's clock (its shot's own time of day, else the path's), by segment id
     seg_clock = {}
+    # 0.6.0: the streaming focus (the world streamed around the camera, not the player): set when the run recorded a
+    # stream-focus event that set it; else why not
+    focus_set = any(e.get("event") == "stream-focus" and e.get("set") is True for e in run.events)
+    focus_ev = next((e for e in run.events if e.get("event") == "stream-focus"), None)
+    focus_why = (focus_ev or {}).get("reason") or "the run recorded no streaming focus"
     for seg in timeline:
         a, b = t0 + seg["start"], t0 + seg["end"]
         # without a held pin from the cut on, the segment's data stop there
@@ -383,8 +388,15 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                           f"pipelines were being compiled during measurement ({compiles['lines_with_compiles']} of "
                           f"{compiles['lines']} stats lines, up to {compiles['max_being_made']} at once)", seg["id"])
                 sflags.append("SHADERS_COMPILED_DURING_MEASUREMENT")
+            # a shot that needs the streaming focus (`requires: ["focus"]`, a far view whose world must stream around
+            # the camera) in a run without it measured the player's surroundings: invalid, and left out of the pools
+            no_focus = bool(shot) and _needs_focus(shot) and not focus_set
+            if no_focus:
+                flags.add("FOCUS_UNAVAILABLE", "invalid", "the shot needs the world streamed around the camera and the run "
+                          f"had no streaming focus: {focus_why}", seg["id"])
+                sflags.append("FOCUS_UNAVAILABLE")
             measured_windows.append((a, b))
-            if not streaming:
+            if not streaming and not no_focus:
                 steady_windows.append((a, b))
             if ft["frames"] == 0:
                 flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", seg["id"])
@@ -710,6 +722,16 @@ def _pooled_frame_time(run, windows):
     return summary_stats(lines) if lines else empty_stats("approx_per_second_summary")
 
 
+def _needs_focus(shot) -> bool:
+    """0.6.0: a shot that needs the streaming focus (`requires: ["focus"]`)."""
+    return "focus" in (shot.get("requires") or [])
+
+
+def _no_focus_row(r) -> bool:
+    """A shot row flagged FOCUS_UNAVAILABLE: left out of the pooled frames (categories, lighting)."""
+    return "FOCUS_UNAVAILABLE" in (r.get("flags") or [])
+
+
 # 0.6.0: the lighting conditions in run order, and how far (game minutes) a held clock may move before CLOCK_NOT_HELD
 LIGHTINGS = ("dawn", "day", "dusk", "night")
 CLOCK_HOLD_TOLERANCE_MIN = 5
@@ -799,7 +821,7 @@ def _lighting(run, shot_rows, timeline, t0, cut=None) -> dict:
             continue
         windows = [(t0 + seg[r["measured_segment"]]["start"],
                     min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))
-                   for r in rows if r["category"] != STREAMING and r["measured_segment"] in seg]
+                   for r in rows if r["category"] != STREAMING and not _no_focus_row(r) and r["measured_segment"] in seg]
         out[light] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
                       "shots_valid": sum(1 for r in rows if r["valid"]),
                       "times": sorted({r["time_of_day"]["requested"] for r in rows if isinstance(r["time_of_day"].get("requested"), str)}),
@@ -819,7 +841,7 @@ def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:
         rows = [r for r in shot_rows if r["category"] == cat]
         windows = [(t0 + seg[r["measured_segment"]]["start"],
                     min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))
-                   for r in rows if r["measured_segment"] in seg]
+                   for r in rows if not _no_focus_row(r) and r["measured_segment"] in seg]
         out[cat] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
                     "shots_valid": sum(1 for r in rows if r["valid"]),
                     "measured_s": round(sum(b - a for a, b in windows), 3),

@@ -532,6 +532,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut steady: Vec<(f64, f64)> = vec![];
     // 0.6.0: each measured segment's clock (its shot's own time of day, else the path's), by segment id
     let mut seg_clock: IndexMap<String, Value> = IndexMap::new();
+    // 0.6.0: the streaming focus (the world streamed around the camera, not the player): set when the run recorded
+    // a stream-focus event that set it; else why not
+    let focus_set = run.event("stream-focus", &[("set", json!(true))]).is_some();
+    let focus_why = run.event("stream-focus", &[]).and_then(|e| e["reason"].as_str()).unwrap_or("the run recorded no streaming focus").to_string();
     for seg in &timeline {
         let (a, b) = (t0 + seg.start, t0 + seg.end);
         // without a held pin from `cut` on, the segment's data stop there
@@ -588,8 +592,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     compiles["lines_with_compiles"], compiles["lines"], compiles["max_being_made"]), Some(id));
                 sf.push("SHADERS_COMPILED_DURING_MEASUREMENT");
             }
+            // a shot that needs the streaming focus (`requires: ["focus"]`, a far view whose world must stream around
+            // the camera) in a run without it measured the player's surroundings: invalid, and left out of the pools
+            let no_focus = shot.map(|s| needs_focus(s)).unwrap_or(false) && !focus_set;
+            if no_focus {
+                flags.add("FOCUS_UNAVAILABLE", "invalid", format!("the shot needs the world streamed around the camera and the run had no streaming focus: {focus_why}"), Some(id));
+                sf.push("FOCUS_UNAVAILABLE");
+            }
             windows.push((a, b));
-            if !streaming {
+            if !streaming && !no_focus {
                 steady.push((a, b));
             }
             if ft.frames == 0 {
@@ -1095,6 +1106,16 @@ fn shot_category(shot: &Value) -> String {
     if is_streaming(shot) { STREAMING.into() } else { format!("{}-{}", py_str(&shot["area"]), py_str(&shot["camera"])) }
 }
 
+/// 0.6.0: a shot that needs the streaming focus (`requires: ["focus"]`).
+fn needs_focus(shot: &Value) -> bool {
+    shot.get("requires").and_then(|v| v.as_array()).map(|a| a.iter().any(|x| x == "focus")).unwrap_or(false)
+}
+
+/// A shot row flagged FOCUS_UNAVAILABLE: left out of the pooled frames (categories, lighting).
+fn no_focus_row(r: &Value) -> bool {
+    r["flags"].as_array().map(|f| f.contains(&json!("FOCUS_UNAVAILABLE"))).unwrap_or(false)
+}
+
 /// 0.6.0: the lighting conditions in run order, and how far (game minutes) a held clock may move
 /// before CLOCK_NOT_HELD.
 pub const LIGHTINGS: [&str; 4] = ["dawn", "day", "dusk", "night"];
@@ -1174,7 +1195,7 @@ fn lighting(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntry]
         let mut times: Vec<String> = rows.iter().filter_map(|r| r.pointer("/time_of_day/requested").and_then(|v| v.as_str()).map(String::from)).collect();
         times.sort();
         times.dedup();
-        let windows: Vec<(f64, f64)> = rows.iter().filter(|r| r["category"] != json!(STREAMING))
+        let windows: Vec<(f64, f64)> = rows.iter().filter(|r| r["category"] != json!(STREAMING) && !no_focus_row(r))
             .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))
             .map(|x| (t0 + x.start, cut.map(|c| c.max(t0 + x.start)).unwrap_or(f64::MAX).min(t0 + x.end))).collect();
         out.insert(l.into(), json!({
@@ -1197,7 +1218,7 @@ fn categories(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntr
     let streaming = shot_rows.iter().any(|r| r["category"] == json!(STREAMING));
     for cat in CATEGORIES.iter().copied().chain(streaming.then_some(STREAMING)) {
         let rows: Vec<&Value> = shot_rows.iter().filter(|r| r["category"] == json!(cat)).collect();
-        let windows: Vec<(f64, f64)> = rows.iter()
+        let windows: Vec<(f64, f64)> = rows.iter().filter(|r| !no_focus_row(r))
             .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))
             .map(|x| (t0 + x.start, cut.map(|c| c.max(t0 + x.start)).unwrap_or(f64::MAX).min(t0 + x.end))).collect();
         out.insert(cat.into(), json!({
