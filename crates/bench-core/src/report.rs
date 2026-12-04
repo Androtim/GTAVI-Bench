@@ -534,6 +534,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let off = e["reason"].as_str().is_some_and(|r| r.starts_with("turned off"));
         flags.add("STREAM_FOCUS_NOT_SET", if off { "info" } else { "warn" }, format!("the world was streamed around the player, not the camera: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
+    // the title's profile settings (no idle camera, HUD off) could not be written into the save copy:
+    // the pictures' own checks (HUD_VISIBLE, IDLE_CAMERA_ACTIVE) still judge each shot
+    if let Some(e) = run.event("profile-settings", &[("set", json!(false))]) {
+        flags.add("PROFILE_SETTINGS_NOT_SET", "warn", format!("the title's profile settings were not written: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
     let gate_of = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("stream-gate") && e["phase"] == json!("end") && e["segment"] == json!(id));
     for seg in &timeline {
         let (a, b) = seg_window(run, seg, t0);

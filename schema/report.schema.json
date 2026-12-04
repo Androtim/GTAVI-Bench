@@ -2135,7 +2135,8 @@
                 "HUD_VISIBLE",
                 "IDLE_CAMERA_ACTIVE",
                 "IMAGE_SOFTENED",
-                "SHOT_FOV_NOT_SET"
+                "SHOT_FOV_NOT_SET",
+                "PROFILE_SETTINGS_NOT_SET"
               ]
             },
             {

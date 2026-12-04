@@ -14,6 +14,7 @@ pub mod layers;
 pub mod nav;
 pub mod presents;
 pub mod presets;
+pub mod profset;
 pub mod pyfmt;
 pub mod ready;
 pub mod title;

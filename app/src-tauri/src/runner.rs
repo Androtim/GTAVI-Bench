@@ -1160,6 +1160,30 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
     };
 
+    // ---- the title's profile settings in the run's save copy (no idle camera, HUD off): the map's
+    // set, else the bench's default; never the owner's data (docs/DESIGN.md, "Profile settings")
+    if !save_info.is_null() && ctx.cfg["camera"]["profile_settings"].as_bool() != Some(false) {
+        let sets: Result<Vec<(String, String)>, String> = match cmap.as_ref().and_then(|m| m.profile_settings.as_ref()) {
+            Some(m) => m.iter().map(|(k, v)| bench_core::profset::value_text(v).map(|t| (k.clone(), t)).map_err(|e| format!("{k}: {e}"))).collect(),
+            None => Ok(bench_core::profset::default_set()),
+        };
+        let res = sets.and_then(|s| if s.is_empty() { Ok(None) } else { bench_core::profset::apply_in_run(&run_dir, &save_dir, &s).map(Some) });
+        match res {
+            Ok(Some(a)) => {
+                let hx = |c: [u32; 3]| c.iter().map(|v| format!("{v:08x}")).collect::<Vec<_>>();
+                ev.ev(json!({"event": "profile-settings", "set": true, "container": rel.apply(&s(&a.container)), "edits": a.edits,
+                             "checksums_before": hx(a.before), "checksums_after": hx(a.after),
+                             "source": if cmap.as_ref().is_some_and(|m| m.profile_settings.is_some()) { "camera map" } else { "default" }}));
+            }
+            Ok(None) => {
+                ev.ev(json!({"event": "profile-settings", "set": false, "reason": "the camera map's set is empty"}));
+            }
+            Err(r) => {
+                ev.ev(json!({"event": "profile-settings", "set": false, "reason": r}));
+            }
+        }
+    }
+
     // ---- preflight: the owner's apps, gates, host state before the test, system specs
     pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None,
         prep("closing listed programs and checking the computer is quiet"));

@@ -354,6 +354,11 @@ pub struct CameraMap {
     pub state: Vec<MapState>,
     #[serde(default)]
     pub poses: std::collections::BTreeMap<String, String>,
+    /// The title's profile settings written into the run's save copy before launch (dotted key
+    /// path -> boolean or number; `bench_core::profset`). Absent: the bench's default set; `{}`:
+    /// none.
+    #[serde(default)]
+    pub profile_settings: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// The streaming focus (a RAGE focus manager: GTA V's CFocusEntityMgr), located through the title's
