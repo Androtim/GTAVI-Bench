@@ -210,6 +210,23 @@ fn write_checked(path: &Path, html: &str, rep: &Value, png: Option<&[u8]>) -> Re
     Ok(())
 }
 
+/// How many shots of the report were measured in full: frames recorded over a window, not cut short.
+pub fn recorded_in_full(rep: &Value) -> usize {
+    rep.get("shots").and_then(Value::as_array).into_iter().flatten().filter(|s| {
+        let frames = s.pointer("/frame_time/frames").and_then(Value::as_f64).unwrap_or(0.0);
+        let cut = s.get("partial").and_then(Value::as_bool) == Some(true)
+            || s.get("flags").and_then(Value::as_array).is_some_and(|f| f.iter().any(|x| x.as_str() == Some("PARTIAL")));
+        frames > 0.0 && !cut
+    }).count()
+}
+
+fn append_event(dir: &Path, rec: &Value) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("events.jsonl")) {
+        let _ = writeln!(f, "{rec}");
+    }
+}
+
 /// Finish a run folder (once per folder and process; later calls return the first result).
 pub fn finalize(run_dir: &Path, opt: &Options) -> Finalized {
     let mut map = done().lock().unwrap_or_else(|e| e.into_inner());
@@ -253,8 +270,14 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     push_note(&mut rep, &format!("result image fonts: {}", card::fonts_used().join(", ")));
     let base = htmlreport::file_base(&rep);
 
+    // owner, 2026-12-04: "dont render an image when cancelling a test & not a single run was
+    // recorded in full": no result image and no mosaic then
+    let any_full = recorded_in_full(&rep) > 0;
+    if !any_full {
+        append_event(&raw, &json!({"event": "no-image", "why": "no image: nothing was recorded in full"}));
+    }
     // the stills mosaic (opt-in)
-    if opt.stills_mosaic {
+    if opt.stills_mosaic && any_full {
         let out = run_dir.join(format!("{base}-mosaic.jpg"));
         match render_mosaic(&rep, &raw, &out) {
             Ok(Some(p)) => fin.mosaic = Some(p),
@@ -268,7 +291,7 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     let backdrop = backdrop_of(&rep, Some(&raw), None);
     let backdrop_jpg = backdrop.as_ref().and_then(|b| bench_win::imageio::scaled_jpeg(b, BACKDROP_W).ok());
     let strip = shot_images(&rep, Some(&raw), &[]);
-    let png = match card::render(&rep, backdrop.as_ref(), &strip, &opt.tool) {
+    let png = if !any_full { None } else { match card::render(&rep, backdrop.as_ref(), &strip, &opt.tool) {
         Ok(png) => {
             let p = run_dir.join(format!("{base}.png"));
             match std::fs::write(&p, &png) {
@@ -281,7 +304,7 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
             fin.problems.push(format!("the result image could not be drawn: {e}"));
             None
         }
-    };
+    } };
     let thumbs = thumbs_of(&rep, &raw);
     let frames = frames_of(&raw, &rep);
 
@@ -379,6 +402,9 @@ pub fn image_of(path: &Path, tool: &str) -> Result<Vec<u8>, String> {
         return Ok(png);
     }
     let (rep, raw) = read_any(path)?;
+    if recorded_in_full(&rep) == 0 {
+        return Err("no image: nothing was recorded in full".into());
+    }
     render_card(&rep, raw.as_deref(), tool)
 }
 
@@ -473,6 +499,30 @@ mod tests {
         assert!(a.raw_note.contains("Keep raw data"));
         // once per folder
         assert_eq!(finalize(&d, &opts(false, false, false)).html, f.html);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn cancelled_run_with_no_full_shot_gets_no_image_and_one_full_shot_does() {
+        let d = run_folder("noimg", true);
+        let mut rep = report(true);
+        rep["shots"][0]["frame_time"]["frames"] = json!(0);
+        std::fs::write(d.join("report.json"), serde_json::to_string(&rep).unwrap()).unwrap();
+        let mut o = opts(true, false, true);
+        o.run_ok = false;
+        o.failure = Some("cancelled".into());
+        let f = finalize(&d, &o);
+        assert!(f.image.is_none() && f.mosaic.is_none(), "no picture");
+        assert!(f.html.is_some());
+        assert!(!top(&d).iter().any(|n| n.ends_with(".png") || n.ends_with(".jpg")), "{:?}", top(&d));
+        let ev = std::fs::read_to_string(d.join("data").join("events.jsonl")).unwrap();
+        assert!(ev.contains("no image: nothing was recorded in full"));
+        assert!(image_of(&f.html.unwrap(), "t").is_err(), "no image drawn later either");
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+
+        let d = run_folder("oneimg", true);
+        let f = finalize(&d, &opts(true, false, false));
+        assert!(f.image.is_some());
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 

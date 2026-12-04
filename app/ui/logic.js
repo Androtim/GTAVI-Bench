@@ -558,7 +558,13 @@
     return why ? [String(why).split("\n")[0]] : [];
   }
 
-  const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
+  // "Copy results image" exists only when the image was actually read back (the file is there):
+  // no image rendered, a failed render or a missing file hide the button, never just disable it.
+  function copyImageVisible(imageResult) {
+    return !!(imageResult && typeof imageResult.ok === "string" && imageResult.ok.startsWith("data:image/"));
+  }
+
+  const api = { copyImageVisible, LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
     presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, inputShotAt, streamShotAt, shotBadgesAt, shotBars };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;

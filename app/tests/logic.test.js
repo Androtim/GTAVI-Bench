@@ -615,3 +615,11 @@ test("shot bars: a grid of 5 per row (5 / 5 / 1 for 11 shots), full names kept",
   assert.equal(b[0].name, "Outdoor static downtown at noon", "the full name, never cut");
   assert.ok(b.every((x) => !/\u2026/.test(x.name)));
 });
+
+test("Copy results image is hidden unless the image file was read back", () => {
+  assert.equal(L.copyImageVisible({ ok: "data:image/png;base64,AAAA" }), true);
+  assert.equal(L.copyImageVisible({ err: { message: "no image: nothing was recorded in full" } }), false);
+  assert.equal(L.copyImageVisible({ err: "missing file" }), false);
+  assert.equal(L.copyImageVisible({ ok: "" }), false);
+  assert.equal(L.copyImageVisible(null), false);
+});
