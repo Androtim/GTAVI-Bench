@@ -163,7 +163,16 @@ impl RunData {
     }
 }
 
+/// The folder holding a run's raw files: `folder` itself, or its `data/` when the run was
+/// finalized into one HTML file (docs/DESIGN.md, "One file per run") and kept its raw files.
+pub fn raw_folder(folder: &Path) -> std::path::PathBuf {
+    let data = folder.join("data");
+    let has = |d: &Path| d.join("run.json").is_file() || (d.join("events.jsonl").is_file() && d.join("play-log.log").is_file());
+    if !has(folder) && has(&data) { data } else { folder.to_path_buf() }
+}
+
 pub fn detect_layout(folder: &Path) -> Result<String, String> {
+    let folder = &raw_folder(folder);
     let rj = folder.join("run.json");
     if rj.is_file() {
         let v: Value = serde_json::from_str(&read_text(&rj)).map_err(|e| e.to_string())?;
@@ -190,6 +199,7 @@ pub fn sha256_file(p: &Path) -> String {
 }
 
 pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
+    let folder = &raw_folder(folder);
     let layout = detect_layout(folder)?;
     let mut run = if layout == NATIVE_SCHEMA { load_native(folder)? } else { load_legacy(folder)? };
     load_present_trace(&mut run, folder);
@@ -633,6 +643,24 @@ fn load_native(folder: &Path) -> Result<RunData, String> {
     read_camera_hold(&mut run, &folder.join("camera-hold.csv"));
     run.meta = meta;
     Ok(run)
+}
+
+#[cfg(test)]
+mod raw_folder_tests {
+    use super::*;
+
+    #[test]
+    fn a_finalized_run_reads_its_data_folder() {
+        let d = std::env::temp_dir().join(format!("gtavi-bench-rawfolder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("data")).unwrap();
+        assert_eq!(raw_folder(&d), d, "nothing there: the folder itself");
+        std::fs::write(d.join("data").join("run.json"), "{}").unwrap();
+        assert_eq!(raw_folder(&d), d.join("data"));
+        std::fs::write(d.join("run.json"), "{}").unwrap();
+        assert_eq!(raw_folder(&d), d, "an old layout with run.json at the top keeps it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
 
 #[cfg(test)]
