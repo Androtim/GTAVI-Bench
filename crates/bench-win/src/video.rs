@@ -574,9 +574,9 @@ fn safe_name(id: &str) -> String {
     id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' }).collect()
 }
 
-struct ComGuard(bool);
+pub(crate) struct ComGuard(bool);
 impl ComGuard {
-    fn init() -> ComGuard {
+    pub(crate) fn init() -> ComGuard {
         // this thread's CoUninitialize must never be the MTA's last (defect 32: GraphicsCapture.dll
         // was unloaded under the windows crate's cached capture factory; the next launch crashed)
         crate::util::hold_mta();
@@ -1080,7 +1080,7 @@ fn wic() -> Result<IWICImagingFactory> {
 /// 24 bpp and then reads the 32 bpp rows as 24 bpp ones (defect 19: the contact sheet came out
 /// grey and striped, its fourth column cut off). 4 bpp input is packed to 24 bpp here, and a
 /// format the encoder will not take is an error, never a misread.
-fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Result<()> {
+pub(crate) fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Result<()> {
     let packed;
     let px = if bpp == 4 {
         packed = px.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect::<Vec<u8>>();
@@ -1117,7 +1117,7 @@ fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Result<()> {
 }
 
 /// The contact sheet: every still as a thumbnail (4 across, 320 px wide) with its label under it.
-fn contact_sheet(path: &Path, stills: &[(String, Vec<u8>)], w: u32, h: u32) -> Result<()> {
+pub(crate) fn contact_sheet(path: &Path, stills: &[(String, Vec<u8>)], w: u32, h: u32) -> Result<()> {
     const COLS: usize = 4;
     const TW: usize = 320;
     const LABEL: usize = 22;
