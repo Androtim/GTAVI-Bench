@@ -889,7 +889,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
 | `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE` | invalid (shot) | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
-| `IMAGE_SOFTENED` | warn | picture check: the stills lost most of their sharpness after the first one (depth of field, blur) |
+| `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
 | `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
 | `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |

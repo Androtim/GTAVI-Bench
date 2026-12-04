@@ -873,7 +873,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "invalid", "the HUD shows in the shot's picture"),
                                                ("letterbox", "IDLE_CAMERA_ACTIVE", "invalid", "letterbox bars in the shot's picture: the title's idle camera"),
                                                ("softened", "IMAGE_SOFTENED", "warn", "the shot's picture is softened (depth of field or blur)")] {
-                    if e[key] == json!(true) {
+                    // softened is judged on held shots only: a moving shot's view changes between its stills
+                    if e[key] == json!(true) && (code != "IMAGE_SOFTENED" || seg.kind == "hold") {
                         flags.add(code, sev, format!("{what}{why}"), Some(id));
                         sf.push(code);
                     }

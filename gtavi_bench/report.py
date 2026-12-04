@@ -491,14 +491,15 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                           seg["id"])
                 sflags.append("LAYER_MEMORY_PRESSURE")
             # picture checks (the tool's image-check event per measured segment): the idle camera's
-            # letterbox makes the shot invalid, a softened picture is a warning
+            # letterbox makes the shot invalid, a softened picture is a warning (held shots only: a
+            # moving shot's view changes between its stills)
             ic = next((e for e in run.events if e.get("event") == "image-check" and e.get("segment") == seg["id"]), None)
             if ic:
                 detail = ic.get("detail") or ""
                 if ic.get("letterbox") is True:
                     flags.add("IDLE_CAMERA_ACTIVE", "invalid", f"letterbox bars on the picture: the title's idle camera was running ({detail})", seg["id"])
                     sflags.append("IDLE_CAMERA_ACTIVE")
-                if ic.get("softened") is True:
+                if ic.get("softened") is True and seg["kind"] == "hold":
                     flags.add("IMAGE_SOFTENED", "warn", f"the picture lost most of its sharpness after the segment's first second ({detail})", seg["id"])
                     sflags.append("IMAGE_SOFTENED")
             # 0.6.0: the shot's time of day (its own, else the path's): requested, set, read at the start and the end
