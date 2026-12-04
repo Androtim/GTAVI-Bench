@@ -26,9 +26,15 @@ struct SeedPlan {
 
 /// What the pre-warm does for one run (both passes).
 pub(crate) struct Plan {
-    pub spec: prewarm::Spec,
+    /// the profile's `[prewarm]` (or, opted in, `[prewarm.full]`) spec; the launch's own is
+    /// [`Plan::spec`], chosen by [`Plan::settle`]
+    base: prewarm::Spec,
     /// `requires_exe_string` found in the port executable (or none asked)
-    pub gate_ok: bool,
+    base_gate_ok: bool,
+    /// the profile's `[prewarm.used]` spec (none with the opt-in) and its gate
+    used: Option<(prewarm::Spec, bool)>,
+    /// the launch's choice ([`Plan::settle`]): (take `used`, the `path` record)
+    chosen: Mutex<Option<(bool, Value)>>,
     /// B: why the warm-up pass can be skipped (None: it cannot). Recorded in the plan record only:
     /// Run never schedules a warm-up pass by itself any more (owner, 2026-12-04)
     #[allow(dead_code)]
@@ -124,13 +130,20 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
     if pc["enabled"].as_bool() == Some(false) {
         return None;
     }
-    let (gate_ok, gate) = match &spec.requires_exe_string {
+    let gate_of = |s: &prewarm::Spec| match &s.requires_exe_string {
         Some(t) => {
             let found = bench_win::shadercache::exe_contains(layer_exe, t).unwrap_or(false);
             (found, json!({"text": t, "found": found}))
         }
         None => (true, Value::Null),
     };
+    let (gate_ok, gate) = gate_of(&spec);
+    // the port's own preload of the used list only, for a cache whose list is long enough (never
+    // with the opt-in: that is the full one)
+    let used = (!spec.full).then(|| prewarm::Spec::used_from_profile(&profile.data)).flatten().map(|u| {
+        let g = if u.requires_exe_string == spec.requires_exe_string { gate_ok } else { gate_of(&u).0 };
+        (u, g)
+    });
     // `preload_max_s` is retired (owner, 2026-12-04: shader warm-up never gives up): a config that
     // still sets it is read and ignored
     let registry = tool_home.join("cache").join(REGISTRY);
@@ -140,8 +153,10 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
     // something precompiles before the game: the port's own preload (with its text), the
     // explicit switch, or the commands
     let preloads = gate_ok && (!spec.commands.is_empty() || spec.mode != prewarm::Mode::Commands);
-    let mut rec = json!({"mode": spec.mode, "full_preload": {"asked": full_preload, "available": spec.full_available, "used": spec.full}, "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
-                         "seed": Value::Null, "skip_warmup": Value::Null});
+    let mut rec = json!({"mode": spec.mode, "full_preload": {"asked": full_preload, "available": spec.full_available, "used": spec.full},
+                         "used_preload": {"available": spec.used_available, "min": used.as_ref().map(|u| u.0.used_min), "gate_ok": used.as_ref().map(|u| u.1)},
+                         "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
+                         "seed": Value::Null, "skip_warmup": Value::Null, "path": Value::Null});
     let mut seed = None;
     let mut skip_warmup_why = None;
     if cold && spec.seed && preloads {
@@ -206,8 +221,15 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
         rec["seed"] = json!({"chosen": null, "why": why});
     }
     rec["skip_warmup"] = json!(skip_warmup_why);
-    Some(Plan { spec, gate_ok, skip_warmup_why, record: rec, registry, translator_tokens: exe_tokens.filter(|_| kind_victory),
-                seed: Mutex::new(seed), seed_result: Mutex::new(None) })
+    Some(Plan { base: spec, base_gate_ok: gate_ok, used, chosen: Mutex::new(None), skip_warmup_why, record: rec, registry,
+                translator_tokens: exe_tokens.filter(|_| kind_victory), seed: Mutex::new(seed), seed_result: Mutex::new(None) })
+}
+
+/// What the cache holds for the launch's choice (bench_core::prewarm::choose_path): its book, its
+/// used list and whether compiled pipelines are there (the VIctory family's `needs_pipelines`).
+pub(crate) fn cache_facts(cache_dir: &Path) -> prewarm::CacheFacts {
+    let v = bench_win::shadercache::victory_pipelines(cache_dir, prewarm::PIPELINES, prewarm::BOOK, "host-pipelines.bin");
+    prewarm::CacheFacts { book: v.book_bytes.is_some(), used_lines: bench_win::shadercache::early_lines(cache_dir), made_pipelines: v.compiled_bytes > 0 }
 }
 
 impl Plan {
@@ -235,9 +257,51 @@ impl Plan {
         self.seed_result().filter(|r| r["ok"] == true).and_then(|r| r["from"].as_str().map(String::from))
     }
 
+    /// Chooses this launch's spec from what the cache holds now (after the seed): the
+    /// `[prewarm.used]` one when its used list is long enough, else the base
+    /// (bench_core::prewarm::choose_path). Returns the `path` record (also in [`Plan::record_now`]).
+    pub(crate) fn settle(&self, facts: &prewarm::CacheFacts, cache_warm: bool) -> Value {
+        let used = self.used.as_ref().filter(|u| u.1).map(|u| &u.0);
+        let (take, mut rec) = prewarm::choose_path(&self.base, used, facts, cache_warm);
+        if self.used.as_ref().is_some_and(|u| !u.1) {
+            rec["used_gate"] = json!("the port executable lacks the text the used preload needs");
+        }
+        *self.chosen.lock().unwrap_or_else(|e| e.into_inner()) = Some((take, rec.clone()));
+        rec
+    }
+
+    fn take_used(&self) -> bool {
+        self.chosen.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.0) && self.used.is_some()
+    }
+
+    /// The spec of this launch: the base until [`Plan::settle`] chose the used one.
+    pub(crate) fn spec(&self) -> &prewarm::Spec {
+        match (&self.used, self.take_used()) {
+            (Some(u), true) => &u.0,
+            _ => &self.base,
+        }
+    }
+
+    /// `requires_exe_string` of [`Plan::spec`] found in the port executable (or none asked).
+    pub(crate) fn gate_ok(&self) -> bool {
+        match (&self.used, self.take_used()) {
+            (Some(u), true) => u.1,
+            _ => self.base_gate_ok,
+        }
+    }
+
+    /// The plan record with the launch's `path` (event `prewarm-plan`).
+    pub(crate) fn record_now(&self) -> Value {
+        let mut r = self.record.clone();
+        if let Some((_, p)) = self.chosen.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            r["path"] = p.clone();
+        }
+        r
+    }
+
     /// The port preloads during this launch's start (its own preload or the explicit switch).
     pub(crate) fn preload_expected(&self, cache_warm: bool) -> bool {
-        !cache_warm && self.gate_ok && self.spec.mode != prewarm::Mode::Commands
+        !cache_warm && self.gate_ok() && self.spec().mode != prewarm::Mode::Commands
     }
 }
 
@@ -484,7 +548,7 @@ pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&V
 pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: &Path, now: &dyn Fn() -> f64, cancelled: &dyn Fn() -> bool,
                            ev: &dyn Fn(Value), tick: &mut dyn FnMut(&str, &bench_core::status::PreloadProgress)) -> Vec<Value> {
     let mut recs = vec![];
-    for (n, c) in plan.spec.commands.iter().enumerate() {
+    for (n, c) in plan.spec().commands.iter().enumerate() {
         let args: Vec<String> = c.args.iter().map(|a| layers::expand(a, &ce.vals)).collect();
         if c.needs_book && !cache_dir.join(prewarm::PIPELINES).join(prewarm::BOOK).is_file() {
             let r = json!({"name": c.name, "args": args, "outcome": "skipped", "why": "no pipeline book in the cache yet"});
@@ -769,6 +833,59 @@ mod precount_tests {
         assert_eq!(command_env(&ce, &c)["DARNER_BVH_BUILDER"], "1");
         c.launch_set_env = false;
         assert!(!command_env(&ce, &c).contains_key("DARNER_BVH_BUILDER"));
+    }
+
+    /// The VIctory family's launch: translate only for a cold cache without a used list of 1000
+    /// (the restart key stays), play's own preload of the used list when the cache holds one, and
+    /// the `path` taken in the `prewarm-plan` record.
+    #[test]
+    fn victory_launch_path_from_the_cache() {
+        let prof = json!({"prewarm": {"mode": "commands", "requires_exe_string": "has no pipelines made for this version",
+            "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "launch_set_env": true}],
+            "used": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"], "used_min": 1000},
+            "full": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"]}}});
+        let base = prewarm::Spec::from_profile(&prof).unwrap();
+        let used = prewarm::Spec::used_from_profile(&prof).map(|u| (u, true));
+        let plan = Plan { base, base_gate_ok: true, used, chosen: Mutex::new(None), skip_warmup_why: None, record: json!({"mode": "commands"}),
+                          registry: PathBuf::new(), translator_tokens: None, seed: Mutex::new(None), seed_result: Mutex::new(None) };
+        let d = tempfile::tempdir().unwrap();
+        let pipes = d.path().join(prewarm::PIPELINES);
+        std::fs::create_dir_all(&pipes).unwrap();
+        // a cold cache with nothing: translate only, no preload in the launch
+        let f = cache_facts(d.path());
+        assert_eq!(f, prewarm::CacheFacts::default());
+        plan.settle(&f, false);
+        assert_eq!(plan.spec().mode, prewarm::Mode::Commands);
+        assert!(!plan.preload_expected(false));
+        assert_eq!(plan.record_now()["path"]["taken"], "translate-only");
+        // a seeded book with a short used list: still translate only
+        std::fs::write(pipes.join(prewarm::BOOK), b"book").unwrap();
+        std::fs::write(pipes.join(prewarm::EARLY), "k
+".repeat(999)).unwrap();
+        let f = cache_facts(d.path());
+        assert_eq!((f.book, f.used_lines, f.made_pipelines), (true, 999, false));
+        plan.settle(&f, false);
+        assert_eq!(plan.record_now()["path"]["taken"], "translate-only");
+        assert!(plan.spec().commands.iter().all(|c| c.name == "shaders"));
+        // a used list of 1000: play's preload of those only
+        std::fs::write(pipes.join(prewarm::EARLY), "k
+".repeat(1000)).unwrap();
+        plan.settle(&cache_facts(d.path()), false);
+        assert_eq!(plan.spec().mode, prewarm::Mode::PlayPreload);
+        assert!(plan.spec().commands.is_empty() && plan.gate_ok() && plan.preload_expected(false));
+        let r = plan.record_now();
+        assert_eq!((r["path"]["taken"].as_str(), r["path"]["used_lines"].as_u64()), (Some("used-preload"), Some(1000)));
+        assert_eq!(r["mode"], "commands", "the plan's own record is kept");
+        // compiled pipelines already there: play would not preload, so the shaders are translated first
+        std::fs::write(pipes.join("host-pipelines.bin"), b"x").unwrap();
+        let f = cache_facts(d.path());
+        assert!(f.made_pipelines);
+        plan.settle(&f, false);
+        assert_eq!(plan.record_now()["path"]["taken"], "translate-only");
+        // a warm cache: nothing
+        plan.settle(&f, true);
+        assert_eq!(plan.record_now()["path"]["taken"], "none");
+        assert!(!plan.preload_expected(true));
     }
 
     #[test]

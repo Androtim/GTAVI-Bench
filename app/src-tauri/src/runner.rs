@@ -2086,20 +2086,27 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // ---- shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): the plan, the seed copied before the
     // first pass, the launch of a cache that is not warm
     let cache_warm_now = svc_state["state"] == "warm";
+    // the launch's own pre-warm from what the cache holds now (after the seed): the port's preload
+    // of the used list when it is long enough, else the base (translate only for the VIctory
+    // family); never a full preload without the opt-in (owner, 2026-12-04)
+    if let Some(p) = ctx.prewarm.as_deref() {
+        p.settle(&crate::prewarmrun::cache_facts(&ctx.cache_dir), cache_warm_now);
+    }
     // "Warm shaders and run": a precompile step before the game (the port's preload or its pre-launch
     // commands) gives the bar three parts, else two (owner, 2026-12-04)
     pr.wtm_pre.set(wtm && ctx.prewarm.as_deref().is_some_and(|p| p.preload_expected(cache_warm_now)
-        || (p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now && ctx.spawn_prefix.is_none())));
+        || (p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now && ctx.spawn_prefix.is_none())));
     let pw_rec = std::cell::RefCell::new(Value::Null);
     if let Some(p) = ctx.prewarm.as_deref() {
-        ev.ev(json!({"event": "prewarm-plan", "plan": p.record}));
+        let record = p.record_now();
+        ev.ev(json!({"event": "prewarm-plan", "plan": record}));
         let seed = p.seed_result();
         if let Some(sd) = &seed {
             ev.ev(sd.clone());
         }
-        let adj = bench_core::prewarm::adjust_launch(&mut lp.argv, &mut lp.env, launch_spec["set_flag"].as_str(), &p.spec, cache_warm_now, p.gate_ok);
+        let adj = bench_core::prewarm::adjust_launch(&mut lp.argv, &mut lp.env, launch_spec["set_flag"].as_str(), p.spec(), cache_warm_now, p.gate_ok());
         ev.ev(json!({"event": "prewarm-launch", "cache_state": svc_state["state"], "change": adj}));
-        *pw_rec.borrow_mut() = json!({"plan": p.record, "seed": seed, "launch": adj, "preload": null, "commands": []});
+        *pw_rec.borrow_mut() = json!({"plan": record, "seed": seed, "launch": adj, "preload": null, "commands": []});
     }
 
     // ---- files the port reads
@@ -2199,12 +2206,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     {
         let game_sha = crate::maps::game_exe_sha256(&ctx.game_exe);
         let pw = ctx.prewarm.as_deref();
-        let cmds = pw.filter(|p| p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now && ctx.spawn_prefix.is_none());
+        let cmds = pw.filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now && ctx.spawn_prefix.is_none());
         let in_launch = pw.filter(|p| p.preload_expected(cache_warm_now));
         // the translation's prior covers a translation only (a pipeline step's length is its own)
         let translate_only = match (cmds, in_launch) {
-            (Some(p), _) => p.spec.commands.iter().all(|c| c.name == "shaders"),
-            (None, Some(p)) => p.spec.steps.iter().all(|s| *s == bench_core::prewarm::Phase::Translate),
+            (Some(p), _) => p.spec().commands.iter().all(|c| c.name == "shaders"),
+            (None, Some(p)) => p.spec().steps.iter().all(|s| *s == bench_core::prewarm::Phase::Translate),
             _ => false,
         };
         let reusable = crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state);
@@ -2254,7 +2261,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     // ---- pre-launch commands (`run --execute` layers, docs/DESIGN.md, "Shader pre-warm"): the
     // layer's own `shaders` and `warm --used` with the launch's environment, for a cache that is not warm
-    if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now) {
+    if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now) {
         if ctx.spawn_prefix.is_some() {
             ev.ev(json!({"event": "prewarm-commands", "skipped": "a test launch prefix replaces the port"}));
         } else {
@@ -2615,7 +2622,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             t.watch.steps = steps;
             t
         };
-        let mut pw_tail = pw_expect.map(|p| mk_tail(p.spec.steps.clone()));
+        let mut pw_tail = pw_expect.map(|p| mk_tail(p.spec().steps.clone()));
         // the port's preload or progress windows (`[launch] preload_window_classes`, e.g. Darner's
         // DarnerPreload): never the game window, and while one is up the wait stays in the
         // precompile step (Bench 0.5.23, 2026-12-04 17:41: Darner's preload window was taken as the

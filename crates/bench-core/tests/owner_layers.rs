@@ -88,10 +88,98 @@ fn darner_warm_and_run_translates_only() {
     assert_eq!(f.set, vec![("DARNER_FIRST_START_PRELOAD".to_string(), "1".to_string())]);
     assert_eq!(f.omit_set, vec!["DARNER_WARMUP_RESTART".to_string()]);
     assert_eq!(f.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
-    // the others keep theirs: longroad translates only too; VIctory's play preload makes only the
-    // pipelines earlier runs drew with once a used list of 1000 exists (main.rs preload_used)
+    // longroad and VIctory translate only too
     assert_eq!(Spec::from_profile(&plan("longroad").0.data).unwrap().mode, Mode::Commands);
-    assert_eq!(Spec::from_profile(&plan("victory").0.data).unwrap().mode, Mode::PlayPreload);
+    assert_eq!(Spec::from_profile(&plan("victory").0.data).unwrap().mode, Mode::Commands);
+}
+
+/// The VIctory family (kilo-nvidia, VIctory-NVIDIA: profile `victory`): "Warm shaders and run"
+/// runs `victory shaders <game>` with the launch's `--set` pairs and keeps the restart key (play
+/// preloads nothing); with a used list of 1000 or more play's own preload makes only those; the
+/// preload of every pipeline in the book only with the opt-in (owner, 2026-12-04).
+#[test]
+fn victory_warm_and_run_translates_only() {
+    use bench_core::prewarm::{adjust_launch, choose_path, CacheFacts, Mode, Spec};
+    let (p, lp, _) = plan("victory");
+    let s = Spec::from_profile(&p.data).unwrap();
+    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "translate-only"));
+    assert_eq!(s.commands.len(), 1);
+    assert_eq!((s.commands[0].name.as_str(), s.commands[0].args.clone()), ("shaders", vec!["shaders".to_string(), "{game_dir}".into()]));
+    assert!(s.commands[0].launch_set_env && !s.commands[0].needs_book);
+    assert!(s.set.is_empty() && s.omit_set.is_empty() && s.cold_env.is_empty());
+    assert_eq!(s.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
+    assert!(s.full_available && s.used_available && !s.full);
+    // the launch: the restart key stays for the cold cache without a list
+    let set = bench_core::prewarm::set_pairs(&lp.argv, Some("--set"));
+    assert!(set.iter().any(|(k, v)| k == "VICTORY_WARMUP_RESTART" && v == "0"), "{set:?}");
+    let u = Spec::used_from_profile(&p.data).unwrap();
+    assert_eq!((u.mode, u.used_min, u.path_name()), (Mode::PlayPreload, 1000, "used-preload"));
+    assert_eq!(u.omit_set, vec!["VICTORY_WARMUP_RESTART".to_string()]);
+    assert!(u.commands.is_empty() && u.set.is_empty());
+    let cold = CacheFacts { book: true, used_lines: 120, made_pipelines: false };
+    assert!(!choose_path(&s, Some(&u), &cold, false).0);
+    let (mut argv, mut env) = (lp.argv.clone(), lp.env.clone());
+    adjust_launch(&mut argv, &mut env, Some("--set"), &s, false, true);
+    assert_eq!(argv, lp.argv);
+    // a used list of 1000: play's preload of those only (the restart key left out)
+    let listed = CacheFacts { book: true, used_lines: 1000, made_pipelines: false };
+    assert!(choose_path(&s, Some(&u), &listed, false).0);
+    let mut argv = lp.argv.clone();
+    adjust_launch(&mut argv, &mut env, Some("--set"), &u, false, true);
+    assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART")), "{argv:?}");
+    // opted in: play's preload of the book
+    let f = Spec::from_profile_with(&p.data, true).unwrap();
+    assert_eq!((f.mode, f.path_name()), (Mode::PlayPreload, "full-preload"));
+    assert!(f.commands.is_empty() && f.full);
+    assert_eq!(f.omit_set, vec!["VICTORY_WARMUP_RESTART".to_string()]);
+    assert_eq!(f.requires_exe_string, s.requires_exe_string);
+}
+
+/// No profile makes every pipeline before the game without the opt-in (owner, 2026-12-04: "Warm
+/// shaders and run" translates the shaders, the warm-up route makes the pipelines it uses): every
+/// `[prewarm]` and `[prewarm.used]` table, and the plain launch of every `play` front-end keeps
+/// the restart key (without it, play preloads a book without made pipelines) and sets no preload
+/// switch.
+#[test]
+fn no_profile_does_a_full_preload_without_the_opt_in() {
+    use bench_core::prewarm::{does_full_preload, Spec};
+    let src = Source::embedded();
+    let all = layers::load_profiles(&src).unwrap();
+    let mut table = vec![];
+    for (id, p) in &all {
+        let prefix = p.data["prefix"].as_str().unwrap_or("");
+        let base = Spec::from_profile(&p.data);
+        if let Some(s) = &base {
+            assert!(!s.full, "{id}");
+            assert_eq!(does_full_preload(s, prefix), None, "{id}: [prewarm] without the opt-in");
+        }
+        let used = Spec::used_from_profile(&p.data);
+        if let Some(u) = &used {
+            assert_eq!(does_full_preload(u, prefix), None, "{id}: [prewarm.used]");
+            assert!(u.used_min >= bench_core::prewarm::USED_LIST_MIN, "{id}");
+        }
+        if let Some(f) = Spec::from_profile_with(&p.data, true).filter(|f| f.full) {
+            assert!(base.as_ref().is_some_and(|b| b.full_available), "{id}");
+            assert!(does_full_preload(&f, prefix).is_some() || f.mode == bench_core::prewarm::Mode::Commands, "{id}: the opt-in");
+        }
+        // the plain launch (no pre-warm adjustment): a `play` front-end keeps its restart key
+        let argv: Vec<String> = p.data["launch"]["argv"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let set = p.data["launch"]["set"].as_object().cloned().unwrap_or_default();
+        if argv.iter().any(|a| a == "play") && !prefix.is_empty() {
+            assert!(set.contains_key(&format!("{prefix}_WARMUP_RESTART")), "{id}: play without the restart key preloads by itself");
+        }
+        for (k, v) in &set {
+            let name = k.strip_prefix(&format!("{prefix}_")).unwrap_or(k);
+            assert!(!((name == "PRELOAD" || name == "FIRST_START_PRELOAD") && v != "0"), "{id}: {k}={v} in the plain launch");
+        }
+        table.push(format!("{id}: {}", base.as_ref().map(|b| b.path_name()).unwrap_or("no pre-warm")));
+    }
+    eprintln!("{}", table.join("
+"));
+    assert!(table.len() > 10, "{table:?}");
+    for want in ["victory: translate-only", "darner: translate-only", "longroad: translate-only"] {
+        assert!(table.iter().any(|t| t == want), "{want}: {table:?}");
+    }
 }
 
 #[test]

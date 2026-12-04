@@ -83,6 +83,19 @@ pub struct Spec {
     /// The full preload is what this spec does (the opt-in was on and the profile has one).
     #[serde(default)]
     pub full: bool,
+    /// The profile has a `[prewarm.used]` table: the port's own preload of only the pipelines an
+    /// earlier run drew with, taken instead of the base table when the cache holds such a list of
+    /// at least [`Spec::used_min`] pipelines ([`choose_path`]).
+    #[serde(default)]
+    pub used_available: bool,
+    /// This spec is the `[prewarm.used]` one.
+    #[serde(default)]
+    pub used: bool,
+    /// `used_min`: the fewest pipelines the cache's used list must hold for the `[prewarm.used]`
+    /// table (default [`USED_LIST_MIN`], the VIctory family's own `USED_LIST_MIN`: below it its
+    /// preload makes every pipeline of the book).
+    #[serde(default)]
+    pub used_min: u64,
     /// The sub-steps the port's own preload goes through, in order (`steps`; the play preloads of
     /// the VIctory family translate, make pipelines, then fill the pipeline library).
     #[serde(default)]
@@ -110,20 +123,24 @@ impl Spec {
     pub fn from_profile_with(data: &Value, full_preload: bool) -> Option<Spec> {
         let base = data.get("prewarm")?;
         let full_t = base.get("full").filter(|f| f.is_object());
-        let mut merged = base.clone();
-        if let Some(o) = merged.as_object_mut() {
-            o.remove("full");
-        }
         let full = full_preload && full_t.is_some();
-        if let (true, Some(f), Some(o)) = (full, full_t.and_then(|f| f.as_object()), merged.as_object_mut()) {
-            for (k, v) in f {
-                o.insert(k.clone(), v.clone());
-            }
-            if o.get("mode").and_then(|m| m.as_str()) != Some("commands") && !f.contains_key("commands") {
-                o.remove("commands");
-            }
-        }
-        let t = &merged;
+        let mut s = Spec::from_table(&overlay(base, if full { full_t } else { None }))?;
+        s.full = full;
+        Some(s)
+    }
+
+    /// The profile's `[prewarm.used]` keys over its `[prewarm]` ones: the port's own preload of the
+    /// pipelines an earlier run drew with, for a cache whose used list is long enough
+    /// ([`choose_path`]). None without such a table.
+    pub fn used_from_profile(data: &Value) -> Option<Spec> {
+        let base = data.get("prewarm")?;
+        let used_t = base.get("used").filter(|f| f.is_object())?;
+        let mut s = Spec::from_table(&overlay(base, Some(used_t)))?;
+        s.used = true;
+        Some(s)
+    }
+
+    fn from_table(t: &Value) -> Option<Spec> {
         let mode: Mode = serde_json::from_value(t.get("mode")?.clone()).ok()?;
         let commands = t.get("commands").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|c| {
             Some(Command {
@@ -143,8 +160,11 @@ impl Spec {
             seed: t.get("seed").and_then(|v| v.as_bool()).unwrap_or(true),
             seed_shaders: t.get("seed_shaders").and_then(|v| v.as_bool()).unwrap_or(true),
             requires_exe_string: t.get("requires_exe_string").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
-            full_available: full_t.is_some(),
-            full,
+            full_available: t.get("full").is_some_and(|f| f.is_object()),
+            full: false,
+            used_available: t.get("used").is_some_and(|f| f.is_object()),
+            used: false,
+            used_min: t.get("used_min").and_then(|v| v.as_u64()).unwrap_or(USED_LIST_MIN).max(USED_LIST_MIN),
             steps: match t.get("steps") {
                 Some(v) => serde_json::from_value(v.clone()).unwrap_or_default(),
                 None if mode != Mode::Commands => vec![Phase::Translate, Phase::Warm, Phase::Library],
@@ -152,6 +172,126 @@ impl Spec {
             },
         })
     }
+
+    /// What this spec has the port do before the game, in a word (the `prewarm-plan` event's
+    /// `path.taken`): `full-preload` (the opt-in), `used-preload` (the port's own preload of the
+    /// used list), `translate-only` (only `shaders` commands: the route makes the pipelines it
+    /// uses), `translate-and-warm-used` (`shaders` then `warm --used`: the used list only),
+    /// `commands`, else `port-preload`.
+    pub fn path_name(&self) -> &'static str {
+        if self.full {
+            "full-preload"
+        } else if self.used {
+            "used-preload"
+        } else if self.mode == Mode::Commands {
+            if self.commands.iter().all(|c| c.name == "shaders") {
+                "translate-only"
+            } else if self.commands.iter().all(|c| c.name == "shaders" || (c.name == "warm" && c.args.iter().any(|a| a == "--used"))) {
+                "translate-and-warm-used"
+            } else {
+                "commands"
+            }
+        } else {
+            "port-preload"
+        }
+    }
+}
+
+/// A `[prewarm]` table with a sub-table's keys (`full`, `used`) over its own; the sub-tables
+/// themselves stay (as markers of what the profile offers). A sub-table that is not commands and
+/// names none runs none.
+fn overlay(base: &Value, sub: Option<&Value>) -> Value {
+    let mut merged = base.clone();
+    if let (Some(f), Some(o)) = (sub.and_then(|f| f.as_object()), merged.as_object_mut()) {
+        for (k, v) in f {
+            o.insert(k.clone(), v.clone());
+        }
+        if o.get("mode").and_then(|m| m.as_str()) != Some("commands") && !f.contains_key("commands") {
+            o.remove("commands");
+        }
+        // the markers are the base table's
+        for k in ["full", "used"] {
+            match base.get(k) {
+                Some(v) => o.insert(k.to_string(), v.clone()),
+                None => o.remove(k),
+            };
+        }
+    }
+    merged
+}
+
+/// What the cache holds when the launch is prepared (after any seed), for [`choose_path`].
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CacheFacts {
+    /// the pipeline book (`pipelines/known-pipelines.bin`)
+    pub book: bool,
+    /// lines of the used list (`pipelines/early-pipelines.txt`)
+    pub used_lines: u64,
+    /// compiled host pipelines with bytes (`host-pipelines.bin*` under `pipelines/`)
+    pub made_pipelines: bool,
+}
+
+/// Which spec a "Warm shaders and run" uses for this launch: the base (`[prewarm]`, or the full
+/// one when opted in), or `used` (`[prewarm.used]`) when the cache holds a book, a used list of at
+/// least `used.used_min` pipelines and no compiled pipelines (the port's own preload then makes
+/// only the used pipelines, a few minutes; with a shorter list it would make every pipeline of the
+/// book, tens of minutes: owner, 2026-12-04, never without the opt-in). Returns (take `used`, the
+/// record for the `prewarm-plan` event's `path`).
+pub fn choose_path(base: &Spec, used: Option<&Spec>, facts: &CacheFacts, cache_warm: bool) -> (bool, Value) {
+    let rec = |taken: &str, why: String| json!({"taken": taken, "why": why, "book": facts.book, "used_lines": facts.used_lines,
+                                                 "made_pipelines": facts.made_pipelines, "used_min": used.map(|u| u.used_min)});
+    if cache_warm {
+        return (false, rec("none", "the shader cache is warm: nothing precompiles".into()));
+    }
+    if base.full {
+        return (false, rec(base.path_name(), "the full preload was asked (opt-in)".into()));
+    }
+    let Some(u) = used else {
+        return (false, rec(base.path_name(), "the profile's own pre-warm".into()));
+    };
+    let why_not = if !facts.book {
+        Some("the cache has no pipeline book".to_string())
+    } else if facts.used_lines < u.used_min {
+        Some(format!("the used list holds {} pipelines, under {}: the port's preload would make every pipeline of the book", facts.used_lines, u.used_min))
+    } else if facts.made_pipelines {
+        Some("the cache already has compiled pipelines: the port's preload would not run".to_string())
+    } else {
+        None
+    };
+    match why_not {
+        Some(w) => (false, rec(base.path_name(), format!("{w}; the shaders are translated and the warm-up route makes the pipelines it uses"))),
+        None => (true, rec(u.path_name(), format!("the used list holds {} pipelines (at least {}): the port's preload makes only those", facts.used_lines, u.used_min))),
+    }
+}
+
+/// Does this spec, taken without the opt-in, make every pipeline the port knows before the game
+/// (a full preload: tens of minutes)? The structural check of every profile (owner, 2026-12-04:
+/// "Warm shaders and run" translates only, the full build is opt-in). `prefix`: the profile's
+/// switch prefix. A `play-preload` or `explicit-preload` is full unless it is the `used` spec
+/// (taken only with a used list of [`USED_LIST_MIN`] or more: [`choose_path`]).
+pub fn does_full_preload(s: &Spec, prefix: &str) -> Option<String> {
+    if s.mode != Mode::Commands && !s.used {
+        return Some(format!("mode {:?}: the port's own preload of the book", s.mode));
+    }
+    if s.used && s.used_min < USED_LIST_MIN {
+        return Some(format!("used_min {} under {USED_LIST_MIN}", s.used_min));
+    }
+    for c in &s.commands {
+        if c.name == "preload" || c.args.first().is_some_and(|a| a == "preload") || c.args.iter().any(|a| a == "--all") {
+            return Some(format!("command {} {:?}", c.name, c.args));
+        }
+        if (c.name == "warm" || c.args.first().is_some_and(|a| a == "warm")) && !c.args.iter().any(|a| a == "--used") {
+            return Some(format!("command {} {:?}: every known pipeline", c.name, c.args));
+        }
+    }
+    let p = if prefix.is_empty() { String::new() } else { format!("{prefix}_") };
+    for (k, v) in s.set.iter().chain(&s.cold_env).chain(s.commands.iter().flat_map(|c| c.env.iter())) {
+        let name = k.strip_prefix(&p).unwrap_or(k);
+        if (name == "PRELOAD" || name == "FIRST_START_PRELOAD") && v != "0" {
+            return Some(format!("{k}={v}"));
+        }
+    }
+    None
 }
 
 /// The `--set NAME=VALUE` pairs of a launch's argv (`set_flag`: the profile's `[launch] set_flag`),
@@ -1800,6 +1940,110 @@ mod tests {
         // a profile without a full table ignores the opt-in
         let v = Spec::from_profile_with(&json!({"prewarm": {"mode": "play-preload"}}), true).unwrap();
         assert!(!v.full && !v.full_available && v.mode == Mode::PlayPreload);
+    }
+
+    /// The VIctory family's table (kilo-nvidia, VIctory-NVIDIA; prefix substituted).
+    fn victory_table() -> Value {
+        json!({"prewarm": {"mode": "commands", "requires_exe_string": "has no pipelines made for this version",
+            "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "launch_set_env": true}],
+            "used": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"], "used_min": 1000},
+            "full": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"]}}})
+    }
+
+    fn victory_argv() -> Vec<String> {
+        ["victory.exe", "play", "g.exe", "--set", "VICTORY_WARMUP_RESTART=0", "--set", "VICTORY_BVH_BUILDER=1"].iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Owner, 2026-12-04: the VIctory family's "Warm shaders and run" translates only and the
+    /// warm-up route makes the pipelines it uses; the port's preload of every pipeline in the book
+    /// (play's own, for a book whose used list is under 1000) only with the opt-in.
+    #[test]
+    fn victory_cold_cache_without_a_list_translates_only() {
+        let prof = victory_table();
+        let base = Spec::from_profile(&prof).unwrap();
+        let used = Spec::used_from_profile(&prof).unwrap();
+        assert_eq!((base.mode, base.path_name()), (Mode::Commands, "translate-only"));
+        assert!(base.full_available && base.used_available && !base.full && !base.used);
+        assert!(base.commands.len() == 1 && base.commands[0].launch_set_env);
+        assert_eq!((used.mode, used.path_name(), used.used_min), (Mode::PlayPreload, "used-preload", 1000));
+        assert!(used.commands.is_empty() && used.used && !used.full);
+        assert_eq!(used.requires_exe_string, base.requires_exe_string, "the used preload keeps the base's gate");
+        for facts in [CacheFacts::default(),                                                           // nothing at all
+                      CacheFacts { book: true, used_lines: 0, made_pipelines: false },                 // a seeded book, no list
+                      CacheFacts { book: true, used_lines: 999, made_pipelines: false },               // a list under 1000
+                      CacheFacts { book: false, used_lines: 2400, made_pipelines: false },             // a list but no book
+                      CacheFacts { book: true, used_lines: 2400, made_pipelines: true }] {             // play's preload would not run
+            let (take, rec) = choose_path(&base, Some(&used), &facts, false);
+            assert!(!take, "{facts:?}");
+            assert_eq!(rec["taken"], "translate-only", "{facts:?}");
+            assert_eq!(rec["used_lines"], facts.used_lines);
+        }
+        // the launch keeps the restart key: play preloads nothing
+        let mut argv = victory_argv();
+        let mut env = IndexMap::new();
+        let adj = adjust_launch(&mut argv, &mut env, Some("--set"), &base, false, true);
+        assert_eq!(argv, victory_argv(), "{adj}");
+        assert!(env.is_empty());
+    }
+
+    #[test]
+    fn victory_with_a_used_list_of_1000_keeps_the_used_only_preload() {
+        let prof = victory_table();
+        let (base, used) = (Spec::from_profile(&prof).unwrap(), Spec::used_from_profile(&prof).unwrap());
+        for n in [1000u64, 2400] {
+            let facts = CacheFacts { book: true, used_lines: n, made_pipelines: false };
+            let (take, rec) = choose_path(&base, Some(&used), &facts, false);
+            assert!(take, "{n}");
+            assert_eq!(rec["taken"], "used-preload");
+            assert_eq!(rec["used_min"], 1000);
+            let mut argv = victory_argv();
+            adjust_launch(&mut argv, &mut IndexMap::new(), Some("--set"), &used, false, true);
+            assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART=")), "{argv:?}");
+            assert!(argv.iter().any(|a| a == "VICTORY_BVH_BUILDER=1"));
+        }
+        // a warm cache: nothing, the launch unchanged
+        let (take, rec) = choose_path(&base, Some(&used), &CacheFacts { book: true, used_lines: 2400, made_pipelines: false }, true);
+        assert!(!take);
+        assert_eq!(rec["taken"], "none");
+        // a used_min under the port's own is raised to it
+        let mut low = prof.clone();
+        low["prewarm"]["used"]["used_min"] = json!(10);
+        assert_eq!(Spec::used_from_profile(&low).unwrap().used_min, USED_LIST_MIN);
+    }
+
+    #[test]
+    fn victory_full_preload_only_with_the_opt_in() {
+        let prof = victory_table();
+        let f = Spec::from_profile_with(&prof, true).unwrap();
+        assert!(f.full && !f.used && f.commands.is_empty());
+        assert_eq!((f.mode, f.path_name()), (Mode::PlayPreload, "full-preload"));
+        assert_eq!(f.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
+        // opted in, the used table is not looked at
+        let (take, rec) = choose_path(&f, None, &CacheFacts { book: true, used_lines: 0, made_pipelines: false }, false);
+        assert!(!take);
+        assert_eq!(rec["taken"], "full-preload");
+        let mut argv = victory_argv();
+        adjust_launch(&mut argv, &mut IndexMap::new(), Some("--set"), &f, false, true);
+        assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART=")));
+        // the structural check: the opted-in spec is a full preload, the others are not
+        assert!(does_full_preload(&f, "VICTORY").is_some());
+        assert!(does_full_preload(&Spec::from_profile(&prof).unwrap(), "VICTORY").is_none());
+        assert!(does_full_preload(&Spec::used_from_profile(&prof).unwrap(), "VICTORY").is_none());
+    }
+
+    #[test]
+    fn full_preload_shapes_are_recognised() {
+        let one = |t: Value| Spec::from_profile(&json!({"prewarm": t})).unwrap();
+        assert!(does_full_preload(&one(json!({"mode": "play-preload"})), "X").is_some());
+        assert!(does_full_preload(&one(json!({"mode": "explicit-preload", "cold_env": {"X_PRELOAD": "1"}})), "X").is_some());
+        assert!(does_full_preload(&one(json!({"mode": "commands", "commands": [{"name": "warm", "args": ["warm"]}]})), "X").is_some());
+        assert!(does_full_preload(&one(json!({"mode": "commands", "commands": [{"name": "p", "args": ["preload", "{game_dir}"]}]})), "X").is_some());
+        assert!(does_full_preload(&one(json!({"mode": "commands", "set": {"X_FIRST_START_PRELOAD": "1"},
+                                              "commands": [{"name": "shaders", "args": ["shaders"]}]})), "X").is_some());
+        let ok = one(json!({"mode": "commands", "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"]},
+                                                             {"name": "warm", "args": ["warm", "--used"], "needs_book": true}]}));
+        assert!(does_full_preload(&ok, "X").is_none());
+        assert_eq!(ok.path_name(), "translate-and-warm-used");
     }
 
     /// Bench 0.5.23, run 20261204-174101-darner-standard-portwatch: Darner's play preload (its

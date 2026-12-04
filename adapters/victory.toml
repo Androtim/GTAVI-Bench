@@ -234,10 +234,20 @@ frame_log = "{P}_BENCH_CSV"
 [variant.launch.set]
 "{P}_FPS_LINE" = "1"            # fps line drawn into the picture (visible in the video)
 "{P}_BENCH_CSV" = "{run}/frames.csv"
-[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (play.rs prepare/preload_needed, menu.rs warmup_seconds)
-mode = "play-preload"           # without the restart key `play` starts no timed restart; with a named cache it preloads when the book exists and no compiled pipelines do
-omit_set = ["{P}_WARMUP_RESTART"]   # only for a cache that is not warm: a warm cache keeps the old launch
-requires_exe_string = "has no pipelines made for this version"   # kilo-nvidia, VIctory-NVIDIA f5c3d24; Broadside-RT 3c6961e lacks it and keeps the old launch
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (kilo-nvidia b52df86, VIctory-NVIDIA f5c3d24: main.rs Play/Shaders/Preload, play.rs prepare/preload_needed/apply_defaults, warm.rs USED_LIST_MIN)
+mode = "commands"               # "Warm shaders and run": the game's shaders translated first (main.rs `Shaders`), the warm-up route makes the pipelines it uses (about 2,400); the restart key stays, so `play` preloads nothing
+requires_exe_string = "has no pipelines made for this version"   # kilo-nvidia, VIctory-NVIDIA f5c3d24 (their `shaders` applies play's defaults, play.rs apply_defaults); Broadside-RT 3c6961e lacks it (and apply_defaults) and keeps the old launch
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (about 2 min); skipped when the cache holds them all
+args = ["shaders", "{game_dir}"]
+launch_set_env = true           # `shaders` takes play's defaults and the menu file in {P}_HOME itself (apply_defaults) but not the launch's --set values, which play puts in the environment before it translates: the ray-tracing switches are part of the key (shader_cache.rs build(): KEYED, BVH_MISS with the builder, HW_RT)
+[variant.prewarm.used]          # taken instead when the cache holds a book, a used list (early-pipelines.txt) of at least 1000 pipelines and no compiled ones (bench_core::prewarm::choose_path)
+mode = "play-preload"           # without the restart key play's preload runs `victory preload <game>`: shaders, then only the pipelines earlier runs drew with (main.rs preload_used: warm.rs used_pipelines_recorded, USED_LIST_MIN 1000), then the library; a few minutes
+omit_set = ["{P}_WARMUP_RESTART"]
+used_min = 1000                 # below it that preload makes every pipeline of the book (tens of minutes): never without the opt-in
+[variant.prewarm.full]          # opt-in only ([prewarm] full_preload, the launcher's "Precompile every shader of the game first")
+mode = "play-preload"           # the old launch of a cache that is not warm: the restart key left out, play preloads a book without made pipelines (every pipeline of the book unless a used list of 1000 exists)
+omit_set = ["{P}_WARMUP_RESTART"]
 [variant.capabilities]
 camera_pin = "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)"
 clock_pin = "external: the title's clock-pause flag (same map)"

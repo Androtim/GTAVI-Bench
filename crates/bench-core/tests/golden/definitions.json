@@ -8175,11 +8175,31 @@
     "status": "reference",
     "title": "VIctory, play front-end with per-frame log (F1a)",
     "prewarm": {
-     "mode": "play-preload",
-     "omit_set": [
-      "VICTORY_WARMUP_RESTART"
+     "mode": "commands",
+     "requires_exe_string": "has no pipelines made for this version",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ],
+       "launch_set_env": true
+      }
      ],
-     "requires_exe_string": "has no pipelines made for this version"
+     "used": {
+      "mode": "play-preload",
+      "omit_set": [
+       "VICTORY_WARMUP_RESTART"
+      ],
+      "used_min": 1000
+     },
+     "full": {
+      "mode": "play-preload",
+      "omit_set": [
+       "VICTORY_WARMUP_RESTART"
+      ]
+     }
     },
     "frame_log": {
      "kind": "csv-header",
