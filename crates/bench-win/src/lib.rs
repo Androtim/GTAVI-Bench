@@ -12,6 +12,7 @@ pub mod clipboard;
 pub mod clues;
 pub mod collectors;
 pub mod console;
+pub mod crashguard;
 pub mod desktop;
 pub mod emergency;
 pub mod etw;

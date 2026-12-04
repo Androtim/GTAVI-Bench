@@ -265,7 +265,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
     let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &sid, &preset.id, custom);
     let run_id = folder.clone();
-    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
+    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false),
+                              helper_failure: Default::default() });
     *slot = Some(ctl.clone());
     drop(slot);
     let ctx = Ctx {
@@ -310,10 +311,63 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             // tests only: before any window, so the fake's window is found and nothing shows
             let _ = bench_win::desktop::attach_thread(h);
         }
-        let result = execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold);
+        // a panic of the run thread ends the run as FAILED (the run's own guard has put the game's
+        // memory back and closed it while unwinding) instead of leaving it unanswered
+        *ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctl.clone());
+        let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold))) {
+            Ok(r) => r,
+            Err(p) => panicked_result(&ctl, &bench_win::crashguard::panic_text(p.as_ref())),
+        };
+        bench_win::crashguard::clear_run();
+        {
+            let mut a = ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner());
+            if a.as_ref().is_some_and(|c| Arc::ptr_eq(c, &ctl)) {
+                *a = None;
+            }
+        }
         delivery.deliver(&result);
     }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
     Ok(RunHandle { run_id, run_folder: run_dir })
+}
+
+/// The answer for a run whose thread panicked: FAILED, with the panic's text (the full record is
+/// in crash-<time>.log in the tool's home and the run folder).
+fn panicked_result(ctl: &RunCtl, msg: &str) -> RunResult {
+    RunResult { run_id: ctl.id.clone(), status: RunStatus::Failed,
+        message: format!("The test failed: the tool hit an internal error ({msg}). The game the run started was asked to close; \
+                          crash-<time>.log in the run folder has the details."),
+        run_folder: Some(ctl.run_dir.to_string_lossy().into_owned()), report_path: None, shots: vec![],
+        private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["TOOL_ERROR".into()],
+        loading: vec![], loading_cache: None, result: None }
+}
+
+/// The run going on (set by its thread): its helper threads report a panic to it.
+static ACTIVE_RUN: Mutex<Option<Arc<RunCtl>>> = Mutex::new(None);
+
+/// Spawn one of the run's helper threads: a panic in it stops the run (as a failure, through the
+/// cancel flag, so the game is closed the ordinary way) and still reaches `join` as before.
+fn spawn_helper<T: Send + 'static>(name: String, f: impl FnOnce() -> T + Send + 'static) -> std::io::Result<std::thread::JoinHandle<T>> {
+    let tname = name.clone();
+    std::thread::Builder::new().name(name).spawn(move || match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(p) => {
+            helper_panicked(&tname, &bench_win::crashguard::panic_text(p.as_ref()));
+            std::panic::resume_unwind(p)
+        }
+    })
+}
+
+/// Record a helper thread's panic on the active run and stop that run (first failure wins).
+fn helper_panicked(thread: &str, msg: &str) {
+    let ctl = ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctl) = ctl {
+        let mut g = ctl.helper_failure.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(format!("the tool's {thread} thread failed: {msg}"));
+        }
+        drop(g);
+        ctl.cancel.store(true, Ordering::SeqCst);
+    }
 }
 
 /// "VIctory" from "VIctory, play front-end with ...", "Leonida" from "Leonida (mandy, kuma): ...".
@@ -353,6 +407,9 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
     } else if cold {
         warmed = Some(false);
     }
+    if let Some(h) = ctl.helper_failure.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return panicked_result(ctl, &h);
+    }
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
             report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()],
@@ -377,9 +434,18 @@ fn finalize_folder(ctx: &Ctx, o: &Outcome) -> Option<RunFiles> {
 }
 
 fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
-    let cancelled = ctl.cancel.load(Ordering::SeqCst);
-    let status = if cancelled { RunStatus::Cancelled } else if o.ok { RunStatus::Completed } else { RunStatus::Failed };
-    let mut message = if o.ok {
+    // a helper thread's panic stopped the run through the cancel flag: a failure, not a cancel
+    let helper = ctl.helper_failure.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // the allocator's last resort closed the game to get memory back (defect 33)
+    let closed_for_memory = bench_win::crashguard::take_closed_game_for_memory();
+    let cancelled = ctl.cancel.load(Ordering::SeqCst) && helper.is_none();
+    let status = if cancelled { RunStatus::Cancelled } else if o.ok && helper.is_none() && !closed_for_memory { RunStatus::Completed } else { RunStatus::Failed };
+    let mut message = if let Some(h) = &helper {
+        format!("The test failed: {h}. The run was stopped and the game was closed.")
+    } else if closed_for_memory {
+        format!("The test failed: Windows ran out of memory (the commit limit was reached), so the tool closed the game to keep running ({}).",
+                o.reason.clone().unwrap_or_else(|| "the game closed".into()))
+    } else if o.ok {
         format!("Done: {}/{} shots valid.", o.shots_valid, o.shots_total)
     } else if cancelled {
         "The test was cancelled; the game was closed.".into()
@@ -650,7 +716,8 @@ impl EventLog {
             }
             rec = Value::Object(m);
         }
-        let _g = self.lock.lock().unwrap();
+        // never panics on a poisoned lock: the fatal-error handler writes through here while unwinding
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join(file)) {
             let _ = writeln!(f, "{}", rec);
         }
@@ -748,7 +815,7 @@ impl ExtTools {
                 Err(reason) => json!({"status": "not_found", "reason": reason}),
                 Ok(t) => {
                     let (exe, stop, csv) = (t.path.to_string_lossy().into_owned(), nv_stop.clone(), run_dir.join("gpu.csv"));
-                    nv = std::thread::Builder::new().name("nvidia-smi".into()).spawn(move || {
+                    nv = spawn_helper("nvidia-smi".into(), move || {
                         let (mut asked, mut rows) = (0u64, 0u64);
                         let Ok(mut f) = std::fs::File::create(&csv) else { return (0, 0) };
                         let _ = writeln!(f, "epoch,gpu_util_pct,gpu_clock_mhz,mem_clock_mhz,gpu_temp_c,gpu_power_w,vram_used_mib,vram_total_mib");
@@ -913,7 +980,7 @@ fn video_wanted(requested: bool, cfg: &Value) -> bool {
 /// `init` runs on the collector's thread (handles that are not `Send` are opened there).
 fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, game: Option<Arc<winproc::ProcessWatch>>, interval: f64,
                               init: impl FnOnce() -> Option<F> + Send + 'static) -> Option<std::thread::JoinHandle<Value>> {
-    std::thread::Builder::new().name(format!("sampler-{name}")).spawn(move || {
+    spawn_helper(format!("sampler-{name}"), move || {
         let Some(mut f) = init() else { return json!({"ticks": 0, "samples": 0, "error": "the collector could not open"}) };
         let step = Duration::from_secs_f64(interval);
         let mut next = Instant::now();
@@ -1815,7 +1882,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mute_state = Arc::new(Mutex::new((0usize, 0u64, None::<String>)));
     let muter = {
         let (stop, state) = (mute_stop.clone(), mute_state.clone());
-        std::thread::spawn(move || {
+        spawn_helper("mute-keeper".into(), move || {
             while !stop.load(Ordering::SeqCst) {
                 let r = audio::set_process_mute(pid, true);
                 {
@@ -1831,7 +1898,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
-        })
+        }).expect("the mute keeper's thread could not start")
     };
 
     // ---- the tool's own fatal errors (an access violation, a console close, a main-thread panic):
@@ -1852,6 +1919,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     });
     let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&provisional).unwrap_or_default());
     bench_win::emergency::install();
+    // the crash notes (a panic, a failed allocation) go to this run's folder too, and the
+    // allocator's last resort knows which game to ask to close
+    bench_win::crashguard::set_run(pid, &run_dir);
     {
         let (ev, undo, mute_stop, dir, player_stop) = (ev.clone(), undo.clone(), mute_stop.clone(), run_dir.clone(), readback_stop.clone());
         let grace = Duration::from_secs_f64(f(&tmo, "close_graceful_s"));
@@ -1882,7 +1952,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     struct Disarm;
     impl Drop for Disarm {
         fn drop(&mut self) {
+            if std::thread::panicking() {
+                // the run thread panicked: put the game's memory back, unmute and ask the game to
+                // close now, before unwinding drops the process (whose kill-on-close Job then
+                // stops whatever is left of it); the run thread answers FAILED (see `start`)
+                let why = bench_win::crashguard::last_panic().unwrap_or_else(|| "a panic".into());
+                bench_win::emergency::run(&format!("panic on the run thread: {why}"));
+            }
             bench_win::emergency::disarm();
+            bench_win::crashguard::clear_run();
         }
     }
     let _disarm = Disarm;
@@ -2551,7 +2629,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let opts = bench_win::camera::PlayerOptions { write_hz: ctx.cfg["camera"]["path_write_hz"].as_f64().unwrap_or(500.0).clamp(50.0, 2000.0),
                 focus: focus_world.is_some(), ..Default::default() };
             let tl = tlc.clone();
-            readback = std::thread::Builder::new().name("camera-path".into()).spawn(move || {
+            readback = spawn_helper("camera-path".into(), move || {
                 let Some(Ok(rp)) = handle else { return json!({"samples": 0, "error": "no process handle for the path player"}) };
                 let Ok(f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
                 let mut f = std::io::BufWriter::new(f);
@@ -3899,6 +3977,33 @@ mod sampler_tests {
         });
         assert!(join_bounded(h, Duration::from_millis(200)).is_none());
         assert_eq!(join_bounded(std::thread::spawn(|| 3), Duration::from_secs(5)).map(|r| r.unwrap()), Some(3));
+    }
+
+    #[test]
+    fn a_helper_panic_fails_the_run_instead_of_vanishing() {
+        let ctl = Arc::new(RunCtl { id: "t".into(), run_dir: PathBuf::from("x"), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false),
+                                    helper_failure: Default::default() });
+        *ACTIVE_RUN.lock().unwrap() = Some(ctl.clone());
+        let ok = spawn_helper("sampler-ok".into(), || 5).unwrap().join();
+        assert_eq!(ok.unwrap(), 5);
+        assert!(!ctl.cancel.load(Ordering::SeqCst));
+        let h = spawn_helper("camera-path".into(), || -> u32 {
+            let s = "TÉLÉPHONE";
+            let n: usize = s.len() - 9; // 2: inside the first É
+            s[..n].len() as u32
+        }).unwrap();
+        assert!(h.join().is_err(), "the panic still reaches join");
+        assert!(ctl.cancel.load(Ordering::SeqCst), "the run is stopped");
+        let why = ctl.helper_failure.lock().unwrap().clone().unwrap();
+        assert!(why.starts_with("the tool's camera-path thread failed: "), "{why}");
+        assert!(why.contains("char boundary"), "{why}");
+        // a second failure keeps the first
+        let _ = spawn_helper("nvidia-smi".into(), || panic!("second")).unwrap().join();
+        assert!(ctl.helper_failure.lock().unwrap().as_ref().unwrap().contains("camera-path"));
+        let r = panicked_result(&ctl, &why);
+        assert!(matches!(r.status, RunStatus::Failed));
+        assert!(r.message.contains("camera-path thread failed") && r.flags == vec!["TOOL_ERROR".to_string()]);
+        *ACTIVE_RUN.lock().unwrap() = None;
     }
 
     #[test]
