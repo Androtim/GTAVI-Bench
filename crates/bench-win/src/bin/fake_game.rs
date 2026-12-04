@@ -31,7 +31,8 @@
 //! lost, then the title; default 0), `ignore_presses` (the title ignores this many Enter lines;
 //! default 0), `world_low_every` (in the world every Nth frame draws 95: the interleaved low-draw
 //! frames of a real port; 0 = none), `visible` (1: show a 640x360 window, honoured only on a
-//! private test desktop, so a run takes its visible-window paths; default hidden). The stats line
+//! private test desktop, so a run takes its visible-window paths; default hidden), `window` (`WxH`:
+//! the visible window's size; default 640x360). The stats line
 //! keeps the world's level, like the port's.
 //! `loading_s` (defect 30: after the 0.5 s load, a loading screen this long that draws the world's
 //! 3000 a frame while pipelines are made in bursts, 40 being made on two stats lines in three, like
@@ -377,6 +378,8 @@ mod play {
         world_low_every: u64,
         /// Show the window (only on a private test desktop, see `bench_win::desktop`).
         visible: bool,
+        /// The visible window's size (`window = WxH`), when not the default 640x360.
+        window: Option<(i32, i32)>,
         loading_s: f64,
         host_pipeline_wording: bool,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
@@ -395,6 +398,7 @@ mod play {
                 "ignore_presses" => b.ignore_presses = v.parse().unwrap_or(0),
                 "world_low_every" => b.world_low_every = v.parse().unwrap_or(0),
                 "visible" => b.visible = v == "1",
+                "window" => b.window = v.split_once('x').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))),
                 "loading_s" => b.loading_s = v.parse().unwrap_or(0.0),
                 "stats_wording" => b.host_pipeline_wording = v == "host-pipeline",
                 "close" => CLOSE_MODE.store(match v { "sc" => 1, "wm" => 2, _ => 0 }, Ordering::SeqCst),
@@ -603,6 +607,7 @@ mod play {
         let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
         let boot = boot_mode(args.get(1));
         let visible = boot.visible && bench_win::desktop::on_test_desktop();
+        let (ww, wh) = boot.window.unwrap_or((640, 360));
         let block = std::sync::Arc::new(block);
         let worker = {
             let block = block.clone();
@@ -617,7 +622,7 @@ mod play {
             // `visible = 1` shows it, but only on a private test desktop (never the user's)
             let hwnd = if visible {
                 CreateWindowExW(WS_EX_NOACTIVATE, w!("GtaviBenchFakeGame"), w!("fake game"), WS_OVERLAPPEDWINDOW,
-                                40, 30, 640, 360, None, None, Some(inst.into()), None)
+                                40, 30, ww, wh, None, None, Some(inst.into()), None)
             } else {
                 CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("GtaviBenchFakeGame"), w!("fake game"), WS_POPUP,
                                 0, 0, 0, 0, None, None, Some(inst.into()), None)

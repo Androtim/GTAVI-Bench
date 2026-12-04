@@ -12,6 +12,9 @@
 //! a Windows Graphics Capture recorder (the run's source; it goes through `IsSupported` and the
 //! capture statics before Windows refuses a window on a desktop that is not shown) and then a
 //! window-DC recorder that records a real MP4 through the same GPU, encoder and stills path.
+//! On CI only, a machine without a Media Foundation video processor skips it (`support`).
+
+mod support;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -70,8 +73,14 @@ fn three_launches_each_with_its_own_recorder_in_one_process() {
             eprintln!("launch {launch_no}: Windows Graphics Capture {outcome}");
             wgc_outcomes.push(outcome);
             // the whole recorder (GPU, Media Foundation, encoder, stills) once more per launch
-            let rec = Recorder::start(win.hwnd, &dir, "video.mp4", VideoOptions { fps: 10, source: Source::WindowDc, ..Default::default() })
-                .unwrap_or_else(|e| panic!("launch {launch_no}: the window-DC recorder starts: {e}"));
+            let rec = match Recorder::start(win.hwnd, &dir, "video.mp4", VideoOptions { fps: 10, source: Source::WindowDc, ..Default::default() }) {
+                Ok(r) => r,
+                Err(e) if support::skip_without_mf_on_ci(&e.to_string()) => {
+                    let _ = close_gracefully(&p, Duration::from_secs(10));
+                    return;
+                }
+                Err(e) => panic!("launch {launch_no}: the window-DC recorder starts: {e}"),
+            };
             let t = rec.start_epoch().expect("start time");
             rec.still_at("shot", "Shot", t + 0.5);
             std::thread::sleep(Duration::from_secs(2));

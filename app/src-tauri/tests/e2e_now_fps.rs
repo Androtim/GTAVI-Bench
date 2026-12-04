@@ -111,7 +111,10 @@ fn the_now_value_follows_the_frame_rate_while_measuring() {
     write(&game.join("fake-frame-ms.txt"), "16.667");
     let to60 = follow(&sink, fast, 15.0..=19.0, Duration::from_secs(4)).unwrap();
     println!("Now at 60 fps {at60:?} into the measurement; followed 25 fps after {to25:?}, 60 fps again after {to60:?}");
-    assert!(to25 <= Duration::from_secs(2) && to60 <= Duration::from_secs(2), "{to25:?} {to60:?}");
+    // within 2 s (about 0.75 s expected: a one-second median refreshed 4 times a second); a CI
+    // runner's two shared cores get 3 s (a GitHub run took 2.02 s)
+    let bound = if on_ci() { Duration::from_secs(3) } else { Duration::from_secs(2) };
+    assert!(to25 <= bound && to60 <= bound, "{to25:?} {to60:?} (bound {bound:?})");
     // still measuring when it followed (the timeline did not end first)
     let r = rx.recv_timeout(Duration::from_secs(120)).expect("run finished");
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
