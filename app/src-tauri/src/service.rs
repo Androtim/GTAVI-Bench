@@ -125,7 +125,7 @@ pub trait Service: Send + Sync + 'static {
 
     // ---- CLI-only operations (python -m gtavi_bench equivalents)
 
-    /// Offline self-test (no game, no network).
+    /// Self-test (no game, no network).
     fn selftest(&self) -> ServiceResult<SelftestResult>;
     /// Check report files against the schema.
     fn validate_reports(&self, paths: &[&Path]) -> ServiceResult<Vec<ValidationResult>>;

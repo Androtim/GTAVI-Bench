@@ -42,7 +42,7 @@ def _launch_args(p: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="gtavi_bench", description="Offline game benchmark harness: launcher, reports, checks, comparisons.")
+    ap = argparse.ArgumentParser(prog="gtavi_bench", description="Game benchmark harness: launcher, reports, checks, comparisons.")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--rollback", action="store_true", help="restore the files the last update replaced")
     u.add_argument("--force", action="store_true", help="allow updating a Git checkout")
 
-    sub.add_parser("selftest", help="offline self-test (no game, no network)")
+    sub.add_parser("selftest", help="self-test (no game, no network)")
 
     a = ap.parse_args(argv)
     if a.cmd == "validate":

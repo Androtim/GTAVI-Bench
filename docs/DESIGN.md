@@ -1,6 +1,6 @@
 # gtavi-bench design
 
-gtavi-bench measures a console game running on Windows under a compatibility layer, offline,
+gtavi-bench measures a console game running on Windows under a compatibility layer,
 without a person at the keyboard: it starts the game with a named settings preset, loads a frozen
 save, holds or moves the camera along a fixed path for exact durations, records frame times,
 process memory, CPU and a video, closes the game, and writes a report that follows a versioned
@@ -310,7 +310,7 @@ one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundle
 with its menu title renamed to "GTAVI-Bench save v1.0" in both slot files (`SARC0015/v9/0` at 0x28,
 `v9/1` at 0x24, UTF-16LE, same field width). Every value derived from the title was recomputed: the
 ASAV header checksum (signed-byte joaat, seed 0x4bf672ed, field zeroed), the 32-byte integrity
-trailer (which needs tables from the game executable; regenerated and authenticated offline with
+trailer (which needs tables from the game executable; regenerated and authenticated with
 the project's save codec, never by running the game) and the menu header's data and menu checksums
 (signed-byte joaat, seed 0, and six chained calls). The body is byte-identical; `tests/test_definitions.py`
 recomputes the joaat checksums. The renamed save has not been loaded in the game yet. The report's
@@ -1720,7 +1720,7 @@ reports carry as `generator.git_commit`. Nothing is shipped or written beside th
   default (shown and changeable in the launcher). `GTAVI_BENCH_HOME` relocates the user folder
   (tests, portable use). From a source checkout nothing moves (config.toml and benchmark-output/
   beside the code).
-- **Checks.** `GTAVI-Bench.exe selftest` runs the offline self-test from inside the exe;
+- **Checks.** `GTAVI-Bench.exe selftest` runs the self-test from inside the exe;
   `GTAVI-Bench.exe gui-selftest` builds the launcher window withdrawn (never shown) and destroys it.
 - **Unsigned.** The release workflow has a commented signing step only. README explains
   SmartScreen ("More info", "Run anyway") and checking the download with `Get-FileHash` against

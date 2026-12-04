@@ -10,7 +10,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 #[derive(Parser, Debug)]
-#[command(name = "GTAVI-Bench", version, about = "Offline game benchmark harness: launcher, reports, checks, comparisons.")]
+#[command(name = "GTAVI-Bench", version, about = "Game benchmark harness: launcher, reports, checks, comparisons.")]
 pub struct Cli {
     #[command(subcommand)]
     pub cmd: Cmd,
@@ -22,7 +22,7 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
-    /// Offline self-test (no game, no network)
+    /// Self-test (no game, no network)
     Selftest,
     /// Check reports against the schema (exit 1 on any error)
     Validate {

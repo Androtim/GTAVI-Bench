@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A small software canvas for the result image and the stills mosaic: anti-aliased rounded
 //! rectangles and circles, linear gradients, text, images scaled to cover and blurred, and PNG
-//! encoding. Pure Rust, offline.
+//! encoding. Pure Rust.
 //!
 //! Fonts, bundled in the exe (`assets/fonts/`, SIL Open Font License 1.1, `LICENSE-Inter.txt`):
 //! Inter Display Black for the huge playable %, Inter Display Bold for the headline and tile

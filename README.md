@@ -2,7 +2,7 @@
 
 # GTAVI-Bench
 
-GTAVI-Bench is an offline benchmark for ports that run the Xbox Series build of
+GTAVI-Bench is a benchmark for ports that run the Xbox Series build of
 GTA VI on Windows. It starts the game with a settings preset, films 16 camera shots in the same
 house and street every time, and writes a report with frame times, memory use and a video. Two
 runs of the same preset can then be compared fairly.

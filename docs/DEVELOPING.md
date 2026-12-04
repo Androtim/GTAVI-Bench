@@ -33,7 +33,7 @@ The old PyInstaller build (`scripts/build_exe.ps1`) is kept for the Python proto
 ### Quick start
 
 ```
-python -m gtavi_bench selftest                 # offline self-test: no game, no network
+python -m gtavi_bench selftest                 # self-test: no game, no network
 python -m gtavi_bench launcher                 # the launcher window
 python -m gtavi_bench launch --layer <layer folder> --game <game folder> --preset series-x-default \
     --set frame_cap_fps=60 --output <folder>          # the same from the command line

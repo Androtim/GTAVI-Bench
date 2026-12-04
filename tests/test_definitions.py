@@ -274,7 +274,7 @@ def test_renamed_save_title_and_checksums():
     """benchmark-save-v1.0 is the original with only the title ("GTAVI-Bench save v1.0") and the fields
     derived from it changed: the ASAV header checksum, the 32-byte trailer and the menu header's two
     checksums. The joaat checksums are recomputed here; the trailer needs the game's tables (it was
-    regenerated and authenticated offline with the project's save codec)."""
+    regenerated and authenticated with the project's save codec)."""
     import struct
     from gtavi_bench.appdirs import bundled_saves
     slot = "7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a/SARC0015~f3ad35e1a05a7da0/v9"

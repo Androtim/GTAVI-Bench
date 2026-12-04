@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Offline self-test of the built executable (no game, no network, no window): the embedded
+//! Self-test of the built executable (no game, no network, no window): the embedded
 //! definitions, every preset against every launchable profile, the shot timeline, the frame
 //! statistics and the ready detector, and a reference report (validated and summarised byte for
 //! byte against the golden summary made by the Python specification).

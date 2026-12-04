@@ -22,7 +22,7 @@ up and forward columns of `camera-hold.csv` plausible), the segment markers with
 indoor-static window, a graceful close, the warm-up pass leaving no
 `SHADERS_COMPILED_DURING_MEASUREMENT` in the measured pass. `indoor-static` must come out valid;
 the other three shots run their slots flagged. The bundled save is `benchmark-save-v1.0` (the
-original with its title renamed and every checksum recomputed offline, never loaded in the game
+original with its title renamed and every checksum recomputed, never loaded in the game
 before): the video must show it loading into the house like the original. If the title rejects it
 (the world is never reached, or the menu shows it as damaged), set the scenario's `save = "first"`
 (the original, still bundled) and report it.
