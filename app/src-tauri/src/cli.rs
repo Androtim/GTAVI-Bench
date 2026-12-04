@@ -205,6 +205,10 @@ pub struct LaunchArgs {
     /// Also write `<run>-mosaic.jpg`: every shot's still, labelled with its name and fps
     #[arg(long)]
     pub stills_mosaic: bool,
+    /// Precompile every shader of the game first (the layer's full preload: slow, minutes; only
+    /// needed for free play). Off by default ([prewarm] full_preload)
+    #[arg(long)]
+    pub full_preload: bool,
     /// Start the run (otherwise only the plan is printed)
     #[arg(long)]
     pub run: bool,
@@ -531,6 +535,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let mut advanced = cfg.advanced;
     advanced.keep_raw |= a.keep_raw;
     advanced.stills_mosaic |= a.stills_mosaic;
+    advanced.full_preload |= a.full_preload;
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(ConsoleSink { out: Mutex::new(Box::new(std::io::stdout())), done: Mutex::new(Some(tx)), last_phase: Mutex::new(None) });
     let h = svc.start_run(RunRequest {

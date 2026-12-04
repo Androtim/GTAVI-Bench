@@ -7353,9 +7353,24 @@
     "status": "supported",
     "title": "longroad (VIctory fork, LONGROAD_* switches): frame times measured by Bench",
     "prewarm": {
-     "mode": "explicit-preload",
-     "cold_env": {
-      "LONGROAD_PRELOAD": "1"
+     "mode": "commands",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ],
+       "env": {
+        "LONGROAD_EARLY_DEPTH": "1"
+       }
+      }
+     ],
+     "full": {
+      "mode": "explicit-preload",
+      "cold_env": {
+       "LONGROAD_PRELOAD": "1"
+      }
      }
     },
     "evidence": [

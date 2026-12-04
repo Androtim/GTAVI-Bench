@@ -22,6 +22,18 @@ pub struct Run {
     pub seconds: f64,
     /// (seconds on the layer's clock, shaders counted), as the layer printed them
     pub curve: Vec<(f64, u64)>,
+    /// This layer's own count of shaders that do not translate (longroad 209 where hitman-v7 has
+    /// 216: the files it writes are the game's total less these).
+    #[serde(default)]
+    pub untranslated: Option<u64>,
+    /// The pipeline sub-step of its preload: seconds and pipelines made (for the weights and the
+    /// time left of the next preload's sub-steps).
+    #[serde(default)]
+    pub pipelines_s: Option<f64>,
+    #[serde(default)]
+    pub pipelines: Option<u64>,
+    #[serde(default)]
+    pub library_s: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -45,6 +57,16 @@ pub struct Expect {
     /// the same layer's earlier curve (empty: none)
     pub curve: Vec<(f64, u64)>,
     pub seconds: Option<f64>,
+    /// this layer's own untranslated count, where it finished a translation before
+    #[serde(default)]
+    pub layer_untranslated: Option<u64>,
+    /// this layer's previous pipeline sub-step: seconds and pipelines made; its library seconds
+    #[serde(default)]
+    pub pipelines_s: Option<f64>,
+    #[serde(default)]
+    pub pipelines: Option<u64>,
+    #[serde(default)]
+    pub library_s: Option<f64>,
 }
 
 /// The file's content: game exe hash -> entry.
@@ -69,9 +91,13 @@ impl Store {
         let sha = game_sha.trim().to_ascii_lowercase();
         let e = self.builds.get(&sha);
         let total = e.map(|e| e.total).filter(|t| *t > 0).or_else(|| SEED.iter().find(|s| s.0 == sha).map(|s| s.1))?;
-        let run = e.and_then(|e| e.runs.get(layer)).filter(|r| r.curve.len() >= 2 && r.seconds > 0.0);
+        let any = e.and_then(|e| e.runs.get(layer));
+        let run = any.filter(|r| r.curve.len() >= 2 && r.seconds > 0.0);
         let untranslated = e.map(|e| e.untranslated).filter(|u| *u > 0).or_else(|| SEED_UNTRANSLATED.iter().find(|s| s.0 == sha).map(|s| s.1)).unwrap_or(0).min(total);
-        Some(Expect { total, untranslated, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds) })
+        Some(Expect { total, untranslated, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds),
+                      layer_untranslated: any.and_then(|r| r.untranslated).map(|u| u.min(total)),
+                      pipelines_s: any.and_then(|r| r.pipelines_s).filter(|s| *s > 0.0), pipelines: any.and_then(|r| r.pipelines),
+                      library_s: any.and_then(|r| r.library_s) })
     }
 
     /// A finished precompile: its total (translated + untranslated), duration and curve.
@@ -81,14 +107,38 @@ impl Store {
         }
         let e = self.builds.entry(game_sha.trim().to_ascii_lowercase()).or_default();
         e.total = total;
-        e.runs.insert(layer.to_string(), Run { seconds, curve });
+        // the sub-steps recorded before are kept ([`Store::record_steps`])
+        let old = e.runs.remove(layer).unwrap_or_default();
+        e.runs.insert(layer.to_string(), Run { seconds, curve, ..old });
+    }
+
+    /// What one finished preload of this layer showed beside the translation: its own untranslated
+    /// count, the pipeline sub-step (seconds, pipelines made) and the library's seconds. Only the
+    /// values given change.
+    pub fn record_steps(&mut self, game_sha: &str, layer: &str, untranslated: Option<u64>, pipelines_s: Option<f64>, pipelines: Option<u64>,
+                        library_s: Option<f64>) {
+        if game_sha.trim().is_empty() || (untranslated.is_none() && pipelines_s.is_none() && library_s.is_none()) {
+            return;
+        }
+        let r = self.builds.entry(game_sha.trim().to_ascii_lowercase()).or_default().runs.entry(layer.to_string()).or_default();
+        if untranslated.is_some() {
+            r.untranslated = untranslated;
+        }
+        if pipelines_s.is_some() {
+            r.pipelines_s = pipelines_s;
+            r.pipelines = pipelines;
+        }
+        if library_s.is_some() {
+            r.library_s = library_s;
+        }
     }
 }
 
 impl Expect {
-    /// The shaders that write a file into the cache (the whole total less those that never translate).
+    /// The shaders that write a file into the cache (the whole total less those that never
+    /// translate: this layer's own count where known, else the build's).
     pub fn translatable(&self) -> u64 {
-        self.total.saturating_sub(self.untranslated)
+        self.total.saturating_sub(self.layer_untranslated.unwrap_or(self.untranslated))
     }
 }
 
@@ -144,6 +194,28 @@ mod tests {
         let o = again.expect(SHA, "other").unwrap();
         assert_eq!((o.total, o.curve.len()), (26000, 0));
         assert!(Store::parse("not json").builds.is_empty());
+    }
+
+    #[test]
+    fn a_layers_own_untranslated_count_and_sub_steps_are_kept() {
+        let mut s = Store::default();
+        // longroad's preload: 25,776 translated, 209 do not; 83,553 pipelines in 2240 s, library 40 s
+        s.record_steps(SHA, "longroad", Some(209), Some(2240.0), Some(83553), Some(40.0));
+        s.record(SHA, "longroad", 25985, 156.0, vec![(7.0, 1000), (156.0, 25776)]);
+        let again = Store::parse(&s.to_json());
+        let e = again.expect(SHA, "longroad").unwrap();
+        assert_eq!((e.layer_untranslated, e.pipelines_s, e.pipelines, e.library_s), (Some(209), Some(2240.0), Some(83553), Some(40.0)));
+        assert_eq!(e.translatable(), 25776, "the layer's own count, not the build's 216");
+        assert_eq!(again.expect(SHA, "hitman-v7").unwrap().translatable(), 25769);
+        // a later translation-only run keeps the pipeline step it did not run
+        let mut s2 = again.clone();
+        s2.record(SHA, "longroad", 25985, 150.0, vec![(7.0, 1000), (150.0, 25776)]);
+        s2.record_steps(SHA, "longroad", Some(209), None, None, None);
+        let e = s2.expect(SHA, "longroad").unwrap();
+        assert_eq!((e.seconds, e.pipelines_s), (Some(150.0), Some(2240.0)));
+        // an older file without these fields still reads
+        let old = r#"{"builds": {"e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993": {"total": 25985, "runs": {"x": {"seconds": 1.0, "curve": [[1.0, 1], [2.0, 2]]}}}}}"#;
+        assert_eq!(Store::parse(old).expect(SHA, "x").unwrap().pipelines_s, None);
     }
 
     #[test]
