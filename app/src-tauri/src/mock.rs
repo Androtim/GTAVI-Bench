@@ -348,7 +348,8 @@ impl Service for MockService {
         let cache = self.check_shader_cache(Path::new(&req.layer_path), Path::new(&req.game_path), &req.preset_id, &req.overrides)?;
         // as runner::warmup_decision: a cold or stale cache always gets the warm-up pass first
         let forced = matches!(cache.state, CacheState::Cold | CacheState::Stale);
-        let warm_up = forced || (cache.state == CacheState::Unknown && req.warmup == WarmupMode::Warm);
+        let warm_only = req.warmup == WarmupMode::Only;
+        let warm_up = warm_only || forced || (cache.state == CacheState::Unknown && req.warmup == WarmupMode::Warm);
         if cache.state == CacheState::Unknown && req.warmup == WarmupMode::Ask {
             return Err(ServiceError::new("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway."));
         }
@@ -372,7 +373,7 @@ impl Service for MockService {
             (!req.video, "VIDEO_MISSING"),
         ].iter().filter(|(on, _)| *on).map(|(_, f)| f.to_string()).collect();
         let scale = self.time_scale;
-        let me = RunThread { run_id: run_id.clone(), run_folder: run_folder.clone(), ctl, sink, warm_up, flags, scale,
+        let me = RunThread { run_id: run_id.clone(), run_folder: run_folder.clone(), ctl, sink, warm_up, warm_only, flags, scale,
             ready_timeout_s: f64::from(req.advanced.readiness_timeout_s) };
         let slot_owner = self.current.clone();
         std::thread::spawn(move || {
@@ -513,6 +514,8 @@ struct RunThread {
     ctl: Arc<RunCtl>,
     sink: Arc<dyn RunSink>,
     warm_up: bool,
+    /// "Warm up shaders" / --warmup-only: the warm-up pass, then close; nothing measured, no report.
+    warm_only: bool,
     flags: Vec<String>,
     scale: f64,
     ready_timeout_s: f64,
@@ -529,12 +532,16 @@ impl RunThread {
         if self.warm_up {
             plan.push((RunPhase::Warmup, "Warming up shaders", "this pass is not measured", 90.0));
         }
-        plan.extend([
-            (RunPhase::Settling, "Waiting for the scene to settle", "no pipelines being made, frame time stable", 20.0),
-            (RunPhase::Measuring, "Measuring", "", TIMELINE_S),
-            (RunPhase::Closing, "Closing the game", "", 15.0),
-            (RunPhase::Reporting, "Writing the report", "", 5.0),
-        ]);
+        if self.warm_only {
+            plan.push((RunPhase::Closing, "Closing the game", "", 15.0));
+        } else {
+            plan.extend([
+                (RunPhase::Settling, "Waiting for the scene to settle", "no pipelines being made, frame time stable", 20.0),
+                (RunPhase::Measuring, "Measuring", "", TIMELINE_S),
+                (RunPhase::Closing, "Closing the game", "", 15.0),
+                (RunPhase::Reporting, "Writing the report", "", 5.0),
+            ]);
+        }
         let tick = 1.0_f64;
         let mut t = 0.0_f64;
         let mut warnings: Vec<String> = vec![];
@@ -604,6 +611,16 @@ impl RunThread {
                 s += tick;
                 t += tick;
             }
+        }
+        if self.warm_only {
+            self.sink.finished(&RunResult {
+                run_id: self.run_id.clone(), status: RunStatus::Completed,
+                message: "Shaders warmed up (the warm-up pass finished; nothing was measured).".into(),
+                run_folder: Some(format!("{}-warmup", self.run_folder)), report_path: None, shots: vec![],
+                private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
+                loading: vec![], loading_cache: None, result: None,
+            });
+            return;
         }
         let shots = SHOTS.iter().map(|(name, _, _, base)| ShotResult {
             name: name.to_string(),

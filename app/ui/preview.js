@@ -69,9 +69,11 @@
       return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "",
         runBlocker: mode === "portwatch" && p.id === "portwatch" && a.layer ? portwatchBlocker : null };
     },
-    check_shader_cache: () => mode === "cold" ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
+    check_shader_cache: () => ["cold", "warmup", "warmed"].includes(mode) && !warmedNow
+      ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
     start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
   };
+  let warmedNow = false;                // "warmed": the warm-up-only pass has finished
   window.__TAURI__ = {
     core: { invoke: async (name, args) => (answers[name] ? answers[name](args || {}) : null) },
     event: { listen: async (name, cb) => { listeners[name] = cb; return () => {}; } },
@@ -95,6 +97,19 @@
     if (mode === "create") { await new Promise((r) => setTimeout(r, 50)); [...document.querySelectorAll("#preset-head button")].find((b) => b.textContent.startsWith("Create")).click(); }
     if (mode === "details") document.querySelector("#layer-status .link").click();
     if (mode === "missing") { document.getElementById("game").value = ""; }
+    if (mode === "warmup" || mode === "warmed") {
+      document.getElementById("warm-up").click();
+      await new Promise((r) => setTimeout(r, 50));
+      listeners["run-progress"]({ payload: { runId: "r1", phase: "warmup", phaseLabel: "Warming up shaders", detail: null, shotIndex: null, shotCount: 4,
+        progress: null, endsInS: null, waitLeftS: null, elapsedS: 214, frameTimeMs: 31.2, privateCommitGib: 18.1, workingSetGib: 10.9, warnings: [],
+        warmupFraction: 0.42, lines: [{ text: "GTAVI-Bench  WARMING UP SHADERS (not measured)", style: "header" }, { text: "TOTAL TIME LEFT: about 7:40", style: "big" },
+          { text: "Shader warm-up: 42 % compiled", style: "normal" }, { text: "Only the warm-up pass: the game closes after it, nothing is measured", style: "normal" }] } });
+      if (mode === "warmed") {
+        warmedNow = true;
+        listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Shaders warmed up (the warm-up pass finished; nothing was measured).",
+          runFolder: "C:\\out\\r1-warmup", reportPath: null, shots: [], flags: [], result: null } });
+      }
+    }
     if (mode === "run" || mode === "result") {
       document.getElementById("run").click();
       await new Promise((r) => setTimeout(r, 50));

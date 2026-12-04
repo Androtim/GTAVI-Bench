@@ -188,6 +188,10 @@ pub struct LaunchArgs {
     /// Skip the warm-up pass when the shader cache's state is unknown (the report is flagged). A cold or stale cache still gets the warm-up pass first
     #[arg(long)]
     pub no_warmup: bool,
+    /// Only warm up the shaders: the warm-up pass (launch, title, world, route, drain), then close
+    /// the game. Nothing is measured and no report is written (the launcher's "Warm up shaders")
+    #[arg(long, conflicts_with_all = ["warmup", "no_warmup"])]
+    pub warmup_only: bool,
     /// Keep the raw files (data/) after the run's HTML is written
     #[arg(long)]
     pub keep_raw: bool,
@@ -476,7 +480,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     if !g.ok {
         blockers.push(format!("game folder: {}", g.message));
     }
-    let mut warmup = if a.warmup { WarmupMode::Warm } else if a.no_warmup { WarmupMode::Proceed } else { cfg.advanced.warmup };
+    let mut warmup = if a.warmup_only { WarmupMode::Only } else if a.warmup { WarmupMode::Warm } else if a.no_warmup { WarmupMode::Proceed } else { cfg.advanced.warmup };
     if blockers.is_empty() {
         let c = svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset, &overrides)?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
@@ -484,7 +488,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         match crate::runner::warmup_decision(word, warmup) {
             Some((warm, d)) => {
                 writeln!(out, "warm-up pass: {}: {}", if warm { "yes" } else { "no" }, d["reason"].as_str().unwrap_or(""))?;
-                if c.state == CacheState::Warm {
+                if c.state == CacheState::Warm && warmup != WarmupMode::Only {
                     warmup = WarmupMode::Proceed;
                 }
             }

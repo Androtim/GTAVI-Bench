@@ -56,8 +56,12 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
     assert.equal(b.state, state);
     assert.equal(b.forced, true, "a cold or stale cache always gets the warm-up pass");
     assert.equal(b.choice, "warm");
-    assert.match(b.choiceText, /warms them up first/);
+    assert.equal(b.choiceText, "Clicking Run warms the shaders up first. This can take a long time (often 10 minutes or more), and that pass is not measured.");
+    assert.equal(b.canWarm, true, "the Warm up shaders button is offered");
   }
+  assert.match(L.cacheBanner(ok, g, { state: "stale", message: "m" }, "ask").message, /rebuilt by this build/);
+  assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask", true).message, "Shaders warmed up", "green after a warm-up");
+  assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask", true).ok, true);
   const u = L.cacheBanner(ok, g, { state: "unknown", message: "m" }, "ask");
   assert.equal(u.forced, false);
   assert.match(u.choiceText, /asked/);
@@ -232,4 +236,22 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
   s.det = det("unsupported");
   assert.equal(L.presetBlocker(s), null, "an unsupported layer says its own reason");
   assert.equal(L.runState(s).reason, "Can't run: reason one");
+});
+
+test("Warm up shaders button: with a not-warm notice, usable only when Run would be", () => {
+  const s = base();
+  s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  const lv = L.layerView(s.layerPath, s.det, null), gv = L.gameView(s.gamePath, s.game, null);
+  s.cache = { state: "cold", message: "" };
+  const b = L.cacheBanner(lv, gv, s.cache, "ask");
+  assert.deepEqual(L.warmButton(s, b), { shown: true, enabled: true });
+  s.settingsBusy = true;
+  assert.deepEqual(L.warmButton(s, b), { shown: true, enabled: false }, "not while the preset loads");
+  s.settingsBusy = false; s.running = true;
+  assert.deepEqual(L.warmButton(s, b), { shown: true, enabled: false }, "not while a run or a warm-up runs");
+  s.running = false; s.det = det("unsupported");
+  assert.equal(L.warmButton(s, b).enabled, false, "not for an unsupported layer");
+  s.det = det("supported");
+  assert.deepEqual(L.warmButton(s, L.cacheBanner(lv, gv, { state: "warm", message: "" }, "ask", true)), { shown: false, enabled: false });
+  assert.deepEqual(L.warmButton(s, null), { shown: false, enabled: false });
 });

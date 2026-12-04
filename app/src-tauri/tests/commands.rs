@@ -159,6 +159,25 @@ fn mock_run_reports_progress_and_a_result() {
 }
 
 #[test]
+fn warm_up_only_stops_before_measuring_and_writes_no_report() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = svc(tmp.path());
+    let (tx, rx) = mpsc::channel();
+    let sink = Arc::new(Collect { done: Mutex::new(Some(tx)), ..Default::default() });
+    s.start_run(request("C:\\cold\\victory.exe", WarmupMode::Only), sink.clone()).unwrap();
+    let r = rx.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert_eq!(r.status, RunStatus::Completed, "{r:?}");
+    assert!(r.message.starts_with("Shaders warmed up"), "{}", r.message);
+    assert!(r.report_path.is_none() && r.result.is_none() && r.shots.is_empty(), "{r:?}");
+    let p = sink.progress.lock().unwrap();
+    assert!(p.iter().any(|x| x.phase == RunPhase::Warmup), "the warm-up pass ran");
+    assert!(!p.iter().any(|x| matches!(x.phase, RunPhase::Settling | RunPhase::Measuring | RunPhase::Reporting)), "nothing measured or reported");
+    assert_eq!(p.last().unwrap().phase, RunPhase::Closing);
+    // over IPC the request says "only"
+    assert_eq!(serde_json::to_value(WarmupMode::Only).unwrap(), "only");
+}
+
+#[test]
 fn mock_run_can_be_cancelled_and_only_one_runs_at_a_time() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Arc::new(MockService::with(tmp.path().to_path_buf(), 0.01));
@@ -219,6 +238,13 @@ fn cli_dispatches_to_the_service() {
     let (c, o) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--no-warmup"]);
     assert_eq!(c, 0, "{o}");
     assert!(o.contains("plan ready"));
+
+    // --warmup-only: the warm-up pass whatever the cache state (the plan says so)
+    let (c, o) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--warmup-only"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("warm-up pass: yes: only the warm-up pass was asked"), "{o}");
+    let (c, _) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--warmup-only", "--no-warmup"]);
+    assert_ne!(c, 0, "--warmup-only conflicts with --no-warmup");
 
     let tmp = tempfile::tempdir().unwrap();
     let good = tmp.path().join("good.json");

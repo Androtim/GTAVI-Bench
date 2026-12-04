@@ -165,8 +165,9 @@ pub(crate) struct Ctx {
 /// the tool cannot tell (`unknown`: the profile does not describe the layer's cache) follows the
 /// request; None = ask the user (UI Ask / CLI without --warmup or --no-warmup).
 pub(crate) fn warmup_decision(cache: &str, asked: WarmupMode) -> Option<(bool, Value)> {
-    let asked_word = match asked { WarmupMode::Ask => "ask", WarmupMode::Warm => "warm", WarmupMode::Proceed => "proceed" };
+    let asked_word = match asked { WarmupMode::Ask => "ask", WarmupMode::Warm => "warm", WarmupMode::Proceed => "proceed", WarmupMode::Only => "only" };
     let (warm, why) = match (cache, asked) {
+        (_, WarmupMode::Only) => (true, "only the warm-up pass was asked (Warm up shaders / --warmup-only): no measured pass follows"),
         ("warm", _) => (false, "the shader cache is warm: no warm-up pass is needed"),
         ("cold" | "stale", WarmupMode::Proceed) =>
             (true, "the shader cache is not warm, so the warm-up pass runs first even though running without one was asked: --no-warmup skips a warm-up only when the cache is warm"),
@@ -213,6 +214,9 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
     let cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
     let cold = cache_word != "warm";
+    // "Warm up shaders" / --warmup-only: the warm-up pass alone, whatever the cache state (no
+    // measured pass, no measured report)
+    let warmup_only = req.warmup == WarmupMode::Only;
     let (warm_first, warmup_decision) = match warmup_decision(&cache_word, req.warmup) {
         Some((true, mut d)) if svc.opts.cold_run_without_warmup && req.warmup == WarmupMode::Proceed => {
             d["warmup_pass"] = json!(false);
@@ -303,7 +307,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             // tests only: before any window, so the fake's window is found and nothing shows
             let _ = bench_win::desktop::attach_thread(h);
         }
-        let result = execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold);
+        let result = if warmup_only { warm_only(&ctx, &ctl, &sink, &delivery, &folder) } else { execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold) };
         delivery.deliver(&result);
     }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
     Ok(RunHandle { run_id, run_folder: run_dir })
@@ -353,6 +357,31 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
     }
     let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed, warm_prev);
     finish(ctx, ctl, r, "")
+}
+
+/// "Warm up shaders" (launcher) / `--warmup-only` (CLI): the run's own warm-up pass (launch,
+/// title, world, route, drain, graceful close: [`run_once`] with `warmup_pass`), then nothing:
+/// no measured pass and no measured report. The warm-up pass keeps its own folder
+/// (`<run>-warmup`, its log and warm-up record, as before a measured run). Completed when the pass
+/// had no failure and either closed gracefully or grew the shader cache (the same bar
+/// [`execute`] uses before a measured run).
+fn warm_only(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str) -> RunResult {
+    let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None, None);
+    let cancelled = ctl.cancel.load(Ordering::SeqCst);
+    let ok = !cancelled && w.failure.is_none() && (w.graceful || w.warm_cache_grew);
+    let (status, message) = if cancelled {
+        (RunStatus::Cancelled, "The warm-up was cancelled; the game was closed.".to_string())
+    } else if ok {
+        (RunStatus::Completed, "Shaders warmed up (the warm-up pass finished; nothing was measured).".to_string())
+    } else {
+        (RunStatus::Failed, format!("The warm-up pass failed: {}",
+            w.failure.clone().or_else(|| w.reason.clone()).unwrap_or_else(|| "it did not close gracefully and its shader cache did not grow".into())))
+    };
+    RunResult {
+        run_id: ctl.id.clone(), status, message, run_folder: Some(w.run_dir.to_string_lossy().into_owned()),
+        report_path: None, shots: vec![], private_commit_peak_gib: w.commit_peak, working_set_peak_gib: w.ws_peak,
+        flags: if cancelled { vec!["CANCELLED".into()] } else { w.flags }, loading: w.loading, loading_cache: w.loading_cache, result: None,
+    }
 }
 
 /// The run folder's one file (`<base>.html`), its result image and what happens to data/
@@ -3614,6 +3643,11 @@ mod tests {
         assert!(warmup_decision("unknown", WarmupMode::Warm).unwrap().0);
         assert!(!warmup_decision("unknown", WarmupMode::Proceed).unwrap().0, "--no-warmup holds when the state is unknown");
         assert!(warmup_decision("unknown", WarmupMode::Ask).is_none(), "an unknown state is asked about");
+        // warm-up only: the pass runs whatever the cache state
+        for cache in ["warm", "cold", "stale", "unknown"] {
+            let (warm, d) = warmup_decision(cache, WarmupMode::Only).unwrap();
+            assert!(warm && d["asked"] == "only" && d["forced"] == false, "{cache}: {d}");
+        }
     }
 
     #[test]

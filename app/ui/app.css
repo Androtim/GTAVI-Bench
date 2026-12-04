@@ -78,6 +78,10 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .btn-quiet { border-color: transparent; background: transparent; color: var(--muted); padding: 0 8px; }
 .btn-quiet:hover { color: var(--text); background: var(--hover); }
 .btn-icon { padding: 0 9px; }
+/* Cancel test: a fixed danger red in both themes (white on #c42b1c is 5.7:1, on the hover/press reds 7.4:1 and 9.5:1) */
+.btn-danger { background: #c42b1c; border-color: #c42b1c; color: #fff; font-weight: 600; }
+.btn-danger:hover { background: #a61f12; border-color: #a61f12; }
+.btn-danger:active { background: #8a170c; border-color: #8a170c; }
 .btn:disabled { opacity: .5; cursor: default; }
 .link { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 .link:hover { text-decoration: underline; }
@@ -121,6 +125,16 @@ input::placeholder { color: var(--muted); opacity: .8; }
 
 .banner { display: flex; gap: 10px; margin-top: 16px; padding: 10px 12px; border-radius: var(--radius);
   background: var(--amber-bg); color: var(--text); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent); }
+.banner-body { flex: 1; min-width: 0; }
+.banner-action { align-self: center; flex: none; }
+.banner.ok { background: var(--green-bg); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
+.dot.green { color: var(--green); margin-top: 6px; }
+/* "Hands off the game": the notice-card style of the cache banner, with an icon and a title */
+.notice-card { display: flex; gap: 10px; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--radius); color: var(--text); }
+.notice-card.amber { background: var(--amber-bg); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent); }
+.notice-card .notice-icon { flex: none; color: var(--amber); margin-top: 1px; }
+.notice-card .notice-title { font-weight: 600; }
+.notice-card .notice-body { font-size: 13px; margin-top: 2px; }
 .callout { margin-top: 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface);
   border: 1px solid var(--line); font-size: 13px; }
 .callout ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }

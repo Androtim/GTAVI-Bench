@@ -64,12 +64,14 @@
 
   const CACHE_TEXT = {
     cold: "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.",
-    stale: "The shader cache was warmed with another build or other settings.",
+    stale: "The shaders were warmed up by a different build or with other settings, so they must be rebuilt by this build.",
     unknown: "This layer's shader cache can't be checked.",
   };
+  // owner, 2026-12-04: say that clicking Run warms the shaders and that it can take a long time
+  const WARM_FIRST_TEXT = "Clicking Run warms the shaders up first. This can take a long time (often 10 minutes or more), and that pass is not measured.";
   const CHOICE_TEXT = {
     ask: "You'll be asked whether to warm up first when you click Run.",
-    warm: "Run will warm them up first (that pass is not measured).",
+    warm: WARM_FIRST_TEXT,
     proceed: "Run will go ahead anyway; the report is flagged.",
   };
 
@@ -79,15 +81,32 @@
     return !!cache && (cache.state === "cold" || cache.state === "stale");
   }
 
-  /** The amber banner, or null. cache: ShaderCacheCheck or null (check not run yet). */
-  function cacheBanner(lv, gv, cache, warmupChoice) {
-    if (!shouldCheckCache(lv, gv) || !cache || cache.state === "warm") return null;
+  /** The shader notice, or null. cache: ShaderCacheCheck or null (check not run yet). Amber while
+   *  the cache is not warm, with the "Warm up shaders" button (canWarm: the warm-up pass alone,
+   *  nothing measured); green "Shaders warmed up" once a warm-up from the launcher has finished
+   *  and the cache reads warm (warmedUp). */
+  function cacheBanner(lv, gv, cache, warmupChoice, warmedUp) {
+    if (!shouldCheckCache(lv, gv) || !cache) return null;
+    if (cache.state === "warm") {
+      return warmedUp ? { state: "warmed", ok: true, message: "Shaders warmed up", detail: cache.message, forced: false, choice: null,
+        choiceText: "The next run measures without compiling shaders first.", canWarm: false } : null;
+    }
     const forced = warmupForced(cache);
     return {
-      state: cache.state, message: CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
+      state: cache.state, ok: false, message: CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
       choice: forced ? "warm" : warmupChoice || "ask",
-      choiceText: forced ? "Run warms them up first (that pass is not measured)." : CHOICE_TEXT[warmupChoice || "ask"] || "",
+      choiceText: forced ? WARM_FIRST_TEXT : CHOICE_TEXT[warmupChoice || "ask"] || "",
+      canWarm: true,
     };
+  }
+
+  /** The "Warm up shaders" button: shown with a not-warm notice; usable when Run would be (no
+   *  check running, no blocker, game folder ok) and nothing is running. */
+  function warmButton(st, banner) {
+    if (!banner || !banner.canWarm) return { shown: false, enabled: false };
+    const rs = runState(st);
+    const gv = gameView(st.gamePath, st.game, st.gameErr);
+    return { shown: true, enabled: rs.enabled && gv.state === "ok" && !st.running };
   }
 
   /** The one-line settings summary under the preset. eff: EffectiveSettings or null.
@@ -289,5 +308,5 @@
   else root.BenchLogic = api;
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, latest, startupConfig, configToSave });
+  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave });
 })(typeof self !== "undefined" ? self : this);

@@ -83,7 +83,10 @@ same choices as flags. Fields:
 - **Record a video of the game window** (off by default, tick it to record; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
-  needed, asks for confirmation, then runs; **Check for updates** queries
+  needed, asks for confirmation, then runs. The notice's **Warm up shaders** button (CLI
+  `run --warmup-only`) runs only the warm-up pass (launch, title, world, route, shader drain) with the
+  run screen's progress, overlay and Cancel, closes the game, measures nothing and writes no report;
+  the cache is checked again and the notice turns green, "Shaders warmed up". **Check for updates** queries
   the configured release repository.
 
 The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
