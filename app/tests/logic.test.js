@@ -729,3 +729,23 @@ test("a lost first detect does not block a later one, and a stuck one times out"
   const out = await L.timed(new Promise(() => {}), 10, () => ({ code: "timeout", message: "late" }));
   assert.equal(out.err.code, "timeout");
 });
+
+test("a warning shows once on the run screen: the amber bullet, not also a red line", () => {
+  // the 2026-12-04 16:45 PortWatch run: the closest warning in the overlay lines and the list
+  const w = "This port can't run PortWatch exactly. Closest settings: output 3840x2160 → 2560x1440 (desktop).\nThe run is allowed.";
+  const lines = [
+    { text: "TOTAL TIME LEFT: about 13:42", style: "big" },
+    { text: "Progress: 12 %", style: "normal" },
+    { text: `Warning: ${w}`, style: "warn" },
+  ];
+  const out = L.detailLines(lines, [w]);
+  assert.deepEqual(out.map((l) => l.text), ["TOTAL TIME LEFT: about 13:42", "Progress: 12 %"]);
+  assert.equal(out.filter((l) => l.style === "warn").length, 0);
+  // a warning line not in the list stays, and so does everything without a list
+  assert.equal(L.detailLines(lines, []).length, 3);
+  assert.equal(L.detailLines([{ text: "Warning: other", style: "warn" }], [w]).length, 1);
+  // the overlay's "(and N more …)" line goes with the list it points to
+  const many = ["a", "b", "c"];
+  const ml = [{ text: "Warning: a", style: "warn" }, { text: "Warning: b", style: "warn" }, { text: "(and 1 more warnings in the launcher)", style: "warn" }];
+  assert.deepEqual(L.detailLines(ml, many), []);
+});

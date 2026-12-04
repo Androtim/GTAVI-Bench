@@ -2170,7 +2170,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             (None, Some(p)) => p.spec.steps.iter().all(|s| *s == bench_core::prewarm::Phase::Translate),
             _ => false,
         };
-        let prior = (cmds.is_some() || in_launch.is_some()).then(|| crate::prewarmrun::precompile_prior(game_sha.as_deref(), &prof.id, &ctx.cache_dir)).flatten();
+        let reusable = crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state);
+        let prior = (cmds.is_some() || in_launch.is_some()).then(|| crate::prewarmrun::precompile_prior(game_sha.as_deref(), &prof.id, reusable)).flatten();
         let warm = wtm.then(|| warm_expectation(ctx, skip).0);
         let timed = pr.timed_s.get();
         let mut clock = pr.clock.borrow_mut();
@@ -2181,6 +2182,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         }
         clock.warm = warm.map(|e| countdown::WarmPart { settle_s: e.settle_s, after_ready_s: e.after_ready_s(e.route_len_s(timed)), load_s: e.load_s });
+        // the plan is known: TOTAL TIME LEFT starts from it, not from a total shown before it
+        clock.replan();
         let total = clock.raw(countdown::At { stage: st::Stage::Preparing, ..Default::default() }, timed).map(|r| (r.0 * 10.0).round() / 10.0);
         ev.ev(json!({"event": "eta-plan", "phase": "start", "total_s": total, "parts": clock.parts(timed), "precompile_prior": prior,
                      "precompile_translate_only": translate_only,
@@ -2230,7 +2233,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 exe: ctx.layer_exe.clone(),
                 cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
                 env, env_clear, desktop: ctx.desktop.clone(), vals: cvals,
-                expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id, crate::prewarmrun::count_shader_files(&ctx.cache_dir)),
+                expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
+                    crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state)),
+                reusable: bench_core::prewarm::shader_files_reusable(&svc_state).0,
             };
             let stop = || ctl.cancel.load(Ordering::SeqCst);
             let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
@@ -2565,7 +2570,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
         let mut pw_tail = pw_expect.map(|p| {
             let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")).with_pipelines(&ctx.cache_dir);
-            t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id, crate::prewarmrun::count_shader_files(&ctx.cache_dir));
+            t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
+                crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state));
             // the preload's sub-steps (translating, making pipelines, the library): the bar's
             // shares and the step shown (never "0 s left" while a later one runs)
             t.watch.steps = p.spec.steps.clone();
