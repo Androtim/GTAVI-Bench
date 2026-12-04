@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.5.7] - Unreleased
 
+### Added
+
+- Layer coverage map `docs/LAYERS.md`: every public layer family and the six owner-built layers, with status, how each is detected and driven (settings, cache, preload, frame times, title press) and what is missing.
+- Profiles can gate a setting on a switch string in the layer's executable (`[setting_evidence]`): a build without the switch reports the setting as left to the layer (`SETTINGS_UNCONTROLLED`) instead of setting a variable it never reads.
+
+### Changed
+
+- Picking a layer's source folder (`<layer>\src`, or the folder above it) now uses the build kept beside it in `<layer>\target\<profile>\` (Darner, longroad, ReVIctory, VIctory-xmem as the owner builds them): build, high confidence, with the source commit. Only that one executable is read.
+- HITMAN-V7, ReVIctory and VIctory-xmem source trees are recognised by their own files and no longer scored as `victory-base` or `victory-fsr4k`.
+
 ### Fixed
 
 - The shader-cache notice (cold, stale, partly warmed) now shows as soon as a usable layer is chosen, even with the game folder empty or invalid; the cache state never depended on the game folder. Run and Warm up shaders still need the game folder.

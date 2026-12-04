@@ -56,7 +56,7 @@ image is found in the process by the camera map's bytes) and work the same on ev
 | `victory-xess` | not found | refused | refused | `VICTORY_XESS_QUALITY=ultra_quality` | left to the layer | yes | `--console` |
 | `victory-env` | `VICTORY_OUTPUT` | per fork (see `[setting_evidence]`) | refused | refused | left to the layer | yes | `--console` |
 | `victory-base` | refused at the output check unless the desktop is 3840x2160 | per fork (see `[setting_evidence]`) | refused | refused | left to the layer | yes | `--console` |
-| `leonida`, `jaxe` | `<P>_OUTPUT` | `<P>_UPSCALE=dlss` + quality | refused | refused | yes | yes | yes |
+| `leonida`, `jaxe` | `<P>_OUTPUT` | `<P>_DLSS_QUALITY=quality` (value names unverified) | refused | refused | yes (no switch set) | yes (no switch set) | `--console series-x` |
 | `jaxe-amd` | `JAXE_OUTPUT` | refused | `JAXE_FSR_4K` | refused | yes | yes | yes |
 
 "Refused" means the PortWatch gate stops the run with the reason before it starts; it never
@@ -68,9 +68,47 @@ Detection on the source tree alone (no build inside: the clones' binaries were r
 published release or a build is detected from the executable's strings instead, which is more
 precise (see DESIGN.md "Release folders").
 
-<!-- filled from scripts/layer_survey.py; "before" = integration 63fd50f, "after" = this branch -->
+"Before" is the survey on integration `63fd50f` (`python -I scripts/layer_survey.py --json`, one
+`detect()` per folder, no cache). "After" for the rows marked *expected* follows from the new
+source-tree marks in `adapters/victory-env.toml` and was not re-surveyed: reads of the clone disk
+were paused during the owner's game tests. Every clone reports "This is source code, not a build",
+so the status below is the profile's status once a build of that clone is picked.
 
-(table below)
+Coverage of the 79 repositories, by the profile's status:
+
+| | Before | After (expected) |
+|---|---|---|
+| supported (reference profile: `victory`, `darner`) | 11 | 11 |
+| partial (`victory-base`, `victory-menu`, `victory-env`, `blackbebe`, `longroad`) | 37 | 36 |
+| partial, unverified (`victory-fsr4k`, `leonida`, `victory-intel`, `victory-xess`, `jaxe-amd`, `sixmoon`, `victory-bogdy`, `hitman-v7`, `revictory`) | 20 | 18 to 20 |
+| unsupported (stubs `nova`, `vesper`; `openscarlett`, `fitgirl`; `victory-xmem` on Windows) | 4 | 5 to 7 |
+| unknown | 7 | 7 |
+
+All 79 were recognised as *some* profile or as unknown before; what changes is that three to six
+repositories stop being scored as a wrong sibling. Detection confidence on a source tree alone is
+"low" for every clone except `kilo-nvidia` (its own exe strings are known); a build raises it to
+"high" from the exe strings.
+
+| Profile (before) | Repositories | After | Missing for "supported" |
+|---|---|---|---|
+| `victory` (reference) | 0Arbor0-Arbor-mix, Broadside-RT, DuskHound-4070, LinkoArts-build, VIbecoded-NVIDIA, VIctory-Hydra, VIctory-MA, VIctory-NVIDIA, VIctory-SandBar, kilo-nvidia | same | nothing on a build that has `VICTORY_BENCH_CSV`; a fork without it falls to `victory-menu` |
+| `victory-menu` | MiniVI, NVIctory, VIctory-Nvidia-Fire, VIctory-cycle-vi, Victory-Nvidia-optimized-orig, Whiplash-NVIDIA, fxceless-victory, miranda, victory-stas, victory-tapin | same | per-frame frame log; shader preload not declared (unverified per fork) |
+| `victory-intel` | VIctory-INTEL | same | per-frame frame log; XeSS Ultra Quality |
+| `victory-base` | IVlime-1.0, LINUX-NVIDIA-VI, Marvisak-VIctory, OceanDrive, VIctory-LITE, VIctory-RTX3050-4gb, VIctory-StrixHalo, VKtory, VictoryArch, codec-d-cool_fox, foxhound, hotscarlett, klbf-lab, momsbisburi, rtx-vi, tinygusie2-victory-amd, victory-3080, victory-rhi, ztrx | same | output resolution and upscaler: per fork, only through `[setting_evidence]` once each fork's switch names are surveyed (open item 1) |
+| `victory-base` | HITMAN-V7 | `hitman-v7` (*expected*: `Play-V7.cmd`, `Launcher-V7.cmd`, `early-keys.txt`) | output resolution switch; per-frame frame log |
+| `victory-env` | DoubleGhosty-cool_fox, GanduTheftAutoVi, VIctory-Drumroll, Vertex, Vice-Tay-v2 | same | DLSS mode per fork (open item 1); per-frame frame log |
+| `victory-fsr4k` | Northstar, Project-507, SlaktarnVI, VIctory-7900XTX, VIctory-AMD-UM, VIctory-Belobug-AMD, erry-coasting, victory-amd-xen | same | DLSS (AMD layers: FSR only); per-frame frame log |
+| `victory-fsr4k` | ReVIctory, ReVictory-RDNA3 | `revictory` (*expected* for ReVIctory: `apps/victory/src/launcher.rs` + `rpf_scan.rs`; RDNA3 to verify) | DLSS not driven; per-frame frame log |
+| `victory-fsr4k` | VIctory-xmem, Valhalla-xmem, Xayia-VIctory-xmem-cadyx | `victory-xmem` (*expected* for VIctory-xmem: `run.conf.default`, `setup.sh`, `env.sh`; the other two to verify) | Linux + AMD only: refused on Windows |
+| `victory-xess` | VIctory-Intel-Arc | same | DLSS/FSR; per-frame frame log |
+| `victory-bogdy` | victory-bogdy | same | unverified interface |
+| `darner` (reference) | Darner | same | nothing (Bench-validated) |
+| `longroad`, `sixmoon`, `blackbebe` | longroad, sixmoon, blackbebec | same | per-frame frame log |
+| `leonida` | kuma, mandy | same | in-game confirmation of `LEONIDA_DLSS_QUALITY` value names and the held-state key file |
+| `jaxe-amd` | eikkapine-victory-amd | same | DLSS (AMD build); in-game confirmation |
+| stubs | Nova-ImperialSpy (`nova`), vesper | same | no launch interface described |
+| unsupported | OpenScarlett, fitgirlrecomp-FitGirl | same | not a playable layer |
+| unknown | Leila, PercyScarlett, Project-Wanted, RAZDA4A-XEN, VIctory-midrange-lab, kelvaroq, victory-arc-b580 | same | no profile: open item 2 |
 
 ## Owner-built layers (`%LOCALAPPDATA%\GTAVI-owner-layers`)
 
@@ -86,6 +124,40 @@ The owner builds six layers from source, each as `<layer>\src` (the clone) with 
 | victory-xmem | `target\release\victory.exe` | `victory-xmem` (unsupported on Windows: Linux + AMD) | build, high | build, high | source, scored `victory-fsr4k` → build `victory-xmem`, high | as above |
 | mandy | `target\diag\leonida.exe` | `leonida` | build, high | build, high | (its own `d3d12\target` build) | as above |
 
+Before this branch, picking `<layer>\src` found the source tree and reported "build it first"
+(darner, longroad) or scored a sibling profile (revictory and victory-xmem as `victory-fsr4k`).
+Now a source tree with a `target\<profile>\` folder beside it (`<layer>\target`) or inside it uses
+that build: the exe with a known name for the matched profile first, then `release`, then the newest.
+Only that one exe is read; the Git commit comes from `src\.git` (HEAD and refs, no git process).
+
+## Settings switch evidence (`[setting_evidence]`)
+
+A profile may name, per setting, the switch string the executable must contain
+(`[setting_evidence] output_resolution = "VICTORY_OUTPUT"`). On a build without that string the
+setting and its map rules are dropped and the launcher reports `SETTINGS_UNCONTROLLED` with "the
+executable does not contain ...", instead of setting a variable the layer never reads. With no exe
+(source only) the profile is kept unchanged and the setting is "not checked". This is how the many
+env-lineage forks, which each added their own `VICTORY_*` switches, can share one profile.
+
 ## Open items
 
-See the end of this file (filled with the survey results).
+1. **Per-fork switch names for the env lineage** (about 25 forks under `victory-base` and
+   `victory-env`): read each fork's `VICTORY_*` names (one clone at a time) and add
+   `[setting_evidence]`-gated rules for DLSS mode, output resolution, frame generation, window
+   mode and frame cap. The root project (Marvisak-VIctory) has none of DLSS or output switches,
+   so today these settings are left to the layer for the whole family.
+2. **Seven unknown repositories** (Leila, PercyScarlett, Project-Wanted, RAZDA4A-XEN,
+   VIctory-midrange-lab, kelvaroq, victory-arc-b580): no profile matches their source tree; each
+   needs a read of its README/launcher to decide a profile, a stub or unsupported.
+3. **Re-survey after the source-tree marks**: ReVictory-RDNA3, Valhalla-xmem and
+   Xayia-VIctory-xmem-cadyx may now match `revictory`/`victory-xmem`; confirm with
+   `scripts/layer_survey.py`.
+4. **Shader preload for the play forks** (`victory-menu`, `victory-intel`, `sixmoon`,
+   `blackbebe`): DESIGN.md does not declare `play-preload` for them; needs a source check per fork
+   for the "has no pipelines made for this version" path before enabling it.
+5. **Walk depth parity**: the app's source-tree clue walk stops at depth 4; a marker at depth 5
+   (`apps/victory/src/launcher/window.rs` in ReVIctory) is seen by the Python spec only. The
+   ReVIctory marks used here are at depth 4.
+6. **Per-frame frame times** exist only for `victory`, `darner`, `leonida`/`jaxe` and `jaxe-amd`;
+   every other family is averaged over 5 s (`APPROXIMATE_FRAME_TIMES`). This needs the layer to
+   write frame times, not a tool change.
