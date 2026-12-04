@@ -1572,8 +1572,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking the computer is quiet".into()), None, None, None, None,
         prep("checking the computer is quiet"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
-    let image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect())
-        .filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| vec![ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
+    let mut image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
+    // the layer's own file name too: a renamed release exe (MiniVI.exe) is a layer process as well
+    let own = ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !own.is_empty() && !image_names.iter().any(|n| n.eq_ignore_ascii_case(&own)) {
+        image_names.push(own);
+    }
     let mut checks = vec![gates::memory_gate(&g), gates::process_gate(&g, &image_names)];
     let want_sha = ctx.cfg["game"]["exe_sha256"].as_str().unwrap_or("").to_lowercase();
     let mut game_sha = None;
