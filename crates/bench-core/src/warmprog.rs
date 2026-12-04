@@ -495,7 +495,7 @@ mod tests {
     use super::*;
 
     fn exp(settle: f64, extra: f64, basis: Basis) -> Expectation {
-        Expectation { settle_s: settle, after_extra_s: extra, made: None, route_saved_s: 0.0, basis, runs: 1 }
+        Expectation { settle_s: settle, after_extra_s: extra, made: None, route_saved_s: 0.0, basis, runs: 1, load_s: None }
     }
 
     #[test]
@@ -623,7 +623,7 @@ mod tests {
         let p = e.progress(500.0, 100.0, 100.0, true);
         assert!(p.fraction <= MAX_RUNNING_FRACTION && p.fraction < 1.0, "{p:?}");
         // a learned total of pipelines: made / total; a guess once it is reached
-        let mut e = WarmEstimator::new(false).with_expectation(Expectation { settle_s: 100.0, after_extra_s: 20.0, made: Some(800.0), route_saved_s: 0.0, basis: Basis::ThisLayer, runs: 1 });
+        let mut e = WarmEstimator::new(false).with_expectation(Expectation { settle_s: 100.0, after_extra_s: 20.0, made: Some(800.0), route_saved_s: 0.0, basis: Basis::ThisLayer, runs: 1, load_s: None });
         e.start(0.0);
         for i in 0..=200 {
             e.frame_counts(i as f64, Some(50.0), Some(2.0 * i as f64));

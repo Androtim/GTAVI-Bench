@@ -100,6 +100,13 @@ fn start_run_end_to_end_against_the_fake_game() {
     let phases: Vec<&str> = evs.iter().filter(|e| e["event"] == "warm-then-measure").filter_map(|e| e["phase"].as_str()).collect();
     assert_eq!(phases, ["warm-up route start", "warm-up done", "measured pass start"], "{mev}");
     assert!(mev.contains("\"event\":\"warmup-drain\""), "{mev}");
+    // the estimate's parts from the start: the warm-up route and the way back to the start counted
+    let plan = evs.iter().find(|e| e["event"] == "eta-plan" && e["phase"] == "start").unwrap_or_else(|| panic!("eta-plan start: {mev}"));
+    assert!(plan["total_s"].as_f64().is_some_and(|t| t > 0.0), "{plan}");
+    assert!(plan["parts"]["warmup_after_ready_s"].as_f64().is_some(), "{plan}");
+    assert!(plan["parts"]["return_to_start_s"].as_f64().is_some(), "{plan}");
+    assert!(plan["warmup_expected"]["basis"].is_string(), "{plan}");
+    assert!(evs.iter().filter(|e| e["event"] == "eta-plan" && e["phase"] == "step").count() >= 3, "eta-plan steps: {mev}");
     let rj: Value = serde_json::from_str(&std::fs::read_to_string(mdir.join("run.json")).unwrap()).unwrap();
     assert_eq!(rj["warm_then_measure"], true, "{rj}");
     let w = &rj["warm_then_measure_warmup"];

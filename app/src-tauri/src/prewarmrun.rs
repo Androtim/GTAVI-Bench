@@ -363,11 +363,26 @@ fn totals_path() -> PathBuf {
     crate::platform::user_dir().join("cache").join("shader-totals.json")
 }
 
-/// The shader total of this game build (and the port's earlier curve): the app cache, then the seed.
-pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str) -> Option<bench_core::shadertotals::Expect> {
+/// The shader total of this game build (and the port's earlier curve): the app cache, then the
+/// seed; with the whole translation's expected length for a cache holding `cached` shader files
+/// ([`precompile_prior`]).
+pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str, cached: u64) -> Option<bench_core::shadertotals::Expect> {
     let sha = game_sha?;
     let text = std::fs::read_to_string(totals_path()).unwrap_or_default();
-    bench_core::shadertotals::Store::parse(&text).expect(sha, layer)
+    let store = bench_core::shadertotals::Store::parse(&text);
+    let mut e = store.expect(sha, layer)?;
+    e.prior_s = Some(store.prior(sha, layer, e.translatable().saturating_sub(cached)).seconds);
+    Some(e)
+}
+
+/// What translating the shaders this cache lacks is expected to take (event `eta-plan`): this
+/// port's own cold translation, else other ports' cold ones scaled, else the shipped pace. None:
+/// the game build's total is not known.
+pub(crate) fn precompile_prior(game_sha: Option<&str>, layer: &str, cache_dir: &Path) -> Option<bench_core::shadertotals::Prior> {
+    let sha = game_sha?;
+    let store = bench_core::shadertotals::Store::parse(&std::fs::read_to_string(totals_path()).unwrap_or_default());
+    let e = store.expect(sha, layer)?;
+    Some(store.prior(sha, layer, e.translatable().saturating_sub(count_shader_files(cache_dir))))
 }
 
 /// Keeps what finished precompiles found (their `watch` records) for the next one.
@@ -387,6 +402,13 @@ pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&V
         let (Some(total), Some(secs)) = (w["translate_total"].as_u64(), w["translate_s"].as_f64()) else { continue };
         let curve: Vec<(f64, u64)> = serde_json::from_value(w["curve"].clone()).unwrap_or_default();
         store.record(sha, layer, total, secs, curve);
+        // cold: the cache held under 5 % of the shaders when the translation began (a run over a
+        // full cache reads, it does not translate: never a prior for the next estimate)
+        let before = w["files_before"].as_u64();
+        let translated = before.map(|b| w["shaders"].as_u64().unwrap_or(0).saturating_sub(b));
+        if let Some(b) = before {
+            store.record_cold(sha, layer, (b as f64) < 0.05 * total as f64, translated);
+        }
         if let Some(u) = untranslated {
             store.set_untranslated(sha, u);
         }
@@ -608,7 +630,10 @@ pub(crate) fn play_offer(cfg: &Value, profile: &layers::Profile, layer_exe: &Pat
         return Err(format!("the play cache {} has nothing to copy", src.dir));
     }
     let signature = ps::signature(&files);
-    ps::should_seed(state, bench_win::shadercache::read_stamp(cache_dir).as_ref(), &signature)?;
+    let stamp = bench_win::shadercache::read_stamp(cache_dir);
+    ps::should_seed(state, stamp.as_ref(), &signature)?;
+    // never over shaders or pipelines a run put there (the 2026-12-04 15:48:57 wipe)
+    ps::own_content(stamp.as_ref(), count_shader_files(cache_dir), bench_win::shadercache::census(&cache_dir.join(&pipes)).files)?;
     let bytes = files.iter().map(|f| f.1).sum();
     Ok(PlayOffer { source: src, what, translator_match: tr, files, bytes, signature, record: json!({"candidates": seen}) })
 }

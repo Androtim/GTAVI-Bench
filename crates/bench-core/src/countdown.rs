@@ -228,6 +228,24 @@ impl Countdown {
     }
 }
 
+/// "Warm shaders and run": the warm-up part of the pass, before the measured route (learned per
+/// layer, else from other layers, else the shipped default: bench_core::warmstats). With it, the
+/// total from the very start holds the precompile, the loading, the warm-up's settle and route,
+/// the way back to the route's start and the measured route (owner, 2026-12-04: "it said TOTAL
+/// TIME LEFT 8:50 at the very start, which is way off. Now it's at 9:30 after 2:04 of running, and
+/// it keeps increasing": the precompile and the warm-up were left out of it).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct WarmPart {
+    /// First world frame to ready (the warm-up's settle).
+    pub settle_s: f64,
+    /// Ready to the warm-up's end: its camera setup, gates, route as shortened, the last compiles.
+    pub after_ready_s: f64,
+    /// The game's window to its first world frame (title screen and loading), learned; None: the
+    /// typical title and world waits.
+    #[serde(default)]
+    pub load_s: Option<f64>,
+}
+
 /// Everything TOTAL TIME LEFT is built from, kept by the runner for one pass.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TotalClock {
@@ -248,6 +266,12 @@ pub struct TotalClock {
     /// The preload's own time left, from its progress lines (None: not known yet, the typical
     /// length is used).
     pub preload_left_s: Option<f64>,
+    /// A precompile (the layer's pre-launch commands) runs before the PC measurement: counted at
+    /// its expected length (`preload`) until it starts.
+    pub precompile_planned: bool,
+    precompile_seen: bool,
+    /// "Warm shaders and run": the warm-up before the measured route.
+    pub warm: Option<WarmPart>,
     /// Preparing: 0 before the PC measurement, 2 after it.
     prep_done: u8,
     countdown: Countdown,
@@ -275,6 +299,9 @@ impl TotalClock {
             gates_from: 0,
             preload: WaitStats::new(g("typical_preload_s", 300.0), f64::INFINITY),
             preload_left_s: None,
+            precompile_planned: false,
+            precompile_seen: false,
+            warm: None,
             prep_done: 0,
             countdown: Countdown::default(),
         }
@@ -283,6 +310,53 @@ impl TotalClock {
     /// Streaming gates still ahead.
     pub fn gates_ahead(&self) -> usize {
         self.gates.iter().skip(self.gates_from).filter(|g| **g).count()
+    }
+
+    /// The precompile's expected length before it starts (this layer's cold translation, else
+    /// other layers' scaled, else the shipped pace: shadertotals::Store::prior), in place of
+    /// `typical_preload_s`.
+    pub fn expect_precompile(&mut self, seconds: f64) {
+        self.precompile_planned = true;
+        if seconds.is_finite() && seconds >= 0.0 {
+            self.preload = WaitStats::new(seconds, f64::INFINITY);
+        }
+    }
+
+    /// "Warm shaders and run", after the warm-up: back to the route's start (one streaming gate),
+    /// the measured route's gates and the route itself (`timed_s`).
+    pub fn after_warmup_s(&self, timed_s: f64) -> f64 {
+        let all_gates = self.gates.iter().filter(|g| **g).count() as f64;
+        self.stream.estimate() + all_gates * self.stream.estimate() + if timed_s.is_finite() { timed_s.max(0.0) } else { 0.0 }
+    }
+
+    /// Title screen and world waits: the learned load split in the typical proportion, else typical.
+    fn title_world(&self) -> (f64, f64) {
+        let t = self.typical;
+        match self.warm.and_then(|w| w.load_s).filter(|l| l.is_finite() && *l > 0.0) {
+            Some(l) => {
+                let sum = (t.title_s + t.world_s).max(1e-9);
+                (l * t.title_s / sum, l * t.world_s / sum)
+            }
+            None => (t.title_s, t.world_s),
+        }
+    }
+
+    /// The parts of the total, for the `eta-plan` event (what each step is expected to take).
+    pub fn parts(&self, timed_s: f64) -> serde_json::Value {
+        let (title_s, world_s) = self.title_world();
+        let r = |x: f64| (x * 10.0).round() / 10.0;
+        serde_json::json!({
+            "pretest_s": r(self.pretest_s),
+            "precompile_s": if self.precompile_planned { serde_json::json!(r(self.preload.estimate())) } else { serde_json::Value::Null },
+            "precompile_left_s": self.preload_left_s.map(r),
+            "title_s": r(title_s), "world_s": r(world_s), "load_learned": self.warm.and_then(|w| w.load_s).is_some(),
+            "settle_s": r(self.warm.map(|w| w.settle_s).unwrap_or(self.typical.settle_s)),
+            "camera_s": r(self.camera.estimate()),
+            "warmup_after_ready_s": self.warm.map(|w| r(w.after_ready_s)),
+            "return_to_start_s": self.warm.map(|_| r(self.stream.estimate())),
+            "gates": self.gates.iter().filter(|g| **g).count(), "gates_ahead": self.gates_ahead(), "gate_s": r(self.stream.estimate()),
+            "timed_s": r(timed_s),
+        })
     }
 
     /// The estimated total (seconds) at `at`, and whether any of it is an estimate; None where no
@@ -294,22 +368,32 @@ impl TotalClock {
         let rest = |typ: f64, floor: f64| (typ - so_far).max(floor);
         let gates = self.gates_ahead() as f64 * self.stream.estimate();
         let timed = if timed_s.is_finite() { timed_s.max(0.0) } else { 0.0 };
-        let after_settle = self.camera.estimate() + gates + timed;
-        let after_world = t.settle_s + after_settle;
-        let after_title = t.world_s + after_world;
-        let after_launch = t.title_s + after_title;
+        // "Warm shaders and run": the warm-up's settle and the rest of it, then back to the start
+        // and the measured route (its camera setup is in the warm-up's learned length)
+        let (settle_s, after_settle) = match self.warm {
+            Some(w) => (w.settle_s.max(0.0), w.after_ready_s.max(0.0) + self.after_warmup_s(timed)),
+            None => (t.settle_s, self.camera.estimate() + gates + timed),
+        };
+        let (title_s, world_s) = self.title_world();
+        let after_world = settle_s + after_settle;
+        let after_title = world_s + after_world;
+        let after_launch = title_s + after_title;
+        // the precompile still to come (it runs before the PC measurement)
+        let pending = if self.precompile_planned && !self.precompile_seen { self.preload.estimate() } else { 0.0 };
         let v = match at.stage {
             Stage::Preparing => match at.wait {
                 Some(WaitKind::Pretest) => {
                     self.prep_done = self.prep_done.max(1);
-                    (self.pretest_s - so_far).max(0.0) + after_launch
+                    // a layer's own preload in its launch comes after the measurement
+                    (self.pretest_s - so_far).max(0.0) + pending + after_launch
                 }
                 _ => match self.prep_done {
-                    0 | 1 => self.pretest_s + after_launch,
-                    _ => after_launch,
+                    0 | 1 => pending + self.pretest_s + after_launch,
+                    _ => pending + after_launch,
                 },
             },
             Stage::Launching if at.wait == Some(WaitKind::Precompile) => {
+                self.precompile_seen = true;
                 // the preload, then the whole start to the title screen (pre-launch commands run
                 // before the PC measurement: it still counts then)
                 let left = self.preload_left_s.filter(|x| x.is_finite()).map(|x| x.max(HOLD_FLOOR_S)).unwrap_or_else(|| self.preload.left(so_far));
@@ -321,11 +405,12 @@ impl TotalClock {
             }
             Stage::Launching | Stage::TitleWait => {
                 self.prep_done = 2;
-                rest(t.title_s, 10.0) + after_title
+                self.precompile_seen = true;
+                rest(title_s, 10.0) + after_title
             }
             Stage::Title => after_title,
-            Stage::WaitingWorld => rest(t.world_s, 15.0) + after_world,
-            Stage::Settling => rest(t.settle_s, HOLD_FLOOR_S) + after_settle,
+            Stage::WaitingWorld => rest(world_s, 15.0) + after_world,
+            Stage::Settling => rest(settle_s, HOLD_FLOOR_S) + after_settle,
             Stage::CameraSetup => self.camera.left(so_far) + gates + timed,
             Stage::Measuring | Stage::Scouting => {
                 let tl = at.timeline_left_s?.max(0.0);
@@ -338,6 +423,11 @@ impl TotalClock {
             _ => return None,
         };
         Some((v, true))
+    }
+
+    /// The precompile ended (or was skipped: the cache already held every shader).
+    pub fn precompile_done(&mut self) {
+        self.precompile_seen = true;
     }
 
     /// The PC measurement ended.
@@ -538,5 +628,86 @@ mod tests {
         // the preload's own estimate wins once known
         k.preload_left_s = Some(90.0);
         assert_eq!(k.raw(at(250.0), 0.0).unwrap().0, 90.0 + after);
+    }
+    /// The owner's 2026-12-04 15:49 longroad "Warm shaders and run" (portwatch, standard path):
+    /// 25,776 shaders translated in 145 s, then the PC measurement (12 s), the game, the warm-up
+    /// and the measured route (256 s timed, two streaming gates).
+    fn wtm_clock(warm: WarmPart) -> TotalClock {
+        let mut k = TotalClock::new(&serde_json::json!({}), 12.0, 20.0, &Learned::default());
+        k.gates = vec![false, true, false, true];
+        k.warm = Some(warm);
+        k
+    }
+
+    #[test]
+    fn warm_then_measure_counts_every_step_from_the_start() {
+        let timed = 256.0;
+        let at0 = At { stage: Stage::Preparing, ..Default::default() };
+        // a cold layer with no history: the shipped precompile pace (150 s for 25,776 shaders) and
+        // the warm-up other layers took (the run's warmup-expected: settle 10 s, 172 s of route
+        // after the shortened waits plus 154 s after it)
+        let mut k = wtm_clock(WarmPart { settle_s: 10.0, after_ready_s: 172.0 + 154.0, load_s: None });
+        k.expect_precompile(150.0);
+        let (v, est) = k.raw(at0, timed).unwrap();
+        assert!(est);
+        // precompile 150, PC 12, title 60, world 90, settle 10, warm-up 326, back to the start 10,
+        // two gates 20, the measured route 256
+        assert_eq!(v, 150.0 + 12.0 + 60.0 + 90.0 + 10.0 + 326.0 + 10.0 + 20.0 + timed);
+        // the old start (no precompile, no warm-up): 8:50 shown at 15:49
+        let mut old = TotalClock::new(&serde_json::json!({}), 12.0, 20.0, &Learned::default());
+        old.gates = k.gates.clone();
+        assert!(v - old.raw(at0, timed).unwrap().0 > 400.0, "the precompile and the warm-up were missing");
+        // with this layer's history (its own cold translation, its warm-up of 15:57: settle 27 s,
+        // 242 s after ready; 75 s from the window to the world)
+        let mut h = wtm_clock(WarmPart { settle_s: 27.0, after_ready_s: 242.0, load_s: Some(75.0) });
+        h.expect_precompile(145.0);
+        let (vh, _) = h.raw(at0, timed).unwrap();
+        assert_eq!(vh, 145.0 + 12.0 + 75.0 + 27.0 + 242.0 + 10.0 + 20.0 + timed);
+        // the parts are recorded for the eta-plan event
+        let p = h.parts(timed);
+        assert_eq!((p["precompile_s"].as_f64(), p["warmup_after_ready_s"].as_f64(), p["load_learned"].as_bool()), (Some(145.0), Some(242.0), Some(true)));
+        // a skipped precompile (the cache already held every shader) is no longer counted
+        h.precompile_done();
+        assert_eq!(h.raw(at0, timed).unwrap().0, vh - 145.0);
+    }
+
+    #[test]
+    fn the_total_does_not_creep_up_while_the_precompile_runs_at_its_normal_pace() {
+        use crate::prewarm::{Phase, PreloadWatch};
+        // longroad's cold translation as printed (fast at first, then 3,776 shaders in 90 s)
+        let curve = [(5.0, 1000u64), (7.0, 2000), (9.0, 3000), (11.0, 4000), (13.0, 5000), (14.0, 6000), (15.0, 7000), (16.0, 8000),
+                     (17.0, 9000), (19.0, 10000), (21.0, 11000), (22.0, 12000), (25.0, 13000), (29.0, 14000), (30.0, 15000), (32.0, 16000),
+                     (36.0, 17000), (38.0, 18000), (42.0, 19000), (45.0, 20000), (48.0, 21000), (55.0, 22000), (98.0, 23000), (139.0, 24000),
+                     (140.0, 25000), (145.0, 25776)];
+        let timed = 256.0;
+        for (prior, own_curve) in [(150.0, false), (145.0, true)] {
+            let mut w = PreloadWatch { steps: vec![Phase::Translate], origin_s: Some(0.0), ..Default::default() };
+            w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, layer_untranslated: Some(209), prior_s: Some(prior),
+                curve: if own_curve { curve.to_vec() } else { vec![] }, seconds: own_curve.then_some(145.0), ..Default::default() });
+            let mut k = wtm_clock(WarmPart { settle_s: 10.0, after_ready_s: 326.0, load_s: None });
+            k.expect_precompile(prior);
+            let start = k.raw(At { stage: Stage::Preparing, ..Default::default() }, timed).unwrap();
+            let mut last = k.show(start.0, start.1, 0.0).0;
+            let first = last;
+            let mut fed = 0;
+            for t in 1..=145 {
+                let t = t as f64;
+                while fed < curve.len() && curve[fed].0 <= t {
+                    w.feed(&format!("{} shaders in the cache, {} s", curve[fed].1, curve[fed].0), t);
+                    fed += 1;
+                }
+                k.preload_left_s = w.progress(t).left_s;
+                let (raw, est) = k.raw(At { stage: Stage::Launching, wait: Some(WaitKind::Precompile), so_far_s: t, timeline_left_s: None }, timed).unwrap();
+                let (shown, _) = k.show(raw, est, t);
+                assert!(shown <= last + 1e-9, "prior {prior}: the total went up at {t} s: {last} -> {shown} (raw {raw})");
+                last = shown;
+            }
+            // it counted down with the clock all along (never frozen for long)
+            assert!(first - last >= 130.0, "prior {prior}: {first} -> {last}");
+            // the end of the precompile: what is left is the rest of the run, without a drop
+            k.precompile_done();
+            let after = k.raw(At { stage: Stage::Preparing, wait: Some(WaitKind::Pretest), so_far_s: 0.0, timeline_left_s: None }, timed).unwrap().0;
+            assert!((last - after).abs() <= 10.0, "prior {prior}: shown {last}, after the precompile {after}");
+        }
     }
 }

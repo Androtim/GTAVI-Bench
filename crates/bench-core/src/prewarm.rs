@@ -917,9 +917,17 @@ impl PreloadWatch {
             };
             return Some(((d * scale - el).max(1.0), false));
         }
-        let tl = tl.filter(|t| *t >= 5.0 && n > base)?;
+        // the expected length of the whole translation, from cold runs (shadertotals::Store::prior):
+        // before the first count, what is left of it; after, a floor under the pace so far, which
+        // is not linear (longroad, 2026-12-04: 22,000 shaders in 55 s, the last 3,776 in 90 s), so
+        // the time left does not start low and then climb
+        let prior_left = self.expect.as_ref().and_then(|e| e.prior_s).filter(|p| p.is_finite() && *p > 0.0).map(|p| p - el);
+        let Some(tl) = tl.filter(|t| *t >= 5.0 && n > base) else {
+            return prior_left.map(|l| (l.max(1.0), true));
+        };
         let rate = n.saturating_sub(base).max(1) as f64 / tl;
-        Some((((total.saturating_sub(n)) as f64 / rate - (el - tl)).max(1.0), true))
+        let by_pace = (total.saturating_sub(n)) as f64 / rate - (el - tl);
+        Some((by_pace.max(prior_left.unwrap_or(f64::MIN)).max(1.0), true))
     }
 
     /// Fraction of the whole preload done: the steps before the current one in full, the current
@@ -1081,6 +1089,7 @@ impl PreloadWatch {
                "pipelines_known": self.pipelines_known, "pipelines_before": self.pipelines_before,
                "pipelines_to_warm": self.pipelines_to_warm, "pipelines_made": self.pipelines_made, "pipelines_now": self.pipelines_now(),
                "warm_s": self.warm_s, "library_s": self.library_s, "translate_total": self.translate_total(), "curve": self.curve,
+               "files_before": self.files_base, "files_after": self.files,
                "steps": self.plan(), "step_seconds": {"translate": span(Phase::Translate), "warm": span(Phase::Warm), "library": span(Phase::Library)}})
     }
 }
@@ -1512,7 +1521,7 @@ mod tests {
         let mut w = PreloadWatch { steps: three_steps(), ..Default::default() };
         // this port's previous preload: 156 s translating, 2240 s for 83,553 pipelines, 40 s library
         w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, layer_untranslated: Some(209), seconds: Some(156.0),
-            curve: vec![(7.0, 1000), (152.0, 25000)], pipelines_s: Some(2240.0), pipelines: Some(83553), library_s: Some(40.0) });
+            curve: vec![(7.0, 1000), (152.0, 25000)], pipelines_s: Some(2240.0), pipelines: Some(83553), library_s: Some(40.0), prior_s: None });
         w.origin_s = Some(0.0);
         // the port's own total: 25,776 files, not the 25,769 another port left
         assert_eq!(w.counting_to_total(), Some(25776));

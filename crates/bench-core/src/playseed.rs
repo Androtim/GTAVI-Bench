@@ -194,6 +194,24 @@ pub fn should_seed(state: &str, stamp: Option<&Value>, sig: &Value) -> Result<()
     Ok(())
 }
 
+/// May a Bench cache holding these files be seeded? Err: why not. A cache with shaders or
+/// pipelines of its own (any content not vouched for as only an earlier seed's by `seeded_only`
+/// in its stamp) is never seeded over, whatever its state (2026-12-04: a launcher seed at
+/// 15:48:57 replaced longroad's partial cache, holding the 25,776 shaders the 15:18 run's preload
+/// had translated, by a pipeline book alone, and the next run translated all of them again for
+/// 145 s). The copy itself only ever adds missing files (bench-win `copy_play_seed`); this keeps
+/// the seed off a cache the runs own altogether.
+pub fn own_content(stamp: Option<&Value>, shader_files: u64, pipeline_files: u64) -> Result<(), String> {
+    if shader_files == 0 && pipeline_files == 0 {
+        return Ok(());
+    }
+    if stamp.is_some_and(|s| s["seeded_only"] == true) {
+        return Ok(());
+    }
+    Err(format!("the GTAVI-Bench cache holds shaders or pipelines of its own ({shader_files} shader files, {pipeline_files} pipeline files): \
+                 never seeded over (the warm-up continues from it)"))
+}
+
 /// The route's used list against the play cache's (`early-pipelines.txt` texts: one pipeline key
 /// per line, the same keys in every cache of the title). `reference`: where the route's list came
 /// from (None: no Bench cache has a list from a run that finished the route).
@@ -364,6 +382,28 @@ mod tests {
         assert!(should_seed("partial", Some(&seeded), &sig).is_err(), "the same play cache is not copied again");
         let newer = signature(&[("a".into(), 10, 5), ("b".into(), 25, 12)]);
         assert!(should_seed("partial", Some(&seeded), &newer).is_ok(), "the owner played since: copied again");
+    }
+
+    #[test]
+    fn a_cache_with_shaders_or_pipelines_of_its_own_is_never_seeded_over() {
+        // 2026-12-04 15:48:57, standard-longroad: "partial", holding the 25,776 shaders the 15:18
+        // run's preload had translated, and a stamp a run wrote without the seed's record, so the
+        // play cache's signature check let the seed through and the copy replaced the folder: the
+        // next run's `shaders` command translated everything again
+        let run_stamp = json!({"schema": "gtavi-bench/cache-stamp/1", "settings_key": "2344cc22e990c234",
+                               "warmup": {"complete": false, "percent": 1.0}});
+        let sig = signature(&[("pipelines/known-pipelines.bin".into(), 248914659, 1796284884)]);
+        assert!(should_seed("partial", Some(&run_stamp), &sig).is_ok(), "the state alone allowed it");
+        let why = own_content(Some(&run_stamp), 25776, 6).unwrap_err();
+        assert!(why.contains("25776 shader files") && why.contains("never seeded over"), "{why}");
+        assert!(own_content(None, 0, 3).is_err(), "pipelines alone are the cache's own too");
+        assert!(own_content(None, 10, 0).is_err(), "no stamp: nothing says the files are only a seed's");
+        // an empty cache, or one holding only what an earlier seed copied, may be seeded
+        assert!(own_content(Some(&run_stamp), 0, 0).is_ok());
+        let seeded = json!({"seeded_only": true, "seeded_from": {"kind": "play"}});
+        assert!(own_content(Some(&seeded), 0, 5).is_ok());
+        let ran = json!({"seeded_only": false, "seeded_from": {"kind": "play"}});
+        assert!(own_content(Some(&ran), 0, 5).is_err(), "a run wrote its own stamp since the seed");
     }
 
     #[test]

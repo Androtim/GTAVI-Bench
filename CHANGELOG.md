@@ -12,6 +12,8 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Fixed
 
+- TOTAL TIME LEFT for Warm shaders and run starts from a realistic total: the precompile (this layer's own cold translation, else other layers' cold ones scaled by the shaders to translate, else about 150 s), the loading, the warm-up and the measured route. It counts down while the precompile runs instead of climbing (it showed 8:50 at the start, then 9:30 after 2 minutes). Runs that read a full cache no longer count as a translation's length. Each estimate's parts are in the events (`eta-plan`).
+- A play-cache seed no longer replaces a GTAVI-Bench cache that has shaders or pipelines of its own. It only adds the files that are missing: a seed had deleted longroad's 25,776 translated shaders, and the next run translated them all again.
 - The elevated restart stayed on "checking": a layer prefilled at start (the elevated relaunch) now goes through the normal layer check.
 - The run screen's per-shot bars showed "–" for every finished shot on a layer without a per-frame log (longroad): each finished shot now shows its average fps, from Bench's own present capture when it runs (elevated), else from the layer's 5 s averages over the shot, marked "≈".
 - The input warning named the wrong shot in "Warm shaders and run" (shot 9 while shot 7 ran): it used the planned timeline from the measured pass's start, which the streaming waits push back. It now uses the measured shots as they actually ran; input during the warm-up or between shots is no shot's.

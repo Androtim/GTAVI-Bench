@@ -34,6 +34,60 @@ pub struct Run {
     pub pipelines: Option<u64>,
     #[serde(default)]
     pub library_s: Option<f64>,
+    /// The translation started from an empty (or nearly empty) cache: its length is a cold
+    /// translation's. None: not recorded (older files; [`Run::is_cold`] reads the curve).
+    #[serde(default)]
+    pub cold: Option<bool>,
+    /// Shaders that run translated itself (its count less the files already in the cache).
+    #[serde(default)]
+    pub translated: Option<u64>,
+}
+
+/// A translation faster than this (shaders per second, after its first count) read files already
+/// in the cache: hitman-v7's 2026-12-04 record counted 24,769 shaders in 12 s (2,064/s) after 65 s
+/// of reading the game, ReVIctory's 24,982 in 4 s, where a cold longroad translates about 180/s.
+pub const CACHED_RATE: f64 = 1000.0;
+
+/// A cold translation's seconds per shader when no cold run of this game build is known: longroad,
+/// 2026-12-04, 25,776 shaders in 145 s and 156 s (Ryzen desktop, RTX 5070 Ti), rounded up.
+pub const DEFAULT_S_PER_SHADER: f64 = 150.0 / 25776.0;
+
+impl Run {
+    /// A cold translation: recorded as such, else (older records) a curve whose pace after its
+    /// first count is a translation's, not a read of cached files.
+    pub fn is_cold(&self) -> bool {
+        if let Some(c) = self.cold {
+            return c;
+        }
+        match (self.curve.first(), self.curve.last()) {
+            (Some(a), Some(b)) if b.1 > a.1 && self.curve.len() >= 2 => {
+                let dt = (b.0 - a.0).max(0.5);
+                ((b.1 - a.1) as f64 / dt) < CACHED_RATE
+            }
+            _ => false,
+        }
+    }
+
+    /// Seconds per shader translated, for a cold run.
+    pub fn s_per_shader(&self) -> Option<f64> {
+        let n = self.translated.or_else(|| self.curve.last().map(|c| c.1)).filter(|n| *n > 0)?;
+        (self.seconds > 0.0 && self.is_cold()).then(|| self.seconds / n as f64)
+    }
+}
+
+/// What a translation of `to_translate` shaders is expected to take before it starts.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Prior {
+    pub seconds: f64,
+    /// "this-layer" (its own last cold translation), "other-layers" (the median pace of other
+    /// layers' cold ones), "default" ([`DEFAULT_S_PER_SHADER`]), "nothing-to-translate"
+    pub basis: String,
+    pub to_translate: u64,
+    /// Seconds per shader used.
+    pub s_per_shader: f64,
+    /// Layers whose runs were left out: not cold (they read a full cache).
+    #[serde(default)]
+    pub excluded: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -67,6 +121,10 @@ pub struct Expect {
     pub pipelines: Option<u64>,
     #[serde(default)]
     pub library_s: Option<f64>,
+    /// What the whole translation is expected to take before it starts ([`Store::prior`]): the
+    /// time left before the first count, and the floor of the rough pace estimate after it.
+    #[serde(default)]
+    pub prior_s: Option<f64>,
 }
 
 /// The file's content: game exe hash -> entry.
@@ -92,12 +150,45 @@ impl Store {
         let e = self.builds.get(&sha);
         let total = e.map(|e| e.total).filter(|t| *t > 0).or_else(|| SEED.iter().find(|s| s.0 == sha).map(|s| s.1))?;
         let any = e.and_then(|e| e.runs.get(layer));
-        let run = any.filter(|r| r.curve.len() >= 2 && r.seconds > 0.0);
+        // a run that read a full cache is no translation's curve (hitman-v7's 77 s record)
+        let run = any.filter(|r| r.curve.len() >= 2 && r.seconds > 0.0 && r.is_cold());
         let untranslated = e.map(|e| e.untranslated).filter(|u| *u > 0).or_else(|| SEED_UNTRANSLATED.iter().find(|s| s.0 == sha).map(|s| s.1)).unwrap_or(0).min(total);
         Some(Expect { total, untranslated, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds),
                       layer_untranslated: any.and_then(|r| r.untranslated).map(|u| u.min(total)),
                       pipelines_s: any.and_then(|r| r.pipelines_s).filter(|s| *s > 0.0), pipelines: any.and_then(|r| r.pipelines),
-                      library_s: any.and_then(|r| r.library_s) })
+                      library_s: any.and_then(|r| r.library_s), prior_s: None })
+    }
+
+    /// What translating `to_translate` shaders of this game build is expected to take: this
+    /// layer's own last cold translation's pace, else the median pace of other layers' cold ones,
+    /// else [`DEFAULT_S_PER_SHADER`]. Runs that read a full cache are never used.
+    pub fn prior(&self, game_sha: &str, layer: &str, to_translate: u64) -> Prior {
+        let sha = game_sha.trim().to_ascii_lowercase();
+        let runs = self.builds.get(&sha).map(|e| &e.runs);
+        let excluded: Vec<String> = runs.into_iter().flatten().filter(|(_, r)| !r.is_cold()).map(|(k, _)| k.clone()).collect();
+        let own = runs.and_then(|r| r.get(layer)).and_then(Run::s_per_shader);
+        let (rate, basis) = match own {
+            Some(r) => (r, "this-layer"),
+            None => {
+                let mut v: Vec<f64> = runs.into_iter().flatten().filter(|(k, _)| k.as_str() != layer).filter_map(|(_, r)| r.s_per_shader()).collect();
+                v.sort_by(|a, b| a.total_cmp(b));
+                match v.len() {
+                    0 => (DEFAULT_S_PER_SHADER, "default"),
+                    n if n % 2 == 1 => (v[n / 2], "other-layers"),
+                    n => ((v[n / 2 - 1] + v[n / 2]) / 2.0, "other-layers"),
+                }
+            }
+        };
+        let basis = if to_translate == 0 { "nothing-to-translate" } else { basis };
+        Prior { seconds: rate * to_translate as f64, basis: basis.into(), to_translate, s_per_shader: rate, excluded }
+    }
+
+    /// Whether a finished translation was cold, and how many shaders it translated itself.
+    pub fn record_cold(&mut self, game_sha: &str, layer: &str, cold: bool, translated: Option<u64>) {
+        if let Some(r) = self.builds.get_mut(&game_sha.trim().to_ascii_lowercase()).and_then(|e| e.runs.get_mut(layer)) {
+            r.cold = Some(cold);
+            r.translated = translated;
+        }
     }
 
     /// A finished precompile: its total (translated + untranslated), duration and curve.
@@ -109,7 +200,8 @@ impl Store {
         e.total = total;
         // the sub-steps recorded before are kept ([`Store::record_steps`])
         let old = e.runs.remove(layer).unwrap_or_default();
-        e.runs.insert(layer.to_string(), Run { seconds, curve, ..old });
+        // the cold flag belongs to the run it was recorded with ([`Store::record_cold`])
+        e.runs.insert(layer.to_string(), Run { seconds, curve, cold: None, translated: None, ..old });
     }
 
     /// What one finished preload of this port showed beside the translation: its own untranslated
@@ -216,6 +308,57 @@ mod tests {
         // an older file without these fields still reads
         let old = r#"{"builds": {"e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993": {"total": 25985, "runs": {"x": {"seconds": 1.0, "curve": [[1.0, 1], [2.0, 2]]}}}}}"#;
         assert_eq!(Store::parse(old).expect(SHA, "x").unwrap().pipelines_s, None);
+    }
+
+    /// The 2026-12-04 records in shader-totals.json: hitman-v7 and ReVIctory read a full cache
+    /// (their counts ran at 2,000+ shaders/s), longroad translated cold.
+    fn hitman_cached() -> Vec<(f64, u64)> {
+        vec![(65.0, 1000), (66.0, 5000), (70.0, 14000), (74.0, 22000), (77.0, 25769)]
+    }
+    fn longroad_cold() -> Vec<(f64, u64)> {
+        vec![(5.0, 1000), (13.0, 5000), (29.0, 14000), (55.0, 22000), (98.0, 23000), (139.0, 24000), (145.0, 25776)]
+    }
+
+    #[test]
+    fn a_curve_recorded_over_a_full_cache_is_not_a_cold_translation() {
+        let mut s = Store::default();
+        s.record(SHA, "hitman-v7", 25985, 77.0, hitman_cached());
+        s.record(SHA, "revictory", 25985, 84.0, vec![(80.0, 1000), (82.0, 15000), (84.0, 25982)]);
+        assert!(!s.builds[SHA].runs["hitman-v7"].is_cold() && !s.builds[SHA].runs["revictory"].is_cold());
+        // its own degenerate curve is not used for the time left
+        assert!(s.expect(SHA, "hitman-v7").unwrap().curve.is_empty());
+        // no cold run anywhere: the shipped pace, ~150 s for the whole translation
+        let p = s.prior(SHA, "longroad", 25776);
+        assert_eq!(p.basis, "default");
+        assert!((p.seconds - 150.0).abs() < 0.01, "{p:?}");
+        assert_eq!(p.excluded, vec!["hitman-v7".to_string(), "revictory".to_string()]);
+        // nothing left to translate
+        assert_eq!(s.prior(SHA, "longroad", 0).seconds, 0.0);
+    }
+
+    #[test]
+    fn a_cold_run_gives_the_prior_this_layer_first_then_other_layers_scaled() {
+        let mut s = Store::default();
+        s.record(SHA, "hitman-v7", 25985, 77.0, hitman_cached());
+        s.record(SHA, "longroad", 25985, 145.0, longroad_cold());
+        s.record_cold(SHA, "longroad", true, Some(25776));
+        let again = Store::parse(&s.to_json());
+        assert!(again.builds[SHA].runs["longroad"].is_cold());
+        let own = again.prior(SHA, "longroad", 25776);
+        assert_eq!(own.basis, "this-layer");
+        assert!((own.seconds - 145.0).abs() < 0.01);
+        // another layer: longroad's cold pace, scaled by what it has to translate
+        let other = again.prior(SHA, "darner", 12888);
+        assert_eq!(other.basis, "other-layers");
+        assert!((other.seconds - 72.5).abs() < 0.01, "{other:?}");
+        // a later run over a full cache is recorded as not cold: it is no prior any more
+        let mut s2 = again.clone();
+        s2.record(SHA, "longroad", 25985, 20.0, vec![(2.0, 1000), (20.0, 25776)]);
+        s2.record_cold(SHA, "longroad", false, Some(0));
+        assert_eq!(s2.prior(SHA, "longroad", 25776).basis, "default");
+        // an older record without the flag: read from its curve (longroad's is a translation's)
+        let old = r#"{"builds": {"e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993": {"total": 25985, "runs": {"longroad": {"seconds": 145.0, "curve": [[5.0, 1000], [145.0, 25776]]}}}}}"#;
+        assert_eq!(Store::parse(old).prior(SHA, "longroad", 25776).basis, "this-layer");
     }
 
     #[test]
