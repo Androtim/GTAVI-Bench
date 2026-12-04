@@ -183,7 +183,7 @@ summary, the logs, the samples and the video. The report records `run.output` wi
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
-## The benchmark: one scenario, 16 unique shots, fixed length
+## The benchmark: one scenario, 16 shots, dawn to night, 5 minutes
 
 There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
 one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundled as the fallback)
@@ -198,31 +198,38 @@ recomputes the joaat checksums. The renamed save has not been loaded in the game
 house, and every shot is a camera placed by the harness (a pinned pose, or a keyframed move),
 independently of the player.
 
-| # | Shot (id) | Category | Pose (derived from `kitchen`) | Starts at | Why it is in the set |
-|---|---|---|---|---|---|
-| 1 | Bedroom through the hall doorway (`bedroom-doorway`) | indoor static | kitchen yaw -60 | 2 s | a second room of the interior (bed, window, fan) through the hall posts: depth and indoor lighting |
-| 2 | Kitchen corner with the terrarium (`kitchen-terrarium`) | indoor static | kitchen yaw +45 | 16 s | the kitchen's other side: terrarium glass, sink window, counters |
-| 3 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | kitchen, 2 m forward (camera axes) | 30 s | the classic kitchen view, moving: indoor parallax |
-| - | indoor-to-outdoor cut | transition, unmeasured | the first outdoor pose | 42 s | 4 s: the exterior streams in and the exposure adapts (about 2 s washed out after the cut) |
-| 4 | House: back deck with the ladder, bay behind (`house-ladder`) | outdoor static | 15 m, az 270, look back | 46 s | the house close up with the bay and the far bridge behind; first view after the cut |
-| 5 | House: stairs to the deck, from above (`house-stairs`) | outdoor static | 15 m, az 45, look back | 60 s | high angle over stairs, deck and roof, the canal beside |
-| 6 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | 35 m, az 90, look back | 74 s | the whole lot: house on stilts, yard, parked car, canal |
-| 7 | Neighbour's house and the canal wall (`neighbour-canal`) | outdoor static | 35 m, az 45, heading 45 | 88 s | another house and the seawall |
-| 8 | Street of bungalows over a white roof (`bungalow-street`) | outdoor static | 35 m, az 0, heading 0 | 102 s | a residential street: bungalows, parked cars, flame tree |
-| 9 | Road junction with the stop sign (traffic) (`road-junction`) | outdoor static | 15 m, az 315, heading 315 | 116 s | the road next to the house with passing traffic (`dynamic_content: traffic`) |
-| 10 | Side street with parked cars (`side-street`) | outdoor static | 35 m, az 270, heading 270 | 130 s | a second street: white houses, parked and covered cars |
-| 11 | Islands past the dock (`dock-islands`) | outdoor static | 15 m, az 180, heading 180 | 144 s | water close up: dock, pier post, mangrove islands |
-| 12 | Open water and three islands (`three-islands`) | outdoor static | 35 m, az 135, heading 135 | 158 s | open water to the horizon |
-| 13 | House: sliding doors onto the deck (`house-doors`) | outdoor static | 15 m, az 90, look back | 172 s | the house face-on, the street behind |
-| 14 | House, slow orbit round the stilts deck (`house-orbit`) | outdoor moving | 15 m, az 135 to 225, look back | 186 s | a 90 degree orbit: the deck corner, the deck on stilts, the stairs side |
-| 15 | Bay and the bridge, slow pan (`bay-pan`) | outdoor moving | 35 m, az 90, heading 70 to 110 | 200 s | a pan across the water, the islands and the long bridge |
-| 16 | Blue house and flame tree, crane up (traffic) (`flame-tree-crane`) | outdoor moving | 35 m, az 315, rising 8 m, pitch -5 to -15 | 214 s | a rise over the road with traffic (`dynamic_content: traffic`); last, as it streams the most |
+| # | Shot (id) | Category | Lighting | Starts at | Measured | Settle before | Notes |
+|---|---|---|---|---|---|---|---|
+| 1 | Bedroom through the hall doorway (`bedroom-doorway`) | indoor static | day 12:00 | 2 s | 12 s | 2 s |  |
+| 2 | Kitchen corner with the terrarium (`kitchen-terrarium`) | indoor static | day 12:00 | 16 s | 12 s | 2 s |  |
+| 3 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | day 12:00 | 30 s | 12 s | 2 s |  |
+| 4 | House: back deck with the ladder, bay behind (`house-ladder`) | outdoor static | dawn 06:15 | 48 s | 12 s | 6 s |  |
+| 5 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | dawn 06:15 | 62 s | 12 s | 2 s |  |
+| 6 | Neighbour's house and the canal wall (`neighbour-canal`) | outdoor static | day 12:00 | 80 s | 12 s | 6 s |  |
+| 7 | Street of bungalows over a white roof (`bungalow-street`) | outdoor static | day 12:00 | 94 s | 12 s | 2 s |  |
+| 8 | House, slow orbit round the stilts deck (`house-orbit`) | outdoor moving | day 12:00 | 108 s | 12 s | 2 s |  |
+| 9 | Bay and the bridge, slow pan (`bay-pan`) | outdoor moving | day 12:00 | 122 s | 12 s | 2 s |  |
+| 10 | Blue house and flame tree, crane up (traffic) (`flame-tree-crane`) | outdoor moving | day 12:00 | 136 s | 12 s | 2 s | traffic |
+| 11 | Swamp, 10 m up looking down (`swamp-aerial`) | outdoor static | day 12:00 | 161 s | 12 s | 13 s | needs focus |
+| 12 | Swamp shacks from a rooftop, wide (`swamp-village-wide`) | outdoor static | day 12:00 | 177 s | 12 s | 4 s | fov 67, needs focus |
+| 13 | Islands past the dock (`dock-islands`) | outdoor static | dusk 19:45 | 199 s | 12 s | 10 s |  |
+| 14 | Quiet junction facing the busy road (traffic) (`busy-road-junction`) | outdoor static | dusk 19:45 | 217 s | 12 s | 6 s | traffic |
+| 15 | Flight from the house area to the city centre at night (streaming test) (`flyover-m1-m10`) | streaming | night 23:00 | 243 s | 41 s | 14 s | needs focus, traffic |
+| 16 | City centre at night from 150 m, towards the towers (`city-night-aerial`) | outdoor static | night 23:00 | 288 s | 12 s | 4 s | needs focus, hero still, traffic |
 
-Each shot measures **12 s** after an unmeasured **2 s** settle at its first pose (the camera has just
-jumped there); the single indoor-to-outdoor cut gets an unmeasured **4 s** transition instead. Total
-**226 s** from the first settle to the end of the last measured window (fixed; the path schema refuses
-more than 240 s), 192 s of it measured. Loading into the world and an optional shader warm-up pass come
-before this timeline and are reported separately (`run.timeline_s`, `shader_cache`).
+Path 0.6.0 (2026-12-04, owner: "the benchmark should last 5 minutes", "some of your shots are redundants", "having
+some shots be at day some at night some at dawn some at dusk", "the city shots should be at night"). Every
+steady-state shot measures **12 s** after a fixed unmeasured settle: 2 s after a short move, longer where the
+clock changes or the camera jumps far (the swamp is 1.5 km from the house, the flight starts above mark 1); the
+indoor-to-outdoor cut is a 6 s transition with the clock to dawn. The flight (`flyover-m1-m10`, 38 s at about
+139 m/s plus a 3 s hold) is a streaming test, measured apart from the steady state. Lighting runs through the day
+once and never back: indoor at midday, dawn, day, dusk, then the night block last. The tool sets and holds a
+shot's `time_of_day` from the start of its settle; shots without one use the run clock (12:00). Total **300 s**
+from the first settle to the end of the last measured window (the path schema refuses more than 300 s). Generator:
+`analysis/gtavi-bench-shots-20261204/make_path.py` in the research library (sources: path 0.5.0, the busy-road
+and city shot files, the flight generator). Loading into the world and an optional shader warm-up pass come
+before this timeline and are reported separately (`run.timeline_s`, `shader_cache`). 0.6.0 dropped from 0.5.0:
+`house-stairs`, `house-doors`, `three-islands`, `road-junction` and `side-street` (redundant views).
 
 **Why these shots (path 0.5.0, owner 2026-12-03: "a shot is actually a shot", "make sure they're unique",
 "we've gotta pick the most unique shots", "there's a road nearby next to the house you can film cars

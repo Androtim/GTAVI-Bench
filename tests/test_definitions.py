@@ -94,8 +94,16 @@ def test_standard_is_many_unique_shots():
     assert {s["category"] for s in shots} == {"indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving", "streaming"}
     assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 6
     assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == [
-        "flame-tree-crane", "busy-road-junction", "busy-road-aerial", "busy-road-streaming"]
-    assert not {"house-stairs", "house-doors", "three-islands", "road-junction"} & {s["id"] for s in shots}
+        "flame-tree-crane", "busy-road-junction", "flyover-m1-m10", "city-night-aerial"]
+    assert not {"house-stairs", "house-doors", "three-islands", "road-junction", "side-street", "busy-road-aerial",
+                "busy-road-streaming"} & {s["id"] for s in shots}
+    # lighting (owner 2026-12-04): dawn, day, dusk, night, 2 shots or more each; no flip back; night last; one hero
+    rank = {"06:15": 0, None: 1, "19:45": 2, "23:00": 3}
+    outdoor = [rank[s.get("time_of_day")] for s in shots if s["area"] == "outdoor"]
+    assert outdoor == sorted(outdoor) and outdoor[-1] == 3
+    assert all(sum(rank[s.get("time_of_day")] == r for s in shots) >= 2 for r in range(4))
+    assert [s["id"] for s in shots if s.get("hero")] == ["city-night-aerial"]
+    assert next(s for s in shots if s["id"] == "swamp-village-wide")["fov_deg"] == 67
     t = plan(p)
     assert t[-1]["end"] == p["fixed_length_s"] == 300.0
     assert all(x["end"] - x["start"] >= 8.0 for x in t if x["measured"])
@@ -103,9 +111,10 @@ def test_standard_is_many_unique_shots():
     assert len({x["end"] - x["start"] for x in t if x["measured"] and x["shot"] not in streaming}) == 1   # one steady length
     assert [x["role"] for x in t].count("transition") == 1
     cut = next(x for x in t if x["role"] == "transition")
-    assert cut["end"] - cut["start"] == 4.0
+    assert cut["end"] - cut["start"] == 6.0   # the cut and the clock to dawn
     settles = [x["end"] - x["start"] for x in t if x["role"] == "settle"]
-    assert sum(d != 2.0 for d in settles) == 1 and max(settles) == 8.0   # one long settle: the jump to the road
+    assert min(settles) == 2.0 and max(settles) <= 20.0   # longer where the clock changes or the camera jumps far
+    assert min(x["end"] - x["start"] for x in t if x["measured"]) >= 12.0
     assert all(x["shot"] for x in t if x["role"] != "transition")
     areas = [s["area"] for s in shots]
     assert areas[0] == "indoor" and sum(a != b for a, b in zip(areas, areas[1:])) == 1   # one cut only

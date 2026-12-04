@@ -1117,6 +1117,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 shot_rows.last_mut().unwrap()[k] = num(round(v, 2));
             }
         }
+        if sh.get("hero") == Some(&json!(true)) {
+            shot_rows.last_mut().unwrap()["hero"] = json!(true);
+        }
         if tod.is_some() {
             let c = meas.and_then(|me| tod_check(&me.id));
             shot_rows.last_mut().unwrap()["time_of_day"] = json!({"observed_at_end": c.map(|c| c["observed"].clone()).unwrap_or(Value::Null),
