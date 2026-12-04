@@ -2330,7 +2330,9 @@
                 "IMAGE_SOFTENED",
                 "STREAMING_NOT_READY",
                 "PORTWATCH_OUTPUT_NOT_4K",
-                "PORTWATCH_NO_EVIDENCE"
+                "PORTWATCH_NO_EVIDENCE",
+                "SHOT_FOV_NOT_SET",
+                "PROFILE_SETTINGS_NOT_SET"
               ]
             },
             {

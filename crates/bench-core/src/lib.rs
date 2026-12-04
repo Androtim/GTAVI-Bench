@@ -21,6 +21,7 @@ pub mod picture;
 pub mod presents;
 pub mod presets;
 pub mod portwatch;
+pub mod profset;
 pub mod pyfmt;
 pub mod ready;
 pub mod title;

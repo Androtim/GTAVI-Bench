@@ -323,6 +323,41 @@ each measured segment until it clears, up to `[camera] state_wait_s` (120 s). Th
 shot's `state_wait_s`; a flag still raised then counts against the shot. Entries are data, so they
 are found and verified per game build in the local map, like the sites.
 
+**FOV per shot.** One state entry may be marked `fov: true`: it carries the FOV, an f32 in degrees.
+A shot with its own `fov_deg` (a wider view, say) replaces that entry's value for the shot's
+segments, before the gates, so the world streams in for the view actually shown. Every other
+segment uses the map's value. The pin restores the original either way. If a shot asks for an FOV
+and the map has no such entry, or the write fails, the shot is flagged `SHOT_FOV_NOT_SET`
+(invalid).
+
+**Profile settings.** The title keeps its menu options (Display, HUD, radar, camera) in the save
+container `SettingsProfileSettings`. That is JSON text whose keys are joaat hashes, behind three
+checksums. Before launch, the tool edits the run's own save copy (`<run>\data`, never the owner's
+data; any folder outside the run folder is refused). It writes the newest container version,
+keeps its length and recomputes the checksums (`bench_core::profset`, ported from
+`analysis/world-focus-20261204/profset.py`). The set comes from the camera map's
+`profile_settings` (dotted key path -> boolean or number; `0x<hash>` for unnamed keys), so a
+corrected key needs no code change. Without that entry the tool uses its default set:
+
+- `camera.cinematic.CinematicIdleMode = false`: the idle cinematic camera never starts, so it adds
+  no letterbox, depth of field or zoom;
+- `display.0x814396ba = 0`: the candidate master HUD key. It is 2 in the saves, with the HUD shown,
+  and 0 is a guess for off.
+
+The `profile-settings` event lists each key with its old and new value, and the checksums before
+and after. Whether the HUD is really off is judged per shot by `HUD_VISIBLE`. If the edit cannot be
+made, the run goes on and is flagged `PROFILE_SETTINGS_NOT_SET` (warn). `[camera] profile_settings
+= false` turns this off. The letterbox hold and the frame-tail lock stay on as a second line of
+defence.
+
+**Camera motion while pinned (known limit).** Each frame, the title stores the difference between
+its own camera and the pinned frame as a rotation, a delta and a velocity. That velocity feeds the
+renderer's camera velocity and the streaming look-ahead. A map that patches out those stores and
+holds the values at zero ("velfix") removes the bogus motion while a shot holds still. During a
+move, though, the title then sees zero velocity, not the path's. The streaming focus still gets the
+move's velocity (above). Motion blur and any velocity-based look-ahead during moves therefore
+differ from free play.
+
 **Moving shots** are played by the tool's path player (below). A layer with its own frame-synchronous
 player (`camera_path_player`, see `docs/LAYER-WISHLIST.md`) would remove the remaining jitter; when
 neither is available (no camera map, a keyframe without bytes) the moving shot holds still and is
@@ -402,7 +437,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 `events.jsonl` (markers to `markers.jsonl`).
 
 1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
-2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`.
+2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
 3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; any failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
@@ -849,6 +884,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
 | `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE`, `IMAGE_SOFTENED` | invalid (shot) | the stills checker (run after each shot's still; `image-check` event) saw the HUD (minimap, money), letterbox bars (the title's idle camera) or a softened picture (depth of field, blur) |
+| `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
+| `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
 | `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |

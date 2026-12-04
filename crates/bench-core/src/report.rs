@@ -837,6 +837,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let off = e["reason"].as_str().is_some_and(|r| r.starts_with("turned off"));
         flags.add("STREAM_FOCUS_NOT_SET", if off { "info" } else { "warn" }, format!("the world was streamed around the player, not the camera: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
+    // the title's profile settings (no idle camera, HUD off) could not be written into the save copy:
+    // the pictures' own checks (HUD_VISIBLE, IDLE_CAMERA_ACTIVE) still judge each shot
+    if let Some(e) = run.event("profile-settings", &[("set", json!(false))]) {
+        flags.add("PROFILE_SETTINGS_NOT_SET", "warn", format!("the title's profile settings were not written: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
     let gate_of = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("stream-gate") && e["phase"] == json!("end") && e["segment"] == json!(id));
     // the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
     let mut steady: Vec<(f64, f64)> = vec![];
@@ -869,6 +874,12 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     }
                 }
             }
+            // the shot's own FOV could not be set: the view is not the one the path asks for
+            for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("shot-fov") && e["segment"] == json!(id) && e["set"] == json!(false)) {
+                flags.add("SHOT_FOV_NOT_SET", "invalid", format!("the shot's FOV ({} degrees) was not set: {}",
+                    e["fov_deg"].as_f64().map(|v| format!("{v}")).unwrap_or_else(|| "map default".into()), e["reason"].as_str().unwrap_or("no reason recorded")), Some(id));
+                sf.push("SHOT_FOV_NOT_SET");
+            }
         }
         // the camera state the map locks or watches (camera-state events, checked every 250 ms):
         // counted in measured segments only
@@ -876,7 +887,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         for e in run.events.iter().filter(|e| seg.measured && e.get("event").and_then(|v| v.as_str()) == Some("camera-state")
             && e["t"].as_f64().map(|t| a <= t && t < b).unwrap_or(false)) {
             let code = e["flag"].as_str().unwrap_or("CAMERA_STATE_DRIFT");
-            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["field"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
+            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
             state_codes.push(code.to_string());
         }
         let (ft, s_start, s_end, straddle) = frame_block(run, a, b);

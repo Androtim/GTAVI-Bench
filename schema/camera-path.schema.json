@@ -451,6 +451,12 @@
           ],
           "description": "1.3.0: the view holds content that varies from run to run (traffic: passing vehicles), so the shot's frame-time variance between runs is higher. The shot still counts in every total; the report carries the note."
         },
+        "fov_deg": {
+          "type": "number",
+          "exclusiveMinimum": 1,
+          "exclusiveMaximum": 170,
+          "description": "The shot's own field of view in degrees: replaces the camera map's FOV entry (a state entry with fov: true) for the shot's segments; without it the map's FOV applies. Not set: SHOT_FOV_NOT_SET."
+        },
         "description": {
           "type": "string"
         },

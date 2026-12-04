@@ -31,6 +31,7 @@ map = ""                      # local camera/clock map for your game build, JSON
 # stream_focus = true         # point the title's streaming focus at the pinned camera (needs a "focus" section in the map;
                               # docs/DESIGN.md, "Streaming focus"); false: the world streams around the player only
 # state_wait_s = 120          # longest wait before a measured segment for camera-state watches marked "wait"
+# profile_settings = true     # write the camera map's profile settings (default: no idle camera, HUD off) into the run's save copy
 
 [stream]                      # the streaming gate after a far camera jump (docs/DESIGN.md, "Streaming focus")
 # min_move_m = 50             # jumps shorter than this are not gated
