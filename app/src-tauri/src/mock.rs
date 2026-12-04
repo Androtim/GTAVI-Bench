@@ -376,7 +376,7 @@ impl Service for MockService {
         let run_id = format!("{}-{n}", stamp());
         let out = if req.output_dir.trim().is_empty() { self.app_info().default_output_dir } else { req.output_dir.clone() };
         let run_folder = Path::new(&out).join(format!("{run_id}-standard")).to_string_lossy().into_owned();
-        let ctl = Arc::new(RunCtl { id: run_id.clone(), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
+        let ctl = Arc::new(RunCtl { id: run_id.clone(), cancel: AtomicBool::new(false) });
         *slot = Some(ctl.clone());
         drop(slot);
 
@@ -405,10 +405,6 @@ impl Service for MockService {
 
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()> {
         self.with_run(run_id, |c| c.cancel.store(true, Ordering::SeqCst))
-    }
-
-    fn start_now(&self, run_id: &str) -> ServiceResult<()> {
-        self.with_run(run_id, |c| c.start_now.store(true, Ordering::SeqCst))
     }
 
     fn open_folder(&self, path: &Path) -> ServiceResult<()> {
@@ -514,7 +510,6 @@ impl MockService {
 struct RunCtl {
     id: String,
     cancel: AtomicBool,
-    start_now: AtomicBool,
 }
 
 fn read_json(p: &Path) -> ServiceResult<serde_json::Value> {
@@ -574,10 +569,6 @@ impl RunThread {
                         loading: vec![], loading_cache: None, result: None, not_exact: None,
                     });
                     return;
-                }
-                if *phase == RunPhase::Settling && self.ctl.start_now.swap(false, Ordering::SeqCst) {
-                    self.flags.push("MANUAL_START".into());
-                    break;
                 }
                 let in_game = matches!(phase, RunPhase::Loading | RunPhase::Warmup | RunPhase::Settling | RunPhase::Measuring);
                 let measuring = *phase == RunPhase::Measuring;

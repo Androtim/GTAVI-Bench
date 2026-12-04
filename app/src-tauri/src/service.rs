@@ -85,8 +85,6 @@ pub trait Service: Send + Sync + 'static {
     /// Ask the running run to stop (closes the game, keeps what was recorded). Unknown id: error.
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()>;
 
-    /// "Start test now": skip the rest of the readiness wait (the report is flagged MANUAL_START).
-    fn start_now(&self, run_id: &str) -> ServiceResult<()>;
 
     /// Show a folder in Explorer.
     fn open_folder(&self, path: &Path) -> ServiceResult<()>;

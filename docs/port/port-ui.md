@@ -64,7 +64,7 @@ does nothing inside the app.
 | `check_shader_cache` | `layer, game, presetId, overrides` | `ShaderCacheCheck {state: warm/cold/stale/unknown, message, notes}` |
 | `shots` | | `ShotInfo[] {id, area, camera}` |
 | `start_run` | `req: RunRequest` | `RunHandle {runId, runFolder}`; then events |
-| `cancel_run`, `start_now` | `runId` | `null` |
+| `cancel_run` | `runId` | `null` |
 | `open_folder` | `path` | `null` |
 | `check_updates` | `channel: stable/prerelease, repo` | `UpdateInfo {status: disabled/current/available/error, current, latest, message, url}` |
 | `load_config` / `save_config` | / `cfg: UserConfig` | `UserConfig` / `null` |
@@ -94,7 +94,6 @@ pub trait Service: Send + Sync + 'static {
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle>;
     fn shots(&self) -> ServiceResult<Vec<ShotInfo>>;
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()>;
-    fn start_now(&self, run_id: &str) -> ServiceResult<()>;
     fn open_folder(&self, path: &Path) -> ServiceResult<()>;
     fn check_updates(&self, channel: UpdateChannel, repo: &str) -> ServiceResult<UpdateInfo>;
     fn load_config(&self) -> ServiceResult<UserConfig>;

@@ -300,7 +300,7 @@ unmute; copy the play log; `run.json`; cache stamp on a graceful run; report and
   median frame time of the last 5 s within 15 % of the 5 s before. Checks not available on a layer are
   reported as such. Timeouts: window 60 s, world 600 s, ready 360 s (configurable). Without any frame
   signal: fixed wait (`no_detection_wait_s`), flag `READY_NOT_DETECTED`.
-- Manual start: a `start.now` file in the active run folder (the window's "Start test now" writes it)
+- Manual start: a `start.now` file in the active run folder (dev automation; the window no longer has a button for it)
   starts the timeline at once; flag `MANUAL_START`; times recorded.
 - Camera pin (`camera.py`): local map (not distributed) with the camera frame address, patch sites with
   original and patch bytes, optional clock flags and pose bytes, all relative to the image's preferred

@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Removed
+
+- The "Start test now" button in the run screen is gone, with its `start_now` command. World entry is detected automatically. The runner's invisible `start.now` file fallback stays for dev automation.
+
 ## [0.5.19] - Unreleased
 
 ### Added

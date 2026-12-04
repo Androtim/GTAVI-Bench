@@ -10,7 +10,7 @@
 //!              the bundled save copied into the run folder
 //!   world      exactly one A press on the title screen through the port's key file (no focus, no
 //!              desktop input); world entry and readiness from the per-frame log or the 5 s stats
-//!              line (>= 1000 draws/frame for 15 s, then quiet); Start now / `start.now` fallback
+//!              line (>= 1000 draws/frame for 15 s, then quiet); `start.now` fallback
 //!   path       camera pinned through the local camera map (4 Hz hold read-back), then the fixed
 //!              shot timeline (<= 300 s) on the harness clock with markers; collectors throughout
 //!   close      unmute, close request to the game's own window, wait, then stop that process only
@@ -350,7 +350,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
     }
     // the port's identity hashes its exe: done before the run slot is taken, so Cancel and
-    // "Start test now" (which look the run up in the slot) never wait behind it
+    // (which look the run up in the slot) never wait behind it
     let custom = resolved.custom();
     let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
     let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &sid, &preset.id, custom);
@@ -359,7 +359,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         return Err(err("busy", "A run is already going."));
     }
     let run_id = folder.clone();
-    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false),
+    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false),
                               helper_failure: Default::default() });
     *slot = Some(ctl.clone());
     drop(slot);
@@ -2541,7 +2541,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut play_log: Option<PathBuf> = None;
     let mut frames_file: Option<String> = None;
     let manual_file = run_dir.join(START_NOW);
-    let manual = || ctl.start_now.load(Ordering::SeqCst) || manual_file.exists();
+    let manual = || manual_file.exists();
     let cancelled = || ctl.cancel.load(Ordering::SeqCst);
     let mut window_visible = false;
     let mut title_presses: Vec<f64> = vec![];
@@ -2850,7 +2850,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         }
 
-        // ---- in the world, then ready (quiet); Start now / start.now starts at once
+        // ---- in the world, then ready (quiet); a start.now file starts at once
         ready_info = json!({"criteria": crit.describe()});
         if detectable {
             ev.ev(json!({"event": "waiting", "note": format!("waiting for the world (create {START_NOW} in the run folder to start now)")}));
@@ -5051,7 +5051,7 @@ mod sampler_tests {
 
     #[test]
     fn a_helper_panic_fails_the_run_instead_of_vanishing() {
-        let ctl = Arc::new(RunCtl { id: "t".into(), run_dir: PathBuf::from("x"), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false),
+        let ctl = Arc::new(RunCtl { id: "t".into(), run_dir: PathBuf::from("x"), cancel: AtomicBool::new(false),
                                     helper_failure: Default::default() });
         *ACTIVE_RUN.lock().unwrap() = Some(ctl.clone());
         let ok = spawn_helper("sampler-ok".into(), || 5).unwrap().join();

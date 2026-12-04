@@ -83,7 +83,6 @@ pub struct RunCtl {
     pub id: String,
     pub run_dir: PathBuf,
     pub cancel: AtomicBool,
-    pub start_now: AtomicBool,
     /// Set when one of the run's helper threads panicked (it also sets `cancel`): the run ends as
     /// FAILED with this text, not as cancelled.
     pub helper_failure: std::sync::Mutex<Option<String>>,
@@ -676,7 +675,7 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
     let self_press = p.data.pointer("/launch/self_title_press").map(vstr).filter(|s| !s.is_empty());
     out.push(row("Key-file input (no focus)", "key_file_input", &match &self_press {
         Some(how) => format!("no key file: the port presses A on the title screen itself ({how})"),
-        None => "no key file: press A on the title screen yourself or use Start test now".into(),
+        None => "no key file: press A on the title screen yourself".into(),
     }));
     out.push(frame_log_row(row("Frame log", "frame_log", ""), caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false), host().present_capture));
     out.push(row("Shader-compile count", "shader_compile_log", "pipelines compiled during the run are not counted"));
@@ -1101,13 +1100,6 @@ impl Service for RealService {
 
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()> {
         self.with_run(run_id, |c| c.cancel.store(true, Ordering::SeqCst))
-    }
-
-    fn start_now(&self, run_id: &str) -> ServiceResult<()> {
-        self.with_run(run_id, |c| {
-            c.start_now.store(true, Ordering::SeqCst);
-            let _ = std::fs::write(c.run_dir.join(crate::runner::START_NOW), "manual start\n");
-        })
     }
 
     fn open_folder(&self, path: &Path) -> ServiceResult<()> {

@@ -280,11 +280,6 @@ pub async fn cancel_run(state: State<'_, AppState>, run_id: String) -> ServiceRe
 }
 
 #[tauri::command]
-pub async fn start_now(state: State<'_, AppState>, run_id: String) -> ServiceResult<()> {
-    off_main(state.svc.clone(), move |s| s.start_now(&run_id)).await
-}
-
-#[tauri::command]
 pub async fn open_folder(state: State<'_, AppState>, path: String) -> ServiceResult<()> {
     off_main(state.svc.clone(), move |s| s.open_folder(Path::new(&path))).await
 }
@@ -481,7 +476,6 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         shots,
         start_run,
         cancel_run,
-        start_now,
         open_folder,
         check_updates,
         install_update,

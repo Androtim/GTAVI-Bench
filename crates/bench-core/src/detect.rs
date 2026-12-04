@@ -993,7 +993,7 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
             if p.data.pointer("/launch/self_title_press").map(truthy).unwrap_or(false) {
                 amber.push("no key file: the port presses A on the title screen itself (its own automation, unverified in game)".into());
             } else {
-                amber.push("no key file: press A on the title screen yourself (or use Start test now)".into());
+                amber.push("no key file: press A on the title screen yourself".into());
             }
         }
         if save_env(p).is_none() && p.status != "generic" {

@@ -649,8 +649,9 @@ pipelines being made)").
 
 **A warm-up that did not finish leaves the cache partial.** The cache stamp carries a `warmup` block: `complete`, `percent`, `made`/`expected` pipelines and `why` it stopped. A warm-up pass writes a "partial" stamp when it starts (unless a complete stamp of this build and these settings is there), so a killed game or tool still leaves the cache marked; its end replaces the stamp: complete only when the route played, the queue drained and the game closed (or the cache grew), otherwise partial with how far it got and the failure or cancel reason. A measured run never clears a partial block. `classify` returns `partial` for a stamp with an incomplete block, and also for a cache that has content but no stamp at all (and no finished preload of the layer's own): content alone is never "warm". `partial` counts as not warm everywhere `cold` and `stale` do (Run asks first, "Warm shaders and run" finishes them; the launcher shows "Shaders partly warmed (about 40 %, the last warm-up was stopped: ...)"), and the shaders and pipeline lists are kept: the next warm-up continues from them. A partial cache is not registered as a seed for other caches.
 
-**Fallbacks.** "Start test now" in the launcher, or a file named `start.now` created in the run
-folder (no keypress, no focus needed), starts the timeline at once: flag `MANUAL_START` (warn).
+**Fallbacks.** The launcher has no "Start test now" button (owner, 2026-12-04: removed; world entry is
+detected automatically). A file named `start.now` created in the run folder (no keypress, no focus
+needed; dev automation) still starts the timeline at once: flag `MANUAL_START` (warn).
 A layer with no ready signal starts after `no_detection_wait_s` unless started by hand: flag
 `READY_NOT_DETECTED` (warn).
 

@@ -586,7 +586,7 @@
     $("hands-off").hidden = !BenchLogic.handsOffShown(warmOnly);   // a warm-up-only job has no shots and no flagged input: the card is for a Run
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
     $("update-bar").hidden = true;   // no update check on the benchmark screen (launcher only)
-    $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("copy-error").hidden = true; $("back").hidden = true; $("run-now").hidden = true; $("back").textContent = "Done";
+    $("cancel-run").hidden = false; $("open-results").hidden = true; $("copy-error").hidden = true; $("back").hidden = true; $("run-now").hidden = true; $("back").textContent = "Done";
     $("run-result").hidden = true;
     lastResult = null;
     $("result-figure").hidden = true; $("copy-image").hidden = true; $("result-card").removeAttribute("src");
@@ -594,7 +594,6 @@
     $("run-phase").textContent = "Preparing"; $("run-detail").textContent = ""; $("run-ends").textContent = "";
     $("run-shot").textContent = "Waiting for the world";
     $("cancel-run").textContent = warmOnly ? "Cancel warm-up" : "Cancel test";
-    $("start-now").title = "Start measuring now (the report is flagged MANUAL_START)";
     $("run-bar").parentElement.classList.add("indeterminate"); $("run-bar").style.width = "";
     ["m-frame", "m-commit", "m-ws"].forEach((id) => { $(id).textContent = "–"; });
     $("run-warnings").replaceChildren(); $("run-elapsed").textContent = "";
@@ -660,7 +659,6 @@
     $("m-ws").textContent = L.fmt.gib(s.workingSetGib);
     $("run-elapsed").textContent = `Elapsed ${L.fmt.clock(s.elapsedS)}`;
     $("run-warnings").replaceChildren(...(s.warnings || []).map((w) => el("li", {}, w)));
-    $("start-now").hidden = warmOnly || !["loading", "settling"].includes(s.phase);
     // the same labelled lines as the in-game overlay (header, TOTAL TIME LEFT, details, live status)
     if (s.lines && s.lines.length) {
       $("run-phase").textContent = s.lines[0].text;
@@ -700,7 +698,7 @@
     const bar = $("run-bar").parentElement;
     bar.classList.remove("indeterminate");
     $("run-bar").style.width = ok ? "100%" : $("run-bar").style.width;
-    $("start-now").hidden = true; $("cancel-run").hidden = true;
+    $("cancel-run").hidden = true;
     $("open-results").hidden = !r.runFolder; $("back").hidden = false;
     $("open-results").dataset.path = r.runFolder || "";
     call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
@@ -725,7 +723,7 @@
     const bar = $("run-bar").parentElement;
     bar.classList.remove("indeterminate");
     if (ok) $("run-bar").style.width = "100%";
-    $("start-now").hidden = true; $("cancel-run").hidden = true;
+    $("cancel-run").hidden = true;
     // a warm-up has no results folder to offer: Back, and Copy error details on a failure
     $("open-results").hidden = !card.openResults || !r.runFolder;
     $("open-results").dataset.path = r.runFolder || "";
@@ -864,7 +862,6 @@
       renderElevate(L.layerView(st.layerPath, st.det, st.detErr));
     });
     $("warm-run").addEventListener("click", () => run("warm-then-measure"));
-    $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("copy-error").addEventListener("click", () => { try { navigator.clipboard.writeText($("copy-error").dataset.text || ""); } catch (e) { /* no clipboard */ } });
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
