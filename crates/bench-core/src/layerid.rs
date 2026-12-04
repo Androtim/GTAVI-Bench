@@ -730,8 +730,8 @@ mod tests {
         let id = json!({"name": "victory", "git": {"commit": "b52df860"}});
         assert_eq!(run_slug(&id, None).as_deref(), Some("victory"));
         // the user's name never appears
-        let id = json!({"name": "Killian build"});
-        assert_eq!(run_slug(&id, Some(r"C:\Users\Killian\layers\victory.exe")).as_deref(), Some("build"));
+        let id = json!({"name": "Alex build"});
+        assert_eq!(run_slug(&id, Some(r"C:\Users\Alex\layers\victory.exe")).as_deref(), Some("build"));
         assert_eq!(run_slug(&json!({"name": "###"}), None), None);
         assert_eq!(run_slug(&json!({}), None), None);
     }
