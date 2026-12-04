@@ -1,11 +1,11 @@
 # The benchmark: one scenario, 10 shots, each testing something different (16 s measured each, three streaming runs
-# on their own timing; 1 indoor, 9 outdoor; dawn, day, dusk and night), fixed length (paths/standard.json: 253 s, 4 min 13 s, from the start of the first shot to
+# on their own timing; 1 indoor, 9 outdoor; day, dusk, night, then dawn: the far swamp shots last), fixed length (paths/standard.json: 253 s, 4 min 13 s, from the start of the first shot to
 # the end of the last). Loading into the world and an optional shader warm-up pass
 # come before that timeline and are reported separately.
 schema = "gtavi-bench/scenario/1.0.0"
 id = "standard"
-version = "0.4.0"
-title = "Standard: 10 shots from the house to the city, dawn to night, 4 min 13 s"
+version = "0.5.0"
+title = "Standard: 10 shots from the house to the city, then the far swamp, 4 min 13 s"
 area = "mixed"
 status = "ready"             # ready | partial (unscouted shots run their slot and are flagged) | unscouted (refused)
 save = "benchmark-save-v1.0" # frozen save, copied from [saves] root/<name> into every run (bundled: this one, the

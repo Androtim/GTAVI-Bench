@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.5.7] - Unreleased
 
+### Changed
+
+- Standard path 2.0.0 (owner 2026-12-04: "the swamp tests should come last, after all the other scenes, because of how theyre far away from the rest"): the two swamp shots (`swamp-aerial`, `swamp-village-wide`) now run last, after the city shots, instead of 2nd and 3rd. The order is the kitchen, the house yard, the busy road (overhead, streaming run), the night flight, the city road, the city-centre intersection, the city from 150 m, then the swamp. The same 10 shots and 253 s; the indoor-to-outdoor cut is 8 s (was 12 s), the swamp's first settle is 14 s (the 5 km jump from the city, the clock set forward from 23:00 to dawn 06:15). A major version: each shot's streaming state and the clock sequence changed, so reports of path 2.0.0 and 1.x are "not comparable". Scenario 0.5.0.
+
 ### Fixed
 
 - The shader-cache notice (cold, stale, partly warmed) now shows as soon as a usable layer is chosen, even with the game folder empty or invalid; the cache state never depended on the game folder. Run and Warm up shaders still need the game folder.
