@@ -194,7 +194,10 @@ def test_reference_profile_end_to_end_with_warmup():
         # the pose moved with the shots (map bytes written at each segment start)
         events = [json.loads(l) for l in (meas / "events.jsonl").read_text().splitlines()]
         poses = [e["pose"] for e in events if e["event"] == "camera-pose" and e.get("applied")]
-        assert {"house-yard-wide", "busy-road-overhead", "kitchen-dolly-k0"} <= set(poses), poses
+        # the first shot (kitchen-dolly) is where the camera was pinned, so its pose is already in
+        # place and no camera-pose event is logged for it; a moving shot's first keyframe is
+        assert {"house-yard-wide", "busy-road-overhead", "busy-road-streaming-k0"} <= set(poses), poses
+        assert "kitchen-dolly-k0" not in poses, poses
         # input through the key file, graceful close of our own process, mute attempted, alignment recorded
         assert any(e["event"] == "key" and e["key"] == "Enter" for e in events)
         assert r["run"]["exit"]["graceful"] is True and r["run"]["exit"]["forced"] is False

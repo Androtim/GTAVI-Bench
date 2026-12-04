@@ -1,11 +1,11 @@
 {
  "schema": "gtavi-bench/report/1.5.0",
  "report_id": "20261203-063256-s51-integ20-t11/indoor/88a949b766dd",
- "generated_utc": "2026-12-03T15:14:16.300Z",
+ "generated_utc": "2026-12-04T20:19:49.052Z",
  "generator": {
   "name": "gtavi-bench",
   "version": "0.1.0",
-  "git_commit": "0737bb046f5809a9ba68ab3f3ed7a3a7a71a76aa",
+  "git_commit": "ee54baa446d4d14558b126945a5d4f9a0010513d",
   "stats_definitions": "gtavi-bench/stats/1"
  },
  "run": {
@@ -2233,6 +2233,7 @@
    "peak": 3448.0,
    "samples": 88
   },
+  "available_physical_lowest_mib": 2901,
   "host_pages_input_per_s": {
    "status": "measured",
    "median": 136.1,

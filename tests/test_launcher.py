@@ -132,7 +132,8 @@ def test_plan_ready_standard_and_refusal():
         cold = plan_run(req, now=NOW)
         assert cold["ready"] and cold["warmup"]["needed"] == ["standard"] and cold["shader_cache_warning"].startswith("WARNING")
         sc = cold["scenarios"][0]
-        assert sc["fixed_length_s"] == 300.0 and len(sc["shots"]) == 12 and sc["shots"][0]["id"] == "kitchen-dolly"
+        # the standard path (paths/standard.json): 10 shots, 253 s, the kitchen first
+        assert sc["fixed_length_s"] == 253.0 and len(sc["shots"]) == 10 and sc["shots"][0]["id"] == "kitchen-dolly"
         assert not any("SHOT_UNSCOUTED" in x for x in sc["degradations"])
         assert any("CAMERA_PATH_UNAVAILABLE" in x and "kitchen-dolly" in x for x in sc["degradations"])
         assert cold["scenarios"][0]["shader_cache"]["state"] == "cold"

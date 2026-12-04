@@ -69,7 +69,9 @@ def test_family_detection_on_fake_folders():
         assert detect(base).profile.id == "victory-base"
         only = fake(d / "only", {"victory.exe": ""})
         det = detect(only)
-        assert det.profile.id == "victory" and set(det.alternatives) >= {"victory-menu"}
+        # a bare victory.exe reads as the reference's play front-end (adapters/victory.toml), with the
+        # reference itself among the alternatives, as the Rust tool says (`GTAVI-Bench detect`)
+        assert det.profile.id == "victory-menu" and set(det.alternatives) >= {"victory"}
         menu = fake(d / "menu", {"victory.exe": "", "apps/victory/src/play.rs": "", "crates/victory-gpu/Cargo.toml": ""})
         assert detect(menu).profile.id == "victory-menu"
         osc = fake(d / "osc", {"openscarlett.exe": "", "CMakeLists.txt": "", "src/shims/x.cpp": ""})

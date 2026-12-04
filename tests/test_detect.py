@@ -60,14 +60,17 @@ def test_name_alone_is_never_green():
         assert d.confidence == "name-only" and level(d) != "ok"
 
 
-def test_unknown_renamed_fork_is_inferred_and_red_without_a_camera_pin():
+def test_unknown_renamed_fork_is_inferred_and_amber_with_the_external_camera_pin():
     with tempfile.TemporaryDirectory() as t:
         d = det(exe(Path(t) / "x/zephyr.exe", "VICTORY_STREAMLINE_LOG", "ZEPHYR_KEYS_FILE", "ZEPHYR_HOME", "ZEPHYR_CACHE_DIR",
                     "ZEPHYR_DATA_DIR", "zephyr-settings.txt"))
         assert d.inferred_prefix == "ZEPHYR" and d.profile.id == "inferred-zephyr"
         s = support(d, vendors=NVIDIA, platform="windows")
-        # inferred, but it cannot pin the camera: refused (the owner, 2026-12-04)
-        assert s["color"] == "red" and any("cannot pin the camera" in r for r in s["reasons"])
+        # inferred and never validated, but a renamed VIctory fork takes the external camera pin (the
+        # title's camera publish, found by the camera map's bytes; adapters/victory-renamed.toml):
+        # PARTIAL, not refused, as the Rust tool says (`GTAVI-Bench detect`)
+        assert (s["color"], s["word"]) == ("amber", "PARTIAL"), s
+        assert not any("cannot pin the camera" in r for r in s["reasons"]) and d.profile.capabilities.get("camera_pin")
         assert d.profile.data["launch"]["env"]["ZEPHYR_DATA_DIR"] == "{save}"
 
 
@@ -109,7 +112,9 @@ def test_colour_per_level_and_version_is_not_git():
         assert (s["level"], s["color"], s["word"]) == ("ok", "green", "OK") and s["details"]
         lr = det(exe(t / "l/longroad.exe", "LONGROAD_KEYS_FILE", "LONGROAD_DATA_DIR", "longroad-settings.txt"))
         s = support(lr, vendors=NVIDIA, platform="windows")
-        assert (s["color"], s["word"]) == ("red", "UNSUPPORTED") and any("CAMERA_NOT_PINNED" in r for r in s["reasons"])
+        # longroad pins the camera externally (adapters/victory-renamed.toml) and has no per-frame log:
+        # PARTIAL, as the Rust tool says (`GTAVI-Bench detect`)
+        assert (s["color"], s["word"]) == ("amber", "PARTIAL") and not any("CAMERA_NOT_PINNED" in r for r in s["reasons"]), s
         assert "commit" not in ref.version and "source_tree" not in ref.version
         rec = ref.record()
         assert rec["profile"] == "victory" and rec["confidence"] == "high" and rec["exe"]["name"] == "victory.exe"
