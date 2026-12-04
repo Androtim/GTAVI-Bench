@@ -84,6 +84,8 @@ copy = ["pipelines", "shaders", "translator.txt"]
 vendors = []                    # not stated for an unknown fork of this family
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
 note = "DLSS through --dlss; no FSR or XeSS upscaler the tool can set"
+[portwatch]                     # see adapters/victory.toml; Darner streamline.rs:2217, longroad streamline.rs:1321 (runs 2026-12-04: render=[2560, 1440] output=[3840, 2160])
+render_log = ['DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\[(?P<rw>\d+), (?P<rh>\d+)\] output=\[(?P<ow>\d+), (?P<oh>\d+)\](?:.*? mode="(?P<mode>[^"]*)")?']
 # no warm_marks: with a named cache ({P}_CACHE_DIR, as the tool sets) these ports skip their first-start
 # preload and write no mark, so a mark check would call every tool cache cold; the listing decides
 

@@ -182,13 +182,17 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   `GPU_VENDOR_OVERRIDDEN` (invalid). A value other than nvidia, amd or intel refuses the run.
 - **Output check before the run** (`RealService::portwatch_gate`, also a blocker in the launch
   preview; error code `portwatch-output`). It reads the primary display mode
-  (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. A smaller desktop: the
-  output can't be confirmed before the run, even for a port that can be told 3840x2160, since a
-  game window is held to the desktop's size and the evidence is that window (2026-12-04 PortWatch
-  runs on a 2560x1440 desktop, the port told 3840x2160: longroad captured 2560x1369, mandy
-  2458x1353); the closest PortWatch below runs at the desktop's size. When the desktop's size is
-  unknown and the port applies `output_resolution`, the run goes on with a note and the captured
-  frame decides afterwards. (Before the closest PortWatch, the run was refused with the steps for
+  (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. A smaller or unknown
+  desktop with a port told 3840x2160 (it applies `output_resolution`, or its profile has
+  `[upscaling] fixed_output`): exact too (owner, 2026-12-04: "look as long as internal res is good
+  then i'm good"). Every port family keeps its swap chain at the title's 3840x2160 and lets Windows
+  scale it into the smaller window (2026-12-04 runs on a 2560x1440 desktop, Darner, kilo-nvidia,
+  longroad, HITMAN-V7, ReVIctory, mandy: "presenting to a window width=3840 height=2160" after
+  "title window fitted to the screen ... to=(2474, 1392)"; lifecycle.rs `fit`: "the swap chain
+  stretches"), and DLSS rendered 2560x1440 to 3840x2160; the internal resolution is checked in the
+  port's log after the run (below). (0.5.24 planned the closest output at the desktop's size from
+  the captured window, 2560x1369 and 2458x1353: wrong, the window is not the port's output.) Only a
+  port that can't be told the resolution draws at the desktop's size (the closest below). (Before the closest PortWatch, the run was refused with the steps for
   the detected vendor: turn on driver supersampling (NVIDIA DSR 2.25x
   DL on a 2560x1440 screen or 4.00x on 1920x1080; AMD Virtual Super Resolution; Intel: a 3840x2160
   display, the driver has no switch the tool can name), set Windows' display resolution to
@@ -246,13 +250,30 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   `portwatch-closest-evidence.png` and its stamp ends with `· PortWatch (closest) · NOT EXACT`.
   **Found after the run** (`portwatch::found_after_run`): a run planned exact whose own records
   show a runtime the settings asked for was missing (`layer-runtime` found false, wanted:
-  DLSS_UNAVAILABLE) or a captured frame that is not 3840x2160 (PORTWATCH_OUTPUT_NOT_4K) is
+  DLSS_UNAVAILABLE), or whose port log shows another internal resolution or mode than asked, is
   reported as closest too: `run.preset.match` "closest" with those mismatches ("DLSS Quality →
-  the port's own upscaling", "output 3840x2160 → 2458x1353 (captured)"), PORTWATCH_CLOSEST, the
-  upscaler null in the settings used, the closest evidence name and stamp, and the result's Not
-  exact badge. A run with either flag is never labelled exact PortWatch.
-- **Flags** (warn): `PORTWATCH_OUTPUT_NOT_4K` (the captured frame is not exactly 3840x2160; the
-  report builds it from run.json `portwatch.frame`), `PORTWATCH_NO_EVIDENCE` (no frame could be
+  the port's own upscaling", "internal 2560x1440 → 1920x1080 (the port's log)"),
+  PORTWATCH_CLOSEST, the upscaler null in the settings used when its runtime was missing, the
+  closest evidence name and stamp, and the result's Not exact badge. A captured window smaller
+  than 3840x2160 never does it alone.
+- **Internal resolution from the port's log** (`[portwatch] render_log` in the profile,
+  `portwatch::render_seen_in`): regexes with the named groups `rw`, `rh` (render size) and
+  optionally `ow`, `oh` (output) and `mode`, read in the run folder's play-log.log, then
+  stdout.txt; the last matching line counts. Right: the asked mode's size at 3840x2160 (Quality
+  2560x1440, XeSS Ultra Quality 2954x1662, within 2 pixels) and the same mode. Lines: the VIctory
+  family's Streamline "DLSS: upscaling recorded in place of the title's FidelityFX render=[w, h]
+  output=[w, h] mode=..." (victory, victory-renamed: Darner, longroad; HITMAN-V7; seen in the
+  2026-12-04 runs) and kilo-nvidia's "FSR 4: recorded upscale inputs"; ReVIctory's "FidelityFX
+  recorded the title's temporal dispatch" and Leonida's "DLSS: feature made" / "upscale dispatch"
+  (from source, not seen in a run yet). No line: "internal resolution not confirmed (no log line)",
+  and the run stays as planned. `portwatch.json` records `internal`, `output`,
+  `resolution_source` and `resolution` ("internal 2560x1440 → output 3840x2160 (from the port's
+  log), shown in a 2458x1353 window"), and the evidence stamp adds "internal 2560×1440 →
+  3840×2160". HITMAN-V7 can't be told a resolution but draws the Series X 3840x2160 itself (its
+  dxgi.rs display mode; `fixed_output`).
+- **Flags**: `PORTWATCH_OUTPUT_NOT_4K` (info: the evidence picture, the game window, is not
+  3840x2160; its detail gives the internal and output resolution from the port's log, or "not
+  confirmed"; the report builds it from run.json `portwatch.frame`), `PORTWATCH_NO_EVIDENCE` (warn: no frame could be
   captured, no fps reading, or the file could not be saved or verified), `PORTWATCH_CLOSEST` (the
   closest PortWatch, above).
 - **Not verified in game.** The tests cover the preset, the vendor rows, the output check, the
@@ -1226,7 +1247,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |
 | `VIDEO_MISSING` | warn | no recording, with the recorder's reason (turned off, window hidden, capture or encoder refused) |
 | `VIDEO_COST_HIGH` | warn | the recorder's own CPU was above `[video] cost_high_core_share` of one core (default 0.25), or it dropped over 5 % of its frames |
-| `PORTWATCH_OUTPUT_NOT_4K` | warn | PortWatch: the captured game frame is not 3840x2160 |
+| `PORTWATCH_OUTPUT_NOT_4K` | info | PortWatch: the evidence picture (the game window) is not 3840x2160; never makes a run closest by itself |
 | `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
 | `PORTWATCH_CLOSEST` | warn | PortWatch: the port can't run it exactly; the closest settings were used (not exact PortWatch, never ranked as one) |
 | `GPU_VENDOR_OVERRIDDEN` | invalid | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |

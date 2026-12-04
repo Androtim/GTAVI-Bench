@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The PortWatch preset's rules, platform independent: which GPU vendor a machine counts as, the
 //! check that the game's output can be 3840x2160 before a run, the steps shown when it cannot, the
-//! check of the captured frame after it, and the text stamped on the evidence picture.
+//! check of the port's internal resolution after it, and the text stamped on the evidence picture.
 //!
 //! The preset (`presets/portwatch.toml`) asks for a 3840x2160 output and the upscaler on Quality
 //! (DLSS Quality on NVIDIA, FSR Quality on AMD, XeSS Ultra Quality on Intel); the evidence is one
@@ -278,8 +278,10 @@ pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String
 //   DLSS, FSR, XeSS; AMD: FSR, XeSS, DLSS; Intel: XeSS, FSR, DLSS; DLSS only on NVIDIA); else DLAA
 //   or native AA; else the game's own upscaling, no upscaler, and last the port's own default.
 // - output: 3840x2160 when the port sets it, draws it itself (`[upscaling] fixed_output`) or the
-//   desktop is 3840x2160; else the desktop's resolution (the tool never changes Windows' display
-//   settings); else the largest output the port can set.
+//   desktop is 3840x2160, whatever the desktop's size (owner, 2026-12-04: "look as long as internal
+//   res is good then i'm good": what counts is the port's internal resolution, not the window);
+//   else the desktop's resolution (the tool never changes Windows' display settings); else the
+//   largest output the port can set.
 // - every other setting: the asked value; else (console profile only) the other profile; else the
 //   port's own default (the tool leaves it unset).
 //
@@ -316,6 +318,7 @@ impl Mismatch {
 fn setting_prefix(k: &str) -> &'static str {
     match k {
         "output_resolution" => "output ",
+        "internal_resolution" => "internal ",
         "console_profile" => "console profile ",
         "framegen" => "frame generation ",
         "framegen_type" => "frame generation type ",
@@ -386,12 +389,18 @@ pub fn report_mismatches(rep: &Value) -> Option<Vec<Mismatch>> {
 }
 
 /// What a PortWatch run that was planned exact turned out to differ in, from its own records
-/// (mandy run 2026-12-04: planned exact, then DLSS_UNAVAILABLE and PORTWATCH_OUTPUT_NOT_4K): the
-/// upscaler when the settings asked for a runtime the run did not find (`layer-runtime` event,
-/// found false, wanted), the output when the captured frame (`portwatch.frame`) is not
-/// 3840x2160. A setting already among `planned` (the closest plan's) is not listed twice. `pw` is
-/// run.json `portwatch`. Such a run is never an exact PortWatch result.
-pub fn found_after_run(pw: &Value, events: &[Value], planned: &[Mismatch]) -> Vec<Mismatch> {
+/// (mandy run 2026-12-04: planned exact, then DLSS_UNAVAILABLE): the upscaler when the settings
+/// asked for a runtime the run did not find (`layer-runtime` event, found false, wanted), and the
+/// internal resolution when the port's own log line (`seen`, [`render_seen_in`]) shows another
+/// render size than the asked mode gives at 3840x2160 ([`render_check`]), or another mode.
+///
+/// The captured frame never decides (owner, 2026-12-04: "look as long as internal res is good then
+/// i'm good"): it is the game window on the desktop, and every port family keeps its swap chain at
+/// the title's 3840x2160 and lets Windows scale it into a smaller window (2026-12-04 runs on a
+/// 2560x1440 desktop: "presenting to a window width=3840 height=2160", window 2474x1392). A setting
+/// already among `planned` (the closest plan's) is not listed twice. `pw` is run.json `portwatch`.
+/// Such a run is never an exact PortWatch result.
+pub fn found_after_run(pw: &Value, events: &[Value], planned: &[Mismatch], seen: Option<&RenderSeen>) -> Vec<Mismatch> {
     let mut out: Vec<Mismatch> = vec![];
     let has = |out: &[Mismatch], k: &str| planned.iter().chain(out.iter()).any(|m| m.setting == k);
     let used = pw.get("settings_used");
@@ -407,13 +416,151 @@ pub fn found_after_run(pw: &Value, events: &[Value], planned: &[Mismatch]) -> Ve
         out.push(Mismatch { setting: "upscaler".into(), asked, used: "the port's own upscaling".into(),
             why: format!("{} is unavailable for this port build: {} ({flag})", runtime_name(flag), e["reason"].as_str().unwrap_or("its runtime was not found")) });
     }
-    if let (Some(w), Some(h)) = (pw.pointer("/frame/width").and_then(|v| v.as_u64()), pw.pointer("/frame/height").and_then(|v| v.as_u64())) {
-        if !frame_is_4k(w as u32, h as u32) && !has(&out, "output_resolution") {
-            out.push(Mismatch { setting: "output_resolution".into(), asked: format!("{}x{}", REQUIRED.0, REQUIRED.1), used: format!("{w}x{h} (captured)"),
-                why: format!("the captured game frame is {w}x{h}, not {}x{} ({FLAG_NOT_4K})", REQUIRED.0, REQUIRED.1) });
+    if let Some(seen) = seen {
+        let mode = used.and_then(|u| u.get("upscaler_mode")).and_then(|v| v.as_str()).unwrap_or("");
+        if let RenderCheck::Wrong { asked, why } = render_check(seen, mode) {
+            if !has(&out, "internal_resolution") {
+                out.push(Mismatch { setting: "internal_resolution".into(), asked, used: format!("{} (the port's log)", seen.render_words()), why });
+            }
         }
     }
     out
+}
+
+/// What the port's own log says it rendered: the upscaler's input (internal) size, its output
+/// size and mode when the line has them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderSeen {
+    pub render: (u32, u32),
+    pub output: Option<(u32, u32)>,
+    /// As the port names it ("quality", "ultra performance", "DLAA").
+    pub mode: Option<String>,
+}
+
+impl RenderSeen {
+    pub fn render_words(&self) -> String {
+        format!("{}x{}", self.render.0, self.render.1)
+    }
+}
+
+/// The profile's `[portwatch] render_log`: regular expressions for the port's log line that names
+/// its internal resolution, with the named groups `rw`, `rh` (render size) and optionally `ow`,
+/// `oh` (output size) and `mode`. A pattern that does not compile is skipped.
+pub fn render_patterns(p: &Profile) -> Vec<regex::Regex> {
+    let v = p.data.get("portwatch").and_then(|t| t.get("render_log"));
+    let list: Vec<&str> = match v {
+        Some(Value::String(s)) => vec![s.as_str()],
+        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str()).collect(),
+        _ => vec![],
+    };
+    list.into_iter().filter_map(|r| regex::Regex::new(r).ok()).collect()
+}
+
+/// The last line of `text` any pattern matches (the port's current sizes); terminal colour codes
+/// are ignored.
+pub fn render_from_text(patterns: &[regex::Regex], text: &str) -> Option<RenderSeen> {
+    let n = |c: &regex::Captures, k: &str| c.name(k).and_then(|m| m.as_str().parse::<u32>().ok());
+    let mut last = None;
+    for line in text.lines() {
+        if !line.contains('=') {
+            continue;
+        }
+        let plain: std::borrow::Cow<str> = if line.contains('\x1b') { strip_ansi(line).into() } else { line.into() };
+        for re in patterns {
+            if let Some(c) = re.captures(&plain) {
+                if let (Some(rw), Some(rh)) = (n(&c, "rw"), n(&c, "rh")) {
+                    let output = match (n(&c, "ow"), n(&c, "oh")) { (Some(w), Some(h)) => Some((w, h)), _ => None };
+                    last = Some(RenderSeen { render: (rw, rh), output, mode: c.name("mode").map(|m| m.as_str().to_string()) });
+                    break;
+                }
+            }
+        }
+    }
+    last
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(ch) = it.next() {
+        if ch == '\x1b' && it.peek() == Some(&'[') {
+            for c in it.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// The port's internal resolution from its logs in the run folder (play-log.log, then
+/// stdout.txt), by the profile's `[portwatch] render_log`; None: no pattern, or no line found.
+pub fn render_seen_in(p: &Profile, folder: &std::path::Path) -> Option<RenderSeen> {
+    let patterns = render_patterns(p);
+    if patterns.is_empty() {
+        return None;
+    }
+    ["play-log.log", "stdout.txt"].iter().find_map(|f| {
+        let bytes = std::fs::read(folder.join(f)).ok()?;
+        render_from_text(&patterns, &String::from_utf8_lossy(&bytes))
+    })
+}
+
+/// The internal resolution an upscaler mode gives at the 3840x2160 output (Quality: 2560x1440).
+pub fn expected_render(mode: &str) -> Option<(u32, u32)> {
+    let s = mode_scale(mode)?;
+    Some(((REQUIRED.0 as f64 * s).round() as u32, (REQUIRED.1 as f64 * s).round() as u32))
+}
+
+/// A mode as a setting value: "ultra performance" and "Ultra_Performance" are "ultraperformance".
+fn mode_key(m: &str) -> String {
+    m.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase()
+}
+
+/// How a logged internal resolution compares with the asked mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenderCheck {
+    /// The render size the mode gives at 3840x2160 (within 2 pixels: rounding), and the same mode.
+    Right,
+    /// No mode the tool knows the ratio of (the port's default, DLAA is 1:1 and is known).
+    Unknown,
+    /// `asked`: the expected internal size in words.
+    Wrong { asked: String, why: String },
+}
+
+/// Check a logged internal resolution against the asked mode (`upscaler_mode`).
+pub fn render_check(seen: &RenderSeen, mode: &str) -> RenderCheck {
+    let Some(want) = expected_render(mode) else { return RenderCheck::Unknown };
+    let asked = format!("{}x{}", want.0, want.1);
+    if let Some(m) = seen.mode.as_deref().map(mode_key).filter(|m| mode_scale(m).is_some()) {
+        if m != mode_key(mode) {
+            return RenderCheck::Wrong { asked, why: format!("the port's log shows the {} mode, not {}", mode_name(&m), mode_name(mode)) };
+        }
+    }
+    let close = |a: u32, b: u32| a.abs_diff(b) <= 2;
+    if close(seen.render.0, want.0) && close(seen.render.1, want.1) {
+        return RenderCheck::Right;
+    }
+    let out = seen.output.map(|(w, h)| format!(" for a {w}x{h} output")).unwrap_or_default();
+    RenderCheck::Wrong { asked: asked.clone(), why: format!("the port's log shows an internal resolution of {}{out}; {} at 3840x2160 is {asked}",
+        seen.render_words(), mode_name(mode)) }
+}
+
+/// The run's resolutions in words: "internal 2560x1440 → output 3840x2160 (from the port's log),
+/// shown in a 2458x1353 window"; without a log line "internal resolution not confirmed (no log
+/// line)". `window`: the captured frame's size.
+pub fn resolution_words(seen: Option<&RenderSeen>, window: Option<(u32, u32)>) -> String {
+    let shown = window.map(|(w, h)| format!(", shown in a {w}x{h} window")).unwrap_or_default();
+    match seen {
+        Some(r) => {
+            let out = r.output.map(|(w, h)| format!(" \u{2192} output {w}x{h}")).unwrap_or_default();
+            format!("internal {}{out} (from the port's log){shown}", r.render_words())
+        }
+        None => format!("internal resolution not confirmed (no log line){shown}"),
+    }
 }
 
 /// The result's warning for a run found not exact after it ran ([`found_after_run`]).
@@ -554,11 +701,13 @@ pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, deskt
 /// listed. Err only for what no setting can fix: a port made for other graphics cards, or one that
 /// still refuses the closest settings.
 ///
-/// The output is exact only when it can be confirmed before the run: a 3840x2160 desktop, a port
-/// that draws 3840x2160 itself (`fixed_output`), or a port told 3840x2160 when the desktop's size
-/// is unknown. On a smaller desktop a game window is held to the desktop's size, and the evidence is
-/// that window (2026-12-04 PortWatch runs on a 2560x1440 desktop, the port told 3840x2160:
-/// longroad captured 2560x1369, mandy 2458x1353): the closest output is the desktop's.
+/// The output is exact on a 3840x2160 desktop, for a port that draws 3840x2160 itself
+/// (`fixed_output`), and for a port told 3840x2160, whatever the desktop's size: what counts is the
+/// port's internal resolution (owner, 2026-12-04: "look as long as internal res is good then i'm
+/// good"). Every port family keeps its swap chain at the title's 3840x2160 in a smaller window and
+/// Windows scales the picture (2026-12-04 runs on a 2560x1440 desktop: "presenting to a window
+/// width=3840 height=2160", DLSS render=[2560, 1440] output=[3840, 2160], window 2474x1392); the
+/// internal resolution is read from the port's log after the run ([`found_after_run`]).
 pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, desktop: (Option<u32>, Option<u32>), facts: &PlanFacts) -> Result<Plan, String> {
     use crate::layers::map_settings;
     let mapping = map_settings(p, wanted);
@@ -566,9 +715,8 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
     let out = output_check(desktop, layer_sets_resolution(&mapping) || fixed_4k(p, wanted), Some(vendor));
     // settings that need a runtime this build does not have (DLSS without its files)
     let blocked = |s: &IndexMap<String, Value>| facts.runtime_missing.is_some() && crate::layers::runtime_wanted(p, s);
-    let desk_known_small = matches!(desktop, (Some(w), Some(h)) if (w, h) != REQUIRED);
     let out4k = |s: &IndexMap<String, Value>| desktop == (Some(REQUIRED.0), Some(REQUIRED.1)) || fixed_4k(p, s)
-        || (!desk_known_small && layer_sets_resolution(&map_settings(p, s)));
+        || layer_sets_resolution(&map_settings(p, s));
     if let (Ok(upn), true, true, false) = (&up, out4k(wanted), mapping.unsupported.is_empty(), blocked(wanted)) {
         let output = match out {
             OutputCheck::LayerSets(n) => n,
@@ -636,15 +784,10 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
                         }
                     }
                 }
-                let why_desktop = if supported && layer_sets_resolution(&map_settings(p, &cur)) {
-                    format!("the Windows desktop is {}, and a game window is held to the desktop's size: the port can be told 3840x2160, but the \
-                             window the evidence captures can't be confirmed at that size before the run (2026-12-04 PortWatch runs told 3840x2160 \
-                             on a 2560x1440 desktop captured 2560x1369 and 2458x1353); GTAVI-Bench never changes Windows' display settings",
-                            desk.clone().unwrap_or_else(|| "an unknown size".into()))
-                } else {
-                    format!("the Windows desktop is {}, and this port draws at the desktop's size (it can't set the resolution); \
-                             GTAVI-Bench never changes Windows' display settings", desk.clone().unwrap_or_else(|| "an unknown size".into()))
-                };
+                // a port told 3840x2160 is exact above, whatever the desktop: only a port that can't be
+                // told comes here, or one whose other settings refuse it (then `asked_problems` says why)
+                let why_desktop = format!("the Windows desktop is {}, and this port draws at the desktop's size (it can't set the resolution); \
+                             GTAVI-Bench never changes Windows' display settings", desk.clone().unwrap_or_else(|| "an unknown size".into()));
                 let why = if !asked_problems.is_empty() { asked_problems.join("; ") } else { why_desktop };
                 let mut chosen = None;
                 if !supported {
@@ -835,8 +978,9 @@ pub fn layer_sets_resolution(mapping: &Mapping) -> bool {
 pub enum OutputCheck {
     /// The desktop is 3840x2160.
     Desktop4k,
-    /// The desktop is not 3840x2160, but the port is told to draw 3840x2160: the captured frame
-    /// decides after the run. The text is a note for the run.
+    /// The desktop is not 3840x2160, but the port is told to draw 3840x2160 (Windows scales it
+    /// into a smaller window): its internal resolution is read from its log after the run. The
+    /// text is a note for the run.
     LayerSets(String),
     /// The run must not start: the text says why and what to do.
     Block(String),
@@ -855,7 +999,7 @@ pub fn output_check(desktop: (Option<u32>, Option<u32>), layer_sets: bool, vendo
     };
     if layer_sets {
         return OutputCheck::LayerSets(format!(
-            "the Windows desktop is {have}; the port is told to draw {}x{} and the captured frame is checked after the run ({FLAG_NOT_4K})",
+            "the Windows desktop is {have}; the port is told to draw {}x{} (shown scaled in a smaller window), and its internal resolution is checked in its log after the run",
             REQUIRED.0, REQUIRED.1));
     }
     OutputCheck::Block(block_message(&have, desktop, vendor))
@@ -1059,7 +1203,7 @@ mod tests {
         assert_eq!(output_check((Some(3840), Some(2160)), false, Some(Vendor::Nvidia)), OutputCheck::Desktop4k);
         assert_eq!(output_check((Some(3840), Some(2160)), true, None), OutputCheck::Desktop4k);
         match output_check((Some(2560), Some(1440)), true, Some(Vendor::Nvidia)) {
-            OutputCheck::LayerSets(n) => assert!(n.contains("2560x1440") && n.contains(FLAG_NOT_4K), "{n}"),
+            OutputCheck::LayerSets(n) => assert!(n.contains("2560x1440") && n.contains("internal resolution"), "{n}"),
             o => panic!("{o:?}"),
         }
     }
@@ -1375,23 +1519,29 @@ mod tests {
     }
 
     #[test]
-    fn a_port_told_3840x2160_on_a_smaller_desktop_plans_the_desktop_size() {
-        // mandy run 2026-12-04 (leonida, LEONIDA_OUTPUT=3840x2160, 2560x1440 desktop): "exact", then a
-        // 2458x1353 frame (longroad's menu 4K: 2560x1369). A game window is held to the desktop's size
-        // and the evidence is that window: not confirmed before the run, so the closest, never exact
-        for id in ["leonida", "victory"] {
-            let plan = closest(&profile(id), Vendor::Nvidia, QHD);
-            assert_eq!(plan.mismatches.len(), 1, "{id}: {plan:?}");
-            let m = &plan.mismatches[0];
-            assert_eq!((m.setting.as_str(), m.asked.as_str(), m.used.as_str()), ("output_resolution", "3840x2160", "2560x1440 (desktop)"), "{id}");
-            assert!(m.why.contains("held to the desktop's size") && m.why.contains("never changes Windows"), "{id}: {}", m.why);
-            assert_eq!(plan.settings["output_resolution"], "2560x1440", "{id}: the port is told the desktop's size");
-            assert!(plan.warning().unwrap().contains("DSR"), "{id}: the steps to the exact output");
-            // a 4K desktop: exact; an unknown desktop: told 3840x2160, checked after the run (as before)
+    fn a_port_told_3840x2160_on_a_smaller_desktop_is_exact() {
+        // owner, 2026-12-04: "look as long as internal res is good then i'm good". 0.5.24 planned the
+        // closest output on a 2560x1440 desktop (longroad captured 2560x1369, mandy 2458x1353), but
+        // those ports kept a 3840x2160 swap chain in the smaller window and DLSS rendered 2560x1440
+        // to 3840x2160: exact, whatever the desktop; the internal resolution is checked in the log
+        for id in ["leonida", "victory", "darner", "longroad"] {
+            let p = plan_ok(&profile(id), Vendor::Nvidia, QHD);
+            assert!(p.exact(), "{id}: {p:?}");
+            assert_eq!(p.settings["output_resolution"], "3840x2160", "{id}");
+            assert!(p.note.contains("internal resolution is checked in its log"), "{id}: {}", p.note);
             assert!(plan_ok(&profile(id), Vendor::Nvidia, K4).exact(), "{id}");
-            let p = plan_ok(&profile(id), Vendor::Nvidia, (None, None));
-            assert!(p.exact() && p.note.contains(FLAG_NOT_4K), "{id}: {p:?}");
+            assert!(plan_ok(&profile(id), Vendor::Nvidia, (None, None)).exact(), "{id}");
         }
+        // ReVIctory has no DLSS the tool can set: FSR Quality, but never the output
+        let rv = plan(&profile("revictory"), &wanted(Vendor::Nvidia), Vendor::Nvidia, QHD).unwrap();
+        assert_eq!(rv.mismatches.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler"], "{rv:?}");
+        assert_eq!(rv.settings["output_resolution"], "3840x2160");
+        // HITMAN-V7 can't be told a resolution, but draws the Series X 3840x2160 itself (dxgi.rs:
+        // display mode 3840x2160 unless VICTORY_DISPLAY_MODE; run 2026-12-04 16:44, told nothing:
+        // DLSS render=[2560, 1440] output=[3840, 2160])
+        let h = profile("hitman-v7");
+        assert!(fixed_4k(&h, &wanted(Vendor::Nvidia)));
+        assert!(plan_ok(&h, Vendor::Nvidia, QHD).exact());
     }
 
     #[test]
@@ -1424,9 +1574,9 @@ mod tests {
         let found = layers::find_runtime(&p, &wanted(Vendor::Nvidia), "C:\\Users\\Alex\\mandy\\leonida.exe", &|_| None, &|_| true);
         assert!(plan_with(&p, &wanted(Vendor::Nvidia), Vendor::Nvidia, K4, &PlanFacts::from_lookup(found.as_ref())).unwrap().exact());
         assert!(plan_ok(&p, Vendor::Nvidia, K4).exact());
-        // both at once (the mandy run's machine): two mismatches, before the launch
+        // the mandy run's machine (2560x1440 desktop): the upscaler only, the output is told 3840x2160
         let plan = plan_with(&p, &wanted(Vendor::Nvidia), Vendor::Nvidia, QHD, &facts).unwrap();
-        assert_eq!(plan.mismatches.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["output_resolution", "upscaler"]);
+        assert_eq!(plan.mismatches.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler"]);
     }
 
     #[test]
@@ -1434,22 +1584,69 @@ mod tests {
         let pw = json!({"frame": {"width": 2458, "height": 1353}, "settings_used": {"upscaler": "dlss", "upscaler_mode": "quality"}});
         let ev = vec![json!({"event": "layer-runtime", "found": false, "wanted": true, "flag": "DLSS_UNAVAILABLE", "reason": "no nvngx_dlss.dll found"}),
                       json!({"event": "launch"})];
-        let ms = found_after_run(&pw, &ev, &[]);
-        assert_eq!(ms.iter().map(|m| m.short()).collect::<Vec<_>>(),
-                   vec!["DLSS Quality \u{2192} the port's own upscaling".to_string(), "output 3840x2160 \u{2192} 2458x1353 (captured)".to_string()]);
-        assert!(ms[1].why.contains(FLAG_NOT_4K), "{}", ms[1].why);
+        // the captured window alone never makes it closest (owner, 2026-12-04)
+        let ms = found_after_run(&pw, &ev, &[], None);
+        assert_eq!(ms.iter().map(|m| m.short()).collect::<Vec<_>>(), vec!["DLSS Quality \u{2192} the port's own upscaling".to_string()]);
         let w = after_run_warning(&ms);
         assert!(w.starts_with("This run was not exact PortWatch: ") && w.contains("PORTWATCH_CLOSEST"), "{w}");
+        assert!(found_after_run(&pw, &[], &[], None).is_empty(), "a 2458x1353 window, no log line: not closest");
         // a runtime not asked for, a found runtime and a 4K frame: nothing
         let ok = json!({"frame": {"width": 3840, "height": 2160}});
         let quiet = vec![json!({"event": "layer-runtime", "found": false, "wanted": false, "flag": "DLSS_UNAVAILABLE"}),
                          json!({"event": "layer-runtime", "found": true, "wanted": true, "flag": "DLSS_UNAVAILABLE"})];
-        assert!(found_after_run(&ok, &quiet, &[]).is_empty());
-        // no frame (PORTWATCH_NO_EVIDENCE is its own flag): nothing about the output
-        assert!(found_after_run(&json!({"frame": null}), &[], &[]).is_empty());
+        assert!(found_after_run(&ok, &quiet, &[], None).is_empty());
+        assert!(found_after_run(&json!({"frame": null}), &[], &[], None).is_empty());
+        // the port's log: 2560x1440 for 3840x2160 at Quality is exact; another size or mode is not
+        let right = RenderSeen { render: (2560, 1440), output: Some((3840, 2160)), mode: Some("quality".into()) };
+        assert!(found_after_run(&pw, &[], &[], Some(&right)).is_empty());
+        let small = RenderSeen { render: (1707, 960), output: Some((2560, 1440)), mode: Some("quality".into()) };
+        let ms = found_after_run(&pw, &[], &[], Some(&small));
+        assert_eq!(ms.iter().map(|m| m.short()).collect::<Vec<_>>(), vec!["internal 2560x1440 \u{2192} 1707x960 (the port's log)".to_string()]);
+        assert!(ms[0].why.contains("1707x960 for a 2560x1440 output"), "{}", ms[0].why);
+        let perf = RenderSeen { render: (2560, 1440), output: Some((3840, 2160)), mode: Some("performance".into()) };
+        assert!(found_after_run(&pw, &[], &[], Some(&perf))[0].why.contains("Performance"), "another mode");
         // what the plan already lists is not listed twice
-        let planned = vec![Mismatch { setting: "output_resolution".into(), asked: "3840x2160".into(), used: "2560x1440 (desktop)".into(), why: "the desktop".into() }];
-        assert_eq!(found_after_run(&pw, &ev, &planned).iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler"]);
+        let planned = vec![Mismatch { setting: "upscaler".into(), asked: "DLSS Quality".into(), used: "FSR Quality".into(), why: "x".into() }];
+        assert!(found_after_run(&pw, &ev, &planned, None).is_empty());
+    }
+
+    /// The `[portwatch] render_log` lines of each family, as the 2026-12-04 runs logged them.
+    #[test]
+    fn the_internal_resolution_is_read_from_each_familys_log() {
+        let dlss = "\x1b[2m2026-12-04T14:53:21.1Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mlongroad_gpu::streamline\x1b[0m\x1b[2m:\x1b[0m DLSS: upscaling recorded in place of \
+                    the title's FidelityFX render=[2560, 1440] output=[3840, 2160] mode=\"quality\" asked=\"quality\" preset=0 optimal=Some([2560, 1440]) hdr=true";
+        let earlier = "INFO darner_gpu::streamline: DLSS: the scene is larger than the optimal size (a driver override?); offered at the mode's maximum \
+                       render=[2560, 1440] optimal=[2227, 1253] max=[3840, 2160]";
+        let window = "INFO victory_gpu::host: presenting to a window width=3840 height=2160 format=28";
+        for id in ["victory", "darner", "longroad", "hitman-v7"] {
+            let pats = render_patterns(&profile(id));
+            assert!(!pats.is_empty(), "{id}");
+            assert_eq!(render_from_text(&pats, &format!("{earlier}\n{window}")), None, "{id}: not the upscaler's line");
+            let seen = render_from_text(&pats, &format!("{earlier}\n{dlss}\n{window}")).unwrap_or_else(|| panic!("{id}"));
+            assert_eq!(seen, RenderSeen { render: (2560, 1440), output: Some((3840, 2160)), mode: Some("quality".into()) }, "{id}");
+            assert_eq!(render_check(&seen, "quality"), RenderCheck::Right);
+            assert_eq!(resolution_words(Some(&seen), Some((2458, 1353))),
+                       "internal 2560x1440 \u{2192} output 3840x2160 (from the port's log), shown in a 2458x1353 window");
+        }
+        // ReVIctory's PC FidelityFX (source: fidelityfx.rs) and Leonida's DLSS (dlss.rs): not seen in a run yet
+        let rv = render_patterns(&profile("revictory"));
+        let seen = render_from_text(&rv, "14:39:20.000 INFO  [hle] FidelityFX recorded the title's temporal dispatch provider=\"4.0.2\" \
+                                         render=[2560, 1440] output=[3840, 2160] backing_extents=[3840, 2160]").unwrap();
+        assert_eq!((seen.render, seen.output), ((2560, 1440), Some((3840, 2160))));
+        let le = render_patterns(&profile("leonida"));
+        let seen = render_from_text(&le, "INFO leonida_gpu::dlss: DLSS: feature made input=(2560, 1440) output=(3840, 2160) hdr=true").unwrap();
+        assert_eq!((seen.render, seen.output), ((2560, 1440), Some((3840, 2160))));
+        // the last line wins (the port's current sizes); no line: not confirmed
+        let two = format!("{dlss}\n{}", dlss.replace("[2560, 1440] output", "[1920, 1080] output"));
+        assert_eq!(render_from_text(&render_patterns(&profile("victory")), &two).unwrap().render, (1920, 1080));
+        assert_eq!(resolution_words(None, Some((2458, 1353))), "internal resolution not confirmed (no log line), shown in a 2458x1353 window");
+        assert!(render_patterns(&profile("generic")).is_empty());
+        // XeSS Ultra Quality at 3840x2160 (1/1.3), DLAA 1:1; a port's default mode: unknown
+        assert_eq!(expected_render("ultraquality"), Some((2954, 1662)));
+        assert_eq!(expected_render("dlaa"), Some((3840, 2160)));
+        let x = RenderSeen { render: (2953, 1661), output: None, mode: Some("Ultra Quality".into()) };
+        assert_eq!(render_check(&x, "ultraquality"), RenderCheck::Right, "rounding");
+        assert_eq!(render_check(&x, ""), RenderCheck::Unknown);
     }
 
     #[test]

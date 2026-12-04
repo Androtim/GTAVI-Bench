@@ -4339,8 +4339,10 @@ fn add_flag(out: &mut Outcome, code: &str) {
 
 /// PortWatch, after the report: stamp the picture with the tool's own fps reading (the report's
 /// average of the shot it was taken in), save it as `portwatch-evidence.png`, read the saved file's
-/// size back and flag a picture that is not 3840x2160 (`PORTWATCH_OUTPUT_NOT_4K`) or missing
-/// (`PORTWATCH_NO_EVIDENCE`). `portwatch.json` records what was found.
+/// size back and flag a picture that is not 3840x2160 (`PORTWATCH_OUTPUT_NOT_4K`: the game window,
+/// scaled by Windows from the port's output; never what makes a run closest) or missing
+/// (`PORTWATCH_NO_EVIDENCE`). `portwatch.json` records what was found, with the port's internal
+/// and output resolution from its log ([`portwatch::render_seen_in`]).
 /// The evidence picture's name: `portwatch-closest-evidence.png` for a closest run, so it can never
 /// pass for an exact PortWatch picture.
 fn evidence_file(ctx: &Ctx) -> &'static str {
@@ -4348,14 +4350,20 @@ fn evidence_file(ctx: &Ctx) -> &'static str {
 }
 
 fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::FullFrame>, shot: Option<&str>, error: Option<&str>, out: &mut Outcome) {
-    // closest when planned so, or when the report found it after the run (DLSS_UNAVAILABLE,
-    // PORTWATCH_OUTPUT_NOT_4K): such a picture never passes for an exact PortWatch one
-    let closest = ctx.not_exact.is_some() || out.pw_closest.is_some()
-        || frame.as_ref().is_some_and(|f| !portwatch::frame_is_4k(f.width, f.height));
+    // closest when planned so, or when the report found it after the run (DLSS_UNAVAILABLE, the
+    // port's log showing another internal resolution): such a picture never passes for an exact
+    // PortWatch one. The window's size alone never decides (owner, 2026-12-04: "look as long as
+    // internal res is good then i'm good").
+    let closest = ctx.not_exact.is_some() || out.pw_closest.is_some();
     let file = if closest { portwatch::EVIDENCE_FILE_CLOSEST } else { portwatch::EVIDENCE_FILE };
     let png = run_dir.join(file);
+    let seen = portwatch::render_seen_in(&ctx.profile, run_dir);
     let mut rec = json!({"file": file, "match": if closest { "closest" } else { "exact" }, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
-                         "shot": shot, "frame_error": error, "gpu_vendor": ctx.gpu_vendor});
+                         "shot": shot, "frame_error": error, "gpu_vendor": ctx.gpu_vendor,
+                         "internal": seen.as_ref().map(|r| r.render_words()),
+                         "output": seen.as_ref().and_then(|r| r.output).map(|(w, h)| format!("{w}x{h}")),
+                         "resolution_source": seen.as_ref().map(|_| "the port's log"),
+                         "resolution": portwatch::resolution_words(seen.as_ref(), frame.as_ref().map(|f| (f.width, f.height)))});
     if ctx.not_exact.is_none() {
         if let Some(ms) = &out.pw_closest {
             rec["found_after_run"] = json!(true);
@@ -4375,6 +4383,11 @@ fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::F
                 used.shift_remove("upscaler_mode");
             }
             let mut text = portwatch::stamp_text(fps, &used, f.width, f.height);
+            // the window is not the port's output: the internal and output sizes its log shows
+            if let Some(r) = &seen {
+                let out = r.output.map(|(w, h)| format!(" \u{2192} {w}\u{d7}{h}")).unwrap_or_default();
+                text = format!("{text} \u{b7} internal {}\u{d7}{}{out}", r.render.0, r.render.1);
+            }
             if let Some(t) = portwatch::override_stamp(&ctx.gpu_vendor) {
                 text = format!("{text} \u{b7} {t}");
             }
@@ -4410,7 +4423,7 @@ fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::F
         add_flag(out, portwatch::FLAG_NO_EVIDENCE);
         rec["problem"] = json!(p);
     }
-    rec["ok"] = json!(problem.is_none() && rec["meets_4k"] == json!(true));
+    rec["ok"] = json!(problem.is_none() && !closest);
     let _ = std::fs::write(run_dir.join("portwatch.json"), serde_json::to_string_pretty(&rec).unwrap_or_default());
 }
 

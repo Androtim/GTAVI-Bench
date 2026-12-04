@@ -166,6 +166,9 @@ status = "unverified"
 title = "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport"
 [variant.notes]
 dlss = "DLSS is a build feature (`--features dlss` with NVIDIA's NGX SDK); a build without it (the diag build) ignores the DLSS switches and runs the title's own upscaling: the report is flagged DLSS_UNAVAILABLE unless NVIDIA's DLSS files are named"
+[variant.portwatch]             # see adapters/victory.toml; mandy d9b618f leonida-gpu dlss.rs:297 "DLSS: feature made" and leonida-hle ffx.rs:117 "upscale dispatch"; not seen in a run yet (the 2026-12-04 run had no DLSS)
+render_log = ['DLSS: feature made.*? input=\((?P<rw>\d+), (?P<rh>\d+)\) output=\((?P<ow>\d+), (?P<oh>\d+)\)',
+              'upscale dispatch.*? render=\[(?P<rw>\d+), (?P<rh>\d+)\] upscale=\[(?P<ow>\d+), (?P<oh>\d+)\]']
 [variant.capabilities]
 key_file_input = "{P}_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)"
 [variant.launch]

@@ -1084,10 +1084,13 @@ fn a_warm_then_measure_report_with_a_capped_settle_validates() {
     }
 }
 
-/// A PortWatch run planned exact whose own records show otherwise (mandy run 2026-12-04: DLSS
-/// runtime missing, a 2458x1353 frame) is reported as closest, never as an exact PortWatch result.
+/// A PortWatch run planned exact whose own records show otherwise is reported as closest, never as
+/// an exact PortWatch result: DLSS's runtime missing (mandy run 2026-12-04), or the port's log
+/// showing another internal resolution. The captured window alone never makes it closest (owner,
+/// 2026-12-04: "look as long as internal res is good then i'm good"): a 2458x1353 window is noted
+/// (PORTWATCH_OUTPUT_NOT_4K, info) with the internal resolution from the port's log.
 #[test]
-fn a_portwatch_run_planned_exact_is_closest_when_dlss_was_missing_or_the_frame_was_not_4k() {
+fn a_portwatch_run_planned_exact_is_closest_when_dlss_was_missing_or_the_internal_resolution_was_wrong() {
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
     let sc = defs::load_scenario("indoor", &fixture).unwrap();
     let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
@@ -1095,26 +1098,59 @@ fn a_portwatch_run_planned_exact_is_closest_when_dlss_was_missing_or_the_frame_w
     let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
     let used = json!({"console_profile": "series-x", "output_resolution": "3840x2160", "upscaler": "dlss", "upscaler_mode": "quality",
                       "framegen": "off", "framegen_type": "auto", "ray_tracing": "off", "frame_cap_fps": 0, "window_mode": "windowed"});
-    let with = |w: u64, h: u64, dlss_found: bool| {
+    // `log`: the port's play log (the victory profile's [portwatch] render_log reads it); None: no line
+    let with = |w: u64, h: u64, dlss_found: bool, log: Option<&str>| {
         let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
         run.meta["portwatch"] = json!({"required": "3840x2160", "frame": {"width": w, "height": h}, "error": null, "evidence_file": "portwatch-evidence.png",
             "match": "exact", "mismatches": [], "settings_used": used});
         run.events.push(json!({"event": "layer-runtime", "env": "LEONIDA_DLSS_DIR", "found": dlss_found, "dir": null, "how": null,
             "reason": if dlss_found { Value::Null } else { json!("no nvngx_dlss.dll found (LEONIDA_DLSS_DIR unset; looked in {layer})") },
             "wanted": true, "flag": "DLSS_UNAVAILABLE"}));
+        if let Some(l) = log {
+            let dir = std::env::temp_dir().join(format!("gtavi-bench-golden-pwlog-{}-{rw_tag}", std::process::id(), rw_tag = l.len()));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("play-log.log"), l).unwrap();
+            run.folder = dir;
+        }
         let mut r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
         score::attach(&mut r);
         r
     };
     let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let flag = |r: &Value, c: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == c).cloned();
+    let dlss_line = |rw: u32, rh: u32| format!("INFO victory_gpu::host: presenting to a window width=3840 height=2160 format=28\n\
+        INFO victory_gpu::streamline: DLSS: upscaling recorded in place of the title's FidelityFX render=[{rw}, {rh}] output=[3840, 2160] mode=\"quality\" asked=\"quality\"\n");
 
-    // exact for real: a 3840x2160 frame and DLSS's files found
-    let exact = with(3840, 2160, true);
+    // exact: a 3840x2160 frame and DLSS's files found
+    let exact = with(3840, 2160, true, None);
     assert_eq!(report::validate(&exact), Vec::<String>::new());
     assert!(exact["run"]["preset"].get("match").is_none() && !codes(&exact).contains(&"PORTWATCH_CLOSEST".to_string()), "{:?}", codes(&exact));
 
-    // the mandy run: both found after the run
-    let r = with(2458, 1353, false);
+    // the longroad/kilo-nvidia runs: a 2458x1353 window, DLSS 2560x1440 -> 3840x2160 in the log: exact
+    let r = with(2458, 1353, true, Some(&dlss_line(2560, 1440)));
+    assert_eq!(report::validate(&r), Vec::<String>::new(), "schema-valid");
+    assert!(r["run"]["preset"].get("match").is_none() && !codes(&r).contains(&"PORTWATCH_CLOSEST".to_string()), "{:?}", codes(&r));
+    let f = flag(&r, "PORTWATCH_OUTPUT_NOT_4K").expect("the window is noted");
+    assert_eq!(f["severity"], "info");
+    assert!(f["detail"].as_str().unwrap().contains("internal 2560x1440 \u{2192} output 3840x2160 (from the port's log), shown in a 2458x1353 window"), "{f}");
+    assert_eq!(r["validity"]["valid"], exact["validity"]["valid"]);
+
+    // no log line and a 2458x1353 window: not closest, the internal resolution not confirmed
+    let r = with(2458, 1353, true, None);
+    assert!(r["run"]["preset"].get("match").is_none(), "{:?}", codes(&r));
+    assert!(flag(&r, "PORTWATCH_OUTPUT_NOT_4K").unwrap()["detail"].as_str().unwrap().contains("internal resolution not confirmed (no log line)"));
+
+    // another internal resolution in the log: closest
+    let r = with(2458, 1353, true, Some(&dlss_line(1920, 1080)));
+    assert_eq!(report::validate(&r), Vec::<String>::new(), "schema-valid");
+    assert_eq!(r["run"]["preset"]["match"], "closest");
+    let ms = portwatch::report_mismatches(&r).unwrap();
+    assert_eq!(ms.iter().map(|m| m.short()).collect::<Vec<_>>(), vec!["internal 2560x1440 \u{2192} 1920x1080 (the port's log)".to_string()]);
+    assert!(codes(&r).contains(&"PORTWATCH_CLOSEST".to_string()));
+    assert_eq!(r["run"]["settings"]["resolved"]["upscaler"], "dlss", "the upscaler ran, at another size");
+
+    // the mandy run: DLSS missing, found after the run (the window alone adds nothing)
+    let r = with(2458, 1353, false, None);
     assert_eq!(report::validate(&r), Vec::<String>::new(), "schema-valid");
     let c = codes(&r);
     for f in ["DLSS_UNAVAILABLE", "PORTWATCH_OUTPUT_NOT_4K", "PORTWATCH_CLOSEST"] {
@@ -1122,25 +1158,17 @@ fn a_portwatch_run_planned_exact_is_closest_when_dlss_was_missing_or_the_frame_w
     }
     assert_eq!(r["run"]["preset"]["match"], "closest");
     let ms = portwatch::report_mismatches(&r).unwrap();
-    assert_eq!(ms.len(), 2, "{ms:?}");
+    assert_eq!(ms.len(), 1, "{ms:?}");
     assert_eq!((ms[0].setting.as_str(), ms[0].asked.as_str(), ms[0].used.as_str()), ("upscaler", "DLSS Quality", "the port's own upscaling"));
     assert!(ms[0].why.contains("DLSS is unavailable for this port build") && ms[0].why.contains("DLSS_UNAVAILABLE"), "{}", ms[0].why);
-    assert_eq!((ms[1].setting.as_str(), ms[1].asked.as_str(), ms[1].used.as_str()), ("output_resolution", "3840x2160", "2458x1353 (captured)"));
     assert!(r["run"]["settings"]["resolved"]["upscaler"].is_null(), "the port ran its own upscaling: {}", r["run"]["settings"]["resolved"]);
-    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "PORTWATCH_CLOSEST").unwrap();
+    let f = flag(&r, "PORTWATCH_CLOSEST").unwrap();
     assert!(f["detail"].as_str().unwrap().contains("planned as the exact PortWatch"), "{f}");
     assert_eq!(r["validity"]["valid"], exact["validity"]["valid"], "a warning: the score is shown");
     assert!(summarize::summarize(&r).contains("PortWatch (closest)"));
     assert!(htmlreport::render(&r, &htmlreport::Assets::default()).contains("class=chip-notexact"));
 
-    // each one alone is enough
-    for (r, n) in [(with(2458, 1353, true), "output_resolution"), (with(3840, 2160, false), "upscaler")] {
-        let ms = portwatch::report_mismatches(&r).unwrap_or_else(|| panic!("{n}: not closest"));
-        assert_eq!(ms.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec![n]);
-        assert_eq!(report::validate(&r), Vec::<String>::new(), "{n}");
-    }
-
-    // planned closest already for the upscaler: the after-run output joins it, nothing twice
+    // planned closest already for the upscaler: nothing twice, and the window adds nothing
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
     run.meta["portwatch"] = json!({"frame": {"width": 2458, "height": 1353}, "evidence_file": "portwatch-closest-evidence.png", "match": "closest",
         "mismatches": [{"setting": "upscaler", "asked": "DLSS Quality", "used": "the port's own upscaling", "why": "DLSS is unavailable for this port build: x (DLSS_UNAVAILABLE)"}],
@@ -1149,7 +1177,7 @@ fn a_portwatch_run_planned_exact_is_closest_when_dlss_was_missing_or_the_frame_w
     run.events.push(json!({"event": "layer-runtime", "found": false, "wanted": true, "flag": "DLSS_UNAVAILABLE", "reason": "x"}));
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     let ms = portwatch::report_mismatches(&r).unwrap();
-    assert_eq!(ms.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler", "output_resolution"]);
+    assert_eq!(ms.iter().map(|m| m.setting.as_str()).collect::<Vec<_>>(), vec!["upscaler"]);
     assert_eq!(report::validate(&r), Vec::<String>::new());
 }
 

@@ -6,8 +6,9 @@
 //! - the fake's window is shown on a private desktop that is never switched to (nothing appears on
 //!   the user's screen), captured through the recorder's test-only window-DC source: the run saves
 //!   the evidence at the window's own size, stamped, and, as the fake's window is not 3840x2160,
-//!   flags `PORTWATCH_OUTPUT_NOT_4K` in the report and the result; such a run is never an exact
-//!   PortWatch one (mandy run 2026-12-04): closest, `portwatch-closest-evidence.png`, "NOT EXACT";
+//!   flags `PORTWATCH_OUTPUT_NOT_4K` in the report and the result. The window's size alone never
+//!   makes the run closest (owner, 2026-12-04: "look as long as internal res is good then i'm
+//!   good"); the fake logs no internal resolution, so it is "not confirmed";
 //! - the window is hidden (nothing can be captured): `PORTWATCH_NO_EVIDENCE`, no picture.
 
 mod common;
@@ -84,10 +85,12 @@ fn a_visible_window_gives_a_stamped_picture_at_its_own_size_and_the_not_4k_flag(
     assert!(frame["error"].is_null(), "{frame}");
     let (w, h) = (frame["width"].as_u64().unwrap() as u32, frame["height"].as_u64().unwrap() as u32);
     assert_eq!(frame["meets_4k"], false, "the fake's window is not 3840x2160");
-    // the saved file says the size of the window's client area; not 3840x2160, so never named or
-    // labelled as an exact PortWatch picture (found after the run: closest)
-    assert!(!c.dir.join("portwatch-evidence.png").exists());
-    let png = c.dir.join("portwatch-closest-evidence.png");
+    // the saved file says the size of the window's client area; not 3840x2160, which alone never
+    // makes the run closest: only a missing DLSS runtime can here (this machine's DLSS files)
+    let closest = c.run.not_exact.is_some();
+    let (name, other) = if closest { ("portwatch-closest-evidence.png", "portwatch-evidence.png") } else { ("portwatch-evidence.png", "portwatch-closest-evidence.png") };
+    assert!(!c.dir.join(other).exists());
+    let png = c.dir.join(name);
     assert!(png.is_file(), "{:?}", std::fs::read_dir(&c.dir).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>());
     assert_eq!(bench_win::video::png_size(&png), Some((w, h)));
     let pw: Value = serde_json::from_str(&std::fs::read_to_string(c.dir.join("portwatch.json")).unwrap()).unwrap();
@@ -95,17 +98,25 @@ fn a_visible_window_gives_a_stamped_picture_at_its_own_size_and_the_not_4k_flag(
     let stamp = pw["stamp"].as_str().unwrap();
     // DLSS Quality, or the closest upscaler when this machine has no DLSS files for the fake port
     assert!(stamp.starts_with("GTAVI-Bench \u{b7} ") && stamp.contains(" fps average \u{b7} "), "{stamp}");
-    assert!(stamp.ends_with(&format!("{w}\u{d7}{h} \u{b7} PortWatch (closest) \u{b7} NOT EXACT")), "{stamp}");
-    assert_eq!(pw["match"].as_str(), Some("closest"), "{pw}");
+    if closest {
+        assert!(stamp.ends_with(&format!("{w}\u{d7}{h} \u{b7} PortWatch (closest) \u{b7} NOT EXACT")), "{stamp}");
+    } else {
+        assert!(stamp.ends_with(&format!("{w}\u{d7}{h}")), "{stamp}");
+    }
+    assert_eq!(pw["match"].as_str(), Some(if closest { "closest" } else { "exact" }), "{pw}");
+    // the fake writes no internal-resolution line: not confirmed, and the window is said to be one
+    assert_eq!(pw["resolution"].as_str(), Some(format!("internal resolution not confirmed (no log line), shown in a {w}x{h} window").as_str()), "{pw}");
+    assert!(pw["internal"].is_null(), "{pw}");
     assert!(pw["fps_average"].as_f64().unwrap() > 0.0, "{pw}");
-    assert_eq!(pw["ok"], false, "not 4K, so not ok");
+    assert_eq!(pw["ok"], !closest, "{pw}");
     // the flag is in the report and in the run's result
     assert!(report_flags(&c.dir).contains(&"PORTWATCH_OUTPUT_NOT_4K".to_string()), "{:?}", report_flags(&c.dir));
     assert!(c.run.flags.contains(&"PORTWATCH_OUTPUT_NOT_4K".to_string()), "{:?}", c.run.flags);
     assert!(!c.run.flags.contains(&"PORTWATCH_NO_EVIDENCE".to_string()), "{:?}", c.run.flags);
-    assert!(report_flags(&c.dir).contains(&"PORTWATCH_CLOSEST".to_string()), "{:?}", report_flags(&c.dir));
-    let ne = c.run.not_exact.as_ref().expect("the result's Not exact badge");
-    assert!(ne.line.contains(&format!("output 3840x2160 \u{2192} {w}x{h} (captured)")), "{ne:?}");
+    assert_eq!(report_flags(&c.dir).contains(&"PORTWATCH_CLOSEST".to_string()), closest, "{:?}", report_flags(&c.dir));
+    if let Some(ne) = c.run.not_exact.as_ref() {
+        assert!(!ne.line.contains("(captured)"), "never the window's size: {ne:?}");
+    }
     drop(desk);
 }
 
