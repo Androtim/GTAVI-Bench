@@ -139,12 +139,34 @@ fn still_path(raw: &Path, rel: &str) -> PathBuf {
     raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
 }
 
-/// The result image of a report (backdrop: the run's own outdoor still in `raw`, when there).
+/// The result image of a report (backdrop: the run's own game still in `raw`, when there).
 pub fn render_card(rep: &Value, raw: Option<&Path>, tool: &str) -> Result<Vec<u8>, String> {
-    let backdrop = raw.and_then(|r| card::backdrop_still(rep).map(|p| still_path(r, &p))).filter(|p| p.is_file())
-        .and_then(|p| bench_win::imageio::decode(&p).ok());
-    card::render(rep, backdrop.as_ref(), tool)
+    let backdrop = backdrop_of(rep, raw, None);
+    let shots = shot_images(rep, raw, &[]);
+    card::render(rep, backdrop.as_ref(), &shots, tool)
 }
+
+/// The backdrop: a hero shot's still in `raw`, else the sharpest valid outdoor still there, else
+/// the still embedded in the run's HTML (`embedded`, JPEG); None: the dark design.
+pub fn backdrop_of(rep: &Value, raw: Option<&Path>, embedded: Option<&[u8]>) -> Option<bench_core::canvas::Rgb> {
+    raw.and_then(|r| bench_win::imageio::backdrop(rep, r))
+        .or_else(|| embedded.and_then(|b| bench_win::imageio::decode_bytes(b).ok()))
+}
+
+/// Each shot's still for the image's per-shot strip: from `raw` (stills/), else the HTML's
+/// embedded thumbnails.
+pub fn shot_images(rep: &Value, raw: Option<&Path>, embedded: &[(String, Vec<u8>)]) -> Vec<(String, bench_core::canvas::Rgb)> {
+    let from_raw = raw.map(|r| bench_win::imageio::shot_stills(rep, r, STRIP_THUMB_W)).unwrap_or_default();
+    if !from_raw.is_empty() {
+        return from_raw;
+    }
+    embedded.iter().filter_map(|(id, b)| bench_win::imageio::decode_bytes(b).ok().map(|i| (id.clone(), i))).collect()
+}
+
+const STRIP_THUMB_W: u32 = 480;
+
+/// The backdrop as embedded in the HTML (at most 1920 pixels wide).
+const BACKDROP_W: u32 = 1920;
 
 /// The stills mosaic of a report from the stills in `raw`; None when there is no still.
 pub fn render_mosaic(rep: &Value, raw: &Path, out: &Path) -> Result<Option<PathBuf>, String> {
@@ -232,8 +254,11 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     }
     let _ = std::fs::write(&rep_path, serde_json::to_string_pretty(&rep).unwrap_or_default());
 
-    // the result image beside the HTML
-    let png = match render_card(&rep, Some(&raw), &opt.tool) {
+    // the result image beside the HTML, on the run's own game still
+    let backdrop = backdrop_of(&rep, Some(&raw), None);
+    let backdrop_jpg = backdrop.as_ref().and_then(|b| bench_win::imageio::scaled_jpeg(b, BACKDROP_W).ok());
+    let strip = shot_images(&rep, Some(&raw), &[]);
+    let png = match card::render(&rep, backdrop.as_ref(), &strip, &opt.tool) {
         Ok(png) => {
             let p = run_dir.join(format!("{base}.png"));
             match std::fs::write(&p, &png) {
@@ -269,7 +294,7 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
         None
     };
     let video_kept = opt.video && raw.join("video.mp4").is_file();
-    let mut assets = htmlreport::Assets { card_png: png.clone(), thumbs, frames, raw_note: String::new() };
+    let mut assets = htmlreport::Assets { card_png: png.clone(), thumbs, frames, raw_note: String::new(), backdrop_jpg };
     assets.raw_note = match &keep_why {
         Some(w) => format!("The raw data (frame logs, samplers, events, stills{}) is kept in data/ because {w}.", if video_kept { ", video" } else { "" }),
         None if video_kept => "The raw data was deleted after this file was written and read back; the video is kept in data/video.mp4.".into(),
@@ -361,7 +386,13 @@ pub fn regenerate(html_path: &Path, tool: &str) -> Result<(PathBuf, PathBuf, Val
     score::attach(&mut rep);
     let dir = html_path.parent().unwrap_or(Path::new("."));
     let raw = dir.join(DATA);
-    let png = render_card(&rep, raw.is_dir().then_some(raw.as_path()), tool)?;
+    // the stills in data/ when kept, else the backdrop embedded in the HTML
+    let backdrop = backdrop_of(&rep, raw.is_dir().then_some(raw.as_path()), assets.backdrop_jpg.as_deref());
+    if assets.backdrop_jpg.is_none() {
+        assets.backdrop_jpg = backdrop.as_ref().and_then(|b| bench_win::imageio::scaled_jpeg(b, BACKDROP_W).ok());
+    }
+    let strip = shot_images(&rep, raw.is_dir().then_some(raw.as_path()), &assets.thumbs);
+    let png = card::render(&rep, backdrop.as_ref(), &strip, tool)?;
     let stem = html_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| htmlreport::file_base(&rep));
     let png_path = dir.join(format!("{stem}.png"));
     std::fs::write(&png_path, &png).map_err(|e| format!("{}: {e}", png_path.display()))?;

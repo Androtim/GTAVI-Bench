@@ -10,6 +10,9 @@ use serde_json::{json, Value};
 
 pub const REPORT_ID: &str = "gtavi-bench-report";
 pub const FRAMES_ID: &str = "gtavi-bench-frames";
+/// The result image's backdrop still (JPEG, base64 in a JSON string), so `report --from` can draw
+/// the image again after data/ was deleted.
+pub const BACKDROP_ID: &str = "gtavi-bench-backdrop";
 pub const HTML_SCHEMA: &str = "gtavi-bench/html/1";
 
 // ---------------------------------------------------------------- base64
@@ -77,6 +80,8 @@ pub struct Assets {
     pub frames: Option<Value>,
     /// what happened to the raw data (data/): kept or deleted, and why
     pub raw_note: String,
+    /// the result image's backdrop still (JPEG), None when the run had no still
+    pub backdrop_jpg: Option<Vec<u8>>,
 }
 
 /// The run's file name without extension: "GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>".
@@ -150,7 +155,7 @@ img.cardimg{width:100%;border-radius:18px;display:block}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--grey);font-weight:600;font-size:12px}
 td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;border-radius:6px;display:block}
 .bar{height:8px;background:var(--track);border-radius:4px;position:relative;min-width:140px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--blue))}.bar b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.5)}
-ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
+.amber{color:#f5a524}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
 "#;
 
 fn part_rows(sc: &Value) -> String {
@@ -330,6 +335,21 @@ fn memory_html(rep: &Value) -> String {
         row("Private commit", "private_commit_gib", "GiB"), row("Working set", "working_set_gib", "GiB"),
         row("Private working set", "private_working_set_gib", "GiB"), row("Hard faults (pages read from disk)", "hard_faults", ""),
         row("Video memory, dedicated", "gpu_dedicated_gib", "GiB"), row("Video memory, shared", "gpu_shared_gib", "GiB"))
+        + &pc_ram_html(rep)
+}
+
+/// The PC's available RAM: machine-wide context, never the game's usage (amber when it ran low).
+fn pc_ram_html(rep: &Value) -> String {
+    let Some(p) = score::pc_ram(rep) else {
+        return "<p class=dim>The PC's available RAM was not measured.</p>".into();
+    };
+    let g = |v: Option<f64>| v.map(|x| format!("{x:.1} GiB")).unwrap_or_else(|| "not measured".into());
+    let cls = if p.low { " class=amber" } else { "" };
+    format!("<table><tr><th>The PC (machine-wide context, not the game's usage)</th><th></th></tr>\
+        <tr><td>Installed RAM</td><td>{}</td></tr><tr><td>Available at start (before the test)</td><td>{}</td></tr>\
+        <tr><td>Available while measuring, median</td><td{cls}>{}</td></tr><tr><td>Available while measuring, minimum</td><td{cls}>{}</td></tr></table>{}",
+        p.total_gib.map(|t| format!("{t:.0} GB")).unwrap_or_else(|| "not recorded".into()), g(p.at_start_gib), g(p.median_gib), g(p.lowest_gib),
+        if p.low { format!("<p class=amber>Available RAM went under {:.1} GiB while measuring: this explains hitches and paging.</p>", score::LOW_AVAILABLE_GIB) } else { String::new() })
 }
 
 /// The whole HTML document.
@@ -356,8 +376,10 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         if d.qualifier.is_empty() { String::new() } else { format!(" <span class=pill>{}</span>", esc(d.qualifier.trim_matches(|c| c == '(' || c == ')'))) });
     h += &format!("<table><tr><th>Part</th><th class=n>Weight</th><th class=n>Points</th><th></th></tr>{}</table>", part_rows(&sc));
     h += "<h3>Key numbers</h3><ul>";
+    let low_pc = d.pc_ram.as_ref().filter(|p| p.low).map(|p| p.text.clone());
     for k in &d.key_numbers {
-        h += &format!("<li>{}</li>", esc(k));
+        let amber = low_pc.as_ref().is_some_and(|t| k.starts_with(t.as_str()));
+        h += &format!("<li{}>{}</li>", if amber { " class=amber" } else { "" }, esc(k));
     }
     h += "</ul><h3>Run</h3><ul>";
     for (k, v) in &d.about {
@@ -393,6 +415,9 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     h += &format!("</main><script type=\"application/json\" id=\"{REPORT_ID}\">{}</script>", script_json(&rep));
     if let Some(fr) = &assets.frames {
         h += &format!("<script type=\"application/json\" id=\"{FRAMES_ID}\">{}</script>", script_json(fr));
+    }
+    if let Some(bd) = &assets.backdrop_jpg {
+        h += &format!("<script type=\"application/json\" id=\"{BACKDROP_ID}\">\"{}\"</script>", b64_encode(bd));
     }
     h += "</body></html>\n";
     h
@@ -444,6 +469,7 @@ pub fn extract_assets(html: &str) -> Assets {
         }
     }
     a.frames = script_block(html, FRAMES_ID).and_then(|b| serde_json::from_str(b).ok());
+    a.backdrop_jpg = script_block(html, BACKDROP_ID).and_then(|b| serde_json::from_str::<String>(b).ok()).and_then(|t| b64_decode(&t).ok());
     let raw = "<h2>Raw data</h2><p class=muted>";
     if let Some(i) = html.find(raw) {
         let s = &html[i + raw.len()..];
@@ -480,7 +506,7 @@ mod tests {
         assert_eq!(series["shots"][0]["ms"].as_array().unwrap().len(), 50);
         assert!(series["shots"][0]["ms"].as_array().unwrap().iter().any(|v| v == &json!(250.0)), "the hitch is kept");
         let assets = Assets { card_png: Some(vec![137, 80, 78, 71, 1, 2, 3]), thumbs: vec![("a\"b".into(), vec![0xff, 0xd8, 9])],
-            frames: Some(series), raw_note: "kept in data/ because \"keep raw\" is on".into() };
+            frames: Some(series), raw_note: "kept in data/ because \"keep raw\" is on".into(), backdrop_jpg: Some(vec![0xff, 0xd8, 1, 2, 3]) };
         let html = render(&rep, &assets);
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(!html.contains("http://") && !html.contains("https://"), "no external reference");

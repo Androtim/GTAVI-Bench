@@ -53,11 +53,62 @@ pub fn jpeg_bytes(img: &Rgb) -> Result<Vec<u8>, String> {
 
 /// A thumbnail `width` pixels wide (the still's shape), as JPEG bytes.
 pub fn thumbnail(path: &Path, width: u32) -> Result<Vec<u8>, String> {
-    let img = decode(path)?;
+    scaled_jpeg(&decode(path)?, width)
+}
+
+/// `img` at most `width` pixels wide (its shape kept), as JPEG bytes.
+pub fn scaled_jpeg(img: &Rgb, width: u32) -> Result<Vec<u8>, String> {
+    if img.w <= width {
+        return jpeg_bytes(img);
+    }
     let h = ((width as f64) * img.h as f64 / img.w.max(1) as f64).round().max(1.0) as u32;
     let mut c = Canvas::new(width, h, 1.0, Rgba::hex(0));
-    c.image_fit(&img, 0.0, 0.0, width as f32, h as f32);
+    c.image_fit(img, 0.0, 0.0, width as f32, h as f32);
     jpeg_bytes(&c.to_rgb())
+}
+
+/// Decode image bytes (JPEG/PNG) through a temporary file.
+pub fn decode_bytes(bytes: &[u8]) -> Result<Rgb, String> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp = std::env::temp_dir().join(format!("gtavi-bench-dec-{}-{}.img", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    let r = decode(&tmp);
+    let _ = std::fs::remove_file(&tmp);
+    r
+}
+
+/// The result image's backdrop for a report whose stills are under `raw` (the folder holding
+/// `stills/`): a hero shot's still, else the sharpest valid outdoor still
+/// (bench_core::card::backdrop_candidates). None when the run has no usable still.
+pub fn backdrop(rep: &serde_json::Value, raw: &Path) -> Option<Rgb> {
+    let cands: Vec<(bool, Rgb)> = bench_core::card::backdrop_candidates(rep).into_iter().take(24)
+        .filter_map(|(rel, hero)| decode(&raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).ok().map(|img| (hero, img)))
+        .collect();
+    bench_core::card::pick_backdrop(cands)
+}
+
+/// Every shot's still under `raw` (report order), decoded and scaled to at most `width` pixels
+/// wide, for the result image's per-shot strip: (shot id, image).
+pub fn shot_stills(rep: &serde_json::Value, raw: &Path, width: u32) -> Vec<(String, Rgb)> {
+    rep.pointer("/recording/video/stills").and_then(serde_json::Value::as_array).into_iter().flatten()
+        .filter_map(|v| v.as_str())
+        .filter_map(|rel| {
+            let id = rel.rsplit('/').next()?.trim_end_matches(".jpg").to_string();
+            let img = decode(&raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).ok()?;
+            Some((id, scaled(&img, width)))
+        })
+        .collect()
+}
+
+/// `img` at most `width` pixels wide (its shape kept).
+pub fn scaled(img: &Rgb, width: u32) -> Rgb {
+    if img.w <= width {
+        return img.clone();
+    }
+    let h = ((width as f64) * img.h as f64 / img.w.max(1) as f64).round().max(1.0) as u32;
+    let mut c = Canvas::new(width, h, 1.0, Rgba::hex(0));
+    c.image_fit(img, 0.0, 0.0, width as f32, h as f32);
+    c.to_rgb()
 }
 
 #[cfg(test)]
@@ -104,8 +155,20 @@ mod sample {
         let rep: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("GTAVI_SAMPLE_REPORT").unwrap()).unwrap()).unwrap();
         let raw = std::path::PathBuf::from(std::env::var("GTAVI_SAMPLE_RAW").unwrap());
         let out = std::path::PathBuf::from(std::env::var("GTAVI_SAMPLE_OUT").unwrap());
-        let backdrop = bench_core::card::backdrop_still(&rep).and_then(|p| decode(&raw.join(p)).ok());
-        let png = bench_core::card::render(&rep, backdrop.as_ref(), "GTAVI-Bench 0.3.0").unwrap();
+        // GTAVI_SAMPLE_BACKDROP=<image> (and GTAVI_SAMPLE_BACKDROP_CROP_TOP=<rows>) replaces the
+        // run's own pick, e.g. a hero frame from another capture
+        let backdrop = match std::env::var("GTAVI_SAMPLE_BACKDROP") {
+            Ok(p) => {
+                let mut img = decode(std::path::Path::new(&p)).unwrap();
+                let top: u32 = std::env::var("GTAVI_SAMPLE_BACKDROP_CROP_TOP").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(img.h - 1);
+                img.px.drain(..(top * img.w * 3) as usize);
+                img.h -= top;
+                Some(img)
+            }
+            Err(_) => backdrop(&rep, &raw),
+        };
+        let thumbs = shot_stills(&rep, &raw, 480);
+        let png = bench_core::card::render(&rep, backdrop.as_ref(), &thumbs, "GTAVI-Bench 0.3.0").unwrap();
         std::fs::write(&out, png).unwrap();
         let tiles: Vec<(String, Rgb)> = bench_core::mosaic::tiles(&rep).into_iter().filter_map(|(p, l)| decode(&raw.join(p)).ok().map(|i| (l, i))).collect();
         if let Some(m) = bench_core::mosaic::render(&tiles) {

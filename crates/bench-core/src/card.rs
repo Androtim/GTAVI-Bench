@@ -21,6 +21,7 @@ const GREY: u32 = 0x8f96a8;
 const DIM: u32 = 0x5d6578;
 const WHITE: u32 = 0xf3f5f9;
 const TRACK: u32 = 0x1c2130;
+const AMBER: u32 = 0xf5a524;
 
 fn f(v: &Value, p: &str) -> Option<f64> {
     v.pointer(p).and_then(Value::as_f64).filter(|x| x.is_finite())
@@ -76,23 +77,41 @@ pub fn fonts_used() -> Vec<String> {
 
 /// Render the card for `rep`. `backdrop` is the run's own still (darkened and blurred here);
 /// `tool` the tool's version line for the footer.
-pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>, String> {
+/// `shots`: each shot's still (shot id, image; any size, shown as a small thumbnail in the
+/// per-shot strip). The image grows taller with the strip (1920x1080 without shots).
+pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool: &str) -> Result<Vec<u8>, String> {
     let fonts = Fonts::load();
     let (k, dp, b, md, r) = (&fonts.black, &fonts.display, &fonts.bold, &fonts.medium, &fonts.regular);
     let d = score::display(rep);
     let sc = score::of(rep);
     let solid = |h: u32| Paint::Solid(Rgba::hex(h));
     let grad = |x0: f32, x1: f32| Paint::Linear { x0, y0: 0.0, x1, y1: 0.0, c0: Rgba::hex(TEAL), c1: Rgba::hex(BLUE) };
-    let mut c = Canvas::new(W, H, SCALE, Rgba::hex(BG));
+    let strip = Strip::of(rep);
+    // the per-shot strip's height (and the gap under it) is added to the image
+    let extra = strip.as_ref().map(|t| t.height() + 10.0).unwrap_or(0.0);
+    let hh = H as f32 + extra;
+    let mut c = Canvas::new(W, hh.round() as u32, SCALE, Rgba::hex(BG));
+    let (cx, cy, cw, ch) = (32.0, 30.0, 896.0, 480.0 + extra);
+    let glass = backdrop.is_some();
     if let Some(img) = backdrop {
-        // the run's own still, blurred and darkened, fading into the background at the bottom
-        c.image_cover(img, 0.0, 0.0, W as f32, H as f32, 7.0, 0.45);
-        c.rounded_rect(0.0, 0.0, W as f32, H as f32, 0.0, Paint::Linear { x0: 0.0, y0: 0.0, x1: 0.0, y1: H as f32,
-            c0: Rgba::hex(BG).a(0.15), c1: Rgba::hex(BG).a(0.9) });
+        // the run's own game still at full size, sharp; darkened only as much as the text needs:
+        // light at the top and the edges, darker toward the bottom where the text is densest.
+        // Brighter stills (daylight) get more shade.
+        let lum = crate::canvas::mean_luma(img).clamp(0.0, 1.0);
+        c.image_cover(img, 0.0, 0.0, W as f32, hh, 0.0, 0.0);
+        c.rounded_rect(0.0, 0.0, W as f32, hh, 0.0, Paint::Linear { x0: 0.0, y0: 0.0, x1: 0.0, y1: hh,
+            c0: Rgba::hex(BG).a(0.05 + 0.25 * lum), c1: Rgba::hex(BG).a(0.45 + 0.3 * lum) });
+        // frosted glass: a slight blur of the same image behind the card only
+        c.image_cover_clip(img, 0.0, 0.0, W as f32, hh, 4.0, 0.0, (cx, cy, cw, ch, 22.0));
+        // the card's tint: see-through at the top (the skyline reads), denser toward the bottom
+        c.rounded_rect(cx, cy, cw, ch, 22.0, Paint::Linear { x0: 0.0, y0: cy, x1: 0.0, y1: cy + ch,
+            c0: Rgba::hex(CARD).a((0.42 + 0.35 * lum).min(0.85)), c1: Rgba::hex(CARD).a((0.74 + 0.2 * lum).min(0.92)) });
+    } else {
+        // no still: the dark design
+        c.rounded_rect(cx, cy, cw, ch, 22.0, Paint::Solid(Rgba::hex(CARD).a(0.93)));
     }
-    // the card: dark slate, thin border, a faint glow along its top
-    let (cx, cy, cw, ch) = (32.0, 30.0, 896.0, 480.0);
-    c.rounded_rect(cx, cy, cw, ch, 22.0, Paint::Solid(Rgba::hex(CARD).a(0.93)));
+    let tile = Rgba::hex(TILE).a(if glass { 0.72 } else { 1.0 });
+    // the card: thin border, a faint glow along its top
     c.rounded_rect(cx, cy, cw, 90.0, 22.0, Paint::Linear { x0: 0.0, y0: cy, x1: 0.0, y1: cy + 90.0, c0: Rgba::hex(0xffffff).a(0.035), c1: Rgba::hex(0xffffff).a(0.0) });
     c.rounded_border(cx, cy, cw, ch, 22.0, 1.0, Rgba::hex(0xffffff).a(0.08));
     let (lx, rx) = (cx + 34.0, cx + cw - 34.0);
@@ -148,7 +167,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
         c.rounded_rect(px, y1 - 11.5, tw + 12.0, 16.0, 5.0, Paint::Solid(Rgba::hex(0xffffff).a(0.08)));
         c.text(b, 8.5, px + 6.0, y1 - 0.5, &chip, solid(WHITE), 0.2);
     }
-    // machine and key numbers (grey)
+    // machine and key frame-time numbers (grey); the PC's RAM on its own line
     let mut mach = vec![];
     if let Some(g) = s(rep, "/system/gpus/0/model").or(s(rep, "/provenance/machine/gpu")) {
         mach.push(short_gpu(g));
@@ -156,40 +175,68 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
     if let Some(cpu) = s(rep, "/system/cpu/model") {
         mach.push(short_cpu(cpu));
     }
-    if let Some(ram) = f(rep, "/system/ram/total_gib") {
-        mach.push(format!("{ram:.0} GB RAM"));
-    }
     let ft = &rep["run_summary"]["frame_time"];
-    let mem = &rep["run_summary"]["memory"];
     if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
         mach.push(format!("frame time {m:.1} ms median, {p:.1} ms p95"));
     }
-    if let Some(cm) = f(mem, "/private_commit_gib/peak") {
-        mach.push(format!("commit peak {cm:.1} GiB"));
-    }
-    if let Some(ws) = f(mem, "/working_set_gib/peak") {
-        mach.push(format!("working set peak {ws:.1} GiB"));
+    if let Some(l) = f(ft, "/low_1pct_fps") {
+        mach.push(format!("1 % low {l:.1} fps"));
     }
     let (sz, t) = c.fit(r, 10.5, 8.5, &mach.join("  \u{00b7}  "), 0.0, rx - lx);
     c.text(r, sz, lx, cy + 190.0, &t, solid(GREY), 0.0);
+    // the PC's available RAM (host context, never the game's usage): amber when it ran low
+    if let Some(pc) = &d.pc_ram {
+        let (col, extra) = if pc.low { (AMBER, "  \u{00b7}  low: explains hitches and paging") } else { (GREY, "") };
+        let (sz, t) = c.fit(r, 10.0, 8.0, &format!("{}{extra}", pc.text), 0.0, rx - lx);
+        c.text(r, sz, lx, cy + 206.0, &t, solid(col), 0.0);
+    }
 
-    // stat tiles (right of the number)
+    // stat tiles (right of the number): score, average fps, load to world, and the game's RAM
     let tiles: Vec<(String, String)> = vec![
         (d.total.map(|t| t.to_string()).unwrap_or_else(|| "\u{2013}".into()), "Score".into()),
         (sc["mean_fps"].as_f64().map(|v| format!("{v:.1}")).unwrap_or_else(|| "\u{2013}".into()), "Average fps".into()),
-        (f(ft, "/low_1pct_fps").map(|v| format!("{v:.1}")).unwrap_or_else(|| "\u{2013}".into()), "1 % low fps".into()),
         (load_to_world_s(rep).map(|v| format!("{v:.0} s")).unwrap_or_else(|| "\u{2013}".into()), "Load to world".into()),
     ];
-    let (tw, th, gap) = (98.0, 62.0, 7.0);
-    let tx0 = rx - 4.0 * tw - 3.0 * gap;
-    let ty = cy + 64.0;
+    let (tw, rw, th, gap) = (92.0, 250.0, 78.0, 7.0);
+    let tx0 = rx - 3.0 * tw - rw - 3.0 * gap;
+    let ty = cy + 56.0;
     for (i, (v, l)) in tiles.iter().enumerate() {
         let x = tx0 + i as f32 * (tw + gap);
-        c.rounded_rect(x, ty, tw, th, 12.0, Paint::Solid(Rgba::hex(TILE)));
+        c.rounded_rect(x, ty, tw, th, 12.0, Paint::Solid(tile));
         let (vs, vt) = c.fit(dp, 21.0, 12.0, v, -0.6, tw - 20.0);
-        c.text(dp, vs, x + 12.0, ty + 30.0, &vt, solid(WHITE), -0.6);
+        c.text(dp, vs, x + 12.0, ty + 38.0, &vt, solid(WHITE), -0.6);
         let (ls, lt) = c.fit(r, 9.0, 7.0, l, 0.0, tw - 20.0);
-        c.text(r, ls, x + 12.0, ty + 48.0, &lt, solid(GREY), 0.0);
+        c.text(r, ls, x + 12.0, ty + 58.0, &lt, solid(GREY), 0.0);
+    }
+    // Game RAM: the exact game process (its private working set median, big), with its working
+    // set, private commit and dedicated VRAM (median / peak) underneath; never the PC's free RAM
+    {
+        let x = tx0 + 3.0 * (tw + gap);
+        c.rounded_rect(x, ty, rw, th, 12.0, Paint::Solid(tile));
+        let iw = rw - 24.0;
+        match &d.game_ram {
+            Some(g) => {
+                let (vs, vt) = c.fit(dp, 21.0, 12.0, &g.value, -0.6, iw);
+                c.text(dp, vs, x + 12.0, ty + 28.0, &vt, solid(if g.private_ws_median.is_some() { WHITE } else { DIM }), -0.6);
+                let (ls, lt) = c.fit(r, 9.0, 7.0, "Game RAM \u{00b7} game process, private working set median", 0.0, iw);
+                c.text(r, ls, x + 12.0, ty + 43.0, &lt, solid(GREY), 0.0);
+                let pair = |a: Option<f64>, b: Option<f64>| match (a, b) {
+                    (Some(a), Some(b)) => format!("{a:.1} / {b:.1}"),
+                    (Some(a), None) | (None, Some(a)) => format!("{a:.1}"),
+                    _ => "not measured".into(),
+                };
+                let l1 = format!("Working set {} GiB  \u{00b7}  commit {} GiB", pair(g.ws_median, g.ws_peak), pair(g.commit_median, g.commit_peak));
+                let l2 = format!("Dedicated VRAM {} GiB  (median / peak)", pair(g.vram_median, g.vram_peak));
+                let (s1, t1) = c.fit(r, 8.0, 6.5, &l1, 0.0, iw);
+                c.text(r, s1, x + 12.0, ty + 57.0, &t1, solid(0x7a8194), 0.0);
+                let (s2, t2) = c.fit(r, 8.0, 6.5, &l2, 0.0, iw);
+                c.text(r, s2, x + 12.0, ty + 69.0, &t2, solid(0x7a8194), 0.0);
+            }
+            None => {
+                c.text(dp, 15.0, x + 12.0, ty + 34.0, "not measured", solid(DIM), 0.0);
+                c.text(r, 9.0, x + 12.0, ty + 54.0, "Game RAM \u{00b7} game process", solid(GREY), 0.0);
+            }
+        }
     }
     // partial / provisional: muted pills under the tiles
     let mut pills = vec![];
@@ -205,7 +252,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
         let (ps, pt) = c.fit(md, 8.0, 6.5, p, 0.6, 300.0);
         let pw = c.measure(md, ps, &pt, 0.6) + 16.0;
         px -= pw;
-        let y = ty + th + 10.0;
+        let y = ty + th + 8.0;
         c.rounded_rect(px, y, pw, 16.0, 8.0, Paint::Solid(Rgba::hex(0xffffff).a(0.05)));
         c.rounded_border(px, y, pw, 16.0, 8.0, 1.0, Rgba::hex(0xffffff).a(0.10));
         c.text(md, ps, px + 8.0, y + 11.3, &pt, solid(GREY), 0.6);
@@ -275,11 +322,15 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
     // the score parts, a muted row of small tiles
     let parts = &d.parts;
     let n = parts.len().max(1) as f32;
-    let (py, ph, pg) = (cy + 372.0, 62.0, 7.0);
+    // the per-shot strip: a thumbnail, the name and the average fps of every shot, in run order
+    if let Some(t) = &strip {
+        t.draw(&mut c, &fonts, shots, lx, cy + 356.0, tile);
+    }
+    let (py, ph, pg) = (cy + 372.0 + extra, 62.0, 7.0);
     let pw = (rx - lx - (n - 1.0) * pg) / n;
     for (i, p) in parts.iter().enumerate() {
         let x = lx + i as f32 * (pw + pg);
-        c.rounded_rect(x, py, pw, ph, 12.0, Paint::Solid(Rgba::hex(TILE).a(0.75)));
+        c.rounded_rect(x, py, pw, ph, 12.0, Paint::Solid(tile));
         let label = p.label.split(" (").next().unwrap_or(&p.label).to_uppercase();
         let (ls, lt) = c.fit(md, 7.5, 6.5, &format!("{label} \u{00b7} {}%", p.weight_pct), 0.6, pw - 24.0);
         c.text(md, ls, x + 12.0, py + 17.0, &lt, solid(GREY), 0.6);
@@ -325,15 +376,200 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
     c.to_png()
 }
 
-/// The backdrop still: the steady outdoor shot with the most frames a second (bright and sharp),
-/// else any shot's still; the still's path relative to the folder holding `stills/`.
-pub fn backdrop_still(rep: &Value) -> Option<String> {
+/// The per-shot strip's layout: one tile per shot, in run order, in one to three rows.
+struct Strip {
+    shots: Vec<StripShot>,
+    rows: usize,
+    cols: usize,
+}
+
+struct StripShot {
+    id: String,
+    name: String,
+    fps: Option<f64>,
+    valid: bool,
+    lighting: Option<&'static str>,
+}
+
+const STRIP_W: f32 = 828.0; // the card's inner width
+const STRIP_GAP: f32 = 6.0;
+const STRIP_TEXT_H: f32 = 40.0;
+const RED: u32 = 0xef4444;
+
+/// Day, dawn, dusk or night for a shot: `lighting`, a `time_of_day` word, else its hour.
+pub fn lighting(shot: &Value) -> Option<&'static str> {
+    let word = |t: &str| -> Option<&'static str> {
+        let t = t.to_ascii_lowercase();
+        for w in ["night", "dawn", "dusk", "day"] {
+            if t.contains(w) {
+                return Some(w);
+            }
+        }
+        if t.contains("sunrise") || t.contains("morning") {
+            return Some("dawn");
+        }
+        if t.contains("sunset") || t.contains("evening") {
+            return Some("dusk");
+        }
+        if t.contains("noon") || t.contains("afternoon") {
+            return Some("day");
+        }
+        // an hour: "12:0:0", "06:30"
+        let h: u32 = t.split(':').next()?.trim().parse().ok()?;
+        Some(match h {
+            5..=6 => "dawn",
+            7..=17 => "day",
+            18..=19 => "dusk",
+            0..=23 => "night",
+            _ => return None,
+        })
+    };
+    let tod = &shot["time_of_day"];
+    shot["lighting"].as_str().and_then(word)
+        .or_else(|| tod.as_str().and_then(word))
+        .or_else(|| ["lighting", "label", "requested", "observed_at_end"].iter().find_map(|k| tod[*k].as_str().and_then(word)))
+}
+
+fn lighting_colour(l: &str) -> u32 {
+    match l {
+        "day" => 0xffd166,
+        "dawn" => 0xff9f68,
+        "dusk" => 0xf97316,
+        _ => 0x818cf8,
+    }
+}
+
+/// The colour of an fps on the playable scale: red under 20, amber 20 to 30, teal 30 and up.
+fn fps_colour(fps: f64) -> u32 {
+    if fps < 20.0 { RED } else if fps < 30.0 { AMBER } else { TEAL }
+}
+
+impl Strip {
+    fn of(rep: &Value) -> Option<Strip> {
+        let shots: Vec<StripShot> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().map(|s| StripShot {
+            id: s["id"].as_str().unwrap_or("").to_string(),
+            name: s["title"].as_str().filter(|t| !t.is_empty()).or(s["id"].as_str()).unwrap_or("shot").to_string(),
+            fps: f(s, "/frame_time/mean_fps"),
+            valid: s["valid"] == true,
+            lighting: lighting(s),
+        }).collect();
+        if shots.is_empty() {
+            return None;
+        }
+        let rows = shots.len().div_ceil(9).clamp(1, 3);
+        let cols = shots.len().div_ceil(rows);
+        Some(Strip { shots, rows, cols })
+    }
+
+    fn tile_w(&self) -> f32 {
+        (STRIP_W - (self.cols as f32 - 1.0) * STRIP_GAP) / self.cols as f32
+    }
+
+    fn thumb_h(&self) -> f32 {
+        (self.tile_w() * 9.0 / 16.0).min(70.0)
+    }
+
+    fn tile_h(&self) -> f32 {
+        self.thumb_h() + STRIP_TEXT_H
+    }
+
+    fn height(&self) -> f32 {
+        self.rows as f32 * self.tile_h() + (self.rows as f32 - 1.0) * STRIP_GAP
+    }
+
+    fn draw(&self, c: &mut Canvas, fonts: &Fonts, stills: &[(String, Rgb)], x0: f32, y0: f32, tile: Rgba) {
+        let (tw, th, ih) = (self.tile_w(), self.tile_h(), self.thumb_h());
+        for (i, sh) in self.shots.iter().enumerate() {
+            let (row, col) = (i / self.cols, i % self.cols);
+            let (x, y) = (x0 + col as f32 * (tw + STRIP_GAP), y0 + row as f32 * (th + STRIP_GAP));
+            c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(tile));
+            // the still, rounded; a dark placeholder without one
+            match stills.iter().find(|(id, _)| *id == sh.id) {
+                Some((_, img)) => c.image_cover_clip(img, x, y, tw, ih, 0.0, 0.0, (x, y, tw, ih, 8.0)),
+                None => {
+                    c.rounded_rect(x, y, tw, ih, 8.0, Paint::Solid(Rgba::hex(TRACK)));
+                    let (ns, nt) = c.fit(&fonts.regular, 7.0, 6.0, "no still", 0.0, tw - 12.0);
+                    let nw = c.measure(&fonts.regular, ns, &nt, 0.0);
+                    c.text(&fonts.regular, ns, x + (tw - nw) / 2.0, y + ih / 2.0 + 2.5, &nt, Paint::Solid(Rgba::hex(DIM)), 0.0);
+                }
+            }
+            // lighting: a small dot in the thumbnail's corner
+            if let Some(l) = sh.lighting {
+                c.circle(x + tw - 8.0, y + 8.0, 3.6, Paint::Solid(Rgba::hex(BG).a(0.8)));
+                c.circle(x + tw - 8.0, y + 8.0, 2.6, Paint::Solid(Rgba::hex(lighting_colour(l))));
+            }
+            // name (grey) and the average fps (big, white)
+            let (ns, nt) = c.fit(&fonts.medium, 8.5, 6.5, &sh.name, 0.0, tw - 14.0);
+            c.text(&fonts.medium, ns, x + 7.0, y + ih + 12.0, &nt, Paint::Solid(Rgba::hex(GREY)), 0.0);
+            match sh.fps {
+                Some(v) => {
+                    let vt = format!("{v:.1}");
+                    let vw = c.text(&fonts.display, 16.0, x + 7.0, y + ih + 30.0, &vt, Paint::Solid(Rgba::hex(WHITE)), -0.4);
+                    c.text(&fonts.regular, 8.0, x + 10.0 + vw, y + ih + 30.0, "fps", Paint::Solid(Rgba::hex(GREY)), 0.0);
+                    // the playable-scale bar along the bottom
+                    c.rounded_rect(x + 7.0, y + th - 5.0, tw - 14.0, 2.5, 1.25, Paint::Solid(Rgba::hex(fps_colour(v))));
+                }
+                None => {
+                    c.text(&fonts.regular, 9.0, x + 7.0, y + ih + 29.0, "not measured", Paint::Solid(Rgba::hex(DIM)), 0.0);
+                }
+            }
+            if !sh.valid {
+                // dimmed, with an "invalid" chip
+                c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.55)));
+                let cw = c.measure(&fonts.bold, 7.0, "invalid", 0.3) + 10.0;
+                c.rounded_rect(x + 5.0, y + 5.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(RED).a(0.9)));
+                c.text(&fonts.bold, 7.0, x + 10.0, y + 13.6, "invalid", Paint::Solid(Rgba::hex(WHITE)), 0.3);
+            }
+        }
+    }
+}
+
+/// A shot marked as the result image's backdrop: `"hero"` in its `tags` (or `hero: true`).
+pub fn is_hero(shot: &Value) -> bool {
+    shot["hero"] == true || shot["tags"].as_array().into_iter().flatten().any(|t| t == "hero")
+}
+
+/// The stills that may be the result image's backdrop, best first, as (path relative to the
+/// folder holding `stills/`, hero): hero shots first, then valid outdoor shots (none flagged as
+/// left out of the score), then any valid shot's still. [`pick_backdrop`] chooses among them.
+pub fn backdrop_candidates(rep: &Value) -> Vec<(String, bool)> {
     let stills: Vec<&str> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let still_of = |id: &str| stills.iter().find(|p| p.rsplit('/').next().map(|n| n.trim_end_matches(".jpg")) == Some(id)).map(|p| p.to_string());
-    let mut shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten()
-        .filter(|s| s["area"] == "outdoor" && s["valid"] == true).collect();
-    shots.sort_by(|a, b| f(b, "/frame_time/mean_fps").unwrap_or(0.0).total_cmp(&f(a, "/frame_time/mean_fps").unwrap_or(0.0)));
-    shots.iter().filter_map(|s| s["id"].as_str()).find_map(still_of).or_else(|| stills.first().map(|s| s.to_string()))
+    let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().collect();
+    let clean = |s: &Value| s["valid"] == true && !score::flag_codes(s).iter().any(|c| score::EXCLUDE_FLAGS.contains(&c.as_str()));
+    let mut out: Vec<(String, bool)> = vec![];
+    let add = |p: Option<String>, hero: bool, out: &mut Vec<(String, bool)>| {
+        if let Some(p) = p {
+            if !out.iter().any(|(q, _)| *q == p) {
+                out.push((p, hero));
+            }
+        }
+    };
+    for s in shots.iter().filter(|s| is_hero(s) && s["valid"] == true) {
+        add(s["id"].as_str().and_then(still_of), true, &mut out);
+    }
+    for s in shots.iter().filter(|s| s["area"] == "outdoor" && clean(s)) {
+        add(s["id"].as_str().and_then(still_of), false, &mut out);
+    }
+    if out.is_empty() {
+        for s in shots.iter().filter(|s| clean(s)) {
+            add(s["id"].as_str().and_then(still_of), false, &mut out);
+        }
+    }
+    out
+}
+
+/// The backdrop among decoded candidates (hero flag, image): the first hero, else the sharpest.
+pub fn pick_backdrop(cands: Vec<(bool, Rgb)>) -> Option<Rgb> {
+    if let Some(i) = cands.iter().position(|(h, _)| *h) {
+        return cands.into_iter().nth(i).map(|c| c.1);
+    }
+    cands.into_iter().map(|(_, img)| (crate::canvas::sharpness(&img), img)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1)
+}
+
+/// The first backdrop candidate (no decoding): see [`backdrop_candidates`].
+pub fn backdrop_still(rep: &Value) -> Option<String> {
+    backdrop_candidates(rep).into_iter().next().map(|c| c.0)
 }
 
 #[cfg(test)]
@@ -343,12 +579,75 @@ mod tests {
 
     #[test]
     fn renders_a_1920x1080_png_from_a_bare_report() {
-        let png = render(&json!({}), None, "GTAVI-Bench test").unwrap();
+        let png = render(&json!({}), None, &[], "GTAVI-Bench test").unwrap();
         let (w, h, px) = crate::canvas::decode_png_rgba(&png).unwrap();
         assert_eq!((w, h), (W * 2, H * 2));
         // not one flat colour: the card and its text were drawn
         let first = &px[..4];
         assert!(px.chunks_exact(4).any(|p| p != first));
+    }
+
+    #[test]
+    fn backdrop_prefers_hero_then_clean_outdoor() {
+        let rep = json!({
+            "recording": {"video": {"stills": ["stills/in.jpg", "stills/out-hud.jpg", "stills/out.jpg", "stills/night.jpg"]}},
+            "shots": [
+                {"id": "in", "area": "indoor", "valid": true, "flags": []},
+                {"id": "out-hud", "area": "outdoor", "valid": true, "flags": ["HUD_VISIBLE"]},
+                {"id": "out", "area": "outdoor", "valid": true, "flags": []},
+                {"id": "night", "area": "outdoor", "valid": true, "tags": ["hero"]}
+            ]});
+        let c = backdrop_candidates(&rep);
+        assert_eq!(c, vec![("stills/night.jpg".to_string(), true), ("stills/out.jpg".to_string(), false)]);
+        // no hero: the sharpest wins
+        let flat = Rgb { w: 8, h: 8, px: vec![100; 192] };
+        let mut px = vec![0u8; 192];
+        for (i, p) in px.chunks_exact_mut(3).enumerate() {
+            p.fill(if i % 2 == 0 { 255 } else { 0 });
+        }
+        let sharp = Rgb { w: 8, h: 8, px };
+        assert_eq!(pick_backdrop(vec![(false, flat.clone()), (false, sharp.clone())]).unwrap().px, sharp.px);
+        assert_eq!(pick_backdrop(vec![(false, sharp), (true, flat.clone())]).unwrap().px, flat.px);
+        assert!(backdrop_candidates(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn renders_with_a_backdrop_and_ram() {
+        let mut px = vec![0u8; 64 * 36 * 3];
+        for (i, p) in px.iter_mut().enumerate() {
+            *p = (i % 251) as u8;
+        }
+        let img = Rgb { w: 64, h: 36, px };
+        let rep = json!({"run_summary": {"memory": {"private_working_set_gib": {"median": 6.6, "peak": 6.8},
+            "working_set_gib": {"median": 16.1, "peak": 16.4}}},
+            "host_context": {"available_physical_mib": {"median": 524.0}, "available_physical_lowest_mib": 400.0},
+            "system": {"ram": {"total_gib": 31.9}}});
+        let d = score::display(&rep);
+        assert_eq!(d.game_ram.as_ref().unwrap().value, "6.6 GiB");
+        assert!(d.pc_ram.as_ref().unwrap().low);
+        let png = render(&rep, Some(&img), &[], "GTAVI-Bench test").unwrap();
+        assert_eq!(crate::canvas::decode_png_rgba(&png).unwrap().0, W * 2);
+    }
+
+    #[test]
+    fn strip_grows_the_image_and_reads_lighting() {
+        let shots: Vec<Value> = (0..16).map(|i| json!({"id": format!("s{i}"), "title": format!("Shot {i}"), "valid": i != 3,
+            "frame_time": {"mean_fps": 10.0 + i as f64 * 2.0}, "time_of_day": {"observed_at_end": "21:0:0"}})).collect();
+        let rep = json!({"shots": shots});
+        let t = Strip::of(&rep).unwrap();
+        assert_eq!((t.rows, t.cols), (2, 8));
+        let img = Rgb { w: 32, h: 18, px: vec![90; 32 * 18 * 3] };
+        let png = render(&rep, None, &[("s0".into(), img)], "GTAVI-Bench test").unwrap();
+        let (w, h, _) = crate::canvas::decode_png_rgba(&png).unwrap();
+        assert_eq!(w, W * 2);
+        assert!(h > H * 2, "the strip makes the image taller");
+        assert_eq!(lighting(&json!({"time_of_day": {"observed_at_end": "12:0:0"}})), Some("day"));
+        assert_eq!(lighting(&json!({"lighting": "Dusk"})), Some("dusk"));
+        assert_eq!(lighting(&json!({"time_of_day": "night"})), Some("night"));
+        assert_eq!(lighting(&json!({})), None);
+        assert_eq!(fps_colour(19.9), RED);
+        assert_eq!(fps_colour(25.0), AMBER);
+        assert_eq!(fps_colour(30.0), TEAL);
     }
 
     #[test]
