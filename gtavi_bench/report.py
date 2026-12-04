@@ -585,6 +585,9 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "note": "Machine-wide context over the measured window. Not the game's usage; never evidence of a saving.",
             "available_physical_mib": series_stat([r["host_available_mb"] for r in run.procmem
                                                    if wa <= r["t"] < wb and r.get("host_available_mb") is not None], nd=0),
+            # the minimum over the window (the stat's "peak" is the largest sample)
+            "available_physical_lowest_mib": min((round(r["host_available_mb"]) for r in run.procmem
+                                                  if wa <= r["t"] < wb and r.get("host_available_mb") is not None), default=None),
             "host_pages_input_per_s": series_stat([r["host_pages_input_s"] for r in run.procmem
                                                    if wa <= r["t"] < wb and r.get("host_pages_input_s") is not None], nd=1),
             "host_cpu_pct": series_stat([v for t, v in run.host_cpu if wa <= t < wb], nd=1),
