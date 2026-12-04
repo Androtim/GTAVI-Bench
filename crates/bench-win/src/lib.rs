@@ -8,6 +8,7 @@
 
 pub mod audio;
 pub mod camera;
+pub mod clipboard;
 pub mod clues;
 pub mod collectors;
 pub mod console;
@@ -17,6 +18,7 @@ pub mod etw;
 pub mod framewatch;
 pub mod gates;
 pub mod inputguard;
+pub mod imageio;
 pub mod keyfile;
 pub mod overlay;
 pub mod pdh;

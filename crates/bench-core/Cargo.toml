@@ -18,6 +18,9 @@ csv = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 include_dir = "0.7"
 jsonschema = { version = "0.18", default-features = false, features = ["draft202012"] }
+# the result image and the stills mosaic (docs/DESIGN.md, "Result image")
+ab_glyph = "0.2"
+png = "0.18"
 
 [dev-dependencies]
 flate2 = "1"

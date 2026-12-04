@@ -118,6 +118,12 @@ pub(crate) struct Ctx {
     desktop: Option<String>,
     /// Tests only: simulated focus and input for the input guard ([`crate::real::TestOptions::input_script`]).
     input_script: Option<bench_win::inputguard::Script>,
+    /// Keep data/ after the HTML is written (`[output] keep_raw`, the checkbox, `--keep-raw`).
+    keep_raw: bool,
+    /// `<base>-mosaic.jpg` of the stills (`[output] stills_mosaic`, the checkbox, `--stills-mosaic`).
+    stills_mosaic: bool,
+    /// Tests only: no data/, HTML or image ([`crate::real::TestOptions::legacy_layout`]).
+    legacy_layout: bool,
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -191,6 +197,9 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         fault: svc.opts.fault.clone(),
         desktop: svc.opts.desktop.as_ref().map(|d| d.1.clone()),
         input_script: svc.opts.input_script.clone(),
+        keep_raw: req.advanced.keep_raw || cfg["output"]["keep_raw"].as_bool().unwrap_or(false),
+        stills_mosaic: req.advanced.stills_mosaic || cfg["output"]["stills_mosaic"].as_bool().unwrap_or(false),
+        legacy_layout: svc.opts.legacy_layout,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
@@ -224,10 +233,10 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
         // defect 29: an ungraceful exit alone does not skip the measured run when the warm-up wrote
         // its cache (stamped by run_once); a failure, or no cache written, does
         if w.failure.is_some() {
-            return finish(ctl, w, "The warm-up pass failed; the measured run was skipped.");
+            return finish(ctx, ctl, w, "The warm-up pass failed; the measured run was skipped.");
         }
         if !w.graceful && !w.warm_cache_grew {
-            return finish(ctl, w, "The warm-up pass did not close gracefully and its shader cache did not grow; the measured run was skipped.");
+            return finish(ctx, ctl, w, "The warm-up pass did not close gracefully and its shader cache did not grow; the measured run was skipped.");
         }
         warmed = Some(true);
         warm_prev = w.warm_summary.clone();
@@ -237,13 +246,27 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
             report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()],
-            loading: vec![], loading_cache: None };
+            loading: vec![], loading_cache: None, result: None };
     }
     let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed, warm_prev);
-    finish(ctl, r, "")
+    finish(ctx, ctl, r, "")
 }
 
-fn finish(ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
+/// The run folder's one file (`<base>.html`), its result image and what happens to data/
+/// (docs/DESIGN.md, "One file per run"). Once per folder: the watchdog and a late run thread get
+/// the same answer.
+fn finalize_folder(ctx: &Ctx, o: &Outcome) -> Option<RunFiles> {
+    if ctx.legacy_layout || !o.run_dir.is_dir() {
+        return None;
+    }
+    let fin = crate::resultfile::finalize(&o.run_dir, &crate::resultfile::Options {
+        keep_raw: ctx.keep_raw, stills_mosaic: ctx.stills_mosaic, video: ctx.video, run_ok: o.ok,
+        failure: o.reason.clone().or_else(|| o.failure.clone()), tool: format!("GTAVI-Bench {}", crate::real::VERSION),
+    });
+    Some(fin.to_dto())
+}
+
+fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
     let cancelled = ctl.cancel.load(Ordering::SeqCst);
     let status = if cancelled { RunStatus::Cancelled } else if o.ok { RunStatus::Completed } else { RunStatus::Failed };
     let mut message = if o.ok {
@@ -256,11 +279,20 @@ fn finish(ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
     if !prefix.is_empty() {
         message = format!("{prefix} {message}");
     }
+    let result = finalize_folder(ctx, &o);
+    // report.json moved into data/ (or was deleted with it: then the HTML, which embeds it)
+    let report_path = match &result {
+        Some(r) => o.report.as_ref().map(|_| ()).and_then(|_| {
+            let in_data = o.run_dir.join(crate::resultfile::DATA).join("report.json");
+            if in_data.is_file() { Some(in_data.to_string_lossy().into_owned()) } else { r.html_path.clone() }
+        }),
+        None => o.report.map(|p| p.to_string_lossy().into_owned()),
+    };
     RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
-        report_path: o.report.map(|p| p.to_string_lossy().into_owned()), shots: o.shots,
+        report_path, shots: o.shots,
         private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
-        loading: o.loading, loading_cache: o.loading_cache,
+        loading: o.loading, loading_cache: o.loading_cache, result,
     }
 }
 
@@ -1673,7 +1705,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             write_report(&ctx2, &dir, &mut out, failure, warmup_pass);
             ev.ev(json!({"event": "watchdog-report", "report": out.report.as_ref().map(|_| "report.json"), "reason": out.reason}));
             let prefix = if warmup_pass { "The warm-up pass failed; the measured run was skipped." } else { "" };
-            delivery.deliver(&finish(&ctl, out, prefix));
+            delivery.deliver(&finish(&ctx2, &ctl, out, prefix));
         })
     };
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
@@ -2828,7 +2860,9 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             output: Some(json!({"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())})),
             git_commit: Some(format!("gtavi-bench {}", crate::real::VERSION)), ..Default::default() };
         let src = bench_core::defs::Source::embedded();
-        let rep = report::build(&rd, &ctx.scenario, &ctx.path, &ctx.preset, &src, &opt)?;
+        let mut rep = report::build(&rd, &ctx.scenario, &ctx.path, &ctx.preset, &src, &opt)?;
+        // the score (score/1), from the report alone (docs/DESIGN.md, "Score")
+        bench_core::score::attach(&mut rep);
         let problems = report::validate(&rep);
         Ok((rep, problems))
     })();

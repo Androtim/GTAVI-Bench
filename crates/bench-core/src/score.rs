@@ -1,0 +1,751 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The run's score (`score/1`, docs/DESIGN.md, "Score"): a playable percentage and points for
+//! frame rate, smoothness, loading, streaming and memory, computed from a report alone, so anyone
+//! can reproduce it from report.json.
+//!
+//! Every part is 1000 x the geometric mean of its measured components' ratios, where a ratio is
+//! 1.0 at the component's anchor (the reference experience: a console-like 30 fps). Two forms:
+//! - `ratio`: x / ref (higher is better) or ref / x (lower is better, x floored at ref / 20);
+//!   unbounded, so better hardware always earns more;
+//! - `harmonic`: 2 ref / (x + ref) for counts and excesses whose best value is 0: 2.0 at a
+//!   perfect 0, 1.0 at the anchor, towards 0 as x grows.
+//!
+//! The total is sum(w x points) / sum(w) over the parts that were scored: with every part scored
+//! the weights sum to 1 and it is the plain weighted sum. A missing input is "not scored" with
+//! its reason, never 0 points; a part left out makes the total "partial". An invalid run or an
+//! invalid shot makes it "provisional".
+
+use serde_json::{json, Value};
+
+pub const VERSION: &str = "score/1";
+/// 100 % playable.
+pub const PLAYABLE_FPS: f64 = 30.0;
+
+/// Shot flags that make a shot unusable for scoring (the picture is not the scene the shot
+/// means): such a shot is left out of every part.
+pub const EXCLUDE_FLAGS: [&str; 5] = ["IDLE_CAMERA_ACTIVE", "HUD_VISIBLE", "CAMERA_OVERRIDDEN", "FOCUS_UNAVAILABLE", "IMAGE_SOFTENED"];
+/// Shot flags that say the world had not streamed in (counted by the streaming part).
+pub const STREAM_FLAGS: [&str; 2] = ["STREAM_NOT_SETTLED", "STREAMING_NOT_READY"];
+pub const STREAMING_CATEGORY: &str = "streaming";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Form {
+    Higher,
+    Lower,
+    Harmonic,
+}
+
+impl Form {
+    fn name(self) -> &'static str {
+        match self {
+            Form::Higher => "ratio: x / ref",
+            Form::Lower => "ratio: ref / x (x at least ref / 20)",
+            Form::Harmonic => "harmonic: 2 ref / (x + ref)",
+        }
+    }
+    fn ratio(self, x: f64, r: f64) -> f64 {
+        match self {
+            Form::Higher => x / r,
+            Form::Lower => r / x.max(r / 20.0),
+            Form::Harmonic => 2.0 * r / (x.max(0.0) + r),
+        }
+    }
+}
+
+/// One part's definition: id, label, weight.
+pub const PARTS: [(&str, &str, f64); 5] = [
+    ("frame_rate", "Frame rate", 0.40),
+    ("smoothness", "Smoothness (frame-time consistency)", 0.25),
+    ("loading", "Loading", 0.10),
+    ("streaming", "Streaming", 0.15),
+    ("memory", "Memory", 0.10),
+];
+
+fn r1(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+fn r2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+fn r3(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+fn r4(x: f64) -> f64 {
+    (x * 10000.0).round() / 10000.0
+}
+
+fn f(v: &Value, ptr: &str) -> Option<f64> {
+    v.pointer(ptr).and_then(Value::as_f64).filter(|x| x.is_finite())
+}
+
+fn s<'a>(v: &'a Value, ptr: &str) -> Option<&'a str> {
+    v.pointer(ptr).and_then(Value::as_str)
+}
+
+/// A shot's flag codes (strings or `{code}` objects).
+pub fn flag_codes(shot: &Value) -> Vec<String> {
+    shot.get("flags").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(|f| f.as_str().map(String::from).or_else(|| f.get("code").and_then(Value::as_str).map(String::from)))
+        .collect()
+}
+
+struct Comp {
+    id: &'static str,
+    label: &'static str,
+    unit: &'static str,
+    reference: f64,
+    form: Form,
+    input: Result<f64, String>,
+    detail: Option<String>,
+}
+
+impl Comp {
+    fn new(id: &'static str, label: &'static str, unit: &'static str, reference: f64, form: Form, input: Result<f64, String>) -> Comp {
+        Comp { id, label, unit, reference, form, input, detail: None }
+    }
+    fn with(mut self, d: impl Into<String>) -> Comp {
+        self.detail = Some(d.into());
+        self
+    }
+    fn json(&self) -> Value {
+        let mut o = json!({"id": self.id, "label": self.label, "unit": self.unit, "ref": self.reference, "form": self.form.name()});
+        match &self.input {
+            Ok(x) => {
+                o["status"] = json!("scored");
+                o["input"] = json!(r4(*x));
+                o["ratio"] = json!(r4(self.form.ratio(*x, self.reference)));
+            }
+            Err(why) => {
+                o["status"] = json!("not_scored");
+                o["input"] = Value::Null;
+                o["reason"] = json!(why);
+            }
+        }
+        if let Some(d) = &self.detail {
+            o["detail"] = json!(d);
+        }
+        o
+    }
+}
+
+/// One part from its components: 1000 x the geometric mean of the scored ratios.
+fn part(id: &str, label: &str, weight: f64, comps: &[Comp], none_reason: &str, notes: Vec<String>) -> Value {
+    let rs: Vec<f64> = comps.iter().filter_map(|c| c.input.as_ref().ok().map(|x| c.form.ratio(*x, c.reference))).collect();
+    let mut o = json!({"id": id, "label": label, "weight": weight, "components": comps.iter().map(Comp::json).collect::<Vec<_>>(), "notes": notes});
+    if rs.is_empty() {
+        o["status"] = json!("not_scored");
+        o["points"] = Value::Null;
+        o["reason"] = json!(none_reason);
+    } else {
+        let g = (rs.iter().map(|r| r.max(1e-9).ln()).sum::<f64>() / rs.len() as f64).exp();
+        o["status"] = json!(if rs.len() == comps.len() { "scored" } else { "scored_partly" });
+        o["points"] = json!(r1(1000.0 * g));
+    }
+    o
+}
+
+/// The shots the score uses, and those it leaves out (with why).
+struct ShotSets<'a> {
+    /// valid, not excluded, with frames: steady-state (not the streaming category)
+    steady: Vec<&'a Value>,
+    /// valid, not excluded, with frames, in the streaming category
+    streaming: Vec<&'a Value>,
+    /// not excluded by a camera/HUD flag (valid or not): for the streaming flags and settle times
+    usable: Vec<&'a Value>,
+    left_out: Vec<Value>,
+}
+
+fn shot_sets(rep: &Value) -> ShotSets<'_> {
+    let mut out = ShotSets { steady: vec![], streaming: vec![], usable: vec![], left_out: vec![] };
+    for sh in rep.get("shots").and_then(Value::as_array).into_iter().flatten() {
+        let id = sh.get("id").and_then(Value::as_str).unwrap_or("?");
+        let codes = flag_codes(sh);
+        let excl: Vec<&str> = EXCLUDE_FLAGS.iter().copied().filter(|e| codes.iter().any(|c| c == e)).collect();
+        if !excl.is_empty() {
+            out.left_out.push(json!({"id": id, "reason": format!("flagged {}", excl.join(", "))}));
+            continue;
+        }
+        out.usable.push(sh);
+        if sh.get("valid").and_then(Value::as_bool) != Some(true) {
+            let why = if codes.is_empty() { "invalid".to_string() } else { format!("invalid ({})", codes.join(", ")) };
+            out.left_out.push(json!({"id": id, "reason": why}));
+            continue;
+        }
+        let frames = f(sh, "/frame_time/frames").unwrap_or(0.0);
+        let dur = f(sh, "/frame_time/duration_s").unwrap_or(0.0);
+        if frames <= 0.0 || dur <= 0.0 {
+            out.left_out.push(json!({"id": id, "reason": "no frame-time measurement"}));
+            continue;
+        }
+        if sh.get("category").and_then(Value::as_str) == Some(STREAMING_CATEGORY) {
+            out.streaming.push(sh);
+        } else {
+            out.steady.push(sh);
+        }
+    }
+    out
+}
+
+/// Duration-weighted mean over the shots that have the value.
+fn weighted(shots: &[&Value], g: impl Fn(&Value) -> Option<f64>) -> Option<f64> {
+    let (mut sw, mut sx) = (0.0, 0.0);
+    for sh in shots {
+        if let (Some(x), Some(d)) = (g(sh), f(sh, "/frame_time/duration_s")) {
+            sw += d;
+            sx += d * x;
+        }
+    }
+    (sw > 0.0).then(|| sx / sw)
+}
+
+/// Events per minute over the shots that have the count.
+fn per_min(shots: &[&Value], ptr: &str) -> Option<f64> {
+    let (mut n, mut d) = (0.0, 0.0);
+    for sh in shots {
+        if let (Some(c), Some(t)) = (f(sh, ptr), f(sh, "/frame_time/duration_s")) {
+            n += c;
+            d += t;
+        }
+    }
+    (d > 0.0).then(|| n / d * 60.0)
+}
+
+fn need<T>(o: Option<T>, why: &str) -> Result<T, String> {
+    o.ok_or_else(|| why.to_string())
+}
+
+/// Frames and seconds over the steady-state shots: the playable % input.
+fn fps_of(shots: &[&Value]) -> Option<(f64, f64, f64)> {
+    let frames: f64 = shots.iter().filter_map(|s| f(s, "/frame_time/frames")).sum();
+    let secs: f64 = shots.iter().filter_map(|s| f(s, "/frame_time/duration_s")).sum();
+    (frames > 0.0 && secs > 0.0).then(|| (frames / secs, frames, secs))
+}
+
+/// A loading time from `run.loading` (readyfix: phases / totals, `s` with status measured).
+fn loading_entry(rep: &Value, list: &str, id: &str) -> Option<f64> {
+    rep.pointer(&format!("/run/loading/{list}"))?.as_array()?.iter()
+        .find(|p| p.get("id").and_then(Value::as_str) == Some(id) && p.get("status").and_then(Value::as_str) == Some("measured"))
+        .and_then(|p| p.get("s")?.as_f64())
+}
+
+/// The shader cache state at launch: `run.loading.shader_cache_at_launch`, else
+/// `shader_cache.before_run.state`.
+fn cache_state(rep: &Value) -> Option<String> {
+    s(rep, "/run/loading/shader_cache_at_launch").or_else(|| s(rep, "/shader_cache/before_run/state")).map(String::from)
+}
+
+fn loading_part(rep: &Value) -> Value {
+    let (pid, label, w) = PARTS[2];
+    let mut comps = vec![];
+    let has_block = rep.pointer("/run/loading").is_some_and(Value::is_object);
+    if has_block {
+        let title = loading_entry(rep, "totals", "launch_to_title");
+        let world = match (loading_entry(rep, "phases", "press_to_first_world_frame"), loading_entry(rep, "phases", "first_world_frame_to_ready")) {
+            (Some(a), Some(b)) => Some(a + b),
+            _ => None,
+        };
+        if title.is_some() || world.is_some() {
+            comps.push(Comp::new("time_to_title", "Launch to title screen", "s", 20.0, Form::Lower,
+                need(title, "run.loading has no measured launch_to_title total")));
+            comps.push(Comp::new("world_load", "Title press to ready (world load)", "s", 45.0, Form::Lower,
+                need(world, "run.loading has no measured press_to_first_world_frame and first_world_frame_to_ready phases")));
+        }
+    }
+    if comps.is_empty() {
+        // older reports (or no title press): one component, launch to ready
+        let total = loading_entry(rep, "totals", "launch_to_ready").or_else(|| {
+            match (f(rep, "/run/timeline_s/launch_to_first_3d_frame_s"), f(rep, "/run/timeline_s/first_3d_frame_to_ready_s")) {
+                (Some(a), Some(b)) => Some(a + b),
+                _ => None,
+            }
+        });
+        comps.push(Comp::new("launch_to_ready", "Launch to ready", "s", 65.0, Form::Lower,
+            need(total, "no launch-to-ready time in the report (run.loading or run.timeline_s)"))
+            .with("used when the title and world-load phases are not recorded"));
+    }
+    let mut notes = vec![];
+    match cache_state(rep) {
+        Some(c) if c == "warm" => notes.push("the shader cache was warm at launch".to_string()),
+        Some(c) => notes.push(format!("the shader cache was {c} at launch: compare loading only with runs that started with the same cache state")),
+        None => notes.push("the shader cache state at launch is not recorded: compare loading with care".to_string()),
+    }
+    part(pid, label, w, &comps, "no loading time in the report", notes)
+}
+
+fn streaming_part(sets: &ShotSets) -> Value {
+    let (pid, label, w) = PARTS[3];
+    let settles: Vec<f64> = sets.usable.iter().filter_map(|s| s.get("stream_settle_s").and_then(Value::as_f64)).filter(|x| x.is_finite()).collect();
+    let median = (!settles.is_empty()).then(|| {
+        let mut v = settles.clone();
+        v.sort_by(|a, b| a.total_cmp(b));
+        let n = v.len();
+        if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+    });
+    let stream_flagged = |sh: &Value| flag_codes(sh).iter().any(|c| STREAM_FLAGS.contains(&c.as_str()) || c.starts_with("LATE_TEXTURE"));
+    let gated: Vec<&&Value> = sets.usable.iter()
+        .filter(|s| s.get("stream_settle_s").is_some() || s.get("category").and_then(Value::as_str) == Some(STREAMING_CATEGORY) || stream_flagged(s))
+        .collect();
+    let share = (!gated.is_empty()).then(|| gated.iter().filter(|s| stream_flagged(s)).count() as f64 / gated.len() as f64);
+    let none = "no streaming shot in this run";
+    let comps = vec![
+        Comp::new("settle_time", "Streaming settle time per camera jump (median)", "s", 5.0, Form::Lower,
+            need(median, "no streaming settle time in the report (shots[].stream_settle_s)"))
+            .with(format!("{} jump(s)", settles.len())),
+        Comp::new("streaming_hitches_100ms", "Frames of 100 ms or more in streaming shots", "per minute", 6.0, Form::Harmonic,
+            need(per_min(&sets.streaming, "/frame_time/hitches/ge_100ms/count"), none)),
+        Comp::new("streaming_hitches_250ms", "Frames of 250 ms or more in streaming shots", "per minute", 1.0, Form::Harmonic,
+            need(per_min(&sets.streaming, "/frame_time/hitches/ge_250ms/count"), none)),
+        Comp::new("not_streamed_share", "Share of streaming shots whose world had not streamed in", "share", 0.1, Form::Harmonic,
+            need(share, "no shot with a streaming gate or in the streaming category"))
+            .with(format!("{} of {} flagged {} or LATE_TEXTURE*", gated.iter().filter(|s| stream_flagged(s)).count(), gated.len(), STREAM_FLAGS.join("/"))),
+    ];
+    part(pid, label, w, &comps, "no streaming measurement in this report (no streaming shot and no streaming settle time)", vec![])
+}
+
+fn memory_part(rep: &Value) -> Value {
+    let (pid, label, w) = PARTS[4];
+    let measured = |p: &str| (s(rep, &format!("{p}/status")) == Some("measured")).then(|| ()).and(Some(()));
+    let commit = measured("/run_summary/memory/private_commit_gib").and_then(|_| f(rep, "/run_summary/memory/private_commit_gib/peak"));
+    let hard = measured("/run_summary/memory/hard_faults").and_then(|_| f(rep, "/run_summary/memory/hard_faults/per_s"));
+    let comps = vec![
+        Comp::new("private_commit_peak", "Game process private commit, peak", "GiB", 16.0, Form::Lower,
+            need(commit, "the game process's private commit was not measured")),
+        Comp::new("hard_faults", "Game process hard faults (pages read from disk)", "per second", 20.0, Form::Harmonic,
+            need(hard, "the game process's hard faults were not measured")),
+    ];
+    let mut notes = vec!["the game process's own memory (combined game+layer when they share a process), never the machine's".to_string()];
+    match f(rep, "/system/ram/total_gib") {
+        Some(g) => notes.push(format!("hard faults depend on the machine's RAM as well as the layer: this machine has {g:.1} GiB; compare with care across machines")),
+        None => notes.push("hard faults depend on the machine's RAM as well as the layer (the machine's RAM is not recorded)".to_string()),
+    }
+    part(pid, label, w, &comps, "no game-process memory measurement in the report", notes)
+}
+
+/// The `score` section for a report.
+pub fn compute(rep: &Value) -> Value {
+    let sets = shot_sets(rep);
+    let fps = fps_of(&sets.steady);
+    let no_shot = "no valid measured shot (outside the streaming category) with frame times";
+
+    let (fid, flabel, fw) = PARTS[0];
+    let frame_rate = part(fid, flabel, fw, &[
+        Comp::new("mean_fps", "Average frame rate (frames / measured seconds)", "fps", PLAYABLE_FPS, Form::Higher, need(fps.map(|x| x.0), no_shot)),
+    ], no_shot, vec![]);
+
+    let (sid, slabel, sw) = PARTS[1];
+    let steady = &sets.steady;
+    let smooth = part(sid, slabel, sw, &[
+        Comp::new("p95_over_median", "95th-percentile frame time over the median, minus 1 (per shot)", "excess", 0.25, Form::Harmonic,
+            need(weighted(steady, |s| Some(f(s, "/frame_time/p95_ms")? / f(s, "/frame_time/median_ms").filter(|m| *m > 0.0)? - 1.0)), no_shot)),
+        Comp::new("low_1pct", "Average fps over the 1 % low fps, minus 1 (per shot)", "excess", 0.5, Form::Harmonic,
+            need(weighted(steady, |s| Some(f(s, "/frame_time/mean_fps")? / f(s, "/frame_time/low_1pct_fps").filter(|m| *m > 0.0)? - 1.0)), no_shot)),
+        Comp::new("stutter", "Stutters (stutter/1)", "per minute", 6.0, Form::Harmonic, need(per_min(steady, "/frame_time/stutter/count"), no_shot)),
+        Comp::new("hitches_100ms", "Frames of 100 ms or more", "per minute", 2.0, Form::Harmonic, need(per_min(steady, "/frame_time/hitches/ge_100ms/count"), no_shot)),
+        Comp::new("hitches_250ms", "Frames of 250 ms or more", "per minute", 0.5, Form::Harmonic, need(per_min(steady, "/frame_time/hitches/ge_250ms/count"), no_shot)),
+    ], no_shot, vec!["per shot, over the same shots as the frame rate, so different scenes' frame rates do not count as inconsistency".into()]);
+
+    let parts = vec![frame_rate, smooth, loading_part(rep), streaming_part(&sets), memory_part(rep)];
+    let scored: Vec<&Value> = parts.iter().filter(|p| p["points"].is_number()).collect();
+    let wsum: f64 = scored.iter().map(|p| p["weight"].as_f64().unwrap_or(0.0)).sum();
+    let total = (wsum > 0.0).then(|| scored.iter().map(|p| p["weight"].as_f64().unwrap_or(0.0) * p["points"].as_f64().unwrap_or(0.0)).sum::<f64>() / wsum);
+    let not_scored: Vec<String> = parts.iter().filter(|p| !p["points"].is_number()).map(|p| p["id"].as_str().unwrap_or("").to_string()).collect();
+
+    // provisional: the run or a shot is invalid
+    let mut prov = vec![];
+    if rep.pointer("/validity/valid").and_then(Value::as_bool) == Some(false) {
+        let codes: Vec<String> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+            .filter(|f| f.get("severity").and_then(Value::as_str) == Some("invalid"))
+            .filter_map(|f| f.get("code").and_then(Value::as_str).map(String::from)).collect();
+        prov.push(if codes.is_empty() { "the run is invalid".to_string() } else { format!("the run is invalid ({})", codes.join(", ")) });
+    } else if rep.pointer("/validity/valid").is_none() {
+        prov.push("the report has no validity verdict".to_string());
+    }
+    for lo in &sets.left_out {
+        prov.push(format!("shot {} left out: {}", lo["id"].as_str().unwrap_or("?"), lo["reason"].as_str().unwrap_or("")));
+    }
+    // comparability notes: the run's warnings
+    let notes: Vec<String> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+        .filter(|f| f.get("severity").and_then(Value::as_str) == Some("warn"))
+        .map(|f| format!("{}: {}", f.get("code").and_then(Value::as_str).unwrap_or("?"), f.get("detail").and_then(Value::as_str).unwrap_or(""))).collect();
+
+    let status = match (total, not_scored.is_empty()) {
+        (None, _) => "not_scored",
+        (Some(_), true) => "complete",
+        (Some(_), false) => "partial",
+    };
+    json!({
+        "version": VERSION,
+        "definition": "docs/DESIGN.md, \"Score\" (score/1): every part is 1000 x the geometric mean of its components' ratios to their anchors; total = sum(weight x points) / sum(weight) over the scored parts",
+        "status": status,
+        "total": total.map(|t| t.round() as i64),
+        "total_exact": total.map(r3),
+        "provisional": !prov.is_empty(),
+        "provisional_reasons": prov,
+        "not_scored_parts": not_scored,
+        "playable_pct": fps.map(|x| r1(100.0 * x.0 / PLAYABLE_FPS)),
+        "mean_fps": fps.map(|x| r2(x.0)),
+        "frames": fps.map(|x| x.1 as i64),
+        "measured_s": fps.map(|x| r3(x.2)),
+        "shots_scored": sets.steady.iter().chain(sets.streaming.iter()).filter_map(|s| s.get("id").cloned()).collect::<Vec<_>>(),
+        "shots_left_out": sets.left_out,
+        "parts": parts,
+        "notes": notes,
+    })
+}
+
+/// Add (or replace) the report's `score` section.
+pub fn attach(rep: &mut Value) {
+    if rep.is_object() {
+        let sc = compute(rep);
+        rep["score"] = sc;
+    }
+}
+
+/// The score of a report: its own `score` section when it has one of this version, else computed.
+pub fn of(rep: &Value) -> Value {
+    match rep.get("score") {
+        Some(sc) if sc.get("version").and_then(Value::as_str) == Some(VERSION) => sc.clone(),
+        _ => compute(rep),
+    }
+}
+
+// ---------------------------------------------------------------- display (plain words)
+
+/// What the results screen, the result image and the HTML show: labelled lines, never bare numbers.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Display {
+    /// "Score 539" or "Score: not scored"
+    pub headline: String,
+    /// "(partial: streaming not measured)", "(provisional: ...)", or empty
+    pub qualifier: String,
+    pub total: Option<i64>,
+    pub provisional: bool,
+    pub partial: bool,
+    /// "Playable: 59.8 % (17.9 fps average)"
+    pub playable: String,
+    pub playable_pct: Option<f64>,
+    pub parts: Vec<PartLine>,
+    /// key frame-time, loading and memory numbers, each a labelled sentence
+    pub key_numbers: Vec<String>,
+    /// layer, build, machine, settings, date
+    pub about: Vec<(String, String)>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartLine {
+    pub id: String,
+    pub label: String,
+    pub points: Option<f64>,
+    /// "598 points" or "not measured: ..."
+    pub text: String,
+    pub weight_pct: u32,
+}
+
+fn label_of(id: &str) -> &str {
+    PARTS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id)
+}
+
+fn gib(v: Option<f64>) -> String {
+    v.map(|x| format!("{x:.2} GiB")).unwrap_or_else(|| "not measured".into())
+}
+
+/// The plain-word display of a report's score and key numbers.
+pub fn display(rep: &Value) -> Display {
+    let sc = of(rep);
+    let total = sc["total"].as_i64();
+    let provisional = sc["provisional"].as_bool().unwrap_or(false);
+    let not_scored: Vec<String> = sc["not_scored_parts"].as_array().into_iter().flatten().filter_map(|v| v.as_str())
+        .map(|id| label_of(id).split(' ').next().unwrap_or(id).to_lowercase()).collect();
+    let partial = total.is_some() && !not_scored.is_empty();
+    let mut q = vec![];
+    if provisional {
+        let n = sc["provisional_reasons"].as_array().map(|a| a.len()).unwrap_or(0);
+        let first = sc["provisional_reasons"][0].as_str().unwrap_or("");
+        q.push(if n > 1 { format!("provisional: {first}, and {} more", n - 1) } else { format!("provisional: {first}") });
+    }
+    if partial {
+        q.push(format!("partial: {} not measured", not_scored.join(", ")));
+    }
+    let qualifier = if q.is_empty() { String::new() } else { format!("({})", q.join("; ")) };
+    let headline = match total {
+        Some(t) => format!("Score {t}"),
+        None => "Score: not scored".into(),
+    };
+    let playable_pct = sc["playable_pct"].as_f64();
+    let playable = match (playable_pct, sc["mean_fps"].as_f64()) {
+        (Some(p), Some(fps)) => format!("Playable: {p:.1} % ({fps:.1} fps average)"),
+        _ => "Playable: not measured (no valid measured shot)".into(),
+    };
+    let parts = sc["parts"].as_array().into_iter().flatten().map(|p| {
+        let pts = p["points"].as_f64();
+        PartLine {
+            id: p["id"].as_str().unwrap_or("").into(),
+            label: p["label"].as_str().unwrap_or("").into(),
+            points: pts,
+            text: match pts {
+                Some(x) => format!("{} points", x.round() as i64),
+                None => format!("not measured: {}", p["reason"].as_str().unwrap_or("no input")),
+            },
+            weight_pct: (p["weight"].as_f64().unwrap_or(0.0) * 100.0).round() as u32,
+        }
+    }).collect();
+
+    let ft = &rep["run_summary"]["frame_time"];
+    let mut k = vec![];
+    if let (Some(m), Some(p95)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
+        k.push(format!("Frame time: {m:.1} ms median, {p95:.1} ms at the 95th percentile, {} ms at the 99th",
+            f(ft, "/p99_ms").map(|x| format!("{x:.1}")).unwrap_or_else(|| "not measured".into())));
+    }
+    if let Some(l) = f(ft, "/low_1pct_fps") {
+        k.push(format!("1 % low: {l:.1} fps"));
+    }
+    if let (Some(st), Some(h1), Some(h2)) = (f(ft, "/stutter/per_minute"), f(ft, "/hitches/ge_100ms/count"), f(ft, "/hitches/ge_250ms/count")) {
+        k.push(format!("Stutters: {st:.1} per minute; frames of 100 ms or more: {h1:.0}; frames of 250 ms or more: {h2:.0}"));
+    }
+    for p in sc["parts"].as_array().into_iter().flatten().filter(|p| p["id"] == "loading") {
+        for c in p["components"].as_array().into_iter().flatten().filter(|c| c["input"].is_number()) {
+            k.push(format!("{}: {:.1} s", c["label"].as_str().unwrap_or(""), c["input"].as_f64().unwrap_or(0.0)));
+        }
+    }
+    if let Some(c) = cache_state(rep) {
+        k.push(format!("Shader cache at launch: {c}"));
+    }
+    let mem = &rep["run_summary"]["memory"];
+    k.push(format!("Game process memory: private commit peak {}, working set peak {}",
+        gib(f(mem, "/private_commit_gib/peak")), gib(f(mem, "/working_set_gib/peak"))));
+    if let Some(d) = f(mem, "/gpu_dedicated_gib/peak") {
+        k.push(format!("Game process video memory: {d:.2} GiB dedicated peak"));
+    }
+    if let Some(h) = f(mem, "/hard_faults/per_s") {
+        k.push(format!("Hard faults: {h:.1} per second"));
+    }
+
+    let mut about = vec![];
+    let layer = s(rep, "/provenance/layer/name").or(s(rep, "/provenance/layer/profile/id")).unwrap_or("unknown layer");
+    let build = s(rep, "/provenance/layer/exe_sha256").map(|h| h.chars().take(8).collect::<String>());
+    about.push(("Layer".into(), match (build, s(rep, "/provenance/layer/commit")) {
+        (Some(b), Some(c)) => format!("{layer}, build {b} (commit {})", c.chars().take(8).collect::<String>()),
+        (Some(b), None) => format!("{layer}, build {b}"),
+        _ => layer.to_string(),
+    }));
+    let g = &rep["system"]["gpus"][0];
+    if let Some(m) = g.get("model").and_then(Value::as_str) {
+        about.push(("GPU".into(), match g.get("vram_mib").and_then(Value::as_f64) {
+            Some(v) => format!("{m} ({:.0} GiB)", v / 1024.0),
+            None => m.to_string(),
+        }));
+    } else if let Some(m) = s(rep, "/provenance/machine/gpu") {
+        about.push(("GPU".into(), m.to_string()));
+    }
+    if let Some(c) = s(rep, "/system/cpu/model") {
+        let cores = match (f(rep, "/system/cpu/cores"), f(rep, "/system/cpu/threads")) {
+            (Some(a), Some(b)) => format!(" ({a:.0} cores, {b:.0} threads)"),
+            _ => String::new(),
+        };
+        about.push(("CPU".into(), format!("{}{cores}", c.trim())));
+    }
+    if let Some(r) = f(rep, "/system/ram/total_gib") {
+        about.push(("RAM".into(), format!("{r:.1} GiB")));
+    }
+    let preset = s(rep, "/run/preset/name").or(s(rep, "/run/preset/id")).unwrap_or("unknown");
+    let rs = &rep["run"]["settings"]["resolved"];
+    let mut bits = vec![];
+    if let Some(r) = rs.get("output_resolution").and_then(Value::as_str) {
+        bits.push(r.to_string());
+    }
+    if let Some(u) = rs.get("upscaler").and_then(Value::as_str) {
+        bits.push(match rs.get("upscaler_mode").and_then(Value::as_str) {
+            Some(m) => format!("{} {m}", u.to_uppercase()),
+            None => u.to_uppercase(),
+        });
+    }
+    if let Some(fg) = rs.get("framegen").and_then(Value::as_str) {
+        bits.push(format!("frame generation {fg}"));
+    }
+    let custom = rep.pointer("/run/settings/custom").and_then(Value::as_bool) == Some(true);
+    about.push(("Settings".into(), format!("{preset}{}{}", if custom { " (custom)" } else { "" },
+        if bits.is_empty() { String::new() } else { format!(": {}", bits.join(", ")) })));
+    if let Some(d) = s(rep, "/run/started_utc") {
+        about.push(("Date".into(), format!("{} UTC", d.get(..16).unwrap_or(d).replace('T', " "))));
+    }
+    let mut notes: Vec<String> = sc["provisional_reasons"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+    notes.extend(sc["notes"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)));
+    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shot(id: &str, cat: &str, frames: f64, dur: f64, med: f64, p95: f64, low: f64, stut: f64, h100: f64, h250: f64) -> Value {
+        json!({"id": id, "category": cat, "valid": true, "flags": [],
+            "frame_time": {"frames": frames, "duration_s": dur, "median_ms": med, "p95_ms": p95, "mean_fps": frames / dur, "low_1pct_fps": low,
+                "stutter": {"count": stut}, "hitches": {"ge_100ms": {"count": h100}, "ge_250ms": {"count": h250}}}})
+    }
+
+    /// A report exactly at every anchor: every part 1000, total 1000, playable 100 %.
+    fn at_anchor() -> Value {
+        // 30 fps for 60 s; p95/median 1.25; mean/low1 1.5 (low 20); 6 stutters, 2 >=100 ms, 0.5 >=250 ms a minute
+        json!({
+            "shots": [shot("a", "outdoor-static", 900.0, 30.0, 32.0, 40.0, 20.0, 3.0, 1.0, 0.25),
+                      shot("b", "indoor-static", 900.0, 30.0, 32.0, 40.0, 20.0, 3.0, 1.0, 0.25),
+                      {"id": "run", "category": "streaming", "valid": true, "flags": [], "stream_settle_s": 5.0,
+                       "frame_time": {"frames": 300, "duration_s": 10.0, "median_ms": 30.0, "p95_ms": 40.0, "mean_fps": 30.0, "low_1pct_fps": 10.0,
+                                      "stutter": {"count": 2}, "hitches": {"ge_100ms": {"count": 1}, "ge_250ms": {"count": 0.1666666666666667}}}},
+                      {"id": "jump", "category": "outdoor-static", "valid": false, "flags": ["STREAM_NOT_SETTLED"]}],
+            "run": {"loading": {"phases": [
+                        {"id": "press_to_first_world_frame", "status": "measured", "s": 30.0},
+                        {"id": "first_world_frame_to_ready", "status": "measured", "s": 15.0}],
+                    "totals": [{"id": "launch_to_title", "status": "measured", "s": 20.0}],
+                    "shader_cache_at_launch": "warm"}},
+            "run_summary": {"memory": {"private_commit_gib": {"status": "measured", "peak": 16.0}, "hard_faults": {"status": "measured", "per_s": 20.0}}},
+            "system": {"ram": {"total_gib": 32.0}},
+            "validity": {"valid": true, "flags": []},
+        })
+    }
+
+    fn pts(sc: &Value, id: &str) -> Option<f64> {
+        sc["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["points"].as_f64()
+    }
+
+    #[test]
+    fn anchors_give_1000_everywhere() {
+        let mut r = at_anchor();
+        // the invalid jump shot counts in the streaming flags share: 1 of 2 gated shots -> set it as not flagged
+        r["shots"][3]["flags"] = json!([]);
+        r["shots"][3]["stream_settle_s"] = json!(5.0);
+        // share 0 of 2 would be 2.0: make the anchor share 0.1 impossible with 2 shots; drop the share component's input
+        r["shots"].as_array_mut().unwrap().truncate(3);
+        let sc = compute(&r);
+        assert_eq!(sc["version"], VERSION);
+        assert_eq!(sc["playable_pct"], json!(100.0));
+        for id in ["frame_rate", "smoothness", "loading", "memory"] {
+            assert_eq!(pts(&sc, id), Some(1000.0), "{id}: {}", sc);
+        }
+        // streaming: settle 1, hitches 1, 1 (per minute), share 0 of 1 -> 2.0: geomean 2^(1/4)
+        let st = pts(&sc, "streaming").unwrap();
+        assert!((st - 1000.0 * 2f64.powf(0.25)).abs() < 0.11, "{st}");
+        assert_eq!(sc["status"], "complete");
+        assert_eq!(sc["provisional"], false);
+    }
+
+    #[test]
+    fn playable_is_fps_over_30() {
+        let mut r = at_anchor();
+        r["shots"] = json!([shot("a", "outdoor-static", 1200.0, 20.0, 16.0, 18.0, 50.0, 0.0, 0.0, 0.0)]);
+        let sc = compute(&r);
+        assert_eq!(sc["playable_pct"], json!(200.0));
+        assert_eq!(pts(&sc, "frame_rate"), Some(2000.0)); // never saturates: 60 fps = 2000
+        let d = display(&r);
+        assert_eq!(d.playable, "Playable: 200.0 % (60.0 fps average)");
+    }
+
+    #[test]
+    fn streaming_shots_do_not_count_in_playable() {
+        let mut r = at_anchor();
+        r["shots"][2]["frame_time"]["frames"] = json!(10_000);
+        let sc = compute(&r);
+        assert_eq!(sc["mean_fps"], json!(30.0));
+    }
+
+    #[test]
+    fn missing_sections_are_not_scored_never_zero() {
+        let r = json!({"shots": [shot("a", "outdoor-static", 600.0, 20.0, 33.0, 40.0, 20.0, 0.0, 0.0, 0.0)], "validity": {"valid": true}});
+        let sc = compute(&r);
+        assert_eq!(sc["status"], "partial");
+        for id in ["loading", "streaming", "memory"] {
+            let p = sc["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap();
+            assert_eq!(p["status"], "not_scored", "{id}");
+            assert!(p["points"].is_null());
+            assert!(p["reason"].as_str().unwrap().len() > 5);
+        }
+        // the total is the weighted mean of the scored parts only (not dragged towards 0)
+        let fr = pts(&sc, "frame_rate").unwrap();
+        let sm = pts(&sc, "smoothness").unwrap();
+        let want = (0.40 * fr + 0.25 * sm) / 0.65;
+        assert!((sc["total_exact"].as_f64().unwrap() - want).abs() < 0.01);
+        let d = display(&r);
+        assert_eq!(d.qualifier, "(partial: loading, streaming, memory not measured)");
+        assert!(d.partial);
+    }
+
+    #[test]
+    fn empty_report_is_not_scored() {
+        let sc = compute(&json!({}));
+        assert_eq!(sc["status"], "not_scored");
+        assert!(sc["total"].is_null());
+        assert!(sc["playable_pct"].is_null());
+        assert_eq!(sc["provisional"], true); // no validity verdict
+        assert_eq!(display(&json!({})).headline, "Score: not scored");
+    }
+
+    #[test]
+    fn invalid_run_and_shots_make_it_provisional() {
+        let mut r = at_anchor();
+        r["validity"] = json!({"valid": false, "flags": [{"code": "WRONG_BUILD", "severity": "invalid", "detail": "x"}, {"code": "HOST_LOAD", "severity": "warn", "detail": "busy"}]});
+        let sc = compute(&r);
+        assert_eq!(sc["provisional"], true);
+        let reasons: Vec<&str> = sc["provisional_reasons"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert!(reasons.iter().any(|x| x.contains("WRONG_BUILD")), "{reasons:?}");
+        assert!(reasons.iter().any(|x| x.contains("shot jump left out")), "{reasons:?}");
+        assert_eq!(sc["notes"][0], "HOST_LOAD: busy");
+        // the invalid shot is out of the frame rate
+        assert_eq!(sc["mean_fps"], json!(30.0));
+        assert!(display(&r).qualifier.starts_with("(provisional: the run is invalid (WRONG_BUILD), and 1 more"));
+    }
+
+    #[test]
+    fn camera_flags_leave_a_shot_out_of_every_part() {
+        let mut r = at_anchor();
+        r["shots"][0]["flags"] = json!([{"code": "HUD_VISIBLE"}]);
+        r["shots"][0]["frame_time"]["frames"] = json!(99_999);
+        r["shots"][2]["flags"] = json!(["IDLE_CAMERA_ACTIVE"]);
+        let sc = compute(&r);
+        assert_eq!(sc["mean_fps"], json!(30.0));
+        assert_eq!(sc["provisional"], true);
+        let left: Vec<&str> = sc["shots_left_out"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!(left, vec!["a", "run", "jump"]);
+        // the streaming shot is gone: its hitches are not scored; the settle time came from it too
+        let st = sc["parts"][3]["components"].as_array().unwrap();
+        assert_eq!(st[1]["status"], "not_scored");
+        assert_eq!(st[0]["status"], "not_scored");
+        // the remaining gated shot (jump) is flagged: share 1.0
+        assert_eq!(st[3]["input"], json!(1.0));
+    }
+
+    #[test]
+    fn loading_falls_back_to_the_timeline() {
+        let mut r = at_anchor();
+        r["run"] = json!({"timeline_s": {"launch_to_first_3d_frame_s": 50.0, "first_3d_frame_to_ready_s": 15.0}});
+        let sc = compute(&r);
+        assert_eq!(pts(&sc, "loading"), Some(1000.0));
+        let p = &sc["parts"][2];
+        assert_eq!(p["components"][0]["id"], "launch_to_ready");
+        assert!(p["notes"][0].as_str().unwrap().contains("not recorded"));
+        // twice as fast -> twice the points (no ceiling)
+        r["run"]["timeline_s"]["launch_to_first_3d_frame_s"] = json!(17.5);
+        assert_eq!(pts(&compute(&r), "loading"), Some(2000.0));
+    }
+
+    #[test]
+    fn harmonic_ceiling_is_two_and_ratio_floor() {
+        assert_eq!(Form::Harmonic.ratio(0.0, 6.0), 2.0);
+        assert_eq!(Form::Harmonic.ratio(6.0, 6.0), 1.0);
+        assert_eq!(Form::Lower.ratio(0.0, 20.0), 20.0);
+        assert_eq!(Form::Higher.ratio(120.0, 30.0), 4.0);
+    }
+
+    #[test]
+    fn stored_score_is_reused_and_attach_adds_it() {
+        let mut r = at_anchor();
+        attach(&mut r);
+        assert_eq!(r["score"]["version"], VERSION);
+        let mut stale = r.clone();
+        stale["score"] = json!({"version": "score/0", "total": 1});
+        assert_eq!(of(&stale)["version"], VERSION);
+        assert_eq!(of(&r), r["score"]);
+    }
+}

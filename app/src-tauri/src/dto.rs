@@ -381,6 +381,9 @@ pub struct RunResult {
     /// The shader cache state at launch ("warm", "stale", "cold"): load times compare only between equal states.
     #[serde(default)]
     pub loading_cache: Option<String>,
+    /// The run's one file, result image and score (docs/DESIGN.md, "One file per run").
+    #[serde(default)]
+    pub result: Option<RunFiles>,
 }
 
 /// One loading phase on the results screen.
@@ -391,6 +394,25 @@ pub struct LoadingPhase {
     /// None: not measured (`detail` says why).
     pub seconds: Option<f64>,
     pub detail: String,
+}
+
+/// The files at the top of a run folder, and the score shown on the results screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFiles {
+    /// `<base>.html`: the self-contained report (the report embedded)
+    pub html_path: Option<String>,
+    /// `<base>.png`: the result image
+    pub image_path: Option<String>,
+    /// `<base>-mosaic.jpg` when the stills mosaic was on
+    pub mosaic_path: Option<String>,
+    /// data/ is still there (raw data kept, or only the video)
+    pub raw_kept: bool,
+    /// what happened to data/ and why
+    pub raw_note: String,
+    /// the score and key numbers in plain words
+    pub display: Option<bench_core::score::Display>,
+    pub problems: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -457,6 +479,10 @@ pub struct AdvancedSettings {
     /// World entry to ready, seconds.
     pub readiness_timeout_s: u32,
     pub update_channel: UpdateChannel,
+    /// Keep the raw files (data/) after the run's HTML is written (`[output] keep_raw`, `--keep-raw`).
+    pub keep_raw: bool,
+    /// Write `<base>-mosaic.jpg` of the shots' stills (`[output] stills_mosaic`, `--stills-mosaic`).
+    pub stills_mosaic: bool,
 }
 
 impl Default for AdvancedSettings {
@@ -469,6 +495,8 @@ impl Default for AdvancedSettings {
             update_repo: String::new(),
             readiness_timeout_s: 360,
             update_channel: UpdateChannel::Stable,
+            keep_raw: false,
+            stills_mosaic: false,
         }
     }
 }

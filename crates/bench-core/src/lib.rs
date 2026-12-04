@@ -7,11 +7,15 @@
 
 pub mod builds;
 pub mod campath;
+pub mod canvas;
+pub mod card;
 pub mod defs;
 pub mod detect;
 pub mod framelogs;
 pub mod imagecheck;
+pub mod htmlreport;
 pub mod layers;
+pub mod mosaic;
 pub mod nav;
 pub mod picture;
 pub mod presents;
@@ -22,6 +26,7 @@ pub mod title;
 pub mod report;
 pub mod runfolder;
 pub mod segcols;
+pub mod score;
 pub mod shadercache;
 pub mod stats;
 pub mod status;

@@ -41,6 +41,9 @@ pub struct TestOptions {
     /// Simulated focus and input for the input guard (`bench_win::inputguard::Script`), in place of
     /// the real foreground window, last-input tick and pads. None: the real ones (read only).
     pub input_script: Option<bench_win::inputguard::Script>,
+    /// The run folder stays as the run wrote it: no data/, HTML or result image (docs/DESIGN.md,
+    /// "One file per run"). The tests written before that layout read the raw files in place.
+    pub legacy_layout: bool,
 }
 
 pub struct RealService {
