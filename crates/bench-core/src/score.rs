@@ -671,6 +671,11 @@ pub struct PartLine {
     /// "598 points" or "not measured: ..."
     pub text: String,
     pub weight_pct: u32,
+    /// the judge word for the points ("GOOD") and its colour ("#22c55e"); None when not measured
+    #[serde(default)]
+    pub judge: Option<String>,
+    #[serde(default)]
+    pub judge_colour: Option<String>,
 }
 
 fn label_of(id: &str) -> &str {
@@ -715,6 +720,8 @@ pub fn display(rep: &Value) -> Display {
                 None => format!("not measured: {}", p["reason"].as_str().unwrap_or("no input")),
             },
             weight_pct: (p["weight"].as_f64().unwrap_or(0.0) * 100.0).round() as u32,
+            judge: pts.map(|x| judge(x).0.to_string()),
+            judge_colour: pts.map(|x| format!("#{:06x}", judge(x).1)),
         }
     }).collect();
 

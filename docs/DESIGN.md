@@ -209,8 +209,10 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
 ### Output folder
 
 `--output` / the launcher field; default `<tool>/benchmark-output/`. Each run gets
-`<output>/<YYYYMMDD-HHMMSS>-<scenario>-<preset>[-custom]/` holding the report JSON, the Markdown
-summary, the logs, the samples and the video. The report records `run.output` with
+`<output>/<YYYYMMDD-HHMMSS>-<scenario>-<preset>[-custom]/`. When the run ends, the folder holds
+`<run>.html` (the self-contained report), `<run>.png` (the result image) and, optionally, the
+stills mosaic. The raw files (report JSON, Markdown summary, logs, samples) go to `data/`, which
+is deleted unless they are kept; the video stays in `data/`. See "One file per run". The report records `run.output` with
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
@@ -1005,6 +1007,183 @@ Described, not copied; the earlier tooling stays where it is.
 - **Memory sampling:** a 1 Hz sampler with `GetProcessMemoryInfo` (working set, private working set, private commit, shared commit), the process's hard-fault count from the system process list, and host counters; GPU process memory from the "GPU Process Memory" performance counters.
 - **Closing:** a window close request to the process's own top-level window, up to 90 s, then a forced stop.
 - **Recording:** Windows Graphics Capture of the game window only, with time, phase and key presses burned in.
+
+## Score (`score/1`)
+
+The report's `score` section gives anyone a single comparable result without re-running anything.
+It is computed only from the report (`crates/bench-core/src/score.rs`), stored in the report, and
+reused as stored when a report already has one.
+
+**Playable %** = average fps / 30 × 100. The average is frames / measured seconds over the valid
+measured shots outside the `streaming` category: 30 fps is 100 % (a console-like experience),
+60 fps is 200 %.
+
+**Parts.** The parts are shown in this order (the card, the results screen and the HTML):
+
+| Part | Weight | Components (anchor = the 1000-point reference) |
+| --- | --- | --- |
+| Frame rate | 40 % | average fps (30, ratio x / ref) |
+| Smoothness | 25 % | p95 / median − 1 per shot (0.25), mean fps / 1 % low − 1 (0.5), stutters per minute (6), frames ≥ 100 ms per minute (2), frames ≥ 250 ms per minute (0.5) |
+| Memory | 10 % | game-process private commit peak (16 GiB), game-process hard faults per second (20), game-process dedicated VRAM peak (10 GiB), game-process shared GPU memory peak (2 GiB, only when that counter is measured) |
+| Loading | 10 % | launch to title (20 s) and title press to ready (45 s); older reports: launch to ready (65 s) |
+| Streaming | 15 % | settle time per camera jump (5 s), frames ≥ 100 ms (6) and ≥ 250 ms (1) per minute in streaming shots, share of streaming shots not streamed in (0.1) |
+
+Ratio forms: `x / ref` (higher is better); `ref / x` (lower is better, x at least ref / 20); and
+the harmonic `2 ref / (x + ref)` for counts whose best value is 0 (2.0 at 0, 1.0 at the anchor).
+A part is 1000 × the geometric mean of its scored components' ratios. The total is
+Σ(weight × points) / Σ(weight) over the scored parts, rounded to an integer.
+
+**VRAM.** The dedicated-VRAM reference of 10 GiB fits a 12 GB card with headroom: 5 GiB scores
+2000 on that component, 12 GiB about 833. VRAM use partly depends on the card's size: a bigger
+card may let a layer keep more resident, so compare VRAM across cards with care. Hard faults
+depend on the machine's RAM in the same way.
+
+**Missing and invalid input.** A component without input is *not measured*, never 0. A part
+with no measured component is not scored and makes the total *partial*. An invalid run or an
+invalid shot makes the total *provisional*. Shots flagged `IDLE_CAMERA_ACTIVE`, `HUD_VISIBLE`,
+`CAMERA_OVERRIDDEN`, `FOCUS_UNAVAILABLE` or `IMAGE_SOFTENED` are left out of every part. The
+labels are plain words: "partial: streaming not measured", "provisional: the run is invalid".
+
+**Judge words.** Each part's points get one word against the 1000 reference, in its colour on
+the part tile and its bar:
+
+| Points | Word |
+| --- | --- |
+| 1400 and up | EXCELLENT (#14c8a8) |
+| 1000–1399 | GOOD (#22c55e) |
+| 700–999 | MEH (#eab308) |
+| 400–699 | POOR (#f59e0b) |
+| under 400 | BAD (#ef4444) |
+
+A part that is not measured has no word. The weights are listed in the HTML's "How this score is
+computed", not on the tiles.
+
+**Example (val9, 2026-12-04, kilo-nvidia landing13, Series X preset, 16 shots):** 17.9 fps
+average, so playable 59.8 %. Frame rate 598 (POOR), smoothness 201 (BAD), loading 779 (MEH).
+Memory is about 910 (MEH): private commit 25.0 GiB peak (16 / 25.0 = 0.64), 7.1 hard faults/s
+(1.48), dedicated VRAM 12.2 GiB peak (0.82) and shared GPU memory 2.25 GiB peak (0.89). Streaming
+is not measured, as the run had no streaming shot. Total = (0.40 × 598 + 0.25 × 201 + 0.10 × 910
++ 0.10 × 779) / 0.85 ≈ 539, marked partial.
+
+**Details lines.** The card and the results screen also show:
+
+- **The GPU with its dedicated VRAM**, for example "RTX 5070 Ti 16 GB" (`system.gpus[].vram_mib`).
+- **The bottleneck**, from the run's medians over the measured windows:
+  - GPU utilisation ≥ 90 % is GPU-bound;
+  - otherwise, a busiest logical core ≥ 90 % with the GPU under 85 % is CPU-bound;
+  - anything else is mixed.
+  - Example: "CPU-bound: busiest core 94 %, GPU 68 %".
+- **The game process's paging**, as hard faults per second plus the total.
+  - It turns amber at 50/s or more. That is 2.5 times the memory part's 20/s reference (a POOR ratio of 0.57 on its own), about one read from disk or the page file per frame at 50 fps.
+- **The PC's available RAM**: at start, the median and the minimum while measuring.
+  - It turns amber under 1.5 GiB.
+  - It is host context and never the game's usage.
+
+## One file per run
+
+A finished run folder holds `<run>.html`. That file is self-contained: the report JSON, the frame
+times, the shots' thumbnails, the result image and its backdrop are embedded as `<script
+type="application/json">` blocks and data URLs. Next to it are the result image `<run>.png` and,
+when "Stills mosaic" is on (`[output] stills_mosaic`, `--stills-mosaic`), `<run>-mosaic.jpg`.
+The mosaic is about 3840 px wide and is skipped with a note when there are no stills.
+
+How the folder is finalized:
+
+1. The tool moves the raw files it wrote into `data/`, all or nothing. A failed move puts them
+   back.
+2. It writes the PNG, the mosaic and the HTML.
+3. It reads the HTML back and checks the embedded report.
+4. Only then does it delete the files it moved, and only those. It does this once per folder.
+
+`data/` stays when "Keep raw data" is on (`[output] keep_raw`, `--keep-raw`), when the run failed,
+or when the run is invalid; the results screen says why. A recorded video stays in
+`data/video.mp4` either way. Our own test runs set `keep_raw = true`.
+
+`gtavi-bench report --from <run.html | run folder> [--image [path]]` reads a run back and
+regenerates the image. It uses the stills in `data/` when they are there, otherwise the HTML's
+embedded backdrop and thumbnails. Tools that load a run folder (`runfolder::load`) read `data/`
+when `run.json` is not at the top, and scripts read `data/report.json` or the HTML's
+`gtavi-bench-report` block.
+
+## Result image
+
+`<run>.png` (`crates/bench-core/src/card.rs`, pure Rust: ab_glyph + png) is 1920 px wide and grows
+taller with the per-shot strip. It renders at a 2× scale so it stays readable at 50 % in a chat.
+
+**Backdrop.** The run's own game still:
+
+1. the shot tagged hero (`recording.video.hero_still`, or `"hero": true`/`tags: ["hero"]` on a
+   shot);
+2. otherwise the sharpest valid outdoor still without camera or HUD flags.
+
+The still shows sharp at the top and in the margins. Behind the card it is blurred under a nearly
+opaque slate (0.9) with a faint violet tint (#1b1530 to #10131c), a 10 % violet glow in one corner
+and a violet-to-teal hairline border. Without stills the card uses the dark design.
+
+**Header.**
+
+- The playable % in large type (teal-to-blue gradient).
+- The layer name and release (teal-to-violet gradient), then its build line ("Layer identity").
+- The preset, the machine line, the timing/paging line and the PC RAM line.
+
+**Tiles.**
+
+- Score, average fps, load to world.
+- Game RAM: the game process's private working set median in large type, with working set, commit
+  and dedicated VRAM median/peak under it ("not measured" when missing).
+
+**The playable bar** runs to 60 fps (200 %), with ticks and one row of milestone labels.
+
+**The per-shot strip**, one tile per shot in run order:
+
+- Layout: one row up to 8 shots, two rows up to 16 (12 shots: 2 × 6), three beyond.
+- Each tile: the thumbnail, the shot name and its average fps.
+- A bar coloured on the playable scale: red under 20, amber 20–30, teal 30 and up.
+- A lighting dot (dawn, day, dusk, night).
+- An "invalid" chip on invalid shots (the reason is a tooltip in the HTML).
+- A "no still" placeholder when there is no still.
+- A thin violet outline on the best valid shot.
+
+**The five part tiles** carry the judge words, then a footer with the settings, date, tool, run
+and score version.
+
+The fonts are Inter 4.1 (SIL Open Font License 1.1, `crates/bench-core/assets/fonts/`), with
+DejaVu Sans as the fallback.
+
+The results screen shows the same look: the score, the parts with their judge words, the facts
+lines and the image itself. Its buttons:
+
+- "Copy image" puts the PNG on the clipboard as "PNG" and as a bitmap (CF_DIB).
+- "Save image…" opens a save dialog.
+- "Open the HTML report" opens the HTML.
+
+## Layer identity
+
+The report's `provenance.layer.identity` names the layer build (`crates/bench-core/src/layerid.rs`
+from the inputs gathered by `crates/bench-win/src/layerid.rs`). The name is the first of these
+that exists, and `name_source` records which one won:
+
+1. the user's own label (the launcher's "Layer name" field, remembered per exe sha-256 in
+   `advanced.layer_names` / `[layer_names]`);
+2. the exe's version resource ProductName;
+3. its FileDescription;
+4. its window title, when not generic;
+5. the README heading next to the exe;
+6. its folder name, skipping generic build folders (`release`, `target`, `bin`, ...) and
+   user-profile parts;
+7. the exe's file name.
+
+Details recorded:
+
+- the family and the file/product versions;
+- the PE link date;
+- the sha-256 (and sha8);
+- the git branch, commit, tags and `describe`, and whether the tree is dirty.
+
+The release comes from a tag at HEAD, else from a "landingNN:" commit subject.
+
+The card shows "name · release" as the most prominent text after the %, then a detail line. It
+never shows a user path. The HTML has a full "Layer" section listing every field and its source.
 
 ## Versioning
 

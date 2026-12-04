@@ -94,17 +94,51 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
 Each run gets its own folder under `Documents\GTAVI-Bench` (or the folder you chose). **Open
 results folder** in the launcher opens it. A run folder holds:
 
-- `report.json`: every number, in a documented format (`schema/report.schema.json`).
-- `summary.md`: the same in plain text. Open it in any editor. It has
-  a category table (indoor static, indoor moving, outdoor static, outdoor moving, and the whole
-  run) with shots, valid shots, measured seconds, frames, median, p95, p99, fps, 1% low and the
-  count of 50 ms and 100 ms hitches, then one row per shot.
-- When **Record a video of the game window** was ticked:
-  - `video.mp4`: the game window, H.264.
-  - `video-markers.json`: where each shot starts and ends in the video, so you can jump to it.
-  - `stills\<shot-id>.jpg`: one picture per shot.
-  - `stills\contact.jpg`: all the pictures on one sheet.
-- The raw logs the report was built from.
+- `<run>.html`: the whole result in one file. Open it in a browser. It holds the score and how it
+  is computed, the layer, every number, the frame-time charts and the shots' pictures. The report
+  JSON is embedded in it.
+- `<run>.png`: the result image, ready to share. On the results screen, **Copy image** puts it on
+  the clipboard and **Save image…** saves it wherever you like.
+- `<run>-mosaic.jpg`, only when **Stills mosaic** is ticked in Settings > Advanced: all the shots'
+  pictures on one sheet.
+- `data\`: the raw files, deleted once the HTML has been written and checked. They are kept in
+  these cases:
+  - **Raw data** is ticked in Settings > Advanced;
+  - the run failed or is invalid (the results screen says why);
+  - for the video alone, when **Record a video of the game window** was ticked:
+    `data\video.mp4` stays, with `video-markers.json` (where each shot starts in the video).
+
+  The raw files are:
+  - `report.json`, in a documented format (`schema/report.schema.json`);
+  - `summary.md`, the same in plain text, with a category table (indoor/outdoor, static/moving,
+    whole run) and one row per shot;
+  - the stills and the raw logs.
+
+To get the image again from a run, use `GTAVI-Bench.exe report --from <run>.html --image`.
+
+## The score
+
+The big number is **playable %**: the average frame rate against 30 fps. 30 fps is 100 %
+playable, 60 fps is 200 %. The **score** (1000 points = the 30 fps reference) combines five parts:
+
+| Part | Weight |
+| --- | --- |
+| frame rate | 40 % |
+| smoothness | 25 % |
+| memory | 10 % |
+| loading | 10 % |
+| streaming | 15 % |
+
+Each part gets a word for its points: EXCELLENT (1400 and up), GOOD (1000 and up), MEH (700 and
+up), POOR (400 and up) or BAD.
+
+- A part that could not be measured says "not measured". It never counts as 0, and the total is
+  then marked *partial*.
+- An invalid run is marked *provisional*.
+- The HTML explains every number and its reference.
+
+The layer's name on the image comes from the exe. To use your own name for a build, type it in
+**Layer name** under the layer field; it is remembered for that exe.
 
 ## Reading the report
 
@@ -163,3 +197,7 @@ GPL-3.0-or-later. This program is free software: you can redistribute it and/or 
 the terms of the GNU General Public License as published by the Free Software Foundation, either
 version 3 of the License, or (at your option) any later version. It is distributed WITHOUT ANY
 WARRANTY; see [LICENSE](LICENSE) for the full text.
+
+The result image uses the Inter typeface (Inter 4.1, copyright The Inter Project Authors),
+licensed under the SIL Open Font License 1.1, and DejaVu Sans (Bitstream Vera licence); see
+[NOTICE](NOTICE).
