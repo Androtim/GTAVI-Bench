@@ -34,6 +34,7 @@ fn native_present_capture_fills_displayed_frames_and_presents() {
         "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi = false\npresentmon = false\npresent_etw = \"synthetic\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));
     let svc = RealService::with(home, TestOptions {
+        legacy_layout: true,
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
         allow_hidden_window: true,
         definitions: Some(defs),

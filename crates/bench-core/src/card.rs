@@ -86,9 +86,9 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
     let mut c = Canvas::new(W, H, SCALE, Rgba::hex(BG));
     if let Some(img) = backdrop {
         // the run's own still, blurred and darkened, fading into the background at the bottom
-        c.image_cover(img, 0.0, 0.0, W as f32, H as f32, 10.0, 0.55);
+        c.image_cover(img, 0.0, 0.0, W as f32, H as f32, 7.0, 0.45);
         c.rounded_rect(0.0, 0.0, W as f32, H as f32, 0.0, Paint::Linear { x0: 0.0, y0: 0.0, x1: 0.0, y1: H as f32,
-            c0: Rgba::hex(BG).a(0.25), c1: Rgba::hex(BG).a(0.92) });
+            c0: Rgba::hex(BG).a(0.15), c1: Rgba::hex(BG).a(0.9) });
     }
     // the card: dark slate, thin border, a faint glow along its top
     let (cx, cy, cw, ch) = (32.0, 30.0, 896.0, 480.0);
@@ -112,7 +112,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
             let sp = -0.04 * 104.0;
             let wn = c.measure(k, 104.0, &num, sp);
             c.text(k, 104.0, lx - 4.0, base_y, &num, grad(lx, lx + wn), sp);
-            c.text(dp, 40.0, lx + wn + 2.0, base_y - 52.0, "%", solid(BLUE), 0.0);
+            c.text(dp, 36.0, lx + wn + 1.0, base_y - 48.0, "%", grad(lx + wn, lx + wn + 28.0), 0.0);
             num_right = lx + wn + 30.0;
         }
         None => {
@@ -226,7 +226,8 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, tool: &str) -> Result<Vec<u8>
     let miles: Vec<f64> = miles.into_iter().filter(|m| *m < maxf - 0.1).collect();
     let fill_end = fps.map(|v| bx + (bw * (v / maxf) as f32).clamp(bh, bw));
     if let Some(fe) = fill_end {
-        c.rounded_rect(bx, by, fe - bx, bh, bh / 2.0, grad(bx, bx + bw * 0.85));
+        // teal at the start, blue at the fill's end (as the reference)
+        c.rounded_rect(bx, by, fe - bx, bh, bh / 2.0, grad(bx, fe.max(bx + bw * 0.3)));
         // segment gaps inside the fill
         for mf in &miles {
             let mx = bx + bw * (*mf / maxf) as f32;

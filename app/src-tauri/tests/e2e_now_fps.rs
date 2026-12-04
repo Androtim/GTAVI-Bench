@@ -74,6 +74,7 @@ fn the_now_value_follows_the_frame_rate_while_measuring() {
         "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));
     let svc = RealService::with(home, TestOptions {
+        legacy_layout: true,
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
         allow_hidden_window: true,
         definitions: Some(defs),

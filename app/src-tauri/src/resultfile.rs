@@ -45,6 +45,15 @@ pub struct Finalized {
     pub problems: Vec<String>,
 }
 
+impl Finalized {
+    /// What the launcher shows (dto::RunFiles).
+    pub fn to_dto(&self) -> crate::dto::RunFiles {
+        let p = |o: &Option<PathBuf>| o.as_ref().map(|p| p.to_string_lossy().into_owned());
+        crate::dto::RunFiles { html_path: p(&self.html), image_path: p(&self.image), mosaic_path: p(&self.mosaic),
+            raw_kept: self.raw_kept, raw_note: self.raw_note.clone(), display: self.display.clone(), problems: self.problems.clone() }
+    }
+}
+
 fn done() -> &'static Mutex<HashMap<PathBuf, Finalized>> {
     static D: std::sync::OnceLock<Mutex<HashMap<PathBuf, Finalized>>> = std::sync::OnceLock::new();
     D.get_or_init(|| Mutex::new(HashMap::new()))
@@ -209,6 +218,7 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
         return fin;
     };
     score::attach(&mut rep);
+    push_note(&mut rep, &format!("result image fonts: {}", card::fonts_used().join(", ")));
     let base = htmlreport::file_base(&rep);
 
     // the stills mosaic (opt-in)

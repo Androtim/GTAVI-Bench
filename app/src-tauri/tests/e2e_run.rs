@@ -32,6 +32,7 @@ fn start_run_end_to_end_against_the_fake_game() {
         "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[scout]\nenabled = true\ndirections = 2\ndistances_m = [15]\nlooks = [\"back\"]\nhold_s = 1\nmove_s = 2\n\n[collectors]\nnvidia_smi_path = \"{tool}\"\npresentmon_path = \"{tool}\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap), tool = fwd(&fake_game_exe())));
     let svc = RealService::with(home, TestOptions {
+        legacy_layout: true,
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
         allow_hidden_window: true,
         definitions: Some(defs),

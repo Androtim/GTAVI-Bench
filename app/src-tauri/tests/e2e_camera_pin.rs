@@ -51,6 +51,7 @@ fn setup(cmap: impl Fn(&Path, &[String]) -> Option<PathBuf>) -> (Setup, PathBuf)
 
 fn service(s: &Setup, defs: PathBuf, fault: Option<&str>) -> RealService {
     RealService::with(s.d.join("home"), TestOptions {
+        legacy_layout: true,
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
         allow_hidden_window: true,
         definitions: Some(defs),

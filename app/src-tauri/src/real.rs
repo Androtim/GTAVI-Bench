@@ -40,6 +40,9 @@ pub struct TestOptions {
     /// starts on it, where its `--visible` window is shown, so the run takes its visible-window
     /// paths (video recorder, overlay) with nothing on the user's screen. None: the tool's own.
     pub desktop: Option<(isize, String)>,
+    /// The run folder stays as the run wrote it: no data/, HTML or result image (docs/DESIGN.md,
+    /// "One file per run"). The tests written before that layout read the raw files in place.
+    pub legacy_layout: bool,
 }
 
 pub struct RealService {
