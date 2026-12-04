@@ -18,9 +18,9 @@
 //!
 //! A wait that runs past its estimate does not freeze the total silently: what is left of it is
 //! held at [`HOLD_FLOOR_S`] (never past its timeout), and the reason is shown after the time
-//! ([`WaitKind::reason`]). [`Countdown`] smooths what is shown: it counts down at the clock's pace,
-//! catches up with a lower estimate at most [`Countdown::CATCH_UP`] s per second and follows a
-//! higher one at most [`Countdown::RISE`] s per second: never a jump up or down.
+//! ([`WaitKind::reason`]). [`Countdown`] smooths what is shown: it counts down at the clock's pace
+//! and closes a gap to the estimate within a few seconds ([`Countdown::TAU_S`]), following a small
+//! rise slowly ([`Countdown::RISE`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -189,7 +189,14 @@ pub struct At {
     pub timeline_left_s: Option<f64>,
 }
 
-/// The shown total: counts down at the clock's pace and follows the estimate without jumps.
+/// The shown total: counts down at the clock's pace and corrects itself to the estimate within a
+/// few seconds (owner, 2026-12-04: "it can count down faster than real time it just should
+/// autocorrect to avoid doing it for long"; before, it caught up at most 3 s per second faster than
+/// the clock, so a total inflated by the warm-up's prior drained at 4 s per second for minutes
+/// during the measured pass). A large gap ([`Countdown::SNAP_S`]) is a jump to the estimate; a
+/// smaller one closes by [`Countdown::TAU_S`] (most of it in 3 to 5 s); a
+/// small rise (at most [`Countdown::JITTER_S`]) is followed slowly, so a noisy estimate never
+/// makes it jitter up.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Countdown {
     /// (shown seconds, host time shown)
@@ -197,9 +204,14 @@ pub struct Countdown {
 }
 
 impl Countdown {
-    /// A lower estimate is caught up this many seconds per second faster than the clock.
-    pub const CATCH_UP: f64 = 3.0;
-    /// A higher estimate is followed at most this many seconds per second.
+    /// A gap to the estimate shrinks by e per this many seconds (96 % closed after 5 s).
+    pub const TAU_S: f64 = 1.5;
+    /// A rise up to this many seconds is followed at most [`Countdown::RISE`] s per second.
+    pub const JITTER_S: f64 = 5.0;
+    /// A gap larger than this (a replan, a step that ended far from its estimate) is a jump to the
+    /// estimate at once.
+    pub const SNAP_S: f64 = 30.0;
+    /// A small higher estimate is followed at most this many seconds per second.
     pub const RISE: f64 = 0.5;
 
     /// The value to show at host time `t` for the estimate `raw`.
@@ -209,13 +221,20 @@ impl Countdown {
             None => raw,
             Some((last, t_last)) => {
                 let dt = (t - t_last).max(0.0);
-                let ticking = last - dt;
-                if raw < ticking {
-                    raw.max(ticking - Self::CATCH_UP * dt)
+                let ticking = (last - dt).max(0.0);
+                let keep = (-dt / Self::TAU_S).exp();
+                if (raw - ticking).abs() > Self::SNAP_S {
+                    raw
+                } else if raw < ticking {
+                    // lower: the gap closes within a few seconds
+                    raw + (ticking - raw) * keep
                 } else if raw <= last {
                     raw
-                } else {
+                } else if raw - last <= Self::JITTER_S {
                     raw.min(last + Self::RISE * dt)
+                } else {
+                    // a real rise (a replan, a wait that overran): corrected within a few seconds
+                    raw - (raw - last) * keep
                 }
             }
         };
@@ -496,21 +515,65 @@ mod tests {
     }
 
     #[test]
-    fn countdown_never_jumps() {
+    fn countdown_autocorrects_within_seconds() {
         let mut c = Countdown::default();
         assert_eq!(c.show(100.0, 0.0), 100.0);
         assert_eq!(c.show(99.0, 1.0), 99.0, "counts with the clock");
         // the estimate holds (a wait overruns): the shown value holds too
         assert_eq!(c.show(99.0, 2.0), 99.0);
-        // the estimate falls by 40 (a gate ended early): caught up at most 4 s per second
-        assert_eq!(c.show(58.0, 3.0), 95.0);
-        assert_eq!(c.show(57.0, 4.0), 91.0);
-        // the estimate rises by 100: followed at half a second per second
-        assert_eq!(c.show(190.0, 5.0), 91.5);
-        assert_eq!(c.show(189.0, 7.0), 92.5);
+        // a small rise (noise): followed at half a second per second
+        assert_eq!(c.show(102.0, 3.0), 99.5);
         // never negative
         let mut c = Countdown::default();
         assert_eq!(c.show(-3.0, 0.0), 0.0);
+    }
+
+    /// The owner, 2026-12-04: a total inflated by the warm-up's prior (23 min) drained at about 4 s
+    /// per second for minutes in the measured pass. After a replan (down or up), what is shown is
+    /// within a few seconds of the true time left within about 5 s, then runs at 1 s per second.
+    #[test]
+    fn a_replan_converges_in_seconds_then_counts_at_one_per_second() {
+        for (shown0, truth0) in [(1380.0, 300.0), (300.0, 1380.0), (600.0, 580.0), (580.0, 600.0)] {
+            let mut c = Countdown::default();
+            c.show(shown0, 0.0);
+            let dt = 0.25;
+            let mut t = 0.0;
+            let mut prev = shown0;
+            let mut fast_s = 0.0;
+            while t < 60.0 {
+                t += dt;
+                let truth: f64 = truth0 - t;
+                let v = c.show(truth, t);
+                if t >= 5.0 {
+                    assert!((v - truth).abs() <= 3.0, "{shown0}->{truth0}: at {t} s shows {v}, truth {truth}");
+                }
+                if prev - v > 1.2 * dt + 1e-9 {
+                    fast_s += dt;
+                }
+                if t >= 10.0 {
+                    assert!(((prev - v) / dt - 1.0).abs() < 0.1, "{shown0}->{truth0}: runs at 1 s/s after converging ({prev} -> {v})");
+                }
+                prev = v;
+            }
+            assert!(fast_s <= 8.0, "{shown0}->{truth0}: counted down faster than ~1.2 s/s for {fast_s} s");
+        }
+    }
+
+    /// The measured pass has a fixed length: its total counts at 1 s per second from the first tick.
+    #[test]
+    fn the_measured_pass_counts_at_one_second_per_second() {
+        let mut k = clock();
+        k.gates_from = 0;
+        let mut prev: Option<f64> = None;
+        for i in 0..240 {
+            let t = i as f64 * 0.5;
+            let (raw, est) = k.raw(At { stage: Stage::Measuring, timeline_left_s: Some(200.0 - t), ..Default::default() }, 0.0).unwrap();
+            let (v, _) = k.show(raw, est, t);
+            if let Some(p) = prev {
+                assert!(((p - v) / 0.5_f64 - 1.0).abs() < 1e-6 || v == 0.0, "{p} -> {v}");
+            }
+            prev = Some(v);
+        }
     }
 
     #[test]

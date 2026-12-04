@@ -29,8 +29,17 @@
 //!   [`WarmClock::RISE`] s per second (1 min per 30 s; less for a small value) and falls at most
 //!   [`WarmClock::FALL`] s per second faster than the clock: no jumps, no swings.
 //!
-//! Progress is the time so far over the time so far plus the time left shown, and never goes
-//! backwards. The pipelines made are counted where the port logs them (a per-frame column, read
+//! With the route's plan ([`RoutePlan`], [`WarmEstimator::set_route`]: the runner's usual case),
+//! progress follows the route's position (owner, 2026-12-04: "why have it stuck at 33% when we're
+//! going through shots rapidly because theres no shaders to build or barely any": it was pipelines
+//! made over the learned total, 7 of about 2827, while the route was at shot 5 of 10) and the time
+//! left is the route still to play at its quiet pace (the skip rules: [`crate::warmskip::quiet_len_s`]),
+//! plus the backlog only while shaders are being made. The pipelines made against the learned
+//! total push the bar forward only while compiles run ("it can rely on both"); a learned total
+//! that is not reached because the cache is already warm never holds the bar or the time left.
+//!
+//! Without a plan, progress is the time so far over the time so far plus the time left shown, and
+//! never goes backwards. The pipelines made are counted where the port logs them (a per-frame column, read
 //! as a running total or, once a value goes down, as per-frame counts that are summed).
 
 use crate::status::WarmProgress;
@@ -143,8 +152,60 @@ impl WarmClock {
     }
 }
 
+/// A shader was made or being made this recently (seconds): compiles are running.
+pub const COMPILING_RECENT_S: f64 = 10.0;
+/// A drop of the time left larger than this is shown at once (shots skipped, a still shot ended early).
+pub const SNAP_DOWN_S: f64 = 15.0;
+
+/// The warm-up's route as planned: the lead before the timeline (ready to the pin) and each
+/// timeline segment's (start, end, length at the quiet pace), timeline seconds.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RoutePlan {
+    pub lead_s: f64,
+    pub segs: Vec<(f64, f64, f64)>,
+    pub end_s: f64,
+}
+
+/// Where the route is: its share played by planned time, and the planned and quiet-pace time left.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct RouteAt {
+    pub fraction: f64,
+    pub planned_left_s: f64,
+    pub quiet_left_s: f64,
+}
+
+impl RoutePlan {
+    pub fn new(lead_s: f64, segs: Vec<(f64, f64, f64)>) -> RoutePlan {
+        let end_s = segs.iter().map(|s| s.1).fold(0.0, f64::max);
+        RoutePlan { lead_s: if lead_s.is_finite() { lead_s.max(0.0) } else { 0.0 }, segs, end_s }
+    }
+
+    /// The planned length (lead and timeline).
+    pub fn planned_s(&self) -> f64 {
+        self.lead_s + self.end_s
+    }
+
+    /// At timeline second `el` (None: before the timeline, the camera setup): the share of the
+    /// route played (shot index plus the share of the current shot, by planned time), and the time
+    /// left as planned and at the quiet pace.
+    pub fn at(&self, el: Option<f64>) -> RouteAt {
+        let total = self.planned_s().max(1e-9);
+        let Some(el) = el.filter(|e| e.is_finite()) else {
+            let quiet: f64 = self.segs.iter().map(|s| s.2).sum();
+            return RouteAt { fraction: 0.0, planned_left_s: self.planned_s(), quiet_left_s: self.lead_s + quiet };
+        };
+        let el = el.clamp(0.0, self.end_s);
+        let quiet = self.segs.iter().map(|&(a, b, q)| {
+            if b <= el { 0.0 } else if a >= el { q } else { q * (b - el) / (b - a).max(1e-9) }
+        }).sum();
+        RouteAt { fraction: ((self.lead_s + el) / total).clamp(0.0, 1.0), planned_left_s: self.end_s - el, quiet_left_s: quiet }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct WarmEstimator {
+    /// Where the route is (the runner sets it every tick); None: by time (no plan).
+    route_at: Option<RouteAt>,
     /// Host epoch of the first world frame (the warm-up's start).
     pub started_s: Option<f64>,
     /// Host epoch of ready (the route's start).
@@ -193,6 +254,73 @@ impl WarmEstimator {
     /// The warm-up starts (first world frame, host epoch).
     pub fn start(&mut self, t: f64) {
         self.started_s.get_or_insert(t);
+    }
+
+    /// Where the route is now ([`RoutePlan::at`]): progress and time left follow it.
+    pub fn set_route(&mut self, at: RouteAt) {
+        self.route_at = Some(at);
+    }
+
+    /// Shaders are being made or were made in the last [`COMPILING_RECENT_S`].
+    pub fn compiling(&self, now: f64) -> bool {
+        self.queue_at(now).is_some_and(|q| q > 0.0) || self.last_active.is_some_and(|a| now - a <= COMPILING_RECENT_S)
+    }
+
+    /// The route-driven progress (see the module doc): `at` the route's position.
+    fn progress_route(&mut self, now: f64, at: RouteAt, draining: bool, base: WarmProgress) -> WarmProgress {
+        let queue = base.queue;
+        let finished = draining && (!self.has_counts() || queue.is_some_and(|q| q <= 0.0));
+        let route_left = if draining { 0.0 } else { at.planned_left_s.max(0.0) };
+        if finished {
+            self.fraction = 1.0;
+            let left = self.clock.show(0.0, now, 0.0, 0.0);
+            return WarmProgress { fraction: 1.0, left_s: Some(left), guess: false, route_left_s: Some(0.0), ..base };
+        }
+        let compiling = self.compiling(now);
+        let backlog = match (queue, self.rate()) {
+            (Some(q), _) if q <= 0.0 => Some(0.0),
+            (Some(q), Some(r)) => Some(q / r),
+            _ => None,
+        };
+        let quiet = if draining { 0.0 } else { at.quiet_left_s.max(0.0).min(route_left) };
+        let (raw, lo, hi) = if draining {
+            let from = *self.drain_from.get_or_insert(now);
+            let cap = self.drain_cap_s.map(|c| (c - (now - from)).max(0.0)).unwrap_or(f64::INFINITY);
+            (backlog.unwrap_or(SETTLE_FLOOR_S), 0.0, cap)
+        } else {
+            // before ready: the settle's rest (learned, within its cap) comes first
+            let settle = match self.ready_s {
+                None => {
+                    let elapsed = self.started_s.map(|s| (now - s).max(0.0)).unwrap_or(0.0);
+                    (self.expect.settle_s - elapsed).max(SETTLE_FLOOR_S)
+                }
+                Some(_) => 0.0,
+            };
+            // the route at the quiet pace; while compiling, the backlog at the compile rate (the
+            // compiling slows the route: at most its planned length, or the drain after it)
+            let route = match backlog.filter(|_| compiling) {
+                Some(b) => (quiet + b).min(route_left).max(b.min(route_left + self.drain_cap_s.unwrap_or(f64::MAX))),
+                None => quiet,
+            };
+            (settle + route, settle + quiet, f64::INFINITY)
+        };
+        let shown = self.clock.show(raw, now, lo, hi);
+        // shots skipped, a still shot ended early: a large drop is shown at once
+        let left = if raw.clamp(lo, hi) < shown - SNAP_DOWN_S {
+            self.clock.shown = Some((raw.clamp(lo, hi), now));
+            raw.clamp(lo, hi)
+        } else {
+            shown
+        };
+        // the route's position; the pipelines made against the learned total only while compiling
+        let route_f = if draining { 1.0 } else { at.fraction.clamp(0.0, 1.0) };
+        let shader_f = match (base.made, base.made_expected.filter(|e| *e > 0.0)) {
+            (Some(m), Some(e)) if compiling => Some(m / e),
+            _ => None,
+        };
+        let f = route_f.max(shader_f.unwrap_or(0.0)).min(MAX_RUNNING_FRACTION);
+        self.fraction = self.fraction.max(f).min(MAX_RUNNING_FRACTION);
+        WarmProgress { fraction: self.fraction, left_s: Some(left), guess: false, route_left_s: Some(route_left), ..base }
     }
 
     /// Ready: the route starts (host epoch).
@@ -418,6 +546,9 @@ impl WarmEstimator {
         let Some(start) = self.started_s else {
             return base;
         };
+        if let Some(at) = self.route_at {
+            return self.progress_route(now, at, draining, base);
+        }
         let elapsed = (now - start).max(0.0);
         let finished = draining && route_left <= 0.0 && (!self.has_counts() || queue.is_some_and(|q| q <= 0.0));
         let left = if finished {
@@ -493,6 +624,91 @@ impl WarmEstimator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ten 40 s shots that take 20 s each at the quiet pace.
+    fn ten_shots() -> RoutePlan {
+        RoutePlan::new(0.0, (0..10).map(|i| (i as f64 * 40.0, (i + 1) as f64 * 40.0, 20.0)).collect())
+    }
+
+    fn expecting(made: f64) -> WarmEstimator {
+        let mut e = WarmEstimator::new(true).with_expectation(Expectation { made: Some(made), ..Default::default() });
+        e.start(0.0);
+        e.ready(10.0);
+        e
+    }
+
+    /// The owner, 2026-12-04 (1.0.2, "Warm shaders and run"): shot 5 of 10, 7 shaders made of about
+    /// 2827 in earlier warm-ups, nothing compiling: the bar follows the route (about 50 %, not 0 %)
+    /// and the time left is the rest of the route at the quiet pace, dropping as the route advances.
+    #[test]
+    fn few_compiles_follow_the_route() {
+        let plan = ten_shots();
+        let mut e = expecting(2827.0);
+        e.frame_counts(11.0, Some(0.0), Some(0.0));
+        e.frame_counts(12.0, Some(7.0), Some(7.0));
+        e.set_route(plan.at(Some(190.0)));
+        let p = e.progress(100.0, 0.0, 400.0, false);
+        assert_eq!(p.made, Some(7.0));
+        assert!(!e.compiling(100.0));
+        assert!((0.45..=0.55).contains(&p.fraction), "about 50 %: {p:?}");
+        assert!(!p.guess);
+        // the rest of shot 5 (10 of its 40 s, 5 s at the quiet pace) and five more shots at 20 s
+        let left = p.left_s.unwrap();
+        assert!((left - 105.0).abs() < 1.0, "{left}");
+        let w = crate::status::warm_lines(&p);
+        assert!(w[0].text.starts_with("Warming shaders: 4") || w[0].text.starts_with("Warming shaders: 5"), "{w:?}");
+        // shots skipped: the route at 300 s of 400, a quarter left: the time left drops at once
+        e.set_route(plan.at(Some(300.0)));
+        let p2 = e.progress(105.0, 0.0, 400.0, false);
+        assert!((0.74..=0.76).contains(&p2.fraction), "{p2:?}");
+        assert!((p2.left_s.unwrap() - 50.0).abs() < 1.0, "{p2:?}");
+        // the time left scales with the route still to play
+        assert!((p2.left_s.unwrap() / left - 50.0 / 105.0).abs() < 0.02);
+    }
+
+    /// Heavy compiles: the shaders made against the learned total push the bar past the route, and
+    /// the backlog at the compile rate adds time to the route's quiet pace.
+    #[test]
+    fn heavy_compiles_add_time_and_push_the_bar() {
+        let plan = ten_shots();
+        let mut e = expecting(2827.0);
+        for i in 0..=89 {
+            let t = 11.0 + i as f64;
+            let made = 15.0 * i as f64;
+            e.frame_counts(t, Some(made + 300.0), Some(made));
+        }
+        let now = 100.0;
+        assert!(e.compiling(now));
+        let rate = e.rate().unwrap();
+        assert!((rate - 15.0).abs() < 0.5, "{rate}");
+        let at = plan.at(Some(40.0));
+        e.set_route(at);
+        let p = e.progress(now, 0.0, 400.0, false);
+        let shader_f = p.made.unwrap() / 2827.0;
+        assert!(shader_f > at.fraction);
+        assert!((p.fraction - shader_f).abs() < 1e-9, "the shader signal leads while compiling: {p:?}");
+        // 180 s at the quiet pace plus the 300 queued at 15 per second
+        let left = p.left_s.unwrap();
+        assert!(left > at.quiet_left_s + 15.0 && left <= at.planned_left_s, "{left} vs quiet {}", at.quiet_left_s);
+        // the compiles stop and the cache is warm: the learned total no longer counts, the route does
+        let mut q = expecting(2827.0);
+        q.frame_counts(11.0, Some(0.0), Some(0.0));
+        q.set_route(plan.at(Some(40.0)));
+        let p = q.progress(100.0, 0.0, 400.0, false);
+        assert!((p.fraction - 0.1).abs() < 1e-9 && (p.left_s.unwrap() - 180.0).abs() < 1e-6, "{p:?}");
+    }
+
+    #[test]
+    fn route_plan_positions() {
+        let plan = RoutePlan::new(20.0, vec![(0.0, 40.0, 20.0), (40.0, 80.0, 40.0)]);
+        assert_eq!(plan.planned_s(), 100.0);
+        let a = plan.at(None);
+        assert_eq!((a.fraction, a.planned_left_s, a.quiet_left_s), (0.0, 100.0, 80.0));
+        let a = plan.at(Some(20.0));
+        assert_eq!((a.fraction, a.planned_left_s, a.quiet_left_s), (0.4, 60.0, 50.0));
+        let a = plan.at(Some(500.0));
+        assert_eq!((a.fraction, a.planned_left_s, a.quiet_left_s), (1.0, 0.0, 0.0));
+    }
 
     fn exp(settle: f64, extra: f64, basis: Basis) -> Expectation {
         Expectation { settle_s: settle, after_extra_s: extra, made: None, route_saved_s: 0.0, basis, runs: 1, load_s: None }
