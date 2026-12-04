@@ -81,6 +81,10 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "bench_elevated": {
+          "type": "boolean",
+          "description": "Whether GTAVI-Bench itself ran elevated; absent in runs made before it was recorded."
+        },
         "run_id": {
           "type": "string"
         },
@@ -913,6 +917,14 @@
         "label": {
           "type": "string",
           "description": "The source in words, e.g. 'measured by Bench from present events' or 'from the layer's log'."
+        },
+        "bench_elevated": {
+          "type": "boolean",
+          "description": "Whether GTAVI-Bench itself ran elevated (token elevation); absent in runs made before it was recorded."
+        },
+        "present_capture": {
+          "enum": ["measured", "no_rights", "failed", "off"],
+          "description": "What Bench's own present capture did: measured, refused for missing rights, failed, or off / not needed."
         },
         "clock": {
           "type": "string",

@@ -3707,6 +3707,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "warm_then_measure_warmup": if wtm { wtm_info.borrow().clone() } else { Value::Null },
             "collectors_enabled": collectors_enabled,
             "external_tools": external_tools, "present_trace": present_trace,
+            // whether Bench itself ran elevated, and what its own present capture did (the report's
+            // frame_time_source and the result image say it in words)
+            "bench_elevated": bench_win::etw::elevated(),
+            "present_capture": bench_core::report::present_capture_state(external_tools),
             "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
                            "title": watch.filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
                                          .map(|w| w.nav.title.record(title_first_frame, &title_presses))},

@@ -843,6 +843,9 @@ pub fn display(rep: &Value) -> Display {
         bits.push(format!("frame generation {fg}"));
     }
     let custom = rep.pointer("/run/settings/custom").and_then(Value::as_bool) == Some(true);
+    if let Some(l) = crate::report::frame_time_line(rep) {
+        about.push(("Frame times".into(), l.trim_start_matches("Frame times: ").to_string()));
+    }
     about.push(("Settings".into(), format!("{preset}{}{}", if custom { " (custom)" } else { "" },
         if bits.is_empty() { String::new() } else { format!(": {}", bits.join(", ")) })));
     if let Some(d) = s(rep, "/run/started_utc") {

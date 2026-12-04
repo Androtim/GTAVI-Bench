@@ -92,7 +92,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let strip = Strip::of(rep);
     // vertical layout (units from the card's top); the strip's height is added to the image
     let strip_h = strip.as_ref().map(|t| t.height()).unwrap_or(0.0);
-    let (bar_y, bh) = (306.0, 18.0);
+    let (bar_y, bh) = (322.0, 18.0);
     let strip_y = bar_y + bh + 44.0;
     let parts_y = if strip.is_some() { strip_y + strip_h + 14.0 } else { strip_y };
     // the badge legend (only the badges visible on this card) sits between the score parts and the footer
@@ -214,6 +214,12 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         let (col, extra) = if pc.low { (AMBER, "  \u{00b7}  low: explains hitches and paging") } else { (GREY, "") };
         let (sz, t) = c.fit(r, 10.0, 8.0, &format!("{}{extra}", pc.text), 0.0, rx - lx);
         c.text(r, sz, lx, cy + 252.0, &t, solid(col), 0.0);
+    }
+
+    // where the frame times came from and whether Bench ran elevated (owner, 2026-12-04)
+    if let Some(line) = crate::report::frame_time_line(rep) {
+        let (sz, t) = c.fit(r, 10.0, 8.0, &line, 0.0, rx - lx);
+        c.text(r, sz, lx, cy + 268.0, &t, solid(GREY), 0.0);
     }
 
     // stat tiles (right of the number): score, average fps, load to world, and the game's RAM

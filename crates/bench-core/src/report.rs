@@ -313,6 +313,40 @@ pub const FRAMES_LABEL_LAYER_SUMMARY: &str = "from the layer's log (per-second s
 pub const FRAMES_LABEL_BENCH: &str = "measured by Bench from present events";
 pub const FRAMES_LABEL_PRESENTMON: &str = "measured by Bench from present events (PresentMon's displayed frames)";
 
+/// `present_capture` (run.json and `frame_time_source`): what Bench's own present capture did:
+/// `measured`, `no_rights` (Windows refused it: not elevated, not in Performance Log Users),
+/// `failed` (any other error or no events) or `off` (turned off, not needed or not recorded).
+pub fn present_capture_state(external_tools: &Value) -> &'static str {
+    match external_tools["present_etw"]["status"].as_str() {
+        Some("measured") => "measured",
+        Some("no_rights") => "no_rights",
+        Some("disabled") | Some("not_needed") | Some("not_found") | None => "off",
+        Some(_) => "failed",
+    }
+}
+
+/// The one readable line about where the frame times came from and whether Bench ran elevated,
+/// from a built report's `frame_time_source` (None when the report predates it):
+/// "Frame times: measured by Bench (elevated)", "Frame times: from the layer's log" or
+/// "Frame times: 5 s averages only (Bench not elevated)".
+pub fn frame_time_line(rep: &Value) -> Option<String> {
+    let src = rep.get("frame_time_source").filter(|v| v.is_object())?;
+    let elevated = src["bench_elevated"].as_bool();
+    let body = if src["by"] == "bench" {
+        format!("measured by Bench{}", if elevated == Some(true) { " (elevated)" } else { "" })
+    } else if src["exact"] == true {
+        "from the layer's log".to_string()
+    } else {
+        let why = match (elevated, src["present_capture"].as_str()) {
+            (Some(false), _) => " (Bench not elevated)".to_string(),
+            _ => String::new(),
+        };
+        let what = if src["kind"] == "per_second_log_summary" { "per-second summaries only" } else { "5 s averages only" };
+        format!("{what}{why}")
+    };
+    Some(format!("Frame times: {body}"))
+}
+
 /// Why the tool's own present capture gave no frame times, appended to APPROXIMATE_FRAME_TIMES
 /// (empty when the run recorded nothing about it, as older runs did).
 fn present_capture_note(meta: &Value) -> String {
@@ -1544,6 +1578,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     });
     // Python's dict literal has "save" twice in provenance: the later value wins, the first position stays
     let mut report = report;
+    // runs from 0.5.16 on record whether Bench ran elevated (older ones stay as they were)
+    if let Some(el) = meta.get("bench_elevated").filter(|v| v.is_boolean()) {
+        if let Some(src) = report["frame_time_source"].as_object_mut() {
+            src.insert("bench_elevated".into(), el.clone());
+            src.insert("present_capture".into(), json!(present_capture_state(&meta["external_tools"])));
+        }
+        report["run"]["bench_elevated"] = el.clone();
+    }
     if !run_tod.is_null() {
         report["run"]["time_of_day"] = run_tod;
     }
