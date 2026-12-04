@@ -748,6 +748,7 @@
     for (const p of f.problems || []) files.push(p);
     $("result-files").replaceChildren(...files.map((t) => el("div", {}, t)));
     $("open-html").hidden = !f.htmlPath;
+    $("copy-image").hidden = true;   // shown only once the image file was read back
     if (src) {
       const img = await call("result_image", { path: src });
       if (lastResult !== r) return;
@@ -759,9 +760,10 @@
         await card.decode().catch(() => {});
         if (lastResult !== r) return;
         $("result-figure").hidden = false;
-        $("copy-image").hidden = false;
+        $("copy-image").hidden = !L.copyImageVisible(img);
       }
       else {
+        $("copy-image").hidden = true; $("result-figure").hidden = true;
         setLines(L.resultLines(r));
         $("result-files").append(el("div", { class: "amber" }, `The result image could not be shown: ${img.err.message || img.err}`));
       }
