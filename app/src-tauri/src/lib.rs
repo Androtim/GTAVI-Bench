@@ -63,6 +63,8 @@ pub fn run_gui(svc: Arc<dyn service::Service>) -> i32 {
 
 /// The program: arguments -> CLI on the parent console; none -> the window.
 pub fn main_entry() -> i32 {
+    // first: a panic anywhere leaves crash-<time>.log in the tool's home (and the run folder)
+    bench_win::crashguard::install(&platform::user_dir(), env!("CARGO_PKG_VERSION"));
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     // After a self-update: the new exe's first start deletes the previous one (`<exe>.old`).
     if let Ok(exe) = std::env::current_exe() {

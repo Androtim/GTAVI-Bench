@@ -78,6 +78,9 @@ pub struct RunCtl {
     pub run_dir: PathBuf,
     pub cancel: AtomicBool,
     pub start_now: AtomicBool,
+    /// Set when one of the run's helper threads panicked (it also sets `cancel`): the run ends as
+    /// FAILED with this text, not as cancelled.
+    pub helper_failure: std::sync::Mutex<Option<String>>,
 }
 
 fn err(code: &str, msg: impl Into<String>) -> ServiceError {

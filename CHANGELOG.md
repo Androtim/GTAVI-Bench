@@ -117,6 +117,15 @@ First public release. Set the date when the release is published.
 
 ### Fixed
 
+- The app closed without a word during a run when Windows' commit limit was reached (defect 33,
+  2026-12-04: a Darner pass holding 28 GB of commit next to compiles; Rust aborts on a failed
+  allocation). A failed allocation now gives back a 64 MiB reserve and is retried for 20 s; if memory
+  does not come back during a run, the run's game is asked to close (which frees its commit), the run
+  fails with "Windows ran out of memory", and a note is written to `crash-<time>.log`.
+- A panic leaves `crash-<time>.log` (message, thread, backtrace) in the tool's home and the run folder.
+  A panic of the run thread ends the run as FAILED with the message in the window, after putting the
+  game's memory back and asking it to close; a panic of a run helper (samplers, camera path player,
+  mute keeper, nvidia-smi) stops the run as FAILED instead of vanishing.
 - The status line "Now: N fps, M ms per frame" froze at its value from before the measurement and
   showed a single frame. It now updates during the shots (four times a second) and shows the median
   of the last second of frames, labelled "(last second)". When no new frames arrive for more than
