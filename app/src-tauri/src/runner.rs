@@ -116,6 +116,8 @@ pub(crate) struct Ctx {
     fault: Option<String>,
     /// Tests only: the desktop the fake starts on ([`crate::real::TestOptions::desktop`]).
     desktop: Option<String>,
+    /// Tests only: simulated focus and input for the input guard ([`crate::real::TestOptions::input_script`]).
+    input_script: Option<bench_win::inputguard::Script>,
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -188,6 +190,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         pretest_s: svc.opts.pretest_seconds.unwrap_or_else(|| cfg["collectors"]["pretest_seconds"].as_f64().unwrap_or(12.0)),
         fault: svc.opts.fault.clone(),
         desktop: svc.opts.desktop.as_ref().map(|d| d.1.clone()),
+        input_script: svc.opts.input_script.clone(),
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
@@ -544,6 +547,8 @@ struct Live {
     ws_gib: Option<f64>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
+    /// The input guard's live note: input or focus during a measured shot (shown as a warning).
+    input_note: Option<String>,
 }
 
 /// The user's own PresentMon and nvidia-smi, when installed (never bundled or downloaded), run
@@ -1226,6 +1231,9 @@ impl Progress<'_> {
             }
         }
         s.warnings = self.warnings.clone();
+        if let Some(n) = &l.input_note {
+            s.warnings.insert(0, n.clone());
+        }
         if s.total_left_s.is_none() {
             s.total_left_s = st::estimate_total_left(s.stage, s.wait_so_far_s.unwrap_or(0.0), self.typical, self.timed_s.get());
             s.total_estimated = s.total_left_s.is_some();
@@ -1245,7 +1253,7 @@ impl Progress<'_> {
             run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
             progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
             frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
-            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(), lines: lines.clone(),
+            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: s.warnings.clone(), lines: lines.clone(),
             warmup_fraction: warm_fraction,
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
@@ -1639,6 +1647,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut title_base: Option<u64> = None;
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
     let mut ext_tools: Option<ExtTools> = None;
+    let mut input_guard: Option<bench_win::inputguard::InputGuard> = None;
     let mut failure: Option<String> = None;
     let (mut t0, mut world_t, mut ready_t): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
     let mut ready_info = json!({});
@@ -2118,6 +2127,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let tz = now();
         t0 = Some(tz);
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
+        input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz, &timeline, &pr.shot_names, &shots));
         if pin.is_some() {
             // the path player on its own process handle: holds written at their segment's start,
             // moves at write_hz, the readback sampled into camera-hold.csv (4 Hz holds, 10 Hz moves)
@@ -2286,6 +2296,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let tz = now();
         t0 = Some(tz);
         ev.marker(json!({"event": "t0", "t": tz, "source": "none: the camera pin failed, nothing was measured"}));
+    }
+    if let Some(g) = input_guard.take() {
+        // its `stop` event (counts) is written by the guard itself
+        let _ = bounded("input guard", Duration::from_secs(5), move || g.stop());
     }
     ev.ev(json!({"event": "measure-end", "failure": failure}));
     wd.step("closing the game", f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s);
@@ -2645,6 +2659,45 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
         cost_high_core_share: v["cost_high_core_share"].as_f64().filter(|f| *f > 0.0).unwrap_or(d.cost_high_core_share),
         ..d
     }
+}
+
+/// The input guard for the timed part (see `bench_win::inputguard`): its events go to
+/// events.jsonl, and input or focus inside a measured shot becomes the live warning. Real input is
+/// never blocked; when the layer leaves physical devices out (`real_input_ignored`, e.g.
+/// `VICTORY_SCRIPTED_INPUT_ONLY=1`), pads are not watched, since the game cannot read them.
+#[allow(clippy::too_many_arguments)]
+fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>, tz: f64, timeline: &[defs::TimelineEntry],
+                     shot_names: &[String], shots: &[Value]) -> bench_win::inputguard::InputGuard {
+    use bench_win::inputguard::{InputGuard, Options, WinProbe};
+    let ignored = ctx.profile.cap("real_input_ignored").filter(|_| ctx.profile.has("real_input_ignored")).map(vstr);
+    let opts = Options { pads: ignored.is_none(), real_input_ignored: ignored, ..Default::default() };
+    let probe: Box<dyn bench_win::inputguard::Probe> = match &ctx.input_script {
+        Some(s) => Box::new(s.probe()),
+        None => Box::new(WinProbe::default()),
+    };
+    // measured windows on the host clock, with the shot's number and name
+    let ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
+    let windows: Vec<(f64, f64, usize, String)> = timeline.iter().filter(|e| e.measured).filter_map(|e| {
+        let i = ids.iter().position(|x| Some(x.as_str()) == e.shot.as_deref())?;
+        Some((tz + e.start, tz + e.end, i + 1, shot_names.get(i).cloned().unwrap_or_default()))
+    }).collect();
+    let (ev, live) = (ev.clone(), live.clone());
+    InputGuard::start(pid, probe, opts, Arc::new(now), move |e| {
+        ev.ev(e.clone());
+        let t = e["t"].as_f64().unwrap_or(0.0);
+        let kind = e["kind"].as_str().unwrap_or("");
+        let Some((_, _, n, name)) = windows.iter().find(|w| w.0 <= t && t < w.1) else { return };
+        let note = match kind {
+            "input" => format!("your input reached the game in shot {n} ({name}): that shot is invalid"),
+            "focus" if e["foreground"] == json!(true) => format!("the game window came to the front in shot {n} ({name}): don't touch it"),
+            _ => return,
+        };
+        let mut l = live.lock().unwrap_or_else(|p| p.into_inner());
+        // an input note is never replaced by a focus note
+        if kind == "input" || !l.input_note.as_deref().is_some_and(|x| x.starts_with("your input")) {
+            l.input_note = Some(note);
+        }
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

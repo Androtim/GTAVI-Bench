@@ -181,6 +181,53 @@ fn gpu_block(run: &RunData, a: f64, b: f64) -> Value {
 
 /// 1.6.0: where displayed frames came from: the user's PresentMon, else the tool's own ETW capture
 /// (`[collectors] present_etw`), with each one's status and reason as the runner recorded them.
+/// The input guard's record (events `{"event": "input-guard"}`, see bench-win's `inputguard`):
+/// whether it ran, what the layer did about real input, the input events and the periods the game
+/// window was in front. None for runs made without it.
+struct InputGuard {
+    start: Value,
+    /// (t, source)
+    inputs: Vec<(f64, String)>,
+    /// periods the game window was in front (start, end; end infinite while it stayed there)
+    front: Vec<(f64, f64)>,
+}
+
+impl InputGuard {
+    fn from_run(run: &RunData) -> Option<InputGuard> {
+        let evs: Vec<&Value> = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("input-guard")).collect();
+        let start = evs.iter().find(|e| e["kind"] == "start")?;
+        let mut front = vec![];
+        let mut since = (start["foreground"] == json!(true)).then(|| start["t"].as_f64().unwrap_or(0.0));
+        let mut inputs = vec![];
+        for e in &evs {
+            let t = e["t"].as_f64().unwrap_or(0.0);
+            match e["kind"].as_str() {
+                Some("focus") if e["foreground"] == json!(true) => { since.get_or_insert(t); }
+                Some("focus") | Some("stop") => {
+                    if let Some(a) = since.take() {
+                        front.push((a, t));
+                    }
+                }
+                Some("input") => inputs.push((t, py_str(&e["source"]))),
+                _ => {}
+            }
+        }
+        if let Some(a) = since {
+            front.push((a, f64::INFINITY));
+        }
+        Some(InputGuard { start: (*start).clone(), inputs, front })
+    }
+    fn inputs_in(&self, a: f64, b: f64) -> Vec<&str> {
+        let mut v: Vec<&str> = self.inputs.iter().filter(|x| a <= x.0 && x.0 < b).map(|x| x.1.as_str()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+    fn front_in(&self, a: f64, b: f64) -> f64 {
+        self.front.iter().map(|w| (w.1.min(b) - w.0.max(a)).max(0.0)).sum()
+    }
+}
+
 fn present_capture(run: &RunData) -> Option<Value> {
     let ext = run.meta.get("external_tools")?;
     let etw = ext.get("present_etw").filter(|v| truthy(v))?;
@@ -712,6 +759,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     // --- segments
     let timeline = defs::plan(&path.data);
     let live_sets: Vec<f64> = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("live-set")).filter_map(|e| e["t"].as_f64()).collect();
+    let guard = InputGuard::from_run(run);
+    let (mut shots_input, mut shots_front): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let pinned_needed = requires.iter().any(|r| r == "camera_pin");
     let clock_needed = requires.iter().any(|r| r == "clock_pin");
     // The user's own PresentMon / nvidia-smi (never bundled): the runner records whether it found
@@ -896,6 +945,21 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             if clock_needed && tod.is_none() && samples > 0 && cam["clock_pinned"] == json!(false) {
                 flags.add("CLOCK_NOT_PINNED", "warn", "the game clock moved during a measured segment", Some(id));
                 sf.push("CLOCK_NOT_PINNED");
+            }
+            if let Some(g) = guard.as_ref() {
+                let src = g.inputs_in(a, b);
+                if !src.is_empty() {
+                    let ignored = g.start["real_input_ignored"].as_str().map(|s| format!(" (the layer was told to ignore real input: {s}; its menu and panel keys still work)")).unwrap_or_default();
+                    flags.add("USER_INPUT_DURING_SHOT", "invalid", format!("input from the PC's own keyboard, mouse or controller during a measured shot ({}){ignored}: the player or menus may have moved", src.join(", ")), Some(id));
+                    sf.push("USER_INPUT_DURING_SHOT");
+                    shots_input.push(seg.shot.clone().unwrap_or_else(|| id.to_string()));
+                }
+                let s = g.front_in(a, b);
+                if s > 0.0 {
+                    flags.add("WINDOW_FOCUSED_DURING_SHOT", "warn", "the game window was in front during a measured shot: keys and mouse could reach the game", Some(id));
+                    sf.push("WINDOW_FOCUSED_DURING_SHOT");
+                    shots_front.push(seg.shot.clone().unwrap_or_else(|| id.to_string()));
+                }
             }
             if live_sets.iter().any(|t| a <= *t && *t < b) {
                 flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a layer switch was changed live inside a measured segment", Some(id));
@@ -1211,6 +1275,19 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     if let Some(pc) = present_capture(run) {
         report["present_capture"] = pc;
+    }
+    if let Some(g) = guard.as_ref() {
+        let stop = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("input-guard") && e["kind"] == "stop");
+        report["input_guard"] = json!({
+            "watched": true,
+            "real_input_ignored": g.start.get("real_input_ignored").cloned().unwrap_or(Value::Null),
+            "keyboard_mouse_watched": g.start["keyboard_mouse_watched"] == json!(true),
+            "pads_watched": g.start["pads_watched"] == json!(true),
+            "shots_with_input": shots_input,
+            "shots_with_window_in_front": shots_front,
+            "input_events": g.inputs.len(),
+            "stopped": stop.is_some(),
+        });
     }
     report["provenance"]["save"] = json!({"name": scenario.data.get("save").cloned().unwrap_or(Value::Null), "tree_sha256": pv("save_tree_sha256")});
     Ok(report)

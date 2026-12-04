@@ -60,6 +60,13 @@ First public release. Set the date when the release is published.
   a check, and replaces the old one only then. The old exe can be put back.
 - A release build script that removes build-machine paths from the exe and checks for them, and a
   GitHub Actions workflow that tests, builds and drafts a release on a version tag.
+- Protection from the person at the PC, without taking the PC over (input is never blocked): the
+  VIctory reference profile tells the layer to leave real pads, mouse and keys out
+  (`VICTORY_SCRIPTED_INPUT_ONLY=1`; the key file still works), and an input guard watches, read
+  only, whether the game window comes to the front, whether keys or the mouse reach it, and whether
+  a controller moves. A shot with such input is invalid (`USER_INPUT_DURING_SHOT`); the window in
+  front is flagged (`WINDOW_FOCUSED_DURING_SHOT`). The report gets an `input_guard` block; the
+  overlay and launcher say not to touch the game, and a live warning names a shot that got input.
 
 ### Fixed
 
