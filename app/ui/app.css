@@ -159,6 +159,15 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .elevate-title { font-weight: 700; font-size: 14px; }
 .elevate-text { margin-top: 2px; }
 .elevate-banner .btn { margin-left: auto; }
+/* the soft offer (the layer logs its own frames): information, not a warning */
+.elevate-banner.soft { border: 1px solid #3b82f6; background: #eff6ff; color: #1e3a8a; }
+@media (prefers-color-scheme: dark) { .elevate-banner.soft { background: #172554; color: #bfdbfe; border-color: #3b82f6; } }
+.elevate-banner.soft .elevate-icon { color: #3b82f6; }
+.elevate-banner.soft .btn-elevate { background: #1d4ed8; border-color: #1d4ed8; }
+.elevate-banner.soft .btn-elevate:hover { background: #1e40af; border-color: #1e40af; }
+.elevate-icon-info, .elevate-banner.soft .elevate-icon-warn { display: none; }
+.elevate-banner.soft .elevate-icon-info { display: block; }
+#elevate-hide { margin-top: 4px; }
 
 .muted { color: var(--muted); }
 .small { font-size: 12px; }

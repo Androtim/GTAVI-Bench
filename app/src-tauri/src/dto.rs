@@ -581,6 +581,10 @@ pub struct AdvancedSettings {
     /// shaders only and the warm-up route makes the pipelines it uses (owner, 2026-12-04).
     #[serde(default)]
     pub full_preload: bool,
+    /// "Don't show again" on the soft administrator banner (a layer with its own frame log):
+    /// the launcher stops offering it. The strong banner (no frame log) can't be hidden.
+    #[serde(default)]
+    pub hide_elevate_offer: bool,
     /// The user's own layer names, by exe sha-256 (the launcher's "Layer name" field; also
     /// `[layer_names]` in config.toml). The result image and the report show it first.
     #[serde(default)]
@@ -600,6 +604,7 @@ impl Default for AdvancedSettings {
             keep_raw: false,
             stills_mosaic: false,
             full_preload: false,
+            hide_elevate_offer: false,
             layer_names: Default::default(),
         }
     }

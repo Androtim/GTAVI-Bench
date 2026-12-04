@@ -274,8 +274,11 @@
   // The button sits in the bottom bar next to Run (owner, 2026-12-04), with one short line why.
   let elevateMsg = "";
   function renderElevate(lv) {
-    const e = L.elevateButton(lv, elevateMsg);
+    const e = L.elevateButton(lv, elevateMsg, !!(cfg.advanced && cfg.advanced.hideElevateOffer));
     $("elevate-banner").hidden = !e.shown;
+    $("elevate-banner").classList.toggle("soft", e.soft);
+    $("elevate-title").textContent = e.title;
+    $("elevate-hide").hidden = !e.soft;
     $("elevate").disabled = !!st.running;
     $("elevate-note").textContent = e.note;
   }
@@ -840,6 +843,11 @@
     $("run").addEventListener("click", () => run());
     // the footer's Warm shaders and run is the only warm action (owner, 2026-12-04: no buttons in the notice)
     $("elevate").addEventListener("click", relaunchElevated);
+    $("elevate-hide").addEventListener("click", () => {
+      cfg.advanced = Object.assign({}, cfg.advanced, { hideElevateOffer: true });
+      save();
+      renderElevate(L.layerView(st.layerPath, st.det, st.detErr));
+    });
     $("warm-run").addEventListener("click", () => run("warm-then-measure"));
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));

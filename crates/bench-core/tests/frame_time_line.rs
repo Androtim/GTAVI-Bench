@@ -30,6 +30,10 @@ fn the_line_for_each_of_the_three_cases() {
     // the layer's own per-frame log (the synthetic run's), Bench elevated or not: not Bench's measurement
     let layer = build_with(|m| m["bench_elevated"] = json!(true), false);
     assert_eq!(report::frame_time_line(&layer).as_deref(), Some("Frame times: from the layer's log"));
+    // not elevated: the layer's log still gives the frame times, but there is no display data
+    let mut plain = layer.clone();
+    plain["frame_time_source"]["bench_elevated"] = json!(false);
+    assert_eq!(report::frame_time_line(&plain).as_deref(), Some("Frame times: from the layer's log; display data not measured (not elevated)"));
     // measured by Bench from present events, elevated
     let mut bench = layer.clone();
     bench["frame_time_source"] = json!({"kind": "present_events", "exact": true, "by": "bench", "bench_elevated": true, "present_capture": "measured"});
@@ -40,7 +44,7 @@ fn the_line_for_each_of_the_three_cases() {
         m["external_tools"] = json!({"presentmon": {"status": "not_found"}, "present_etw": {"status": "no_rights", "reason": "access denied"}});
     }, true);
     assert_eq!(avg["frame_time_source"]["kind"], "stats_line_average");
-    assert_eq!(report::frame_time_line(&avg).as_deref(), Some("Frame times: 5 s averages only (Bench not elevated)"));
+    assert_eq!(report::frame_time_line(&avg).as_deref(), Some("Frame times: 5 s averages only; display data not measured (not elevated)"));
     // a report from before the field: no line
     assert_eq!(report::frame_time_line(&json!({})), None);
 }

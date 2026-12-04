@@ -155,3 +155,28 @@ fn the_run_folder_loads_presents_and_gpu_engines() {
     assert!(names.contains(&"gpuengine.csv".to_string()) && names.contains(&"presents.csv".to_string()), "{names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn html_report_shows_display_data_per_shot_or_says_it_was_not_measured() {
+    let mut run = runfolder::load(&synthetic_run(), false).unwrap();
+    run.meta["external_tools"] = json!({
+        "presentmon": {"status": "not_found"},
+        "present_etw": {"status": "measured", "source": "etw-native", "rights": {"ok": true, "how": "elevated"}},
+    });
+    run.meta["bench_elevated"] = json!(true);
+    run.present_rows = Some(rows(&run));
+    engines(&mut run);
+    let r = build(&run);
+    let html = htmlreport::render(&r, &htmlreport::Assets::default());
+    assert!(html.contains("<h2>Display data per shot</h2>"), "elevated run: the per-shot table");
+    assert!(html.contains("Composed: Flip") || html.contains("Hardware: Independent Flip"), "mode shown");
+    assert!(html.contains("<td class=n>12.5</td>"), "display latency shown");
+    // not elevated: no table, one line saying so
+    let mut plain = runfolder::load(&synthetic_run(), false).unwrap();
+    plain.meta["bench_elevated"] = json!(false);
+    let r = build(&plain);
+    let html = htmlreport::render(&r, &htmlreport::Assets::default());
+    assert!(!html.contains("Display data per shot"));
+    assert!(html.contains("Display data not measured (not elevated)"), "{}", html.len());
+    assert!(html.contains("display data not measured (not elevated)"), "the Frame times line too");
+}

@@ -26,11 +26,22 @@ pub const CANCELLED: &str = "Not elevated: frame times will be 5 s averages";
 /// The window title's suffix in an elevated instance.
 pub const TITLE_SUFFIX: &str = " (elevated)";
 
-/// Whether the launcher shows the button: the tool may not capture present events here, the
-/// chosen layer writes no per-frame log, and the layer can run at all (an unsupported one gains
-/// nothing). An elevated instance always may capture, so it never shows it.
-pub fn offer(present_capture: bool, layer_has_frame_log: bool, layer_runnable: bool) -> bool {
-    !present_capture && !layer_has_frame_log && layer_runnable
+/// The soft offer's marker: the layer logs its own frames, so administrator rights only add data.
+pub const NOTE_MORE: &str = "more-data";
+
+/// What the launcher offers: the tool may not capture present events here and the layer can run at
+/// all (an unsupported one gains nothing). A layer without a per-frame log gets the strong offer
+/// ([`NOTE`]: frame times would be 5 s averages); one with a log gets the soft one ([`NOTE_MORE`]:
+/// displayed and dropped frames, latency, presentation mode). An elevated instance always may
+/// capture, so it never shows either.
+pub fn offer(present_capture: bool, layer_has_frame_log: bool, layer_runnable: bool) -> Option<&'static str> {
+    if present_capture || !layer_runnable {
+        None
+    } else if layer_has_frame_log {
+        Some(NOTE_MORE)
+    } else {
+        Some(NOTE)
+    }
 }
 
 /// Where this instance's files and environment are, for the elevated instance.
@@ -229,10 +240,12 @@ mod tests {
 
     #[test]
     fn the_button_shows_only_without_capture_rights_for_a_layer_without_a_frame_log() {
-        assert!(offer(false, false, true), "no rights, no frame log, a runnable layer: offered");
-        assert!(!offer(true, false, true), "rights (elevated or Performance Log Users): not needed");
-        assert!(!offer(false, true, true), "the layer logs its frames: not needed");
-        assert!(!offer(false, false, false), "an unsupported layer gains nothing from it");
+        assert_eq!(offer(false, false, true), Some(NOTE), "no rights, no frame log, a runnable layer: the strong offer");
+        assert_eq!(offer(true, false, true), None, "rights (elevated or Performance Log Users): not needed");
+        assert_eq!(offer(false, true, true), Some(NOTE_MORE), "the layer logs its frames: the soft offer (more data)");
+        assert_eq!(offer(true, true, true), None, "rights: nothing to add");
+        assert_eq!(offer(false, false, false), None, "an unsupported layer gains nothing from it");
+        assert_eq!(offer(false, true, false), None, "an unsupported layer gains nothing from it");
     }
 
     /// Split a command line the way CommandLineToArgvW does (arguments after the program).

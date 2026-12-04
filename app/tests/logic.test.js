@@ -551,15 +551,40 @@ test("the elevated button lives in a banner under the shader notice, never in th
   assert.ok(html.indexOf('id="cache-banner"') < html.indexOf('id="elevate-banner"') && html.indexOf('id="elevate-banner"') < html.indexOf('id="missing"'), "directly under the shader notice");
   const lv = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this layer" } }, null);
   const text = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this layer gives 5-second averages only, no per-frame times or stutter.";
-  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, note: text });
+  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, soft: false, title: "Frame times won't be precise", note: text });
   assert.equal(L.elevateButton(lv, "Not elevated: frame times will be 5 s averages").note, "Not elevated: frame times will be 5 s averages");
-  assert.deepEqual(L.elevateButton(L.layerView("x", det("unsupported"), null), ""), { shown: false, note: "" });
-  assert.deepEqual(L.elevateButton(L.layerView("x", det("partial"), null), ""), { shown: false, note: "" });
+  assert.deepEqual(L.elevateButton(L.layerView("x", det("unsupported"), null), ""), { shown: false, soft: false, title: "", note: "" });
+  assert.deepEqual(L.elevateButton(L.layerView("x", det("partial"), null), ""), { shown: false, soft: false, title: "", note: "" });
+  // the strong banner can't be hidden, even with the preference set
+  assert.equal(L.elevateButton(lv, "", true).shown, true);
   // the layer section does not repeat it
   const dup = "Bench can't measure frame times for this layer: Windows only lets elevated programs read present events (frame times will be 5 s averages)";
   const withDup = (elevate) => L.layerView("x", { ...det("partial"), support: { ...det("partial").support, reasons: [dup, "other"], elevate } }, null).reasons;
   assert.deepEqual(withDup("x"), ["other"]);
   assert.deepEqual(withDup(null), [dup, "other"]);
+});
+
+test("a port with its own frame log gets the soft 'more data' banner, which can be hidden", () => {
+  const fs = require("node:fs");
+  const html = fs.readFileSync(require("node:path").join(__dirname, "..", "ui", "index.html"), "utf8");
+  const css = fs.readFileSync(require("node:path").join(__dirname, "..", "ui", "app.css"), "utf8");
+  const soft = L.layerView("x", { ...det("supported"), support: { ...det("supported").support, elevate: "more-data" } }, null);
+  const b = L.elevateButton(soft, "", false);
+  assert.equal(b.shown, true);
+  assert.equal(b.soft, true);
+  assert.equal(b.title, "More data with administrator rights");
+  assert.equal(b.note, "Frame times come from the port's own log. Running as administrator adds displayed and dropped frames, display latency and the presentation mode, and counts real frames with frame generation.");
+  // the same button as the strong banner, a "Don't show again" link only for the soft one
+  assert.match(html, /id="elevate-hide"[^>]*hidden>Don't show again/);
+  assert.match(css, /\.elevate-banner\.soft \{[^}]*#3b82f6/, "info colours, not the warning orange");
+  // hidden through advanced.hideElevateOffer
+  assert.deepEqual(L.elevateButton(soft, "", true), { shown: false, soft: true, title: "", note: "" });
+  // a partial port (no log) with the strong marker is never soft
+  const strong = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this layer" } }, null);
+  assert.equal(L.elevateButton(strong, "", true).soft, false);
+  // not shown for an unsupported port or when the service offers nothing (elevated / has rights)
+  assert.equal(L.elevateButton(L.layerView("x", { ...det("unsupported"), support: { ...det("unsupported").support, elevate: "more-data" } }, null), "").shown, false);
+  assert.equal(L.elevateButton(L.layerView("x", det("supported"), null), "").shown, false);
 });
 
 test("an elevated relaunch's layer, preset and game round-trip into the launcher state", () => {

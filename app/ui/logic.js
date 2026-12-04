@@ -372,9 +372,18 @@
    *  the service's rule (lv.elevate: this account may not capture, the layer logs no frames, the
    *  layer isn't unsupported); a message from a declined or failed relaunch replaces the line. */
   const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this layer gives 5-second averages only, no per-frame times or stutter.";
-  function elevateButton(lv, msg) {
-    if (!lv || !lv.elevate) return { shown: false, note: "" };
-    return { shown: true, note: msg || ELEVATE_TEXT };
+  // the soft offer: the port logs its own frames (the service sends the marker "more-data")
+  const ELEVATE_SOFT = "more-data";
+  const ELEVATE_SOFT_TITLE = "More data with administrator rights";
+  const ELEVATE_SOFT_TEXT = "Frame times come from the port's own log. Running as administrator adds displayed and dropped frames, display latency and the presentation mode, and counts real frames with frame generation.";
+  function elevateButton(lv, msg, hideSoft) {
+    if (!lv || !lv.elevate) return { shown: false, soft: false, title: "", note: "" };
+    if (lv.elevate === ELEVATE_SOFT) {
+      // "Don't show again" (advanced.hideElevateOffer) hides only this one; the strong banner stays
+      if (hideSoft) return { shown: false, soft: true, title: "", note: "" };
+      return { shown: true, soft: true, title: ELEVATE_SOFT_TITLE, note: msg || ELEVATE_SOFT_TEXT };
+    }
+    return { shown: true, soft: false, title: "Frame times won't be precise", note: msg || ELEVATE_TEXT };
   }
 
   /** What save_config writes: the launcher's choices, with the kept layer while the field is empty

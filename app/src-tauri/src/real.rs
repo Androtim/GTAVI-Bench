@@ -648,7 +648,7 @@ fn cap_state(v: Option<&Value>) -> CapabilityState {
 /// The "Run with elevated privileges" button's line, when [`crate::elevate::offer`] says so.
 fn elevate_offer(p: &layers::Profile, level: SupportLevel) -> Option<String> {
     let has_log = p.cap("frame_log").map(|v| !vstr(v).is_empty()).unwrap_or(false);
-    crate::elevate::offer(host().present_capture, has_log, level != SupportLevel::Unsupported).then(|| crate::elevate::NOTE.to_string())
+    crate::elevate::offer(host().present_capture, has_log, level != SupportLevel::Unsupported).map(str::to_string)
 }
 
 /// The "Frame log" row of a layer without a per-frame log: Bench measures every frame from the

@@ -248,6 +248,44 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
     h
 }
 
+/// What Bench's own present capture saw per shot (elevated runs: the segments carry `presents`):
+/// presented / displayed / discarded frames, the presentation mode and the display latency
+/// (median / peak ms). A run that was not elevated says the display data was not measured.
+fn display_html(rep: &Value) -> String {
+    let mut rows: Vec<(String, [u64; 3], std::collections::BTreeMap<String, u64>, Vec<f64>, Vec<f64>)> = vec![];
+    for seg in rep.get("segments").and_then(Value::as_array).into_iter().flatten().filter(|s| s["measured"] == true) {
+        let p = &seg["presents"];
+        if !p.is_object() {
+            continue;
+        }
+        let id = seg["shot"].as_str().or(seg["id"].as_str()).unwrap_or("").to_string();
+        let i = rows.iter().position(|r| r.0 == id).unwrap_or_else(|| { rows.push((id, [0; 3], Default::default(), vec![], vec![])); rows.len() - 1 });
+        let r = &mut rows[i];
+        for (k, key) in ["presented", "displayed", "discarded"].iter().enumerate() {
+            r.1[k] += p[*key].as_u64().unwrap_or(0);
+        }
+        for (m, n) in p["modes"].as_object().into_iter().flatten() {
+            *r.2.entry(m.clone()).or_default() += n.as_u64().unwrap_or(0);
+        }
+        r.3.extend(f(p, "/display_latency_ms/median"));
+        r.4.extend(f(p, "/display_latency_ms/peak"));
+    }
+    if rows.is_empty() {
+        return if rep.pointer("/frame_time_source/bench_elevated") == Some(&json!(false)) {
+            format!("<p class=muted>{}.</p>", esc(crate::report::DISPLAY_NOT_MEASURED_TEXT))
+        } else { String::new() };
+    }
+    let mut h = String::from("<h2>Display data per shot</h2><table><tr><th>Shot</th><th class=n>Presented</th><th class=n>Displayed</th><th class=n>Discarded</th><th>Mode</th><th class=n>Latency median ms</th><th class=n>Latency peak ms</th></tr>");
+    for (id, c, modes, med, peak) in &rows {
+        let mode = modes.iter().max_by_key(|m| *m.1).map(|m| m.0.as_str()).unwrap_or("");
+        let mut med = med.clone();
+        med.sort_by(|a, b| a.total_cmp(b));
+        h += &format!("<tr><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td></tr>",
+            esc(id), c[0], c[1], c[2], esc(mode), n1(med.get(med.len() / 2).copied()), n1(peak.iter().copied().reduce(f64::max)));
+    }
+    h + "</table>"
+}
+
 /// Per-shot frame times: median bar, p95 and p99 marks (from the report).
 fn shots_svg(rep: &Value) -> String {
     let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().filter(|s| f(s, "/frame_time/median_ms").is_some()).collect();
@@ -466,6 +504,10 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     h += "</section>";
     h += &format!("<section class=card><h2>How this score is computed</h2>{}</section>", how_computed(&sc));
     h += &format!("<section class=card><h2>Shots</h2>{}</section>", shots_table(&rep, assets));
+    let disp = display_html(&rep);
+    if !disp.is_empty() {
+        h += &format!("<section class=card>{disp}</section>");
+    }
     h += &format!("<section class=card><h2>Frame time per shot</h2>{}", shots_svg(&rep));
     if let Some(fr) = &assets.frames {
         h += &format!("<h3>Every frame of the measured shots</h3>{}", frames_svg(fr));

@@ -325,24 +325,27 @@ pub fn present_capture_state(external_tools: &Value) -> &'static str {
     }
 }
 
+pub const DISPLAY_NOT_MEASURED_TEXT: &str = "Display data not measured (not elevated): displayed and dropped frames, display latency and the presentation mode need administrator rights";
+const DISPLAY_NOT_MEASURED: &str = "display data not measured (not elevated)";
+
 /// The one readable line about where the frame times came from and whether Bench ran elevated,
 /// from a built report's `frame_time_source` (None when the report predates it):
 /// "Frame times: measured by Bench (elevated)", "Frame times: from the layer's log" or
-/// "Frame times: 5 s averages only (Bench not elevated)".
+/// "Frame times: 5 s averages only; display data not measured (not elevated)" (a run that
+/// was not elevated says the last part after any source).
+
 pub fn frame_time_line(rep: &Value) -> Option<String> {
     let src = rep.get("frame_time_source").filter(|v| v.is_object())?;
     let elevated = src["bench_elevated"].as_bool();
+    // a run that was not elevated has no present events: no displayed/dropped frames, latency or mode
+    let no_display = if elevated == Some(false) { format!("; {DISPLAY_NOT_MEASURED}") } else { String::new() };
     let body = if src["by"] == "bench" {
         format!("measured by Bench{}", if elevated == Some(true) { " (elevated)" } else { "" })
     } else if src["exact"] == true {
-        "from the layer's log".to_string()
+        format!("from the layer's log{no_display}")
     } else {
-        let why = match (elevated, src["present_capture"].as_str()) {
-            (Some(false), _) => " (Bench not elevated)".to_string(),
-            _ => String::new(),
-        };
         let what = if src["kind"] == "per_second_log_summary" { "per-second summaries only" } else { "5 s averages only" };
-        format!("{what}{why}")
+        format!("{what}{no_display}")
     };
     Some(format!("Frame times: {body}"))
 }
