@@ -478,6 +478,26 @@
     renderSettingsRows();
     selectTab("game");
     $("sheet-settings").hidden = false;
+    loadOldCaches();
+  }
+
+  // Shader caches unused for [retention] cache_days, each with a Remove button (never removed silently)
+  async function loadOldCaches() {
+    $("old-caches-note").textContent = L.oldCacheNote(null, null);
+    $("old-caches").replaceChildren();
+    const r = await call("old_caches", { layer: cfg.layerPath || null });
+    const list = r.err ? [] : r.ok;
+    $("old-caches-note").textContent = L.oldCacheNote(r.err ? null : list, r.err || null);
+    $("old-caches").replaceChildren(...L.oldCacheRows(list).map((row) => {
+      const btn = el("button", { class: "btn" }, "Remove");
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        const d = await call("remove_cache", { name: row.name });
+        if (d.err) { btn.disabled = false; $("old-caches-note").textContent = `${row.name} could not be removed: ${d.err.message}`; return; }
+        loadOldCaches();
+      });
+      return el("li", { class: "row" }, el("span", {}, row.text), btn);
+    }));
   }
 
   function selectTab(name) {

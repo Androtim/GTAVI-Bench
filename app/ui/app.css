@@ -275,3 +275,5 @@ select:disabled { opacity: .6; cursor: progress; }
 .preset-blocker { white-space: pre-line; margin-top: 6px; }
 /* closest PortWatch: amber "Not exact" chip (plain words; its title lists the mismatches) */
 .badge-notexact { color: #111318; background: #f5a524; border-color: #f5a524; text-transform: none; cursor: help; }
+.old-caches { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.old-caches li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

@@ -103,3 +103,12 @@ try {
     Write-Host "version check: $($said.Trim())"
 } finally { Remove-Item -Force $probe -ErrorAction SilentlyContinue }
 Write-Host "wrote $dst and $sums"
+
+# Every release build ends by pruning the shared test build folder (and the folder it built into)
+# down to their cap (scripts\prune-target.ps1; nothing is done while cargo runs or under the cap).
+$prune = Join-Path $PSScriptRoot "prune-target.ps1"
+$targets = @((Join-Path $env:LOCALAPPDATA "GTAVI-bench\target-test"), $(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" })) |
+    Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { (Resolve-Path -LiteralPath $_).Path } | Select-Object -Unique
+foreach ($t in $targets) {
+    try { & $prune -TargetDir $t } catch { Write-Host "prune-target failed for ${t}: $($_.Exception.Message)" }
+}

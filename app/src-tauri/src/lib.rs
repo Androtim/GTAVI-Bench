@@ -14,6 +14,7 @@ pub(crate) mod prewarmrun;
 pub mod platform;
 pub mod real;
 pub mod resultfile;
+pub mod retention;
 pub mod runner;
 pub mod saves;
 pub mod selftest;
@@ -39,6 +40,9 @@ pub fn run_gui(svc: Arc<dyn service::Service>) -> i32 {
         platform::message_box(TITLE, &platform::webview2_missing_text());
         return 1;
     }
+    // old runs' raw files and videos go (docs/DESIGN.md, "Disk use"), in the background
+    let sweeper = svc.clone();
+    std::thread::spawn(move || sweeper.sweep_old_runs());
     let result = builder(tauri::Builder::default(), svc)
         .setup(|app| {
             // an elevated instance (the launcher's "Run with elevated privileges", or started as administrator) says so

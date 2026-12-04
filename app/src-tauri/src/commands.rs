@@ -237,6 +237,19 @@ pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game:
     off_main(state.svc.clone(), move |s| s.check_shader_cache(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
 }
 
+/// Shader cache folders not used for `[retention] cache_days` (docs/DESIGN.md, "Disk use"), for
+/// the settings' "Old shader caches" list. Never removes anything.
+#[tauri::command]
+pub async fn old_caches(state: State<'_, AppState>, layer: Option<String>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {
+    off_main(state.svc.clone(), move |s| s.old_caches(layer.as_deref().map(clean_path).as_deref())).await
+}
+
+/// Remove one cache folder the list offered (its name inside the cache root); refused while a run goes.
+#[tauri::command]
+pub async fn remove_cache(state: State<'_, AppState>, name: String) -> ServiceResult<u64> {
+    off_main(state.svc.clone(), move |s| s.remove_cache(&name)).await
+}
+
 /// What the slow checks (layer detection, the preset's settings, the shader cache) are reading
 /// right now, for the page's "still checking … (reading …)" line: `{what, seconds}` or null.
 /// Quick (a lock and a copy), so it runs on the calling thread.
@@ -472,6 +485,8 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         effective_settings,
         check_shader_cache,
         check_activity,
+        old_caches,
+        remove_cache,
         seed_play_cache,
         shots,
         start_run,

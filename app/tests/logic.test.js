@@ -769,3 +769,23 @@ test("a warning shows once on the run screen: the amber bullet, not also a red l
   const ml = [{ text: "Warning: a", style: "warn" }, { text: "Warning: b", style: "warn" }, { text: "(and 1 more warnings in the launcher)", style: "warn" }];
   assert.deepEqual(L.detailLines(ml, many), []);
 });
+
+test("old shader caches: biggest first, plain sizes and idle days, a note for each state", () => {
+  const list = [
+    { name: "standard-darner", bytes: 2.5e9, idleDays: 20.7, inUse: false },
+    { name: "standard-mandy", bytes: 300e6, idleDays: 1, inUse: false },
+    { name: "home-longroad", bytes: 4.2e9, idleDays: 15.2, inUse: false },
+  ];
+  const rows = L.oldCacheRows(list);
+  assert.deepEqual(rows.map((r) => r.name), ["home-longroad", "standard-darner", "standard-mandy"]);
+  assert.equal(rows[0].text, "home-longroad (4.2 GB, not used for 15 days)");
+  assert.equal(rows[2].size, "300 MB");
+  assert.equal(rows[2].idle, "not used for 1 day");
+  assert.equal(list[0].name, "standard-darner", "the service's list is not reordered in place");
+  assert.deepEqual(L.oldCacheRows(null), []);
+  assert.equal(L.oldCacheNote(null, null), "Reading the cache folders…");
+  assert.match(L.oldCacheNote([], null), /No shader cache/);
+  assert.match(L.oldCacheNote(list, null), /^3 cache folders not used recently, 7\.0 GB in all\./);
+  assert.match(L.oldCacheNote([list[1]], null), /^1 cache folder not used/);
+  assert.match(L.oldCacheNote(null, { message: "denied" }), /could not be read: denied/);
+});

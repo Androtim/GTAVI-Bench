@@ -942,6 +942,41 @@ impl Service for RealService {
         Ok(check)
     }
 
+    fn old_caches(&self, layer: Option<&Path>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {
+        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let (out_root, _) = self.out_root(&cfg_out);
+        let croot = self.cache_root(&out_root);
+        // the current port's cache and home are never offered
+        let mut in_use = vec![];
+        if let Some(Ok((det, _, _))) = layer.filter(|l| l.exists()).map(|l| self.detection(l)) {
+            if let Some(n) = cache_dir_for(&croot, &self.scenario_id(), &det.profile).file_name() {
+                in_use.push(n.to_string_lossy().into_owned());
+            }
+            in_use.push(format!("home-{}", det.profile.id));
+        }
+        let all = crate::retention::cache_folders(&croot, &in_use, std::time::SystemTime::now());
+        Ok(bench_core::retention::old_caches(&all, &bench_core::retention::policy(&self.tool_config())))
+    }
+
+    fn remove_cache(&self, name: &str) -> ServiceResult<u64> {
+        if self.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return Err(err("busy", "A run is going: caches are not removed now."));
+        }
+        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let (out_root, _) = self.out_root(&cfg_out);
+        crate::retention::remove_cache_folder(&self.cache_root(&out_root), name).map_err(|e| err("io", e))
+    }
+
+    fn sweep_old_runs(&self) {
+        if self.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return;
+        }
+        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let (out_root, _) = self.out_root(&cfg_out);
+        let pol = bench_core::retention::policy(&self.tool_config());
+        crate::retention::sweep(&out_root, &pol, chrono::Local::now().naive_local(), None);
+    }
+
     fn seed_play_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, progress: &mut dyn FnMut(u64, u64))
         -> ServiceResult<PlaySeedResult> {
         if self.current.lock().unwrap().is_some() {
