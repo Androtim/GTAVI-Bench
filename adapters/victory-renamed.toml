@@ -186,11 +186,22 @@ title = "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host 
 "{P}_BENCH_CSV" = 2
 [variant.capability_evidence]
 frame_log = "{P}_BENCH_CSV"
+[variant.launch]
+# its preload's progress window (apps/darner/src/preload_ui.rs: class DarnerPreload, title "Darner",
+# 600x262): never the game window; while it is up the run stays in its precompile step (Bench 0.5.23
+# run 20261204-174101 took it for the game window 4.8 s after the launch)
+preload_window_classes = ["DarnerPreload"]
 [variant.launch.set]
 "{P}_BENCH_CSV" = "{run}/frames.csv"
 "{P}_ADVISOR_FIRST" = "0"       # no 60 s explainer panel on a build's first start (panel.rs)
-[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (clone 28ef3dd, owner build 8a7ff4c)
-mode = "play-preload"
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (owner build 8a7ff4c)
+mode = "commands"               # "Warm shaders and run": the game's shaders translated first (main.rs `Shaders`), the warm-up route makes the pipelines it uses (about 2,400)
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (25,772 in about 2 min); skipped when the cache holds them all
+args = ["shaders", "{game_dir}"]
+launch_set_env = true           # play puts its --set values in the environment before it translates (prepare), and `shaders` takes play's other defaults itself (main.rs apply_defaults): the ray-tracing switches are part of the key (shader_cache.rs build(): KEYED, BVH_MISS with the builder, HW_RT)
+[variant.prewarm.full]          # opt-in only ([prewarm] full_preload, the launcher's "Precompile every shader of the game first")
+mode = "play-preload"           # with this switch play runs `darner preload <game> --all` (preload_ui.rs) for a cache whose book has no made pipelines: every pipeline of the book (a play-seeded book of 88,825: 76,631 to make, about 50 min at 25/s; run 20261204-174101)
 omit_set = ["{P}_WARMUP_RESTART"]
 set = { "{P}_FIRST_START_PRELOAD" = "1" }   # Darner preloads only with this switch (prepare puts --set values in the environment before preload_needed reads it)
 requires_exe_string = "has no pipelines made for this version"

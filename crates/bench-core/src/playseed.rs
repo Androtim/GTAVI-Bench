@@ -194,6 +194,24 @@ pub fn should_seed(state: &str, stamp: Option<&Value>, sig: &Value) -> Result<()
     Ok(())
 }
 
+/// The `play-seed` event when no seed is made (`why`): with the cache's own stamp, the seed that
+/// is already in the cache (`seeded_before`), so a run whose launcher seeded the cache a moment
+/// before it does not read as if nothing had been copied (Bench 0.5.23, 2026-12-04 17:41: the
+/// launcher seeded the recreated `standard-darner` at 16:41:01 UTC and the run's own check said
+/// only "already copied from this play cache"). The seed's record lives in the cache folder's own
+/// stamp, so a deleted cache folder is seeded again.
+pub fn skipped_event(why: &str, stamp: Option<&Value>) -> Value {
+    let before = stamp.and_then(|s| s.get("seeded_from")).filter(|s| s["kind"] == KIND).map(|s| {
+        json!({"seeded_utc": s["seeded_utc"], "source": s["source"], "what": s["what"], "files": s["files"], "bytes": s["bytes"],
+               "only_seeded": stamp.is_some_and(|st| st["seeded_only"] == true)})
+    });
+    let mut e = json!({"event": "play-seed", "ok": null, "why": why});
+    if let Some(b) = before {
+        e["seeded_before"] = b;
+    }
+    e
+}
+
 /// May a Bench cache holding these files be seeded? Err: why not. A cache with shaders or
 /// pipelines of its own (any content not vouched for as only an earlier seed's by `seeded_only`
 /// in its stamp) is never seeded over, whatever its state (2026-12-04: a launcher seed at
@@ -455,5 +473,28 @@ mod tests {
         assert_eq!(partial_message(&partial_block(&short)), "Shaders copied from your play cache (about 85 % of the route). Run warms the rest first.");
         short["route"] = json!({"covered": false, "coverage": null});
         assert_eq!(partial_message(&partial_block(&short)), "Shaders copied from your play cache. Run tops them up with a warm-up first.");
+    }
+
+    /// Bench 0.5.23, 2026-12-04 17:41 (run 20261204-174101-darner-standard-portwatch): the cache
+    /// folder had been deleted; the launcher seeded the new one at 16:41:01 and the run's own check
+    /// found that seed in the folder's stamp. The event now says so; a folder deleted again (no
+    /// stamp) is seeded again.
+    #[test]
+    fn a_seed_is_tied_to_the_cache_folder_and_named_when_skipped() {
+        let sig = json!({"files": 5, "bytes": 252064958u64, "newest": 1796377810u64});
+        let rec = json!({"kind": "play", "source": r"C:\Users\Alex\AppData\Local\darner\cache", "what": "book", "files": 5,
+                         "bytes": 252064958u64, "source_signature": sig, "seeded_utc": "2026-12-04T16:41:01.953Z"});
+        let st = stamp("51156bb2", &json!({"a": 1}), "darner", "2026-12-04T16:41:01.953Z", &rec);
+        // the launcher's seed is in the folder: the run's check does not copy again, and says what is there
+        let why = should_seed("partial", Some(&st), &sig).unwrap_err();
+        assert_eq!(why, "already copied from this play cache, which has not changed since");
+        let e = skipped_event(&why, Some(&st));
+        assert_eq!(e["ok"], Value::Null);
+        assert_eq!(e["seeded_before"]["seeded_utc"], "2026-12-04T16:41:01.953Z");
+        assert_eq!(e["seeded_before"]["what"], "book");
+        assert_eq!(e["seeded_before"]["only_seeded"], true);
+        // the folder deleted (to the Recycle Bin): no stamp, so the same play cache is copied again
+        assert!(should_seed("cold", None, &sig).is_ok());
+        assert!(skipped_event("x", None).get("seeded_before").is_none());
     }
 }

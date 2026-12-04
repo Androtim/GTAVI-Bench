@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.5.23] - Unreleased
 
+### Fixed
+
+- Darner's preload window is no longer taken for the game window (Bench 0.5.23 run of 2026-12-04 17:41: the run went to "Waiting for the title screen" 4.8 s after the launch while Darner made pipelines for 50 min, and the overlay sat on the small preload window in the middle of the desktop). Profiles name such windows (`[launch] preload_window_classes`, Darner's `DarnerPreload`); while one is up the run stays in its precompile step and shows the port's "N of M" progress and time left in the launcher. The overlay attaches only to the game's own picture: never a helper or preload window, a hidden, minimised or tiny one.
+- Darner's Warm shaders and run translates the game's shaders only (`darner shaders <game>`, about 2 min, with the launch's switches in its environment) and lets the warm-up route make the pipelines it uses, as for longroad. Its preload of every pipeline in the book (`DARNER_FIRST_START_PRELOAD=1`: 76,631 to make in that run) is opt-in only ("Precompile every shader of the game first", `--full-preload`).
+- A run whose launcher had just seeded the cache from the play cache now records that seed in its `play-seed` event (`seeded_before`) instead of only "already copied from this play cache".
+
 ### Changed
 
 - The footer's Warm shaders and run button is hidden while the shader cache is warm (owner 2026-12-04: "why show warm shaders and run if theyre already warm"). It shows again when the cache is cold, stale or partial, or when the check failed; while the check runs the last known state stands (no flashing), and the button stays hidden until the first result. Run stays the primary button; the cold-cache Run dialog is unchanged.

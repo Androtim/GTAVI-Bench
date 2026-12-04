@@ -52,6 +52,11 @@ pub struct Command {
     /// itself but that is part of the translation's key, e.g. longroad's `LONGROAD_EARLY_DEPTH=1`)
     #[serde(default)]
     pub env: Vec<(String, String)>,
+    /// `launch_set_env`: the launch's `--set` pairs go into this command's environment too, as the
+    /// port's `play` puts them there before it translates (Darner's `prepare`): switches that are
+    /// part of the translation's key (the ray-tracing ones) then match the launch's
+    #[serde(default)]
+    pub launch_set_env: bool,
 }
 
 /// A profile's `[prewarm]` table.
@@ -126,6 +131,7 @@ impl Spec {
                 args: strings(c.get("args")),
                 needs_book: c.get("needs_book").and_then(|v| v.as_bool()).unwrap_or(false),
                 env: pairs(c.get("env")),
+                launch_set_env: c.get("launch_set_env").and_then(|v| v.as_bool()).unwrap_or(false),
             }).filter(|c| !c.args.is_empty())
         }).collect();
         Some(Spec {
@@ -146,6 +152,14 @@ impl Spec {
             },
         })
     }
+}
+
+/// The `--set NAME=VALUE` pairs of a launch's argv (`set_flag`: the profile's `[launch] set_flag`),
+/// in order; none without a set flag.
+pub fn set_pairs(argv: &[String], set_flag: Option<&str>) -> Vec<(String, String)> {
+    let Some(flag) = set_flag.filter(|f| !f.is_empty()) else { return vec![] };
+    argv.windows(2).filter(|w| w[0] == flag).filter_map(|w| w[1].split_once('=')).map(|(k, v)| (k.trim().to_string(), v.to_string()))
+        .filter(|(k, _)| !k.is_empty()).collect()
 }
 
 /// The launch after the pre-warm adjustments, with what changed (for the run's events).
@@ -1786,5 +1800,59 @@ mod tests {
         // a profile without a full table ignores the opt-in
         let v = Spec::from_profile_with(&json!({"prewarm": {"mode": "play-preload"}}), true).unwrap();
         assert!(!v.full && !v.full_available && v.mode == Mode::PlayPreload);
+    }
+
+    /// Bench 0.5.23, run 20261204-174101-darner-standard-portwatch: Darner's play preload (its
+    /// stdout, times as printed). The preload window was up from 4.8 s; the run must stay in its
+    /// precompile step and read "N of M, S s" into the bar while it is.
+    #[test]
+    fn darner_play_preload_replay_reads_the_pipeline_count() {
+        let mut w = PreloadWatch { steps: vec![Phase::Translate, Phase::Warm, Phase::Library], ..Default::default() };
+        let lines: &[(&str, f64)] = &[
+            ("The shader cache has no pipelines made for this version: preloading shaders before the game starts.", 4.8),
+            ("This can take a while.", 4.8),
+            ("1000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 6 s", 11.0),
+            ("25000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 91 s", 96.0),
+            ("25772 shaders in the cache, 213 do not translate, 92 s", 97.0),
+            ("88825 pipelines known, 88825 to warm, named in 3.6 s (18 have no host pipeline here); 0 made before by what is in them \
+              (b6a9e8322b6afb76, on NVIDIA GeForce RTX 5070 Ti), 12194 the same as another, 0 bad; 76631 to make, 16 processes", 100.0),
+            ("200 of 76631, 20 s", 120.0),
+            ("400 of 76631, 35 s", 135.0),
+        ];
+        let mut evs = vec![];
+        for (l, t) in lines {
+            if let Some(e) = w.feed(l, *t) {
+                evs.push(e);
+            }
+        }
+        assert_eq!(evs[0]["event"], "preload-start");
+        assert!(evs.iter().all(|e| e["event"] != "preload-end"), "{evs:?}");
+        assert!(w.active());
+        assert_eq!(w.phase, Some(Phase::Warm));
+        assert_eq!((w.pipelines_known, w.pipelines_to_warm), (Some(88825), Some(76631)));
+        let p0 = w.progress(135.0);
+        // 10+ minutes on ("14800 of 76631, 580 s" when it was reported): the bar moves on, with time left
+        for (n, s, t) in [(14800u64, 580.0, 680.0), (17000, 644.0, 744.0)] {
+            assert!(w.feed(&format!("{n} of 76631, {s} s"), t).is_none());
+        }
+        assert_eq!(w.pipelines_counted, Some(17000));
+        let p1 = w.progress(744.0);
+        assert!(w.active());
+        assert!(p1.fraction > p0.fraction, "{} -> {}", p0.fraction, p1.fraction);
+        assert!(p1.fraction < 1.0);
+        // the pipelines' time left from their pace (the library step after them has no known
+        // length on a first run, so the whole preload's is not made up)
+        assert!(w.step_left_s(744.0).is_some_and(|l| l > 1000.0), "{:?}", w.step_left_s(744.0));
+        assert!(p1.step_left_s.is_some());
+        assert_eq!((p1.part, p1.parts), (2, 3));
+    }
+
+    #[test]
+    fn set_pairs_of_a_launch() {
+        let argv: Vec<String> = ["d.exe", "play", "g.exe", "--set", "DARNER_KEYS_FILE=R/keys.txt", "--res", "4k", "--set", "DARNER_BVH_BUILDER=1",
+                                 "--set", "X=a=b"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(set_pairs(&argv, Some("--set")), vec![("DARNER_KEYS_FILE".to_string(), "R/keys.txt".to_string()),
+                   ("DARNER_BVH_BUILDER".into(), "1".into()), ("X".into(), "a=b".into())]);
+        assert!(set_pairs(&argv, None).is_empty());
     }
 }

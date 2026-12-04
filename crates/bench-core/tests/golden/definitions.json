@@ -6365,7 +6365,10 @@
       "DARNER_MOUSE_CAPTURE": "0",
       "DARNER_BENCH_CSV": "{run}/frames.csv",
       "DARNER_ADVISOR_FIRST": "0"
-     }
+     },
+     "preload_window_classes": [
+      "DarnerPreload"
+     ]
     },
     "camera": {
      "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*darner-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
@@ -6584,14 +6587,27 @@
     "status": "reference",
     "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
     "prewarm": {
-     "mode": "play-preload",
-     "omit_set": [
-      "DARNER_WARMUP_RESTART"
+     "mode": "commands",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ],
+       "launch_set_env": true
+      }
      ],
-     "set": {
-      "DARNER_FIRST_START_PRELOAD": "1"
-     },
-     "requires_exe_string": "has no pipelines made for this version"
+     "full": {
+      "mode": "play-preload",
+      "omit_set": [
+       "DARNER_WARMUP_RESTART"
+      ],
+      "set": {
+       "DARNER_FIRST_START_PRELOAD": "1"
+      },
+      "requires_exe_string": "has no pipelines made for this version"
+     }
     },
     "frame_log": {
      "kind": "csv-header",
