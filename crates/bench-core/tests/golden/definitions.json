@@ -3218,7 +3218,11 @@
     "settings": [
      "console_profile",
      "output_resolution",
-     "ray_tracing"
+     "upscaler",
+     "upscaler_mode",
+     "framegen",
+     "ray_tracing",
+     "window_mode"
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
@@ -3236,7 +3240,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -3319,6 +3323,25 @@
       "VICTORY_STATS_LOG": "1",
       "VICTORY_LOG": "info",
       "NO_COLOR": "1"
+     },
+     "runtime": {
+      "env": "VICTORY_STREAMLINE_DIR",
+      "file": "sl.interposer.dll",
+      "search": [
+       "{parent_env}",
+       "{localappdata}/victory/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/streamline",
+       "{layer}",
+       "{localappdata}/GTAVI-owner-layers/hitman-v7/home/streamline",
+       "{localappdata}/GTAVI-owner-layers/darner/home/nvidia-sdk/Streamline/bin/x64"
+      ],
+      "flag": "DLSS_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "dlss"
+       }
+      ]
      }
     },
     "camera": {
@@ -3328,7 +3351,11 @@
      "settings": [
       "console_profile",
       "output_resolution",
-      "ray_tracing"
+      "upscaler",
+      "upscaler_mode",
+      "framegen",
+      "ray_tracing",
+      "window_mode"
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
@@ -3351,11 +3378,17 @@
     "upscaling": {
      "vendors": [],
      "upscalers": {
-      "dlss": [],
+      "dlss": [
+       "dlaa",
+       "quality",
+       "balanced",
+       "performance",
+       "ultraperformance"
+      ],
       "fsr": [],
       "xess": []
      },
-     "note": "this lineage's upscaler switches are not uniform across forks: the game's own upscaling unless a variant maps one"
+     "note": "DLSS only in builds whose executable has VICTORY_DLSS_MODE (IVlime-1.0, OceanDrive, VIctory-RTX3050-4gb, foxhound, momsbisburi, victory-rhi) or VICTORY_DLSS_OUTPUT (hotscarlett: no Ultra Performance); other builds use the game's own upscaling and refuse DLSS"
     },
     "map": [
      {
@@ -3385,7 +3418,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      },
      {
       "setting": "output_resolution",
@@ -3396,6 +3430,142 @@
        "2560x1440": "2560x1440",
        "3840x2160": "3840x2160"
       }
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS",
+      "from": "upscaler_mode",
+      "values": {
+       "dlaa": "dlaa",
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance"
+      },
+      "requires": "VICTORY_DLSS_OUTPUT"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "none",
+      "value": "",
+      "requires": "VICTORY_DLSS_OUTPUT"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS",
+      "value": "1",
+      "requires": "VICTORY_DLSS_MODE"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS_MODE",
+      "values": {
+       "dlaa": "dlaa",
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance",
+       "ultraperformance": "ultraperformance"
+      },
+      "requires": "VICTORY_DLSS_MODE"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "title"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS",
+      "value": "0",
+      "requires": "VICTORY_DLSS"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "title"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": [
+        "title",
+        "none"
+       ]
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "env",
+      "key": "VICTORY_FRAMEGEN",
+      "value": "0",
+      "requires": "VICTORY_FRAMEGEN"
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "env",
+      "key": "VICTORY_FSR_FRAMEGEN",
+      "value": "0",
+      "requires": "VICTORY_FSR_FRAMEGEN"
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "windowed"
+      },
+      "channel": "env",
+      "key": "VICTORY_FULLSCREEN",
+      "value": "0",
+      "requires": "VICTORY_FULLSCREEN"
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "windowed"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "borderless"
+      },
+      "channel": "env",
+      "key": "VICTORY_FULLSCREEN",
+      "value": "1",
+      "requires": "VICTORY_FULLSCREEN"
      }
     ],
     "constraint": [
@@ -3426,7 +3596,11 @@
    "capabilities": {
     "settings": [
      "console_profile",
-     "ray_tracing"
+     "upscaler",
+     "upscaler_mode",
+     "framegen",
+     "ray_tracing",
+     "window_mode"
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
@@ -3444,7 +3618,7 @@
     "launch": true
    },
    "capability_lines": [
-    "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
@@ -3526,6 +3700,25 @@
       "VICTORY_STATS_LOG": "1",
       "VICTORY_LOG": "info",
       "NO_COLOR": "1"
+     },
+     "runtime": {
+      "env": "VICTORY_STREAMLINE_DIR",
+      "file": "sl.interposer.dll",
+      "search": [
+       "{parent_env}",
+       "{localappdata}/victory/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/streamline",
+       "{layer}",
+       "{localappdata}/GTAVI-owner-layers/hitman-v7/home/streamline",
+       "{localappdata}/GTAVI-owner-layers/darner/home/nvidia-sdk/Streamline/bin/x64"
+      ],
+      "flag": "DLSS_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "dlss"
+       }
+      ]
      }
     },
     "camera": {
@@ -3534,7 +3727,11 @@
     "capabilities": {
      "settings": [
       "console_profile",
-      "ray_tracing"
+      "upscaler",
+      "upscaler_mode",
+      "framegen",
+      "ray_tracing",
+      "window_mode"
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
@@ -3557,11 +3754,17 @@
     "upscaling": {
      "vendors": [],
      "upscalers": {
-      "dlss": [],
+      "dlss": [
+       "dlaa",
+       "quality",
+       "balanced",
+       "performance",
+       "ultraperformance"
+      ],
       "fsr": [],
       "xess": []
      },
-     "note": "this lineage's upscaler switches are not uniform across forks: the game's own upscaling unless a variant maps one"
+     "note": "DLSS only in builds whose executable has VICTORY_DLSS_MODE (IVlime-1.0, OceanDrive, VIctory-RTX3050-4gb, foxhound, momsbisburi, victory-rhi) or VICTORY_DLSS_OUTPUT (hotscarlett: no Ultra Performance); other builds use the game's own upscaling and refuse DLSS"
     },
     "map": [
      {
@@ -3591,7 +3794,144 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS",
+      "from": "upscaler_mode",
+      "values": {
+       "dlaa": "dlaa",
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance"
+      },
+      "requires": "VICTORY_DLSS_OUTPUT"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "none",
+      "value": "",
+      "requires": "VICTORY_DLSS_OUTPUT"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS",
+      "value": "1",
+      "requires": "VICTORY_DLSS_MODE"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS_MODE",
+      "values": {
+       "dlaa": "dlaa",
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance",
+       "ultraperformance": "ultraperformance"
+      },
+      "requires": "VICTORY_DLSS_MODE"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "title"
+      },
+      "channel": "env",
+      "key": "VICTORY_DLSS",
+      "value": "0",
+      "requires": "VICTORY_DLSS"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "title"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": [
+        "title",
+        "none"
+       ]
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "env",
+      "key": "VICTORY_FRAMEGEN",
+      "value": "0",
+      "requires": "VICTORY_FRAMEGEN"
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "env",
+      "key": "VICTORY_FSR_FRAMEGEN",
+      "value": "0",
+      "requires": "VICTORY_FSR_FRAMEGEN"
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "windowed"
+      },
+      "channel": "env",
+      "key": "VICTORY_FULLSCREEN",
+      "value": "0",
+      "requires": "VICTORY_FULLSCREEN"
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "windowed"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "borderless"
+      },
+      "channel": "env",
+      "key": "VICTORY_FULLSCREEN",
+      "value": "1",
+      "requires": "VICTORY_FULLSCREEN"
      }
     ],
     "constraint": [
@@ -3859,7 +4199,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      },
      {
       "setting": "upscaler",
@@ -4178,7 +4519,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      },
      {
       "setting": "output_resolution",
@@ -4509,7 +4851,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      },
      {
       "setting": "upscaler",
@@ -4801,7 +5144,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      },
      {
       "setting": "output_resolution",
@@ -5097,7 +5441,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      },
      {
       "setting": "upscaler",
@@ -5359,7 +5704,8 @@
       },
       "channel": "env",
       "key": "VICTORY_BVH_BUILDER",
-      "value": "1"
+      "value": "1",
+      "requires": "VICTORY_BVH_BUILDER"
      }
     ],
     "constraint": [
@@ -8363,7 +8709,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "3840x2160"
+     "VICTORY_OUTPUT": "3840x2160",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -8372,40 +8723,46 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+none@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+none@hitman-v7": {
@@ -9010,7 +9367,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -9019,40 +9381,46 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+s@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+s@hitman-v7": {
@@ -9665,7 +10033,9 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "3840x2160"
+     "VICTORY_OUTPUT": "3840x2160",
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -9674,40 +10044,45 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+fg@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+fg@hitman-v7": {
@@ -10325,7 +10700,12 @@
     "set": {},
     "env": {
      "VICTORY_BVH_BUILDER": "1",
-     "VICTORY_OUTPUT": "3840x2160"
+     "VICTORY_OUTPUT": "3840x2160",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -10334,18 +10714,18 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+rt@victory-base": {
@@ -10353,7 +10733,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_BVH_BUILDER": "1"
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -10361,19 +10746,19 @@
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "portwatch+rt@hitman-v7": {
@@ -11010,7 +11395,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -11019,40 +11409,46 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+none@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+none@hitman-v7": {
@@ -11661,7 +12057,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -11670,40 +12071,46 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+s@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+s@hitman-v7": {
@@ -12316,7 +12723,9 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -12325,40 +12734,45 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+fg@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+fg@hitman-v7": {
@@ -12980,7 +13394,12 @@
     "set": {},
     "env": {
      "VICTORY_BVH_BUILDER": "1",
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-s"
@@ -12989,18 +13408,18 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+rt@victory-base": {
@@ -13008,7 +13427,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_BVH_BUILDER": "1"
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-s"
@@ -13016,19 +13440,19 @@
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-s+rt@hitman-v7": {
@@ -13674,7 +14098,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "3840x2160"
+     "VICTORY_OUTPUT": "3840x2160",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -13683,40 +14112,46 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+none@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+none@hitman-v7": {
@@ -14326,7 +14761,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -14335,40 +14775,46 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+s@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+s@hitman-v7": {
@@ -14981,7 +15427,9 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "3840x2160"
+     "VICTORY_OUTPUT": "3840x2160",
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -14990,40 +15438,45 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+fg@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+fg@hitman-v7": {
@@ -15641,7 +16094,12 @@
     "set": {},
     "env": {
      "VICTORY_BVH_BUILDER": "1",
-     "VICTORY_OUTPUT": "3840x2160"
+     "VICTORY_OUTPUT": "3840x2160",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -15650,18 +16108,18 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+rt@victory-base": {
@@ -15669,7 +16127,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_BVH_BUILDER": "1"
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -15677,19 +16140,19 @@
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-4k-dlaa+rt@hitman-v7": {
@@ -16326,7 +16789,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "2560x1440"
+     "VICTORY_OUTPUT": "2560x1440",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -16335,40 +16803,46 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=2560x1440"
+    "output_resolution": "env:VICTORY_OUTPUT=2560x1440",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+none@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+none@hitman-v7": {
@@ -16973,7 +17447,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -16982,40 +17461,46 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+s@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+s@hitman-v7": {
@@ -17628,7 +18113,9 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "2560x1440"
+     "VICTORY_OUTPUT": "2560x1440",
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -17637,40 +18124,45 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=2560x1440"
+    "output_resolution": "env:VICTORY_OUTPUT=2560x1440",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+fg@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+fg@hitman-v7": {
@@ -18288,7 +18780,12 @@
     "set": {},
     "env": {
      "VICTORY_BVH_BUILDER": "1",
-     "VICTORY_OUTPUT": "2560x1440"
+     "VICTORY_OUTPUT": "2560x1440",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -18297,18 +18794,18 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
-    "output_resolution": "env:VICTORY_OUTPUT=2560x1440"
+    "output_resolution": "env:VICTORY_OUTPUT=2560x1440",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+rt@victory-base": {
@@ -18316,7 +18813,12 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_BVH_BUILDER": "1"
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FRAMEGEN": "0",
+     "VICTORY_FSR_FRAMEGEN": "0",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -18324,19 +18826,19 @@
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "framegen": "env:VICTORY_FRAMEGEN=0; env:VICTORY_FSR_FRAMEGEN=0",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-default+rt@hitman-v7": {
@@ -18976,7 +19478,10 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "2560x1440"
+     "VICTORY_OUTPUT": "2560x1440",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -18985,40 +19490,46 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=2560x1440"
+    "output_resolution": "env:VICTORY_OUTPUT=2560x1440",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+none@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+none@hitman-v7": {
@@ -19630,7 +20141,10 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "1920x1080"
+     "VICTORY_OUTPUT": "1920x1080",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-s"
@@ -19639,40 +20153,46 @@
    "applied": {
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+s@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-s"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-s",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=quality; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=quality",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+s@hitman-v7": {
@@ -20289,7 +20809,9 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_OUTPUT": "2560x1440"
+     "VICTORY_OUTPUT": "2560x1440",
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
     },
     "cli": {
      "--console": "series-x"
@@ -20298,40 +20820,45 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=2560x1440"
+    "output_resolution": "env:VICTORY_OUTPUT=2560x1440",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+fg@victory-base": {
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
+    "env": {
+     "VICTORY_DLSS": "0",
+     "VICTORY_FULLSCREEN": "0"
+    },
     "cli": {
      "--console": "series-x"
     }
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=0",
+    "upscaler_mode": "none",
+    "window_mode": "env:VICTORY_FULLSCREEN=0"
    },
-   "unsupported": [],
+   "unsupported": [
+    "framegen=2x: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+fg@hitman-v7": {
@@ -20952,7 +21479,10 @@
     "set": {},
     "env": {
      "VICTORY_BVH_BUILDER": "1",
-     "VICTORY_OUTPUT": "2560x1440"
+     "VICTORY_OUTPUT": "2560x1440",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -20961,18 +21491,18 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
-    "output_resolution": "env:VICTORY_OUTPUT=2560x1440"
+    "output_resolution": "env:VICTORY_OUTPUT=2560x1440",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
-    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)",
+    "framegen=2x: no mapping rule matched"
    ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+rt@victory-base": {
@@ -20980,7 +21510,10 @@
     "menu": {},
     "set": {},
     "env": {
-     "VICTORY_BVH_BUILDER": "1"
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa",
+     "VICTORY_FULLSCREEN": "1"
     },
     "cli": {
      "--console": "series-x"
@@ -20988,19 +21521,19 @@
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "upscaler": "env:VICTORY_DLSS=dlaa; env:VICTORY_DLSS=1",
+    "upscaler_mode": "none; env:VICTORY_DLSS_MODE=dlaa",
+    "window_mode": "env:VICTORY_FULLSCREEN=1"
    },
    "unsupported": [
-    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)",
+    "framegen=2x: no mapping rule matched"
    ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
-    "framegen",
     "framegen_type",
-    "frame_cap_fps",
-    "window_mode"
+    "frame_cap_fps"
    ]
   },
   "series-x-fg2x+rt@hitman-v7": {
@@ -22035,7 +22568,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -22189,7 +22727,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -22341,7 +22884,9 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "VICTORY_DLSS": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -22500,7 +23045,12 @@
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "1"
    },
    "settings_file": {},
    "files": {
@@ -22662,7 +23212,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -22814,7 +23369,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -22966,7 +23526,9 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -23123,7 +23685,12 @@
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "1"
    },
    "settings_file": {},
    "files": {
@@ -23281,7 +23848,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -23434,7 +24006,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -23585,7 +24162,9 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "VICTORY_DLSS": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -23744,7 +24323,12 @@
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "1"
    },
    "settings_file": {},
    "files": {
@@ -23906,7 +24490,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -24060,7 +24649,12 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -24212,7 +24806,9 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "VICTORY_DLSS": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -24371,7 +24967,12 @@
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FRAMEGEN": "0",
+    "VICTORY_FSR_FRAMEGEN": "0",
+    "VICTORY_FULLSCREEN": "1"
    },
    "settings_file": {},
    "files": {
@@ -24534,7 +25135,10 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -24691,7 +25295,10 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "quality",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -24845,7 +25452,9 @@
     "VICTORY_STATS_LOG": "1",
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "VICTORY_DLSS": "0",
+    "VICTORY_FULLSCREEN": "0"
    },
    "settings_file": {},
    "files": {
@@ -25005,7 +25614,10 @@
     "VICTORY_LOG": "info",
     "NO_COLOR": "1",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "VICTORY_DLSS": "1",
+    "VICTORY_DLSS_MODE": "dlaa",
+    "VICTORY_FULLSCREEN": "1"
    },
    "settings_file": {},
    "files": {

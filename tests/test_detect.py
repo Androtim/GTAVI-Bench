@@ -283,3 +283,45 @@ def test_setting_evidence_drops_a_setting_the_exe_lacks():
     q, status, _ = _with_capability_evidence(p, None)
     assert q is p and status["setting:upscaler"] == "not checked"
     assert "VICTORY_DLSS_MODE" in _all_needles([p])
+
+
+def test_a_rule_counts_only_when_the_exe_has_its_switch():
+    from gtavi_bench.layers import Profile, _with_capability_evidence, _all_needles, map_settings, load_profiles
+    p = Profile("t", "1", "partial", "t", {
+        "capabilities": {"settings": ["upscaler", "upscaler_mode", "window_mode"]},
+        "upscaling": {"vendors": [], "upscalers": {"dlss": ["quality"], "fsr": [], "xess": []}},
+        "map": [{"setting": "upscaler", "when": {"upscaler": "dlss"}, "channel": "env", "key": "VICTORY_DLSS", "value": "1", "requires": "VICTORY_DLSS_MODE"},
+                {"setting": "upscaler", "when": {"upscaler": "title"}, "channel": "none", "value": ""},
+                {"setting": "upscaler_mode", "when": {"upscaler": "dlss"}, "channel": "env", "key": "VICTORY_DLSS_MODE", "values": {"quality": "quality"}, "requires": "VICTORY_DLSS_MODE"},
+                {"setting": "upscaler_mode", "when": {"upscaler": "title"}, "channel": "none", "value": ""},
+                {"setting": "window_mode", "channel": "env", "key": "VICTORY_FULLSCREEN", "values": {"windowed": "0"}, "requires": "VICTORY_FULLSCREEN"}]}, Path("t.toml"))
+    dlss = {"upscaler": "dlss", "upscaler_mode": "quality", "window_mode": "windowed"}
+    # a build with DLSS: every rule counts
+    q, status, notes = _with_capability_evidence(p, {"VICTORY_DLSS_MODE", "VICTORY_FULLSCREEN"})
+    assert q is p and status == {"requires:VICTORY_DLSS_MODE": "found", "requires:VICTORY_FULLSCREEN": "found"} and not notes
+    assert map_settings(q, dlss).channels["env"] == {"VICTORY_DLSS": "1", "VICTORY_DLSS_MODE": "quality", "VICTORY_FULLSCREEN": "0"}
+    # a build without: DLSS is refused (not faked), the game's own upscaling stays, a setting with no rule left is uncontrolled
+    q, status, notes = _with_capability_evidence(p, set())
+    assert status["requires:VICTORY_DLSS_MODE"] == "missing"
+    assert q.supports_setting("upscaler") and q.supports_setting("upscaler_mode") and not q.supports_setting("window_mode")
+    m = map_settings(q, dlss)
+    assert "upscaler=dlss: no mapping rule matched" in m.unsupported and m.uncontrolled == ["window_mode"]
+    assert not map_settings(q, {"upscaler": "title", "upscaler_mode": "quality"}).unsupported
+    assert q.data["upscaling"]["upscalers"]["dlss"] == [] and p.data["upscaling"]["upscalers"]["dlss"] == ["quality"]
+    assert notes == ["upscaler, upscaler_mode: the values that need VICTORY_DLSS_MODE are not offered (the executable does not contain it)",
+                     "window_mode: the values that need VICTORY_FULLSCREEN are not offered (the executable does not contain it)",
+                     "window_mode left to the layer (SETTINGS_UNCONTROLLED): no switch for it in the executable",
+                     "upscaling: dlss not offered by this build (no switch for it in the executable)"]
+    # source only: unchanged, not checked
+    q, status, _ = _with_capability_evidence(p, None)
+    assert q is p and status["requires:VICTORY_FULLSCREEN"] == "not checked"
+    assert {"VICTORY_DLSS_MODE", "VICTORY_FULLSCREEN"} <= _all_needles([p])
+    # the env lineage: the root project (no DLSS, no BVH builder) against an IVlime-like build
+    base = load_profiles()["victory-base"]
+    root, _, _ = _with_capability_evidence(base, {"VICTORY_DATA_DIR"})
+    assert "upscaler=dlss: no mapping rule matched" in map_settings(root, dlss | {"console_profile": "series-x", "framegen": "off", "ray_tracing": "off"}).unsupported
+    assert "ray_tracing=software: no mapping rule matched" in map_settings(root, {"ray_tracing": "software"}).unsupported
+    ivlime, _, _ = _with_capability_evidence(base, {"VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_BVH_BUILDER"})
+    m = map_settings(ivlime, dlss | {"console_profile": "series-x", "framegen": "off", "ray_tracing": "off"})
+    assert not m.unsupported, m.unsupported
+    assert m.channels["env"] == {"VICTORY_DLSS": "1", "VICTORY_DLSS_MODE": "quality", "VICTORY_FRAMEGEN": "0"}

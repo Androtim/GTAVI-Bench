@@ -96,6 +96,7 @@ when = { ray_tracing = ["software", "hardware"] }
 channel = "env"
 key = "{P}_BVH_BUILDER"
 value = "1"
+requires = "{P}_BVH_BUILDER"   # the root project and some forks have no BVH builder: ray tracing stays off there
 
 [[constraint]]
 forbid = { ray_tracing = "hardware" }
@@ -110,12 +111,108 @@ files = ["crates/victory-loader/src/resolution.rs"]
 [variant.detect.exe_strings]
 "{P}_OUTPUT" = 2
 [variant.capabilities]
-settings = ["console_profile", "output_resolution", "ray_tracing"]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen", "ray_tracing", "window_mode"]
 [[variant.map]]
 setting = "output_resolution"
 channel = "env"
 key = "{P}_OUTPUT"
 values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }
+[variant.upscaling]             # DLSS only in the forks whose executable has the switches (the rules' `requires`)
+vendors = []                    # not stated by these forks
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "DLSS only in builds whose executable has {P}_DLSS_MODE (IVlime-1.0, OceanDrive, VIctory-RTX3050-4gb, foxhound, momsbisburi, victory-rhi) or {P}_DLSS_OUTPUT (hotscarlett: no Ultra Performance); other builds use the game's own upscaling and refuse DLSS"
+[variant.launch.runtime]        # NVIDIA's Streamline for the DLSS forks; their built-in default is a developer's SDK folder
+env = "{P}_STREAMLINE_DIR"
+file = "sl.interposer.dll"
+search = ["{parent_env}", "{localappdata}/{p}/nvidia-sdk/Streamline/bin/x64", "{layer}/nvidia-sdk/Streamline/bin/x64", "{layer}/streamline", "{layer}",
+          "{localappdata}/GTAVI-owner-layers/hitman-v7/home/streamline", "{localappdata}/GTAVI-owner-layers/darner/home/nvidia-sdk/Streamline/bin/x64"]
+flag = "DLSS_UNAVAILABLE"
+wanted_when = [{ upscaler = "dlss" }]
+# per-fork switches (survey 2026-12-04, one clone at a time): each rule counts only when the
+# executable has the string it `requires` (adapters/_template.toml)
+[[variant.map]]                 # hotscarlett: VICTORY_DLSS=<mode> (streamline/plan.rs Mode::from_name: dlaa, quality, balanced, performance); before the next rule, which wins on an unread executable
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS"
+from = "upscaler_mode"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance" }
+requires = "{P}_DLSS_OUTPUT"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "dlss" }
+channel = "none"                # carried by {P}_DLSS
+value = ""
+requires = "{P}_DLSS_OUTPUT"
+[[variant.map]]                 # DLSS through Streamline: VICTORY_DLSS=1 and VICTORY_DLSS_MODE (IVlime streamline.rs Asked::from_env)
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS"
+value = "1"
+requires = "{P}_DLSS_MODE"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS_MODE"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultraperformance" }
+requires = "{P}_DLSS_MODE"
+[[variant.map]]                 # the game's own upscaling: DLSS off where a fork has it (VIctory-RTX3050-4gb turns it on by default)
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "env"
+key = "{P}_DLSS"
+value = "0"
+requires = "{P}_DLSS"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = ["title", "none"] }
+channel = "none"
+value = ""
+[[variant.map]]                 # frame generation off: VICTORY_FRAMEGEN and VICTORY_FSR_FRAMEGEN are on only at "1"; the root project has none
+setting = "framegen"
+when = { framegen = "off" }
+channel = "env"
+key = "{P}_FRAMEGEN"
+value = "0"
+requires = "{P}_FRAMEGEN"
+[[variant.map]]
+setting = "framegen"
+when = { framegen = "off" }
+channel = "env"
+key = "{P}_FSR_FRAMEGEN"
+value = "0"
+requires = "{P}_FSR_FRAMEGEN"
+[[variant.map]]
+setting = "framegen"
+when = { framegen = "off" }
+channel = "none"
+value = ""
+[[variant.map]]                 # windowed is the lineage's own; VICTORY_FULLSCREEN=1 starts borderless full screen (momsbisburi, victory-3080, Vertex, Vice-Tay-v2)
+setting = "window_mode"
+when = { window_mode = "windowed" }
+channel = "env"
+key = "{P}_FULLSCREEN"
+value = "0"
+requires = "{P}_FULLSCREEN"
+[[variant.map]]
+setting = "window_mode"
+when = { window_mode = "windowed" }
+channel = "none"
+value = ""
+[[variant.map]]
+setting = "window_mode"
+when = { window_mode = "borderless" }
+channel = "env"
+key = "{P}_FULLSCREEN"
+value = "1"
+requires = "{P}_FULLSCREEN"
 [[variant.evidence]]
 repo = "github.com/ReTerryDavis/ReVIctory"
 commit = "925ac0a32f6a05c31373a2843bc555f57afba4f7"
@@ -130,6 +227,104 @@ absent_files = ["apps/victory/src/play.rs", "crates/victory-loader/src/resolutio
 lacks = ["apps/victory/src/play.rs", "crates/victory-loader/src/resolution.rs"]
 [variant.detect.exe_strings]
 "{P}_OUTPUT" = -2
+[variant.capabilities]
+settings = ["console_profile", "upscaler", "upscaler_mode", "framegen", "ray_tracing", "window_mode"]
+[variant.upscaling]             # DLSS only in the forks whose executable has the switches (the rules' `requires`)
+vendors = []                    # not stated by these forks
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "DLSS only in builds whose executable has {P}_DLSS_MODE (IVlime-1.0, OceanDrive, VIctory-RTX3050-4gb, foxhound, momsbisburi, victory-rhi) or {P}_DLSS_OUTPUT (hotscarlett: no Ultra Performance); other builds use the game's own upscaling and refuse DLSS"
+[variant.launch.runtime]        # NVIDIA's Streamline for the DLSS forks; their built-in default is a developer's SDK folder
+env = "{P}_STREAMLINE_DIR"
+file = "sl.interposer.dll"
+search = ["{parent_env}", "{localappdata}/{p}/nvidia-sdk/Streamline/bin/x64", "{layer}/nvidia-sdk/Streamline/bin/x64", "{layer}/streamline", "{layer}",
+          "{localappdata}/GTAVI-owner-layers/hitman-v7/home/streamline", "{localappdata}/GTAVI-owner-layers/darner/home/nvidia-sdk/Streamline/bin/x64"]
+flag = "DLSS_UNAVAILABLE"
+wanted_when = [{ upscaler = "dlss" }]
+# per-fork switches (survey 2026-12-04, one clone at a time): each rule counts only when the
+# executable has the string it `requires` (adapters/_template.toml)
+[[variant.map]]                 # hotscarlett: VICTORY_DLSS=<mode> (streamline/plan.rs Mode::from_name: dlaa, quality, balanced, performance); before the next rule, which wins on an unread executable
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS"
+from = "upscaler_mode"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance" }
+requires = "{P}_DLSS_OUTPUT"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "dlss" }
+channel = "none"                # carried by {P}_DLSS
+value = ""
+requires = "{P}_DLSS_OUTPUT"
+[[variant.map]]                 # DLSS through Streamline: VICTORY_DLSS=1 and VICTORY_DLSS_MODE (IVlime streamline.rs Asked::from_env)
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS"
+value = "1"
+requires = "{P}_DLSS_MODE"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS_MODE"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultraperformance" }
+requires = "{P}_DLSS_MODE"
+[[variant.map]]                 # the game's own upscaling: DLSS off where a fork has it (VIctory-RTX3050-4gb turns it on by default)
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "env"
+key = "{P}_DLSS"
+value = "0"
+requires = "{P}_DLSS"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = ["title", "none"] }
+channel = "none"
+value = ""
+[[variant.map]]                 # frame generation off: VICTORY_FRAMEGEN and VICTORY_FSR_FRAMEGEN are on only at "1"; the root project has none
+setting = "framegen"
+when = { framegen = "off" }
+channel = "env"
+key = "{P}_FRAMEGEN"
+value = "0"
+requires = "{P}_FRAMEGEN"
+[[variant.map]]
+setting = "framegen"
+when = { framegen = "off" }
+channel = "env"
+key = "{P}_FSR_FRAMEGEN"
+value = "0"
+requires = "{P}_FSR_FRAMEGEN"
+[[variant.map]]
+setting = "framegen"
+when = { framegen = "off" }
+channel = "none"
+value = ""
+[[variant.map]]                 # windowed is the lineage's own; VICTORY_FULLSCREEN=1 starts borderless full screen (momsbisburi, victory-3080, Vertex, Vice-Tay-v2)
+setting = "window_mode"
+when = { window_mode = "windowed" }
+channel = "env"
+key = "{P}_FULLSCREEN"
+value = "0"
+requires = "{P}_FULLSCREEN"
+[[variant.map]]
+setting = "window_mode"
+when = { window_mode = "windowed" }
+channel = "none"
+value = ""
+[[variant.map]]
+setting = "window_mode"
+when = { window_mode = "borderless" }
+channel = "env"
+key = "{P}_FULLSCREEN"
+value = "1"
+requires = "{P}_FULLSCREEN"
 [[variant.evidence]]
 repo = "github.com/Marvisak/VIctory"
 commit = "63bcca43c6a00a758510398fa43096ce7e4f7df0"

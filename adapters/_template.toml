@@ -50,6 +50,9 @@ effective_settings_readback = ""
 shader_compile_log = ""        # stats-line-being-made
 
 # [frame_log] kind/switch/columns; [shader_cache] kind/min_bytes; [[map]] and [[constraint]] as in victory.toml
+# A [[map]] rule may name `requires = "<string>"`: it counts only when the layer's executable
+# contains that string (a fork without the switch does not offer the rule's values). A table
+# [setting_evidence] <setting> = "<string>" drops a whole setting the same way. See victory-env.toml.
 
 [[evidence]]
 repo = "TODO host/owner/name"

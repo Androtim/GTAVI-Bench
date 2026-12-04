@@ -172,6 +172,11 @@ fn all_needles(profiles: &[Profile]) -> Vec<String> {
         for v in p.data.get("setting_evidence").and_then(|v| v.as_object()).into_iter().flatten().map(|(_, v)| v) {
             out.insert(py_str(v));
         }
+        for r in p.data.get("map").and_then(|v| v.as_array()).into_iter().flatten() {
+            if let Some(s) = rule_requires(r) {
+                out.insert(s);
+            }
+        }
     }
     out.into_iter().collect()
 }
@@ -476,12 +481,17 @@ fn score(p: &Profile, t: &Tree, exe: Option<String>, found: Option<&[String]>, s
 /// Enable a capability only when its evidence string is in the executable (when the profile names
 /// one). `[setting_evidence]` does the same for a setting: a fork of the lineage whose executable
 /// lacks the setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED,
-/// never faked). Status keys of settings are `setting:<key>`.
+/// never faked). A `[[map]]` rule with `requires = "<string>"` counts only when the executable
+/// contains the string: a fork without that switch does not offer the rule's values (a run asking
+/// for them is refused), and a setting left with no rule at all is left to the layer. Status keys:
+/// `setting:<key>` and `requires:<string>`.
 fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, Map<String, Value>, Vec<String>) {
     let empty = Map::new();
     let req = p.data.get("capability_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
     let sreq = p.data.get("setting_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
-    if req.is_empty() && sreq.is_empty() {
+    let rules: Vec<Value> = p.data.get("map").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let rreq: Vec<String> = rules.iter().filter_map(rule_requires).collect();
+    if req.is_empty() && sreq.is_empty() && rreq.is_empty() {
         return (p.clone(), Map::new(), vec![]);
     }
     let (mut status, mut notes) = (Map::new(), vec![]);
@@ -518,20 +528,81 @@ fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, 
             }
         }
     }
+    let setting_of = |r: &Value| r.get("setting").map(py_str).unwrap_or_default();
+    let mut kept: Vec<Value> = rules.iter().filter(|r| !dropped.contains(&setting_of(r))).cloned().collect();
+    let mut missing_req: Vec<String> = vec![];
+    for s in &rreq {
+        let skey = format!("requires:{s}");
+        match found {
+            None => { status.insert(skey, json!("not checked")); }
+            Some(f) if f.contains(s) => { status.insert(skey, json!("found")); }
+            Some(_) => {
+                status.insert(skey, json!("missing"));
+                if !missing_req.contains(s) {
+                    missing_req.push(s.clone());
+                }
+            }
+        }
+    }
+    if !missing_req.is_empty() {
+        let before = kept.clone();
+        kept.retain(|r| !rule_requires(r).is_some_and(|s| missing_req.contains(&s)));
+        for s in &missing_req {
+            let mut keys: Vec<String> = vec![];
+            for r in &before {
+                if rule_requires(r).as_ref() == Some(s) && !keys.contains(&setting_of(r)) {
+                    keys.push(setting_of(r));
+                }
+            }
+            notes.push(format!("{}: the values that need {s} are not offered (the executable does not contain it)", keys.join(", ")));
+        }
+        for key in strs(caps.get("settings")) {
+            if !dropped.contains(&key) && before.iter().any(|r| setting_of(r) == key) && !kept.iter().any(|r| setting_of(r) == key) {
+                notes.push(format!("{key} left to the layer (SETTINGS_UNCONTROLLED): no switch for it in the executable"));
+                dropped.push(key);
+            }
+        }
+    }
     if !dropped.is_empty() {
         caps.insert("settings".into(), json!(listed.iter().filter(|k| !dropped.contains(k)).collect::<Vec<_>>()));
     }
-    if caps == orig {
+    // an upscaler of the [upscaling] table whose every rule is gone is not offered by this build
+    let ups = p.data.get("upscaling").and_then(|u| u.get("upscalers")).and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    let gone: Vec<String> = ups.iter()
+        .filter(|(u, modes)| modes.as_array().is_some_and(|m| !m.is_empty()) && kept.len() != rules.len()
+            && rules.iter().any(|r| sets_upscaler(r, u)) && !kept.iter().any(|r| sets_upscaler(r, u)))
+        .map(|(u, _)| u.clone()).collect();
+    if !gone.is_empty() {
+        notes.push(format!("upscaling: {} not offered by this build (no switch for it in the executable)", gone.join(", ")));
+    }
+    if caps == orig && kept.len() == rules.len() {
         return (p.clone(), status, notes);
     }
     let mut q = p.clone();
     q.data["capabilities"] = Value::Object(caps);
-    if !dropped.is_empty() {
-        let rules: Vec<Value> = p.data.get("map").and_then(|v| v.as_array()).into_iter().flatten()
-            .filter(|r| !r.get("setting").map(py_str).is_some_and(|s| dropped.contains(&s))).cloned().collect();
-        q.data["map"] = Value::Array(rules);
+    if kept.len() != rules.len() {
+        q.data["map"] = Value::Array(kept);
+    }
+    for u in &gone {
+        q.data["upscaling"]["upscalers"][u.as_str()] = json!([]);
     }
     (q, status, notes)
+}
+
+/// A rule of the upscaler setting that applies when `upscaler` is asked for.
+fn sets_upscaler(r: &Value, upscaler: &str) -> bool {
+    let w = r.get("when").and_then(|w| w.get("upscaler"));
+    r.get("setting").and_then(|v| v.as_str()) == Some("upscaler")
+        && match w {
+            Some(Value::String(s)) => s == upscaler,
+            Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(upscaler)),
+            _ => false,
+        }
+}
+
+/// A `[[map]]` rule's `requires` string (empty counts as none).
+fn rule_requires(r: &Value) -> Option<String> {
+    r.get("requires").map(py_str).filter(|s| !s.is_empty())
 }
 
 /// Identify the layer family from extracted clues. Static only.
@@ -1087,5 +1158,37 @@ mod layercompat_tests {
         assert_eq!(status["setting:upscaler"], "not checked");
         // the switch strings are looked for in executables
         assert!(all_needles(&[p]).contains(&"VICTORY_DLSS_MODE".to_string()));
+    }
+
+    fn settings(pairs: &[(&str, &str)]) -> indexmap::IndexMap<String, Value> {
+        pairs.iter().map(|(k, v)| (k.to_string(), json!(v))).collect()
+    }
+
+    #[test]
+    fn a_rule_counts_only_when_the_exe_has_its_switch() {
+        // the env lineage: the root project (no DLSS, no BVH builder) against an IVlime-like build
+        let base = crate::layers::load_profiles(&Source::embedded()).unwrap()["victory-base"].clone();
+        let dlss = settings(&[("console_profile", "series-x"), ("upscaler", "dlss"), ("upscaler_mode", "quality"),
+                              ("framegen", "off"), ("ray_tracing", "off"), ("window_mode", "windowed")]);
+        let root_found = vec!["VICTORY_DATA_DIR".to_string()];
+        let (root, status, notes) = with_capability_evidence(&base, Some(&root_found));
+        assert_eq!(status["requires:VICTORY_DLSS_MODE"], "missing");
+        let m = crate::layers::map_settings(&root, &dlss);
+        assert!(m.unsupported.iter().any(|u| u == "upscaler=dlss: no mapping rule matched"), "{:?}", m.unsupported);
+        assert!(m.channels.get("env").is_none_or(|e| e.is_empty()), "nothing is set the root project does not read: {:?}", m.channels);
+        assert_eq!(root.data["upscaling"]["upscalers"]["dlss"], json!([]));
+        assert!(notes.iter().any(|n| n.starts_with("upscaling: dlss not offered by this build")), "{notes:?}");
+        let rt = crate::layers::map_settings(&root, &settings(&[("ray_tracing", "software")]));
+        assert!(rt.unsupported.iter().any(|u| u == "ray_tracing=software: no mapping rule matched"));
+        let found: Vec<String> = ["VICTORY_DLSS", "VICTORY_DLSS_MODE", "VICTORY_FRAMEGEN", "VICTORY_BVH_BUILDER"].iter().map(|s| s.to_string()).collect();
+        let (iv, _, _) = with_capability_evidence(&base, Some(&found));
+        let m = crate::layers::map_settings(&iv, &dlss);
+        assert!(m.unsupported.is_empty(), "{:?}", m.unsupported);
+        let env: Vec<(String, Value)> = m.channels["env"].iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        assert_eq!(env, vec![("VICTORY_DLSS".into(), json!("1")), ("VICTORY_DLSS_MODE".into(), json!("quality")), ("VICTORY_FRAMEGEN".into(), json!("0"))]);
+        // source only: kept as written
+        let (q, status, _) = with_capability_evidence(&base, None);
+        assert_eq!(q.data, base.data);
+        assert_eq!(status["requires:VICTORY_FULLSCREEN"], "not checked");
     }
 }

@@ -206,9 +206,12 @@ def test_family_profiles_map_the_default_preset():
     assert lr.channels["env"] == {"LEONIDA_OUTPUT": "2560x1440", "LEONIDA_DLSS_QUALITY": "quality", "LEONIDA_FPS_CAP": "0"}
     assert lr.channels["cli"] == {"--console": "series-x"}
     e = map_settings(get_profile("victory-env"), s)
-    assert e.unsupported == [] and e.channels["env"] == {"VICTORY_OUTPUT": "2560x1440"}
-    assert set(e.uncontrolled) == {"upscaler", "upscaler_mode", "framegen", "framegen_type",
-                                   "frame_cap_fps", "window_mode"}
+    # the profile as written (no executable read): every fork's switch is set; with an executable,
+    # the rules whose `requires` string it lacks are left out (test_detect)
+    assert e.unsupported == [] and e.channels["env"] == {
+        "VICTORY_OUTPUT": "2560x1440", "VICTORY_DLSS": "1", "VICTORY_DLSS_MODE": "quality",
+        "VICTORY_FRAMEGEN": "0", "VICTORY_FSR_FRAMEGEN": "0", "VICTORY_FULLSCREEN": "0"}
+    assert set(e.uncontrolled) == {"framegen_type", "frame_cap_fps"}
     up = resolve(load_preset("series-x-default"), {"upscaler_mode": "ultraperformance"}).settings
     assert map_settings(get_profile("longroad"), up).unsupported and not map_settings(get_profile("darner"), up).unsupported
     hw = resolve(load_preset("series-x-default"), {"ray_tracing": "hardware"}).settings
