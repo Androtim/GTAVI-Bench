@@ -2,7 +2,7 @@
 
 > **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
 
-- Report `20261203-063256-s51-integ20-t11/indoor/88a949b766dd` (gtavi-bench/report/1.6.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Report `20261203-063256-s51-integ20-t11/indoor/9744bbf0116f` (gtavi-bench/report/1.6.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
 - Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.1.0 (base, settings 7ce6b8d3c38e)
 - Settings used: series-x, 2560x1440, dlss quality, framegen off, cap none, windowed (as requested)
 - Port profile victory (reference), exe 130778840dbd, commit unknown; game build 1.0.2.1 exe e95020b2fa4a; GPU NVIDIA GeForce RTX 5070 Ti

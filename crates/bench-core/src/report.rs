@@ -1684,7 +1684,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
 
     // --- provenance and settings
     let eff_map = layers::effective_settings(&profile, &run.readback_input());
-    let mism = layers::compare_settings(&eff_map, &resolved.settings);
+    // Settings the port could not apply were skipped at start (a SETTINGS_SKIPPED warning): the
+    // run used the port's own value for them on purpose, so they are not a preset mismatch.
+    let skipped: Vec<String> = started_with.iter().filter(|w| w.0 == "SETTINGS_SKIPPED")
+        .flat_map(|w| w.2["skipped"].as_array().cloned().unwrap_or_default())
+        .filter_map(|v| v.as_str().map(str::to_string)).collect();
+    let mism: Vec<String> = layers::compare_settings(&eff_map, &resolved.settings).into_iter()
+        .filter(|m| !skipped.iter().any(|k| m.starts_with(&format!("{k}: ")))).collect();
     let mut eff: Map<String, Value> = eff_map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     let any_known = eff_map.values().any(|v| !v.is_null());
     eff.insert("matches_requested".into(), if any_known { json!(mism.is_empty()) } else { Value::Null });

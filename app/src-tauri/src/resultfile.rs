@@ -534,7 +534,7 @@ mod tests {
         std::fs::write(d.join("markers.jsonl"), format!("{}\n", json!({"event": "t0", "t": t0}))).unwrap();
         let mut csv = format!("{}\n", bench_core::presents::PRESENTS_HEADER);
         for i in 0..500 {
-            csv += &format!("{:.6},0.100,{},{},Composed: Flip,token-confirmed,DXGI,0x1234,0,0x0,7,\n", t0 + i as f64 * 0.01,
+            csv += &format!("{:.6},0.100,0.200,{},{},Composed: Flip,token-confirmed,DXGI,0x1234,0,0x0,7,\n", t0 + i as f64 * 0.01,
                 if i % 5 == 4 { "" } else { "12.000" }, if i % 5 == 4 { "discarded" } else { "displayed" });
         }
         std::fs::write(d.join("presents.csv"), csv).unwrap();

@@ -28395,7 +28395,7 @@
   "ref": {
    "id": "standard",
    "version": "0.5.0",
-   "sha256": "4f7291d2cd52c0e9239df29282121076f8c9c65ba79eb09f8ef6206db1081cce",
+   "sha256": "ea41e07d49e485ad35d4684b36c9bd5a1d36758fb533c920ea6039753a0ac68b",
    "status": "ready"
   },
   "path": "standard",
