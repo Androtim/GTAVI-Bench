@@ -167,21 +167,22 @@
   },
   "suggestion": null,
   "support": {
-   "level": "unsupported",
-   "color": "red",
-   "word": "UNSUPPORTED",
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
    "profile": "victory-menu",
    "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
    "reasons": [
-    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
+    "partial support",
+    "5 s stats only: approximate frame times"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
     "settings read back: victory-play-log",
@@ -453,9 +454,9 @@
    "details": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: no key file",
     "compile count: stats-line-being-made",
     "settings read back: no",
@@ -764,7 +765,7 @@
    "package_version": null
   },
   "record": {
-   "profile": "victory-menu",
+   "profile": "victory-env",
    "status": "partial",
    "score": 1,
    "content": 0,
@@ -774,28 +775,24 @@
     "executable named victory.exe"
    ],
    "missed": [
-    "exe string VICTORY_KEYS_FILE",
-    "exe string VICTORY_MENU_FILE",
-    "exe string VICTORY_HOME",
-    "exe string victory-settings.txt",
-    "exe string Log: "
+    "exe string VICTORY_DATA_DIR",
+    "exe string VICTORY_CACHE_DIR",
+    "exe string VICTORY_STREAMLINE_DIR",
+    "exe string VICTORY_KEYS",
+    "exe string VICTORY_OUTPUT"
    ],
    "alternatives": [
-    "victory-env",
     "victory-base",
     "hitman-v7",
-    "revictory",
-    "victory-xmem"
+    "revictory"
    ],
    "notes": [
     "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE",
-    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY",
-    "conflicting clues: also looks like victory-env, victory-base, hitman-v7, revictory, victory-xmem"
+    "conflicting clues: also looks like victory-base, hitman-v7, revictory"
    ],
    "inferred_prefix": null,
    "capability_evidence": {
-    "key_file_input": "missing",
-    "real_input_ignored": "missing"
+    "key_file_input": "missing"
    },
    "override": false,
    "exe": {
@@ -806,26 +803,29 @@
   },
   "suggestion": null,
   "support": {
-   "level": "unsupported",
-   "color": "red",
-   "word": "UNSUPPORTED",
-   "profile": "victory-menu",
-   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+   "level": "partial",
+   "color": "amber",
+   "word": "PARTIAL",
+   "profile": "victory-env",
+   "title": "VIctory env-only lineage (F1c): run + VICTORY_OUTPUT, 5 s averages only",
    "reasons": [
-    "cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)"
+    "partial support",
+    "identified by its file name only",
+    "conflicting clues: also looks like victory-base, hitman-v7, revictory",
+    "5 s stats only: approximate frame times",
+    "no key file: press A on the title screen yourself (or use Start test now)"
    ],
    "suggestion": null,
    "details": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: no key file",
     "compile count: stats-line-being-made",
-    "settings read back: victory-play-log",
-    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE",
-    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
+    "settings read back: no",
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
    ]
   }
  },
@@ -1706,9 +1706,9 @@
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
     "settings read back: victory-play-log"

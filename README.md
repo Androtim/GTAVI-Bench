@@ -28,7 +28,9 @@ only adds GPU clocks, temperature and power.
 2. Double-click it. The launcher opens.
 3. Set these, top to bottom:
    - **Compat layer**: the layer's folder or its `.exe`. A coloured label tells you whether the
-     layer is recognised and supported.
+     layer is recognised and supported. A downloaded release works too: extract the archive and
+     choose the extracted folder. The tool finds the layer's `.exe` inside it and never runs the
+     release's own launcher or scripts.
    - **Game folder**: the folder that holds `game_scarlett_master.exe`.
    - **Preset**: the settings the run uses. The built-in presets are locked, so runs stay
      comparable. To change a setting, press **Change...**, then make a custom preset from a locked

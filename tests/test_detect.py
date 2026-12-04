@@ -135,3 +135,76 @@ def test_env_prefix_and_pdb_readers():
     pe[0x100:0x118] = b"RSDS" + bytes(20)
     pe[0x118:0x128] = b"C:/y/other.pdb\0\0"
     assert exeinfo.pdb_name(bytes(pe)) == "mine.pdb"
+
+
+# ---------------------------------------------------------------- release folders (layouts of published releases, 2026-12-04)
+
+PLAY = ("VICTORY_KEYS_FILE", "VICTORY_HOME", "victory-settings.txt", "Log: ", "VICTORY_DATA_DIR", "VICTORY_CACHE_DIR")
+
+
+def test_release_layer_in_a_wrapper_or_bin_folder():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        exe(t / "fire/VIctory-Fire-1.1/victory.exe", *PLAY)           # one wrapper folder (VIctory-Fire-1.1.zip)
+        (t / "fire/VIctory-Fire-1.1/fire").mkdir()
+        d = det(t / "fire")
+        assert (d.kind, d.exe.name, d.profile.id) == ("build", "victory.exe", "victory-menu")
+        assert any(n.startswith("release layout: the layer executable is VIctory-Fire-1.1/victory.exe") for n in d.notes)
+        exe(t / "pw/Project-Wanted/bin/victory.exe", "VICTORY_KEYS", "VICTORY_OUTPUT", "VICTORY_DATA_DIR")
+        d = det(t / "pw")
+        assert d.exe.relative_to(t / "pw").as_posix() == "Project-Wanted/bin/victory.exe" and d.profile.id == "victory-env"
+        exe(t / "cf/target/release/victory.exe", "VICTORY_KEYS", "VICTORY_OUTPUT", "VICTORY_DATA_DIR")   # a release zip, not a tree
+        d = det(t / "cf")
+        assert d.kind == "build" and d.exe.relative_to(t / "cf").as_posix() == "target/release/victory.exe"
+
+
+def test_release_launcher_beside_the_layer_is_skipped():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        exe(t / "m/momsbisburi/momsbisburi.exe", "a launcher window")
+        exe(t / "m/momsbisburi/victory.exe", "VICTORY_KEYS", "VICTORY_DATA_DIR", "VICTORY_OUTPUT")
+        assert det(t / "m").exe.name == "victory.exe"
+        exe(t / "v/VesperLauncher.exe", "a launcher window")
+        exe(t / "v/vesper/vesper.exe", "VESPER_CACHE_DIR")
+        assert det(t / "v").exe.name == "vesper.exe"
+        exe(t / "x/XSEmuLauncher/bin/XSEmuLauncher.exe", "VICTORY_DATA_DIR", "DARNER_DATA_DIR")   # a launcher for other layers
+        assert det(t / "x").kind == "no-exe"
+        # the launcher picked by hand: red, and the layer beside it is named
+        f = exe(t / "f/Foxhound.exe", "a launcher window")
+        exe(t / "f/victory.exe", "VICTORY_KEYS", "VICTORY_DATA_DIR", "VICTORY_OUTPUT")
+        d = det(f)
+        s = support(d, vendors=NVIDIA, platform="windows")
+        assert d.kind == "unrelated" and d.suggestion.name == "victory.exe" and "use " in s["reasons"][0]
+
+
+def test_renamed_release_exe_is_identified_by_its_strings():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        d = det(exe(t / "a/MiniVI.exe", *PLAY))
+        s = support(d, vendors=NVIDIA, platform="windows")
+        assert d.profile.id == "victory-menu" and d.exe.name == "MiniVI.exe"
+        assert any(r.startswith("renamed executable (MiniVI.exe)") for r in s["reasons"]) and s["level"] == "partial"
+        d = det(exe(t / "b/runner/LinkoArts-VI.exe", "DARNER_KEYS_FILE", "DARNER_DATA_DIR", "darner-settings.txt", "DARNER_BENCH_CSV", "Log: "))
+        assert d.profile.id == "darner"
+        d = det(t / "b")                                                     # the release folder itself
+        assert d.profile.id == "darner" and d.exe.name == "LinkoArts-VI.exe"
+        # strings that are nobody's interface: still unrelated
+        assert det(exe(t / "c/notes.exe", "hello")).kind == "unrelated"
+
+
+def test_installers_and_archives_say_what_to_do():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        d = det(exe(t / "Mandy-Setup-v1.0.1.exe", "an installer"))
+        assert d.kind == "installer" and "install it" in support(d, vendors=NVIDIA, platform="windows")["reasons"][0]
+        z = t / "layer.zip"
+        z.write_bytes(b"PK\3\4")
+        d = det(z)
+        assert d.kind == "archive" and "extract it" in support(d, vendors=NVIDIA, platform="windows")["reasons"][0]
+
+
+def test_bogdy_release_is_the_env_lineage():
+    with tempfile.TemporaryDirectory() as t:
+        d = det(exe(Path(t) / "victory-amd.exe", "VICTORY_KEYS_FILE", "VICTORY_HOME", "victory-settings.txt", "VICTORY_DATA_DIR",
+                    "VICTORY_CACHE_DIR"))
+        assert d.profile.id == "victory-bogdy" and d.profile.launchable and d.profile.data["launch"]["argv"][1] == "run"

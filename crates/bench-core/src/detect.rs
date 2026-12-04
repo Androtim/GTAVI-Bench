@@ -89,7 +89,7 @@ pub struct Detection {
     /// high | low | name-only | none
     pub confidence: String,
     pub missed: Vec<String>,
-    /// build | source | helper | incomplete | no-exe | unrelated | missing
+    /// build | source | helper | incomplete | no-exe | unrelated | installer | archive | missing
     pub kind: String,
     /// a built executable to use instead (relative to the folder)
     pub suggestion: Option<String>,
@@ -275,6 +275,61 @@ fn find_exe(t: &Tree, names: &[String], extra: &[String], folder_parts: &[String
     built_candidates(t, &lower, folder_parts).into_iter().next()
 }
 
+// ---------------------------------------------------------------- release folders
+// A release is an extracted archive or an installed folder, not a source tree: the layer's exe can
+// sit in a wrapper folder (VIctory-Fire-1.1/victory.exe), in bin/, runner/ or target/<profile>/,
+// beside a launcher of its own (Foxhound.exe, VesperLauncher.exe) and under another name
+// (MiniVI.exe, LinkoArts-VI.exe). Static only: names and strings (port of layers._release_exes).
+
+pub const LAUNCHER_WORDS: [&str; 5] = ["launcher", "setup", "install", "updater", "uninst"];
+pub const INSTALLER_WORDS: [&str; 2] = ["setup", "install"];
+pub const ARCHIVE_SUFFIXES: [&str; 3] = [".zip", ".7z", ".rar"];
+/// a layer's switch interface: <P>_KEYS_FILE, <P>_DATA_DIR, ...
+pub const LAYER_SUFFIXES: [&str; 5] = ["_KEYS_FILE", "_DATA_DIR", "_CACHE_DIR", "_HOME", "_KEYS"];
+/// path parts of a release's layer exe: wrapper/bin/x.exe at most
+pub const RELEASE_DEPTH: usize = 3;
+
+fn stem_lower(name: &str) -> String {
+    let n = base(name).to_lowercase();
+    match n.rsplit_once('.') {
+        Some((s, _)) => s.to_string(),
+        None => n,
+    }
+}
+
+/// A launcher, installer or updater by its file name: never taken for the layer itself.
+pub fn is_launcher_name(name: &str) -> bool {
+    let s = stem_lower(name);
+    LAUNCHER_WORDS.iter().any(|w| s.contains(w))
+}
+
+pub fn is_installer_name(name: &str) -> bool {
+    let s = stem_lower(name);
+    INSTALLER_WORDS.iter().any(|w| s.contains(w))
+}
+
+/// The executable carries a layer's switch interface (<P>_KEYS_FILE, <P>_DATA_DIR, ...).
+pub fn is_layer_like(x: &ExeClues) -> bool {
+    !x.env_prefixes.is_empty() || x.found.iter().flatten().any(|s| LAYER_SUFFIXES.iter().any(|suf| s.ends_with(suf)))
+}
+
+/// The layer executables of a release folder, best first: names a profile knows, then exes carrying
+/// a layer's switch strings; launchers, installers and build helpers are skipped; each group
+/// shallower first, then by path (case-insensitive).
+fn release_exes(c: &Clues, names: &[String], folder_parts: &[String], skip: Option<&str>) -> Vec<String> {
+    let mut cands: Vec<&Entry> = c.entries.iter()
+        .filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe") && e.rel.split('/').count() <= RELEASE_DEPTH)
+        .filter(|e| Some(e.rel.as_str()) != skip && !helper_rel(folder_parts, &e.rel) && !is_launcher_name(&e.rel))
+        .collect();
+    cands.sort_by_key(|e| (e.rel.split('/').count(), e.rel.to_lowercase()));
+    let named: Vec<String> = cands.iter().filter(|e| names.contains(&base(&e.rel).to_lowercase())).map(|e| e.rel.clone()).collect();
+    let like = cands.iter()
+        .filter(|e| !named.contains(&e.rel))
+        .filter(|e| c.exes.get(&e.rel).map(|x| x.found.is_some() && is_layer_like(x)).unwrap_or(false))
+        .map(|e| e.rel.clone());
+    named.iter().cloned().chain(like).collect()
+}
+
 fn strs(v: Option<&Value>) -> Vec<String> {
     v.and_then(|a| a.as_array()).into_iter().flatten().map(py_str).collect()
 }
@@ -409,9 +464,15 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
         d.evidence = vec!["the path does not exist".into()];
         return Ok(d);
     }
+    if c.is_file && ARCHIVE_SUFFIXES.iter().any(|s| c.name.to_lowercase().ends_with(s)) {
+        let mut d = Detection::new(unknown, "archive");
+        d.evidence = vec![format!("{} is an archive: nothing inside it is read", c.name)];
+        return Ok(d);
+    }
     let folder_parts: Vec<String> = c.folder.split(['/', '\\']).filter(|s| !s.is_empty()).map(String::from).collect();
     let t = Tree { entries: &c.entries };
     let (mut kind, mut suggestion, mut exe) = ("build".to_string(), None::<String>, None::<String>);
+    let mut notes: Vec<String> = vec![];
     if c.is_file {
         exe = Some(c.name.clone());
         if helper_rel(&folder_parts, &c.name) {
@@ -422,7 +483,8 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
     let src_tree = if use_parent { Tree { entries: &c.source_entries } } else { Tree { entries: &c.entries } };
     if !c.is_file {
         let top: Vec<&Entry> = t.children("").into_iter().filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe")).collect();
-        let top_layer: Vec<&&Entry> = top.iter().filter(|e| all_names.contains(&e.rel.to_lowercase())).collect();
+        let top_layer: Vec<&&Entry> = top.iter().filter(|e| all_names.contains(&e.rel.to_lowercase()) && !is_launcher_name(&e.rel)).collect();
+        let release = if !top_layer.is_empty() || is_source_tree(&t) { vec![] } else { release_exes(c, &all_names, &folder_parts, None) };
         if let Some(e) = top_layer.first() {
             exe = Some(e.rel.clone());
         } else if is_source_tree(&t) {
@@ -430,6 +492,15 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             if let Some(b) = built_candidates(&t, &all_names, &folder_parts).into_iter().next() {
                 suggestion = Some(b.clone());
                 exe = Some(b);
+            }
+        } else if let Some(first) = release.first() {
+            // a release folder: the layer in a wrapper folder, bin/, runner/ or target/<profile>/
+            exe = Some(first.clone());
+            if first.contains('/') {
+                notes.push(format!("release layout: the layer executable is {first}"));
+            }
+            if release.len() > 1 {
+                notes.push(format!("several layer executables: {}; {first} is used (choose the file itself for another)", release.join(", ")));
             }
         } else if let Some(e) = top.first() {
             exe = Some(e.rel.clone());
@@ -456,17 +527,28 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
         }
     }
     let found_ref = found.as_deref();
+    // a renamed executable (MiniVI.exe, LinkoArts-VI.exe): no profile knows its name, but its strings
+    // may be a known family's switch interface; then a profile needs content points of 3 or more
+    let renamed_ok = exe.as_ref().is_some_and(|e| kind != "helper" && readable && inferred.is_none()
+        && !all_names.contains(&base(e).to_lowercase()) && !is_launcher_name(e));
     let mut scored: Vec<Scored> = vec![];
     for p in &profiles {
         let names: Vec<String> = strs(p.detect().get("exe_names")).iter().map(|n| n.to_lowercase()).collect();
         let is_inf = inferred.as_ref().map(|i| i.id == p.id).unwrap_or(false);
+        let mut renamed = false;
         if let Some(e) = &exe {
             if !names.is_empty() && !names.contains(&base(e).to_lowercase()) && !is_inf {
-                continue;
+                if !renamed_ok {
+                    continue; // another executable name: not this family's build
+                }
+                renamed = true;
             }
         }
-        let pass_exe = exe.clone().filter(|e| names.is_empty() || names.contains(&base(e).to_lowercase()));
+        let pass_exe = exe.clone().filter(|e| names.is_empty() || renamed || names.contains(&base(e).to_lowercase()));
         let s = score(p, &t, pass_exe, found_ref, &src_tree, &c.texts, &folder_parts);
+        if renamed && s.content < 3 {
+            continue;
+        }
         if s.exe.is_none() && !names.is_empty() && s.content < 3 {
             continue;
         }
@@ -478,13 +560,28 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
     scored.sort_by(|a, b| (b.total, b.priority).cmp(&(a.total, a.priority)));
     let mut d;
     if scored.is_empty() {
-        let k = if ["source", "no-exe", "helper"].contains(&kind.as_str()) { kind.clone() } else if exe.is_some() { "unrelated".into() } else { "no-exe".into() };
+        let mut k = if ["source", "no-exe", "helper"].contains(&kind.as_str()) { kind.clone() } else if exe.is_some() { "unrelated".into() } else { "no-exe".into() };
+        if k == "unrelated" && exe.as_deref().is_some_and(is_installer_name) {
+            k = "installer".into();
+        }
+        if k == "unrelated" && c.is_file {
+            // a launcher or another program picked by hand: point at the layer beside it
+            if let Some(b) = release_exes(c, &all_names, &folder_parts, exe.as_deref()).into_iter().next() {
+                suggestion = Some(b);
+            }
+        }
         d = Detection::new(unknown, &k);
         d.exe = exe.clone();
         d.suggestion = suggestion.clone();
         d.evidence = vec!["no profile matched".into()];
+        d.notes = notes.clone();
     } else {
         let top = &scored[0];
+        let top_names: Vec<String> = strs(top.profile.detect().get("exe_names")).iter().map(|n| n.to_lowercase()).collect();
+        let top_inf = inferred.as_ref().is_some_and(|i| i.id == top.profile.id);
+        if let Some(pe) = top.exe.as_ref().filter(|pe| !top_names.is_empty() && !top_names.contains(&base(pe).to_lowercase()) && !top_inf) {
+            notes.push(format!("renamed executable: {} (this family's is {}), identified by its strings", base(pe), top_names[0]));
+        }
         let (p, cap_ev, cap_notes) = with_capability_evidence(&top.profile, found_ref);
         d = Detection::new(p.clone(), &kind);
         d.score = top.total;
@@ -494,7 +591,7 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
         d.missed = top.missed.clone();
         d.suggestion = suggestion.clone();
         d.capability_evidence = cap_ev;
-        d.notes = cap_notes;
+        d.notes = notes.iter().cloned().chain(cap_notes).collect();
         d.inferred_prefix = if p.id.starts_with("inferred-") { p.data.get("prefix").map(py_str) } else { None };
         let close: Vec<&Scored> = scored[1..].iter().filter(|s| s.total >= top.total - 2).collect();
         d.alternatives = close.iter().map(|s| s.profile.id.clone()).collect();
@@ -615,7 +712,12 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         "helper" => red.push("this executable is a build helper or test binary, not the layer".into()),
         "incomplete" => red.push(d.notes.iter().find(|n| n.starts_with("incomplete build")).cloned().unwrap_or_else(|| "incomplete build".into())),
         "no-exe" => red.push(format!("no layer executable in this folder{}", sugg.as_ref().map(|s| format!(": use {s} instead")).unwrap_or_default())),
-        k if k == "unrelated" || p.status == "fallback" => red.push(format!("not a known compatibility layer{}", d.exe.as_ref().map(|e| format!(" ({})", base(e))).unwrap_or_default())),
+        "archive" => red.push("this is an archive: extract it, then choose the extracted folder".into()),
+        "installer" => red.push(format!("this is an installer, not the layer{}: install it, then choose the installed folder",
+            d.exe.as_ref().map(|e| format!(" ({})", base(e))).unwrap_or_default())),
+        k if k == "unrelated" || p.status == "fallback" => red.push(format!("not a known compatibility layer{}{}",
+            d.exe.as_ref().map(|e| format!(" ({})", base(e))).unwrap_or_default(),
+            sugg.as_ref().map(|s| format!(": use {s} instead")).unwrap_or_default())),
         _ => {}
     }
     if p.status == "unsupported" {
@@ -645,6 +747,9 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
             amber.push("low-confidence detection".into());
         }
         amber.extend(d.notes.iter().filter(|n| n.starts_with("conflicting clues")).cloned());
+        if d.notes.iter().any(|n| n.starts_with("renamed executable")) {
+            amber.push(format!("renamed executable ({}): identified by its strings, not its name", d.exe.as_deref().map(base).unwrap_or("?")));
+        }
         if let Some(pf) = &d.inferred_prefix {
             amber.push(format!("untested fork ({pf}_* switches) inferred from its strings"));
         }
@@ -685,5 +790,118 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         reasons,
         suggestion: sugg,
         details,
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    //! Layouts of published releases (2026-12-04), as synthetic clues: no real binaries.
+    use super::*;
+
+    const PLAY: &[&str] = &["VICTORY_KEYS_FILE", "VICTORY_HOME", "victory-settings.txt", "Log: ", "VICTORY_DATA_DIR", "VICTORY_CACHE_DIR"];
+    const ENV: &[&str] = &["VICTORY_KEYS", "VICTORY_OUTPUT", "VICTORY_DATA_DIR"];
+    const NONE: &[&str] = &[];
+
+    /// `files`: (rel path, strings found, env prefixes); `pick`: a file chosen by hand, else the folder.
+    fn clues(folder: &str, files: &[(&str, &[&str], &[&str])], pick: Option<&str>) -> Clues {
+        let mut c = Clues { exists: true, folder: folder.into(), ..Default::default() };
+        let mut dirs: Vec<String> = vec![];
+        for (rel, found, pf) in files {
+            let mut acc = String::new();
+            for part in rel.split('/').collect::<Vec<_>>().split_last().unwrap().1 {
+                acc = if acc.is_empty() { part.to_string() } else { format!("{acc}/{part}") };
+                if !dirs.contains(&acc) {
+                    dirs.push(acc.clone());
+                }
+            }
+            c.entries.push(Entry { rel: rel.to_string(), dir: false, mtime: 0.0 });
+            if rel.to_lowercase().ends_with(".exe") {
+                c.exes.insert(rel.to_string(), ExeClues {
+                    found: Some(found.iter().map(|s| s.to_string()).collect()),
+                    env_prefixes: pf.iter().map(|s| s.to_string()).collect(),
+                    bytes: 1000,
+                    ..Default::default()
+                });
+            }
+        }
+        c.entries.extend(dirs.into_iter().map(|d| Entry { rel: d, dir: true, mtime: 0.0 }));
+        if let Some(p) = pick {
+            c.is_file = true;
+            c.name = p.into();
+        }
+        c
+    }
+
+    fn host() -> Host {
+        Host { platform: "windows".into(), gpu_vendors: vec!["nvidia".into()] }
+    }
+
+    fn det(c: &Clues) -> Detection {
+        detect(c, &Source::embedded()).unwrap()
+    }
+
+    #[test]
+    fn layer_in_a_wrapper_bin_or_target_folder() {
+        let d = det(&clues("C:/r/fire", &[("VIctory-Fire-1.1/victory.exe", PLAY, &["VICTORY"]), ("VIctory-Fire-1.1/fire/fire-version.txt", NONE, NONE)], None));
+        assert_eq!((d.kind.as_str(), d.exe.as_deref(), d.profile.id.as_str()), ("build", Some("VIctory-Fire-1.1/victory.exe"), "victory-menu"));
+        assert!(d.notes.iter().any(|n| n.starts_with("release layout: the layer executable is VIctory-Fire-1.1/victory.exe")), "{:?}", d.notes);
+        let d = det(&clues("C:/r/pw", &[("Project-Wanted/bin/victory.exe", ENV, NONE)], None));
+        assert_eq!((d.exe.as_deref(), d.profile.id.as_str()), (Some("Project-Wanted/bin/victory.exe"), "victory-env"));
+        // a release zip with target/release/, not a source tree
+        let d = det(&clues("C:/r/cf", &[("target/release/victory.exe", ENV, NONE)], None));
+        assert_eq!((d.kind.as_str(), d.exe.as_deref()), ("build", Some("target/release/victory.exe")));
+    }
+
+    #[test]
+    fn launcher_beside_the_layer_is_skipped() {
+        let d = det(&clues("C:/r/m", &[("momsbisburi/momsbisburi.exe", NONE, NONE), ("momsbisburi/victory.exe", ENV, NONE)], None));
+        assert_eq!(d.exe.as_deref(), Some("momsbisburi/victory.exe"));
+        let d = det(&clues("C:/r/v", &[("VesperLauncher.exe", NONE, NONE), ("vesper/vesper.exe", &["VESPER_CACHE_DIR"], NONE)], None));
+        assert_eq!(d.exe.as_deref(), Some("vesper/vesper.exe"));
+        // a launcher for other layers: no layer here
+        let d = det(&clues("C:/r/x", &[("XSEmuLauncher/bin/XSEmuLauncher.exe", &["VICTORY_DATA_DIR", "DARNER_DATA_DIR"], NONE)], None));
+        assert_eq!(d.kind, "no-exe");
+        // the launcher picked by hand: red, and the layer beside it is named
+        let d = det(&clues("C:/r/f", &[("Foxhound.exe", NONE, NONE), ("victory.exe", ENV, NONE)], Some("Foxhound.exe")));
+        assert_eq!((d.kind.as_str(), d.suggestion.as_deref()), ("unrelated", Some("victory.exe")));
+        let s = support(&d, &host(), "C:/r/f", None);
+        assert_eq!(s.level, "unsupported");
+        assert!(s.reasons[0].contains("use C:/r/f/victory.exe instead"), "{:?}", s.reasons);
+    }
+
+    #[test]
+    fn renamed_exe_is_identified_by_its_strings() {
+        let d = det(&clues("C:/r/a", &[("MiniVI.exe", PLAY, &["VICTORY"])], Some("MiniVI.exe")));
+        assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("victory-menu", Some("MiniVI.exe")));
+        let s = support(&d, &host(), "C:/r/a", None);
+        assert_eq!(s.level, "partial");
+        assert!(s.reasons.iter().any(|r| r.starts_with("renamed executable (MiniVI.exe)")), "{:?}", s.reasons);
+        let darner: &[&str] = &["DARNER_KEYS_FILE", "DARNER_DATA_DIR", "darner-settings.txt", "DARNER_BENCH_CSV", "Log: "];
+        let d = det(&clues("C:/r/b/runner", &[("LinkoArts-VI.exe", darner, &["DARNER"])], Some("LinkoArts-VI.exe")));
+        assert_eq!(d.profile.id, "darner");
+        let d = det(&clues("C:/r/b", &[("runner/LinkoArts-VI.exe", darner, &["DARNER"])], None));
+        assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("darner", Some("runner/LinkoArts-VI.exe")));
+        // strings that are nobody's interface: still unrelated
+        assert_eq!(det(&clues("C:/r/c", &[("notes.exe", NONE, NONE)], Some("notes.exe"))).kind, "unrelated");
+    }
+
+    #[test]
+    fn installers_and_archives_say_what_to_do() {
+        let d = det(&clues("C:/r", &[("Mandy-Setup-v1.0.1.exe", NONE, NONE)], Some("Mandy-Setup-v1.0.1.exe")));
+        assert_eq!(d.kind, "installer");
+        assert!(support(&d, &host(), "C:/r", None).reasons[0].contains("install it"));
+        let d = det(&clues("C:/r", &[("layer.zip", NONE, NONE)], Some("layer.zip")));
+        assert_eq!((d.kind.as_str(), d.exe.as_deref()), ("archive", None));
+        assert!(support(&d, &host(), "C:/r", None).reasons[0].contains("extract it"));
+        assert!(is_launcher_name("VesperLauncher.exe") && is_launcher_name("x-UNINSTALL.EXE") && !is_launcher_name("victory.exe"));
+    }
+
+    #[test]
+    fn bogdy_release_is_the_env_lineage() {
+        let s: &[&str] = &["VICTORY_KEYS_FILE", "VICTORY_HOME", "victory-settings.txt", "VICTORY_DATA_DIR", "VICTORY_CACHE_DIR"];
+        let d = det(&clues("C:/r/bogdy", &[("victory-amd.exe", s, &["VICTORY"])], Some("victory-amd.exe")));
+        assert_eq!(d.profile.id, "victory-bogdy");
+        assert!(d.profile.launchable());
+        assert_eq!(d.profile.data["launch"]["argv"][1], "run");
     }
 }

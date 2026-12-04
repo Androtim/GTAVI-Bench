@@ -45,7 +45,7 @@ note = "interface survey 2026-12-03"
 [[variant]]
 id = "leila"
 title = "Leila (F4 launcher around a patched VIctory engine); TODO"
-todo = "drive the engine executable directly (run --console --execute, VICTORY_* env) once its location in a Leila install is known"
+todo = "the v1.0.0 release is one windowed leila.exe (launcher, auto-updater and engine together) whose strings carry the play front-end (VICTORY_KEYS_FILE, play, 'Log: '); check that 'leila.exe play <game>' starts the engine without its launcher window, then drive it as victory-menu"
 [variant.detect]
 exe_names = ["leila.exe"]
 files = ["engine/BASE", "launcher/src-tauri/Cargo.toml"]
@@ -56,23 +56,10 @@ note = "DLSS on NVIDIA cards only; no FSR or XeSS upscaler; recorded from the st
 [[variant.evidence]]
 repo = "github.com/tshadofr/Leila"
 commit = "9f22c1ab143fc49abb7dbb12741015423403ca4c"
-note = "interface survey 2026-12-03"
+note = "interface survey 2026-12-03; release v1.0.0 leila.exe (sha256 c79e0264) read 2026-12-04: GUI subsystem, VICTORY_* play-lineage strings, api.github.com update check"
 
-[[variant]]
-id = "victory-bogdy"
-title = "victory-bogdy (F4 wrapper, victory-amd.exe); TODO"
-todo = "check whether runtime/ follows the env-only lineage; then reuse victory-env with exe victory-amd.exe"
-[variant.detect]
-exe_names = ["victory-amd.exe"]
-files = ["runtime/Cargo.toml", "scripts/PLAY_AMD.ps1"]
-[variant.upscaling]
-vendors = ["amd"]
-upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
-note = "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
-[[variant.evidence]]
-repo = "github.com/ByBogdy/victory-bogdy"
-commit = "426724d1cccfb84b3d91949dc0fbd4987dfaee1b"
-note = "interface survey 2026-12-03"
+# victory-bogdy moved to adapters/victory-env.toml (2026-12-04): its release runs victory-amd.exe
+# with `run <game> --execute` and VICTORY_* variables, the env-only lineage.
 
 [[variant]]
 id = "nova"

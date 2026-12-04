@@ -139,7 +139,7 @@ class Detection:
     content: int = 0                                   # points from content clues (strings, source files), not the name
     confidence: str = "none"                           # high | low | name-only | none
     missed: list = field(default_factory=list)         # expected clues that were not found
-    kind: str = "build"                                # build | source | helper | incomplete | no-exe | unrelated | missing
+    kind: str = "build"                                # build | source | helper | incomplete | no-exe | unrelated | installer | archive | missing
     suggestion: Path | None = None                     # a built executable to use instead (source trees)
     exe_info: dict = field(default_factory=dict)       # version resource, debug-database name, size
     notes: list = field(default_factory=list)
@@ -201,6 +201,59 @@ def _find_exe(folder: Path, names: list[str], extra_dirs: list[str] = ()) -> Pat
             continue
     built = _built_candidates(folder, lower)
     return built[0] if built else None
+
+
+# ---------------------------------------------------------------- release folders
+# A release is an extracted archive or an installed folder, not a source tree: the layer's exe can
+# sit in a wrapper folder (VIctory-Fire-1.1/victory.exe), in bin/, runner/ or target/<profile>/,
+# beside a launcher of its own (Foxhound.exe, OceanDrive.exe, momsbisburi.exe, VesperLauncher.exe)
+# and under another name (MiniVI.exe, LinkoArts-VI.exe). Static only: names and strings.
+
+LAUNCHER_WORDS = ("launcher", "setup", "install", "updater", "uninst")
+INSTALLER_WORDS = ("setup", "install")
+ARCHIVE_SUFFIXES = (".zip", ".7z", ".rar")
+LAYER_SUFFIXES = ("_KEYS_FILE", "_DATA_DIR", "_CACHE_DIR", "_HOME", "_KEYS")   # a layer's switch interface
+RELEASE_DEPTH = 3       # path parts of a release's layer exe: wrapper/bin/x.exe at most
+
+
+def is_launcher_name(name: str) -> bool:
+    """A launcher, installer or updater by its file name: never taken for the layer itself."""
+    stem = name.lower().rsplit(".", 1)[0]
+    return any(w in stem for w in LAUNCHER_WORDS)
+
+
+def is_installer_name(name: str) -> bool:
+    stem = name.lower().rsplit(".", 1)[0]
+    return any(w in stem for w in INSTALLER_WORDS)
+
+
+def is_layer_like(found: set[str] | None, prefixes: list[str] | None = None) -> bool:
+    """The executable carries a layer's switch interface (<P>_KEYS_FILE, <P>_DATA_DIR, ...)."""
+    return bool(prefixes) or any(s.endswith(LAYER_SUFFIXES) for s in (found or ()))
+
+
+def _release_exes(folder: Path, names: set[str], needles: set[str], skip: Path | None = None,
+                  use_cache: bool = True) -> list[Path]:
+    """The layer executables of a release folder, best first: names a profile knows, then exes
+    carrying a layer's switch strings; launchers, installers and build helpers are skipped; each
+    group shallower first, then by path."""
+    from . import exeinfo
+    cands = []
+    for depth in range(1, RELEASE_DEPTH + 1):
+        for f in sorted(folder.glob("/".join(["*"] * depth)), key=lambda p: str(p.relative_to(folder)).lower().replace("\\", "/")):
+            if f.suffix.lower() == ".exe" and f.is_file() and f != skip and not _is_helper(f) and not is_launcher_name(f.name):
+                cands.append(f)
+    named = [f for f in cands if f.name.lower() in names]
+    like = []
+    for f in cands:
+        if f in named:
+            continue
+        data = exeinfo.read(f)
+        if data is None:
+            continue
+        if is_layer_like(exeinfo.scan(f, needles, data=data, use_cache=use_cache), exeinfo.env_prefixes(data)):
+            like.append(f)
+    return named + like
 
 
 def _git_version(folder: Path) -> dict:
@@ -372,6 +425,9 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
 
     if not path.exists():
         return Detection(get_profile("unknown", root), 0, None, kind="missing", evidence=["the path does not exist"])
+    if path.is_file() and path.suffix.lower() in ARCHIVE_SUFFIXES:
+        return Detection(get_profile("unknown", root), 0, None, kind="archive",
+                         evidence=[f"{path.name} is an archive: nothing inside it is read"])
     folder = path.parent if path.is_file() else path
     kind, suggestion, exe, notes = "build", None, None, []
     src_folder = folder
@@ -387,7 +443,9 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
                 break
     if not path.is_file():
         top = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() == ".exe"] if folder.is_dir() else []
-        top_layer = [f for f in top if f.name.lower() in all_names]
+        top_layer = [f for f in top if f.name.lower() in all_names and not is_launcher_name(f.name)]
+        release = [] if top_layer or _is_source_tree(folder) else \
+            _release_exes(folder, all_names, _all_needles(profiles), use_cache=use_cache)
         if top_layer:
             exe = top_layer[0]
         elif _is_source_tree(folder):
@@ -395,6 +453,15 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
             built = _built_candidates(folder, all_names)
             if built:
                 suggestion = exe = built[0]
+        elif release:
+            # a release folder: the layer in a wrapper folder, bin/, runner/ or target/<profile>/
+            exe = release[0]
+            rel = lambda f: f.relative_to(folder).as_posix()  # noqa: E731
+            if exe.parent != folder:
+                notes.append(f"release layout: the layer executable is {rel(exe)}")
+            if len(release) > 1:
+                notes.append(f"several layer executables: {', '.join(rel(f) for f in release)}; "
+                             f"{rel(exe)} is used (choose the file itself for another)")
         elif top:
             exe = top[0]
         else:
@@ -416,13 +483,22 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
                 found = (found or set()) | set(_all_needles([inferred])) & {
                     s for s in _all_needles([inferred]) if s.encode() in data}
 
+    # a renamed executable (MiniVI.exe, LinkoArts-VI.exe): no profile knows its name, but its strings
+    # may be a known family's switch interface; then a profile needs content points of 3 or more
+    renamed_ok = (exe is not None and kind != "helper" and data is not None and inferred is None
+                  and exe.name.lower() not in all_names and not is_launcher_name(exe.name))
     scored = []
     for p in profiles:
         names = {n.lower() for n in p.data.get("detect", {}).get("exe_names", [])}
+        renamed = False
         if exe is not None and names and exe.name.lower() not in names and p is not inferred:
-            continue                       # another executable name: not this family's build
-        total, content, pexe, ev, missed = score(p, folder, exe if exe is not None and (not names or exe.name.lower() in names) else None,
+            if not renamed_ok:
+                continue                   # another executable name: not this family's build
+            renamed = True
+        total, content, pexe, ev, missed = score(p, folder, exe if exe is not None and (not names or renamed or exe.name.lower() in names) else None,
                                                  found, src_folder)
+        if renamed and content < 3:
+            continue
         if pexe is None and p.data.get("detect", {}).get("exe_names"):
             if content < 3:
                 continue
@@ -432,10 +508,19 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
 
     if not scored:
         k = kind if kind in ("source", "no-exe", "helper") else ("unrelated" if exe is not None else "no-exe")
+        if k == "unrelated" and is_installer_name(exe.name):
+            k = "installer"
+        if k == "unrelated" and path.is_file():
+            # a launcher or another program picked by hand: point at the layer beside it
+            beside = _release_exes(folder, all_names, _all_needles(profiles), skip=exe, use_cache=use_cache)
+            suggestion = beside[0] if beside else suggestion
         d = Detection(get_profile("unknown", root), 0, exe, kind=k, suggestion=suggestion,
-                      evidence=["no profile matched"], inferred_prefix=None)
+                      evidence=["no profile matched"], inferred_prefix=None, notes=notes)
     else:
         total, content, _, p, pexe, ev, missed = scored[0]
+        top_names = [n.lower() for n in p.data.get("detect", {}).get("exe_names", [])]
+        if pexe is not None and top_names and pexe.name.lower() not in top_names and p is not inferred:
+            notes.append(f"renamed executable: {pexe.name} (this family's is {top_names[0]}), identified by its strings")
         p, cap_ev, cap_notes = _with_capability_evidence(p, found)
         d = Detection(p, total, pexe, evidence=ev, content=content, missed=missed, kind=kind, suggestion=suggestion,
                       capability_evidence=cap_ev, notes=notes + cap_notes,
@@ -538,8 +623,14 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
         red.append(next((n for n in d.notes if n.startswith("incomplete build")), "incomplete build"))
     elif d.kind == "no-exe":
         red.append("no layer executable in this folder" + (f": use {d.suggestion} instead" if d.suggestion else ""))
+    elif d.kind == "archive":
+        red.append("this is an archive: extract it, then choose the extracted folder")
+    elif d.kind == "installer":
+        red.append("this is an installer, not the layer" + (f" ({d.exe.name})" if d.exe else "")
+                   + ": install it, then choose the installed folder")
     elif d.kind == "unrelated" or p.status == "fallback":
-        red.append("not a known compatibility layer" + (f" ({d.exe.name})" if d.exe else ""))
+        red.append("not a known compatibility layer" + (f" ({d.exe.name})" if d.exe else "")
+                   + (f": use {d.suggestion} instead" if d.suggestion else ""))
     if p.status == "unsupported":
         red.append(p.data.get("reason", "this layer cannot reach gameplay"))
     elif p.status == "stub" or (p.status not in ("fallback",) and not p.launchable):
@@ -560,6 +651,8 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
         elif d.confidence == "low":
             amber.append("low-confidence detection")
         amber += [n for n in d.notes if n.startswith("conflicting clues")]
+        if any(n.startswith("renamed executable") for n in d.notes):
+            amber.append(f"renamed executable ({d.exe.name if d.exe else '?'}): identified by its strings, not its name")
         if d.inferred_prefix:
             amber.append(f"untested fork ({d.inferred_prefix}_* switches) inferred from its strings")
         ver = p.data.get("detect", {}).get("verified_sha256") or []

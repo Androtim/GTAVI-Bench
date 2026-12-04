@@ -307,7 +307,9 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
 
     # ---- preflight
     g = gates.merged(sc.data.get("gates", {}), ctx.cfg.get("run", {}), ctx.opts.gate_overrides, ctx.cfg.get("gates", {}))
-    image_names = list(prof.data.get("detect", {}).get("exe_names", [])) or [ctx.layer_exe.name]
+    image_names = list(prof.data.get("detect", {}).get("exe_names", []))
+    if ctx.layer_exe.name.lower() not in {n.lower() for n in image_names}:
+        image_names.append(ctx.layer_exe.name)   # a renamed release exe (MiniVI.exe) is a layer too
     gate = gates.run_gates(g, image_names, gates.volumes([run_dir, ctx.cache_dir]), ctx.game_exe,
                            ctx.cfg.get("game", {}).get("exe_sha256", ""),
                            lambda p: _sha256(p, ctx.cache_dir.parent / "hash-cache.json"))

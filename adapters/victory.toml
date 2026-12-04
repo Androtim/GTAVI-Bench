@@ -250,10 +250,14 @@ title = "VIctory, play front-end without a per-frame log (F1b): 5 s averages onl
 absent_files = ["crates/victory-gpu/src/host/frame_log.rs"]   # -2 when present
 lacks = ["crates/victory-gpu/src/host/frame_log.rs"]          # +1 when a source tree lacks it
 priority = 5
+exe_strings_required = ["Log: "]   # -3 without it: `play` prints its log's path; release exes without it (no `play`) are the env lineage
 [variant.detect.exe_strings]
 "{P}_BENCH_CSV" = -3            # a per-frame log means the reference profile
 [variant.upscaling]
 note = "the Victory-Nvidia-optimized lineage has no FSR or XeSS upscaler (VICTORY_FSR_PATH only selects the game's own FidelityFX path)"
+[variant.capabilities]          # the tool's own pin, title image found by the camera map's bytes, as for every built layer
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
 [[variant.evidence]]
 repo = "github.com/CHECK6960/Victory-Nvidia-optimized"
 commit = "ba1111436e369940fed19dfdba94cbbc53f892eb"
