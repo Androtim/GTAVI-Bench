@@ -170,6 +170,18 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
     } else if ev["settings_match"] == "mismatch" {
         notes.push("warmed with other settings (pipelines for these settings may be missing)".into());
         "stale"
+    } else if let Some(w) = stamp.and_then(|s| s.get("warmup")).filter(|w| w["complete"] == false) {
+        // the last warm-up did not reach its end (failed, cancelled or killed): the shaders and
+        // pipeline lists it made are kept, the next warm-up continues from them
+        ev["partial"] = w.clone();
+        notes.push(partial_note(w));
+        "partial"
+    } else if stamp.is_none() && !l.warm_marks.as_ref().is_some_and(|(_, m)| m == "match") {
+        // content without a completed-warm-up stamp (and no finished preload of the layer's own) is
+        // never "warm": nothing says how far it got
+        ev["partial"] = json!({"complete": false, "percent": null, "why": "no completed warm-up is recorded for this cache"});
+        notes.push("shaders partly warmed: no completed warm-up is recorded for this cache".into());
+        "partial"
     } else {
         if ev["build_match"] == "unknown" {
             notes.push("build match not checked (no harness stamp yet)".into());
@@ -177,6 +189,17 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         "warm"
     };
     finish(state, ev, notes)
+}
+
+/// The note for a partial cache: how far the last warm-up got and why it stopped.
+pub fn partial_note(w: &Value) -> String {
+    let how = match (w["percent"].as_f64(), w["made"].as_f64(), w["expected"].as_f64()) {
+        (Some(p), _, _) => format!("about {p:.0} %"),
+        (None, Some(m), Some(e)) if e > 0.0 => format!("{m:.0} of about {e:.0} pipelines"),
+        _ => "how far is not known".to_string(),
+    };
+    let why = w["why"].as_str().filter(|s| !s.is_empty()).unwrap_or("it was stopped");
+    format!("shaders partly warmed ({how}; the last warm-up stopped: {why})")
 }
 
 pub fn needs_attention(state: &Value) -> bool {
@@ -238,5 +261,46 @@ mod tests {
         assert!(notes.contains("warm mark missing") && !notes.contains("made by another layer executable"), "{notes}");
         let v = classify(&listing("match"), &spec, None, None, "<cache>");
         assert_eq!(v["state"], "warm", "{v}");
+    }
+
+    fn stamped(l: &mut CacheListing, warmup: Option<Value>) {
+        let mut st = json!({"schema": STAMP_SCHEMA, "layer_exe_sha256": "x", "settings_key": "k"});
+        if let Some(w) = warmup {
+            st["warmup"] = w;
+        }
+        l.stamp = Some(st);
+        l.warm_marks = None;
+    }
+
+    #[test]
+    fn content_without_a_completed_stamp_is_partial_never_warm() {
+        let spec = json!({"kind": "victory-pipelines"});
+        let mut l = listing("unknown");
+        l.warm_marks = None;
+        let v = classify(&l, &spec, None, None, "<cache>");
+        assert_eq!(v["state"], "partial", "{v}");
+        assert!(v["evidence"]["notes"].to_string().contains("partly warmed"), "{v}");
+    }
+
+    #[test]
+    fn a_stopped_warmup_is_partial_with_how_far_and_why() {
+        let spec = json!({"kind": "victory-pipelines"});
+        let mut l = listing("unknown");
+        stamped(&mut l, Some(json!({"complete": false, "percent": 40.0, "why": "the scene did not settle"})));
+        let v = classify(&l, &spec, None, None, "<cache>");
+        assert_eq!(v["state"], "partial", "{v}");
+        let n = v["evidence"]["notes"].to_string();
+        assert!(n.contains("about 40 %") && n.contains("the scene did not settle"), "{n}");
+        assert!(needs_attention(&v));
+    }
+
+    #[test]
+    fn only_a_warmup_that_reached_its_end_is_warm() {
+        let spec = json!({"kind": "victory-pipelines"});
+        let mut l = listing("unknown");
+        stamped(&mut l, Some(json!({"complete": true, "percent": 100.0})));
+        assert_eq!(classify(&l, &spec, None, None, "<cache>")["state"], "warm");
+        stamped(&mut l, None);
+        assert_eq!(classify(&l, &spec, None, None, "<cache>")["state"], "warm", "a stamp from a finished run without a warm-up block");
     }
 }

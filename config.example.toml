@@ -67,7 +67,8 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 #                             # the tool's cache registry. Only stamped Bench caches of the same profile: never the owner's own caches
 # skip_warmup = "route"       # skip the separate warm-up pass when the seeded list came from a run that finished the route;
 #                             # "always": whenever a list was seeded (a cold-launch test); "never": keep the warm-up pass
-# preload_max_s = 1800        # the longest wait for the layer's preload or the pre-launch commands
+# preload_max_s = 1800        # RETIRED: read and ignored. The layer's preload and the pre-launch commands have no time limit
+#                             # (shader warm-up never gives up: it ends when it is done, when the game exits, or on Cancel)
 
 [overlay]                     # the in-game status panel's "TOTAL TIME LEFT: about m:ss - <wait>": every wait still ahead, at:
 # typical_title_s = 60        # typical seconds from launch to the title screen

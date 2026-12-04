@@ -347,7 +347,7 @@ impl Service for MockService {
         let eff = self.effective_settings(&req.preset_id, &req.overrides, Some(Path::new(&req.layer_path)))?;
         let cache = self.check_shader_cache(Path::new(&req.layer_path), Path::new(&req.game_path), &req.preset_id, &req.overrides)?;
         // as runner::warmup_decision: a cold or stale cache always gets the warm-up pass first
-        let forced = matches!(cache.state, CacheState::Cold | CacheState::Stale);
+        let forced = matches!(cache.state, CacheState::Cold | CacheState::Stale | CacheState::Partial);
         let warm_only = req.warmup == WarmupMode::Only;
         let warm_up = warm_only || forced || (cache.state == CacheState::Unknown && req.warmup == WarmupMode::Warm);
         if cache.state == CacheState::Unknown && req.warmup == WarmupMode::Ask {

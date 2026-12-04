@@ -513,7 +513,7 @@
     const line = L.fmt.shot(s.shotIndex, s.shotCount, shots[s.shotIndex]);
     $("run-shot").textContent = line || (measuring ? "Measuring" : s.phaseLabel);
     $("run-ends").textContent = measuring && s.endsInS !== null ? `Test ends in ${L.fmt.clock(s.endsInS)}`
-      : s.waitLeftS !== null ? `gives up in ${L.fmt.clock(s.waitLeftS)}` : "";
+      : s.waitLeftS !== null && !warmOnly && s.warmupFraction === null && !/warm/i.test(s.phaseLabel || "") ? `gives up in ${L.fmt.clock(s.waitLeftS)}` : "";
     const bar = $("run-bar").parentElement;
     // a warm-up pass: the bar is the shader warm-up's progress (its percentage and time left are in the lines)
     const warm = s.warmupFraction !== null && s.warmupFraction !== undefined;

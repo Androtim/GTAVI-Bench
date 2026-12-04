@@ -179,7 +179,7 @@
    "settings": null,
    "layer_exe_sha256": null,
    "result": {
-    "state": "warm",
+    "state": "partial",
     "evidence": {
      "path": "<cache>",
      "exists": true,
@@ -192,8 +192,13 @@
      },
      "build_match": "unknown",
      "settings_match": "unknown",
+     "partial": {
+      "complete": false,
+      "percent": null,
+      "why": "no completed warm-up is recorded for this cache"
+     },
      "notes": [
-      "build match not checked (no harness stamp yet)"
+      "shaders partly warmed: no completed warm-up is recorded for this cache"
      ]
     }
    }

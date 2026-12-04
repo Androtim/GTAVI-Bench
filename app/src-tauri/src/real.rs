@@ -1228,6 +1228,19 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
         "stale" if notes.iter().any(|n| n.starts_with("warm mark missing")) => (CacheState::Stale,
             "The shader cache's warm mark is missing: no finished first-start preload is recorded for this layer executable."),
         "stale" => (CacheState::Stale, "The shader cache was made by another layer build or with other settings."),
+        "partial" => {
+            let w = &state["evidence"]["partial"];
+            let how = match w["percent"].as_f64() {
+                Some(p) => format!("about {p:.0} %"),
+                None => "how far is not known".to_string(),
+            };
+            let why = match w["why"].as_str().filter(|s| !s.is_empty()) {
+                Some(y) => format!("the last warm-up was stopped: {y}"),
+                None => "the last warm-up was stopped".to_string(),
+            };
+            return ShaderCacheCheck { state: CacheState::Partial, notes,
+                message: format!("Shaders partly warmed ({how}, {why}). Clicking 'Warm up shaders' finishes them; Run would warm them first.") };
+        }
         _ => (CacheState::Unknown, "The shader cache state is unknown."),
     };
     ShaderCacheCheck { state: s, message: message.into(), notes }

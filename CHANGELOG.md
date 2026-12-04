@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+
+## Unreleased (nogiveup)
+
+- A shader warm-up pass has no time limit: no "gives up" text, no window/preload/title/world/settle/drain/watchdog cap. It ends when done, when the game exits, or on Cancel. `[prewarm] preload_max_s` and `warmup_drain_s` are retired (read and ignored).
+- A warm-up that did not finish leaves the shader cache "partly warmed" (how far, why it stopped), shown in the launcher and treated as not warm (Run warms first). A cache with content but no completed-warm-up stamp is never shown as warm.
+
 ## [0.5.4] - Unreleased
 
 ### Changed

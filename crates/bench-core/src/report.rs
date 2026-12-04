@@ -741,7 +741,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             unc.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")), None);
     }
     let sc_before = meta.pointer("/shader_cache/state").and_then(|v| v.as_str());
-    if matches!(sc_before, Some("cold" | "stale" | "unknown")) && !meta.get("warmup_before").map(truthy).unwrap_or(false) {
+    if matches!(sc_before, Some("cold" | "stale" | "partial" | "unknown")) && !meta.get("warmup_before").map(truthy).unwrap_or(false) {
         if prewarm_preloaded(meta) {
             // the layer precompiled before its window: pipelines outside its list may still compile in the world (see compiles)
             flags.add("SHADER_CACHE_PRELOADED", "info", format!("the shader cache was {} before the run; no warm-up pass ran, the layer precompiled its shaders and listed pipelines before the game started (shader_cache.prewarm); pipelines outside its list may still compile in the world", sc_before.unwrap()), None);

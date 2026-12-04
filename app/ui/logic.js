@@ -64,6 +64,7 @@
 
   const CACHE_TEXT = {
     cold: "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.",
+    partial: "Shaders partly warmed: the last warm-up was stopped before the end. Clicking 'Warm up shaders' finishes them; Run would warm them first.",
     stale: "The shaders were warmed up by a different build or with other settings, so they must be rebuilt by this build.",
     unknown: "This layer's shader cache can't be checked.",
   };
@@ -78,7 +79,7 @@
   /** A cold or stale cache always gets the warm-up pass first, whatever was chosen (the runner
    *  forces it too: runner::warmup_decision); the choice applies only to an unknown cache state. */
   function warmupForced(cache) {
-    return !!cache && (cache.state === "cold" || cache.state === "stale");
+    return !!cache && (cache.state === "cold" || cache.state === "stale" || cache.state === "partial");
   }
 
   /** The shader notice, or null. cache: ShaderCacheCheck or null (check not run yet). Amber while
@@ -93,7 +94,7 @@
     }
     const forced = warmupForced(cache);
     return {
-      state: cache.state, ok: false, message: CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
+      state: cache.state, ok: false, message: cache.state === "partial" ? cache.message : CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
       choice: forced ? "warm" : warmupChoice || "ask",
       choiceText: forced ? WARM_FIRST_TEXT : CHOICE_TEXT[warmupChoice || "ask"] || "",
       canWarm: true,

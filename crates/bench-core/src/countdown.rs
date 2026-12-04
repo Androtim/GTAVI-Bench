@@ -242,8 +242,8 @@ pub struct TotalClock {
     pub gates: Vec<bool>,
     /// Gates of segments from this index on are still ahead.
     pub gates_from: usize,
-    /// The layer's shader preload before its window (`typical_preload_s`, no limit here: the runner
-    /// gives up at `[prewarm] preload_max_s`).
+    /// The layer's shader preload before its window (`typical_preload_s`, no limit: it ends when
+    /// the preload is done).
     pub preload: WaitStats,
     /// The preload's own time left, from its progress lines (None: not known yet, the typical
     /// length is used).

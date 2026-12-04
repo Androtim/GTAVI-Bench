@@ -229,6 +229,8 @@ pub enum CacheState {
     Warm,
     Cold,
     Stale,
+    /// Content from a warm-up that did not reach its end (or that no stamp vouches for).
+    Partial,
     Unknown,
 }
 

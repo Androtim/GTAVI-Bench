@@ -31,8 +31,6 @@ pub const SEED_RECORD: &str = ".gtavi-bench-seed.json";
 pub const SEED_SCHEMA: &str = "gtavi-bench/cache-seed/1";
 /// A route's used list below this many lines is not taken as covering the route.
 pub const USED_LIST_MIN: u64 = 1000;
-/// Longest wait for a preload before the launch is given up (seconds), unless configured.
-pub const PRELOAD_MAX_S: f64 = 1800.0;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]

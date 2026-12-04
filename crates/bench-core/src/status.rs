@@ -427,13 +427,14 @@ pub fn stage_title(s: &Status) -> String {
     }
 }
 
-/// A wait line: "Waiting for the world: 1:12 so far (gives up at 10:00)".
+/// A wait line: "Waiting for the world: 1:12 so far (gives up at 10:00)". A warm-up pass has no
+/// time limit (owner, 2026-12-04: "manual cancellation only"): its lines never carry one.
 fn wait_line(what: &str, s: &Status) -> String {
     let mut l = what.to_string();
     if let Some(so_far) = s.wait_so_far_s {
         l.push_str(&format!(": {} so far", clock(so_far)));
     }
-    if let Some(lim) = s.wait_limit_s {
+    if let (Some(lim), false) = (s.wait_limit_s, s.warmup_pass) {
         l.push_str(&format!(" (gives up at {})", clock(lim)));
     }
     l
@@ -790,6 +791,17 @@ mod tests {
         let s = Status { stage: Stage::TitleWait, wait_so_far_s: Some(20.0), wait_limit_s: Some(120.0), ..s };
         assert_eq!(texts(&s)[0], "GTAVI-Bench  LOADING");
         assert_eq!(texts(&s)[2], "Waiting for the title screen: 0:20 so far (gives up at 2:00)");
+    }
+
+    #[test]
+    fn a_warmup_pass_never_shows_a_wait_limit() {
+        for st in [Stage::Launching, Stage::TitleWait, Stage::WaitingWorld, Stage::Settling, Stage::WarmupDrain] {
+            let s = Status { stage: st, warmup_pass: true, wait_so_far_s: Some(20.0), wait_limit_s: Some(120.0), ..Default::default() };
+            assert!(texts(&s).iter().all(|l| !l.contains("gives up")), "{:?}: {:?}", st, texts(&s));
+            assert!(texts(&s).iter().any(|l| l.contains("0:20 so far")), "the time so far stays");
+        }
+        let s = Status { stage: Stage::WaitingWorld, wait_so_far_s: Some(20.0), wait_limit_s: Some(120.0), ..Default::default() };
+        assert!(texts(&s).iter().any(|l| l.contains("gives up at 2:00")), "a measured pass keeps it");
     }
 
     #[test]

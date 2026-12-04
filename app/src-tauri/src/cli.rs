@@ -484,7 +484,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     if blockers.is_empty() {
         let c = svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset, &overrides)?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
-        let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Unknown => "unknown" };
+        let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Partial => "partial", CacheState::Unknown => "unknown" };
         match crate::runner::warmup_decision(word, warmup) {
             Some((warm, d)) => {
                 writeln!(out, "warm-up pass: {}: {}", if warm { "yes" } else { "no" }, d["reason"].as_str().unwrap_or(""))?;

@@ -33,8 +33,6 @@ pub(crate) struct Plan {
     pub skip_warmup_why: Option<String>,
     /// the plan record (event `prewarm-plan`, run.json `prewarm.plan`)
     pub record: Value,
-    /// the longest preload or pre-launch command wait (seconds)
-    pub preload_max_s: f64,
     pub registry: PathBuf,
     /// the layer executable's 64-hex tokens (the translator id), for the stamp
     pub translator_tokens: Option<Vec<String>>,
@@ -124,7 +122,8 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
         }
         None => (true, Value::Null),
     };
-    let preload_max_s = pc["preload_max_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(prewarm::PRELOAD_MAX_S);
+    // `preload_max_s` is retired (owner, 2026-12-04: shader warm-up never gives up): a config that
+    // still sets it is read and ignored
     let registry = tool_home.join("cache").join(REGISTRY);
     let exe_tokens = bench_win::shadercache::exe_hex64_tokens(layer_exe);
     let kind_victory = profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) == Some("victory-pipelines");
@@ -132,7 +131,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
     // something precompiles before the game: the layer's own preload (with its text), the
     // explicit switch, or the commands
     let preloads = gate_ok && (!spec.commands.is_empty() || spec.mode != prewarm::Mode::Commands);
-    let mut rec = json!({"mode": spec.mode, "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": preload_max_s,
+    let mut rec = json!({"mode": spec.mode, "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
                          "seed": Value::Null, "skip_warmup": Value::Null});
     let mut seed = None;
     let mut skip_warmup_why = None;
@@ -189,7 +188,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
         rec["seed"] = json!({"chosen": null, "why": why});
     }
     rec["skip_warmup"] = json!(skip_warmup_why);
-    Some(Plan { spec, gate_ok, skip_warmup_why, record: rec, preload_max_s, registry, translator_tokens: exe_tokens.filter(|_| kind_victory),
+    Some(Plan { spec, gate_ok, skip_warmup_why, record: rec, registry, translator_tokens: exe_tokens.filter(|_| kind_victory),
                 seed: Mutex::new(seed), seed_result: Mutex::new(None) })
 }
 
@@ -286,13 +285,12 @@ pub(crate) struct CmdEnv {
 }
 
 /// Runs the plan's commands (`run --execute` layers: `shaders <game folder>`, `warm --used`) one
-/// after another, each bounded by what is left of `preload_max_s`. `tick` is called about once a
+/// after another, with no time limit (it ends when the command does, or on Cancel). `tick` is called about once a
 /// second with the command's name and progress; `cancelled` stops (the command is ended: the tool
 /// started it). Returns the record (run.json `prewarm.commands`).
 pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: &Path, now: &dyn Fn() -> f64, cancelled: &dyn Fn() -> bool,
                            ev: &dyn Fn(Value), tick: &mut dyn FnMut(&str, &bench_core::status::PreloadProgress)) -> Vec<Value> {
     let mut recs = vec![];
-    let t_all = Instant::now();
     for (n, c) in plan.spec.commands.iter().enumerate() {
         let args: Vec<String> = c.args.iter().map(|a| layers::expand(a, &ce.vals)).collect();
         if c.needs_book && !cache_dir.join(prewarm::PIPELINES).join(prewarm::BOOK).is_file() {
@@ -301,9 +299,8 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             recs.push(r);
             continue;
         }
-        let left = plan.preload_max_s - t_all.elapsed().as_secs_f64();
-        if left <= 0.0 || cancelled() {
-            let r = json!({"name": c.name, "args": args, "outcome": "skipped", "why": if cancelled() { "cancelled" } else { "no time left of preload_max_s" }});
+        if cancelled() {
+            let r = json!({"name": c.name, "args": args, "outcome": "skipped", "why": "cancelled"});
             ev(json!({"event": "prewarm-command", "record": r}));
             recs.push(r);
             continue;
@@ -323,7 +320,6 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             }
         };
         let mut tail = Tail::new(out_file.clone());
-        let deadline = Instant::now() + Duration::from_secs_f64(left);
         let mut last_tick = Instant::now() - Duration::from_secs(2);
         let outcome = loop {
             for e in tail.poll(now()) {
@@ -339,10 +335,6 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             if cancelled() {
                 p.kill();
                 break "cancelled".into();
-            }
-            if Instant::now() > deadline {
-                p.kill();
-                break "timeout".into();
             }
             if last_tick.elapsed() >= Duration::from_secs(1) {
                 last_tick = Instant::now();
