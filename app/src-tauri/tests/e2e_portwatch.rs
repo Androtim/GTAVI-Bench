@@ -39,7 +39,7 @@ fn run_case(d: &Path, desk: Option<&TestDesktop>) -> Case {
     let poses: Vec<String> = path["poses"].as_object().unwrap().keys().cloned().collect();
     let cmap = camera_map(d, &poses);
     let home = d.join("home");
-    let fwd = |p: &Path| p.to_string_lossy().replace('\', "/");
+    let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
         "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n\n[video]\nsource = \"window-dc\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));

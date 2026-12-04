@@ -1176,7 +1176,7 @@ mod portwatch_tests {
         let p = list.iter().find(|p| p.id == "portwatch").expect("listed");
         assert_eq!((p.kind.as_str(), p.locked, p.version.as_str()), ("base", true, "1.0.0"));
         let mut ch = Overrides::new();
-        ch.insert("upscaler_mode".into(), json!("balanced"));
+        ch.insert("upscaler_mode".into(), "balanced".into());
         assert_eq!(svc.effective_settings("portwatch", &ch, None).unwrap_err().code, "preset-locked");
         assert_eq!(svc.edit_custom_preset("portwatch", &ch).unwrap_err().code, "preset-locked");
     }

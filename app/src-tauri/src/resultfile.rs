@@ -428,7 +428,7 @@ mod tests {
         }
         assert!(d.join("data").join("layer-data").join("saves").join("slot.sav").is_file());
         assert!(f.raw_kept);
-        let html = std::fs::read_to_string(f.html.unwrap()).unwrap();
+        let html = std::fs::read_to_string(f.html.as_ref().unwrap()).unwrap();
         let rep = htmlreport::extract_report(&html).unwrap();
         assert_eq!(rep["score"]["version"], score::VERSION);
         let a = htmlreport::extract_assets(&html);
