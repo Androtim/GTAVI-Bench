@@ -4,7 +4,7 @@ resolver = "2"
 members = ["crates/bench-core", "crates/bench-win", "app/src-tauri"]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.5.2"
 
 [profile.release]
 strip = true

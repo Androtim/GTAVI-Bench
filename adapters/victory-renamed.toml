@@ -183,6 +183,11 @@ frame_log = "{P}_BENCH_CSV"
 [variant.launch.set]
 "{P}_BENCH_CSV" = "{run}/frames.csv"
 "{P}_ADVISOR_FIRST" = "0"       # no 60 s explainer panel on a build's first start (panel.rs)
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (clone 28ef3dd, owner build 8a7ff4c)
+mode = "play-preload"
+omit_set = ["{P}_WARMUP_RESTART"]
+set = { "{P}_FIRST_START_PRELOAD" = "1" }   # Darner preloads only with this switch (prepare puts --set values in the environment before preload_needed reads it)
+requires_exe_string = "has no pipelines made for this version"
 [variant.capabilities]
 frame_log = "csv-header"
 [variant.upscaling]
@@ -228,6 +233,9 @@ message = "longroad offers no DLSS ultraperformance mode"
 [[variant.constraint]]
 forbid = { framegen_type = "fsr4" }
 message = "longroad's --fg-type offers auto, dlss and fsr"
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (87feabe)
+mode = "explicit-preload"       # the restart key stays: without it a first start with frame generation restarts on a timer
+cold_env = { "{P}_PRELOAD" = "1" }  # read from the environment before prepare; forces shaders + warm + library on every start, so only for a cache that is not warm
 [variant.upscaling]
 vendors = ["nvidia", "amd", "intel"]   # README.md:3; its launcher picks by 0x10de / 0x1002 / 0x8086
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = [] }

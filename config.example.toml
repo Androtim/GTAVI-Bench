@@ -60,6 +60,15 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # moves = true
 # move_s = 8
 
+[prewarm]                     # shader pre-warm (docs/DESIGN.md, "Shader pre-warm"), for profiles with a [prewarm] table
+# enabled = true              # false: every launch as before (no seed, no launch change, no pre-launch commands)
+# seed_from = []              # more GTAVI-Bench cache folders (or folders holding them) to seed a cold cache from, e.g.
+#                             # ['%LOCALAPPDATA%\GTAVI-bench\gtavibench-val1\cache']; besides the cache root's own folders and
+#                             # the tool's cache registry. Only stamped Bench caches of the same profile: never the owner's own caches
+# skip_warmup = "route"       # skip the separate warm-up pass when the seeded list came from a run that finished the route;
+#                             # "always": whenever a list was seeded (a cold-launch test); "never": keep the warm-up pass
+# preload_max_s = 1800        # the longest wait for the layer's preload or the pre-launch commands
+
 [overlay]                     # the in-game status panel's "TOTAL TIME LEFT: about m:ss - <wait>": every wait still ahead, at:
 # typical_title_s = 60        # typical seconds from launch to the title screen
 # typical_world_s = 90        # from the title screen to the world
@@ -67,6 +76,7 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # typical_quiet_s = 15        # the quiet-PC gate
 # typical_camera_s = 60       # ready to the shots' start (camera pin, clock, tools); then as seen in this session
 # typical_stream_s = 10       # one streaming gate; then the median with the gates seen (this run and earlier passes), at most [stream] timeout_s
+# typical_preload_s = 300     # the layer precompiling its shaders before its window ([prewarm]), until its own progress lines give the time left
 
 [video]                       # the game window's video (Windows Graphics Capture, Media Foundation H.264 MP4)
 enabled = false               # off by default: the launcher's "Record a video" checkbox (or --video) records one run; true records every run

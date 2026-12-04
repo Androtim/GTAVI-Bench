@@ -227,6 +227,10 @@ frame_log = "{P}_BENCH_CSV"
 [variant.launch.set]
 "{P}_FPS_LINE" = "1"            # fps line drawn into the picture (visible in the video)
 "{P}_BENCH_CSV" = "{run}/frames.csv"
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (play.rs prepare/preload_needed, menu.rs warmup_seconds)
+mode = "play-preload"           # without the restart key `play` starts no timed restart; with a named cache it preloads when the book exists and no compiled pipelines do
+omit_set = ["{P}_WARMUP_RESTART"]   # only for a cache that is not warm: a warm cache keeps the old launch
+requires_exe_string = "has no pipelines made for this version"   # kilo-nvidia, VIctory-NVIDIA f5c3d24; Broadside-RT 3c6961e lacks it and keeps the old launch
 [variant.capabilities]
 camera_pin = "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)"
 clock_pin = "external: the title's clock-pause flag (same map)"

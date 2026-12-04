@@ -163,6 +163,8 @@ pub(crate) struct Ctx {
     layer_identity: Value,
     /// Why a warm-up pass runs or not (event `warmup-decision`, [`warmup_decision`]).
     warmup_decision: Value,
+    /// The shader pre-warm (docs/DESIGN.md, "Shader pre-warm"); None: the profile has none.
+    prewarm: Option<Arc<crate::prewarmrun::Plan>>,
 }
 
 /// Whether a warm-up pass runs before the measured run, and the record of why (event
@@ -231,7 +233,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     // "Warm up shaders" / --warmup-only: the warm-up pass alone, whatever the cache state (no
     // measured pass, no measured report)
     let warmup_only = req.warmup == WarmupMode::Only;
-    let (warm_first, warmup_decision) = match warmup_decision(&cache_word, req.warmup) {
+    let (mut warm_first, mut warmup_decision) = match warmup_decision(&cache_word, req.warmup) {
         Some((true, mut d)) if svc.opts.cold_run_without_warmup && req.warmup == WarmupMode::Proceed => {
             d["warmup_pass"] = json!(false);
             d["forced"] = json!(false);
@@ -241,6 +243,18 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         Some(d) => d,
         None => return Err(err("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway.")),
     };
+    // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed for a cold cache and, when its
+    // list came from a run that finished the route, no separate warm-up pass (B)
+    let prewarm = crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word).map(Arc::new);
+    if let Some(why) = prewarm.as_ref().and_then(|p| p.skip_warmup_why.clone()) {
+        if warm_first && cold && req.warmup != WarmupMode::Warm && !warmup_only {
+            warm_first = false;
+            warmup_decision["warmup_pass"] = json!(false);
+            warmup_decision["forced"] = json!(false);
+            warmup_decision["prewarm"] = json!(true);
+            warmup_decision["reason"] = json!(format!("the shader cache is not warm, but the layer precompiles before the game starts from a pipeline list {why}: no separate warm-up pass"));
+        }
+    }
     // PortWatch first: the exact upscaler and mode for this graphics card maker (with the reason in
     // words when the layer has not got them), then an output that can be 3840x2160 (the tool never
     // changes Windows' display settings)
@@ -307,6 +321,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         portwatch: portwatch_run, portwatch_note,
         layer_identity,
         warmup_decision,
+        prewarm,
         gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(),
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
@@ -411,6 +426,16 @@ fn layer_identity(exe: &Path, family: &str, labels: &std::collections::BTreeMap<
 fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
     let mut warmed = None;
     let mut warm_prev: Option<Value> = None;
+    // the seed for a cold cache, copied once before the first pass; when the copy fails, the
+    // warm-up pass the seeded list replaced runs after all
+    let mut warm_first = warm_first;
+    if let Some(p) = ctx.prewarm.as_deref() {
+        if let Some(r) = p.do_seed(&ctx.cache_dir, &utc(now())) {
+            if r["ok"] != true && !warm_first && cold && p.skip_warmup_why.is_some() {
+                warm_first = true;
+            }
+        }
+    }
     if warm_first {
         let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None, None);
         // defect 29: an ungraceful exit alone does not skip the measured run when the warm-up wrote
@@ -1694,6 +1719,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                  "scenario": ctx.scenario.id, "warmup_pass": warmup_pass, "shader_cache": svc_state["state"], "harness": crate::real::VERSION}));
     // the warm-up decision taken before the first pass (in the warm-up's events and the measured run's)
     ev.ev(ctx.warmup_decision.clone());
+    // ---- shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): the plan, the seed copied before the
+    // first pass, the launch of a cache that is not warm
+    let cache_warm_now = svc_state["state"] == "warm";
+    let pw_rec = std::cell::RefCell::new(Value::Null);
+    if let Some(p) = ctx.prewarm.as_deref() {
+        ev.ev(json!({"event": "prewarm-plan", "plan": p.record}));
+        let seed = p.seed_result();
+        if let Some(sd) = &seed {
+            ev.ev(sd.clone());
+        }
+        let adj = bench_core::prewarm::adjust_launch(&mut lp.argv, &mut lp.env, launch_spec["set_flag"].as_str(), &p.spec, cache_warm_now, p.gate_ok);
+        ev.ev(json!({"event": "prewarm-launch", "cache_state": svc_state["state"], "change": adj}));
+        *pw_rec.borrow_mut() = json!({"plan": p.record, "seed": seed, "launch": adj, "preload": null, "commands": []});
+    }
 
     // ---- files the layer reads
     for fl in launch_spec["clear_files"].as_array().into_iter().flatten() {
@@ -1805,6 +1844,49 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             Err(r) => {
                 ev.ev(json!({"event": "profile-settings", "set": false, "reason": r}));
+            }
+        }
+    }
+
+    // ---- pre-launch commands (`run --execute` layers, docs/DESIGN.md, "Shader pre-warm"): the
+    // layer's own `shaders` and `warm --used` with the launch's environment, for a cache that is not warm
+    if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now) {
+        if ctx.spawn_prefix.is_some() {
+            ev.ev(json!({"event": "prewarm-commands", "skipped": "a test launch prefix replaces the layer"}));
+        } else {
+            let parent_env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
+            let (env, env_clear) = match layers::scrubbed_env(parent_env, &extras.scrub_env, &lp.env) {
+                Some(full) => (full.into_iter().collect(), true),
+                None => (lp.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), false),
+            };
+            let mut cvals = vals.clone();
+            cvals.insert("game_exe".into(), ge.clone());
+            cvals.insert("game_dir".into(), ctx.game_exe.parent().map(s).unwrap_or_default());
+            let ce = crate::prewarmrun::CmdEnv {
+                exe: ctx.layer_exe.clone(),
+                cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
+                env, env_clear, desktop: ctx.desktop.clone(), vals: cvals,
+            };
+            let stop = || ctl.cancel.load(Ordering::SeqCst);
+            let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| ev.ev(v), &mut |name: &str, prog: &st::PreloadProgress| {
+                pr.clock.borrow_mut().preload_left_s = prog.left_s;
+                pr.send(RunPhase::Preflight, &format!("Precompiling shaders{warm_label}"), Some(format!("the layer's {name} command, before the game starts")),
+                    None, None, None, None,
+                    st::Status { stage: st::Stage::Launching, wait: Some(countdown::WaitKind::Precompile), wait_so_far_s: Some(prog.elapsed_s),
+                                 preload: Some(prog.clone()), ..Default::default() });
+            });
+            {
+                let mut clock = pr.clock.borrow_mut();
+                clock.preload_left_s = None;
+                let total: f64 = recs.iter().filter_map(|r| r["seconds"].as_f64()).sum();
+                if total > 0.0 {
+                    clock.preload.observe(total);
+                }
+            }
+            pw_rec.borrow_mut()["commands"] = json!(recs);
+            if ctl.cancel.load(Ordering::SeqCst) {
+                out.reason = Some("cancelled".into());
+                return out;
             }
         }
     }
@@ -2025,6 +2107,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
             + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
             + if warmup_pass { f(&tmo, "warmup_drain_s") } else { 0.0 }
+            // the layer's own preload before its window
+            + ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now)).map(|p| p.preload_max_s).unwrap_or(0.0)
             // the gates may hold the timeline up to their timeouts once per shot (streaming and the
             // camera-state wait run side by side)
             + if ctx.camera_map.is_some() {
@@ -2118,7 +2202,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // from the window or the recorder's start (val9: the recorder started 18 s after launch)
         sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // window
-        let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
+        let mut deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
+        // the layer's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
+        // wait goes on while it does (at most [prewarm] preload_max_s more), with its own reason
+        let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
+        let pw_cap = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s") + pw_expect.map(|p| p.preload_max_s).unwrap_or(0.0));
+        let mut pw_tail = pw_expect.map(|_| crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")));
+        let mut pw_tick = Instant::now();
+        let mut pw_shown = false;
         let win = loop {
             if let Some(w) = winproc::game_window(pid, ctx.require_visible) {
                 break w;
@@ -2129,12 +2220,50 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if cancelled() {
                 return Err("cancelled".into());
             }
+            if let Some(t) = pw_tail.as_mut() {
+                for e in t.poll(now()) {
+                    ev.ev(e);
+                }
+                if t.watch.active() {
+                    deadline = (Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"))).min(pw_cap);
+                    if pw_tick.elapsed() >= Duration::from_secs(1) {
+                        pw_tick = Instant::now();
+                        pw_shown = true;
+                        let prog = t.progress(now());
+                        pr.clock.borrow_mut().preload_left_s = prog.left_s;
+                        pr.send(RunPhase::Launching, &format!("Precompiling shaders{warm_label}"), Some("the layer's own preload, before the game window".into()),
+                            None, None, None, None,
+                            st::Status { stage: st::Stage::Launching, wait: Some(countdown::WaitKind::Precompile), wait_so_far_s: Some(prog.elapsed_s),
+                                         preload: Some(prog), ..Default::default() });
+                    }
+                } else if pw_shown {
+                    pw_shown = false;
+                    pr.clock.borrow_mut().preload_left_s = None;
+                    pr.send(RunPhase::Launching, &format!("Starting the game{warm_label}"), Some("the preload is done".into()), None, None, None,
+                        Some(f(&tmo, "window_s")), st::Status { stage: st::Stage::Launching, wait_limit_s: Some(f(&tmo, "window_s")), ..Default::default() });
+                }
+            }
             if Instant::now() > deadline {
                 return Err(format!("no window within {} s", f(&tmo, "window_s")));
             }
             std::thread::sleep(Duration::from_millis(250));
         };
         window_visible = win.visible;
+        if let Some(t) = pw_tail.as_mut() {
+            for e in t.poll(now()) {
+                ev.ev(e);
+            }
+            if t.watch.active() {
+                ev.ev(t.watch.end("window", now(), ""));
+            }
+            let mut clock = pr.clock.borrow_mut();
+            clock.preload_left_s = None;
+            if let Some(sec) = t.watch.seconds() {
+                clock.preload.observe(sec);
+            }
+            drop(clock);
+            pw_rec.borrow_mut()["preload"] = t.watch.record();
+        }
         ev.ev(json!({"event": "window", "after_s": ((now() - t_launch) * 1000.0).round() / 1000.0, "info": win}));
         let hwnd = winproc::hwnd_of(&win);
         if win.visible {
@@ -3210,6 +3339,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         });
         // the graphics card maker (a test override makes the report invalid: GPU_VENDOR_OVERRIDDEN)
         meta["gpu_vendor"] = ctx.gpu_vendor.clone();
+        // the shader pre-warm: seed, launch changes, preload or pre-launch commands (report shader_cache.prewarm)
+        if !pw_rec.borrow().is_null() {
+            meta["prewarm"] = pw_rec.borrow().clone();
+        }
         if ctx.portwatch {
             meta["portwatch"] = json!({"required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
                 "frame": pw_frame.map(|(w, h)| json!({"width": w, "height": h})), "error": evidence_error, "evidence_file": portwatch::EVIDENCE_FILE});
@@ -3414,8 +3547,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                      "note": "the warm-up did not close gracefully; its cache counts as warmed only when it grew"}));
     }
     if (close.graceful && failure.is_none()) || out.warm_cache_grew {
-        let st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
+        let mut st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
+        // where the cache's pipeline list came from (B) and the translator (F): docs/DESIGN.md, "Shader pre-warm"
+        let folder_name = run_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        crate::prewarmrun::stamp_extras(&mut st, ctx.prewarm.as_deref(), failure.is_none() && t0.is_some(), &ctx.game_exe, &ctx.cache_dir,
+                                        warmup_pass, &folder_name);
         let _ = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st);
+        if let Some(p) = ctx.prewarm.as_deref() {
+            crate::prewarmrun::register(&p.registry, &ctx.cache_dir, &prof.id, &utc(now()));
+        }
     }
     // which shot or loading phase each raw row belongs to: segment/shot/role/phase columns in the
     // per-frame and sampler CSVs (the collectors have stopped; the per-frame file only once the

@@ -831,6 +831,63 @@ prominent warning at the top of the summary. Without a source the count is `not_
 The report's `shader_cache` section holds `before_run` (state and evidence, recorded by the
 harness at launch), `warmup_pass_before`, `this_run_is_warmup`, and `compiles.per_segment`.
 
+## Shader pre-warm
+
+The owner approved the recommendations of the GTAVI research note `analysis/gtavi-bench-prewarm-20261204.md` on 2026-12-04 ("alright go ahead"). A cold cache no longer has to compile the route's pipelines in the world. The layer precompiles them before its window, from a pipeline list that an earlier Bench run of the same layer recorded. The decisions are in `bench_core::prewarm`. The runner's side is in `app/src-tauri/src/prewarmrun.rs`. A profile opts in with a `[prewarm]` table. `[prewarm] enabled = false` in config.toml turns everything below off.
+
+**Seed (A).** Before the first pass, a cache that is not warm and has no pipeline book of its own is seeded.
+
+- **What is copied.** The translator-independent list files are copied from the same profile's most recent previous Bench cache: `pipelines/known-pipelines.bin`, `known-shaders.bin`, `early-pipelines.txt`, `slow-pipelines.txt` and `static-samplers.txt`. `shaders/` is copied too when its translator matches this executable (rule F below). Compiled pipelines (`host-pipelines.*`) are never copied.
+- **Where it may come from.** A candidate needs a GTAVI-Bench stamp of the same profile and a book. Candidates are looked for in:
+  - the cache root's folders;
+  - the tool's registry `<tool home>/cache/cache-registry.json` (every cache a run stamped);
+  - `[prewarm] seed_from`.
+- **Never a source.** The owner's own caches are never read: `%LOCALAPPDATA%\victory`, `\revictory`, `\leonida`, `\<prefix>` and anything under `GTAVI-owner-layers`.
+- **Choice.** The newest stamp wins; ties go to the longer used list.
+- **Records.** The copy goes to temporary names first and never overwrites or deletes anything. It writes `.gtavi-bench-seed.json` (source, files, the source stamp's provenance) at the cache root. The run's events record `prewarm-plan` (every candidate and why it was taken or not) and `prewarm-seed` (files, bytes, seconds, or the error). The same records go into run.json `prewarm` and the report's `shader_cache.prewarm`.
+
+**Letting the layer preload (A, D).** These launch changes apply only to a cache that is not warm; a warm cache keeps the old launch.
+
+| Profile | Mode | Launch change | Why |
+| --- | --- | --- | --- |
+| `victory` | `play-preload` | `{P}_WARMUP_RESTART` is no longer sent | Without the key `play` starts no timed restart. With a named cache it preloads when the book exists and no compiled pipelines do. Gated by `requires_exe_string`: the executable must contain "has no pipelines made for this version". kilo-nvidia and VIctory-NVIDIA do. Broadside-RT, also detected as `victory`, does not and keeps the old launch. |
+| `darner` | `play-preload` | the same, plus `DARNER_FIRST_START_PRELOAD=1` | |
+| `longroad` | `explicit-preload` | the key stays; `LONGROAD_PRELOAD=1` is set in the environment | Without the key, a first start with frame generation restarts on a timer. |
+| `hitman-v7`, `revictory`, `leonida`, `jaxe` | `commands` | `{P}_PIPELINE_BOOK=1` on every launch; `shaders <game folder>` then `warm --used` before the quiet gate | The commands use exactly the launch's environment and folder. `warm --used` is skipped without a book. |
+
+Other forks keep the old behaviour, because an absent key turns on their own first-start behaviour or was not verified: orig, VIctory-INTEL, sixmoon, miranda, Whiplash, blackbebec and jaxe-amd. For the commands, each one's output goes to `prewarm-<n>-<name>.txt` in the run folder, with events `prewarm-command-start` and `prewarm-command`. Together they are bounded by `[prewarm] preload_max_s` (1800 s); the tool ends a command it started when that runs out, or on Cancel.
+
+**The wait and its status.** While the layer's own preload runs, the window wait is extended to at most `preload_max_s` more. The whole-run watchdog gets the same allowance.
+
+- **Progress.** The runner reads the layer's console lines (stdout.txt) into `PreloadWatch`: shader translation, then the pipeline warm-up, then the library, weighted 0.45/0.45/0.10.
+- **Display.** The launcher and status show "PRECOMPILING SHADERS", "Precompiling shaders before the game starts: N % · about X left", a bar and the step. TOTAL TIME LEFT ends with "- Precompiling…" (`WaitKind::Precompile`). It counts the preload's own estimate, or `[overlay] typical_preload_s` (300 s) until the pace is known. The overlay itself is not shown, because there is no window yet.
+- **Events.** `preload-start`, `preload-phase` and `preload-end` (outcome `ok`, `stopped`, `did_not_start`, or `window` when the window came first, with seconds). run.json `prewarm.preload` holds seconds, translation seconds, shaders, pipelines to warm and made, and warm and library seconds.
+- **Loading.** The report's loading phase "launch to window" includes the preload. Subtract `prewarm.preload.seconds` to compare with a launch without one.
+
+**No separate warm-up pass (B).** By default (`[prewarm] skip_warmup = "route"`), the warm-up pass is skipped for a cold cache when the seeded list's provenance covers the route. The provenance is the source stamp's `book` block, and it covers the route when:
+
+- `route_complete` is true;
+- the list was written for the same game executable (SHA-256);
+- the used list has at least 1000 lines.
+
+Two other settings exist. `"always"` skips the warm-up whenever a list was seeded; it is meant for a cold-launch test. `"never"` keeps the warm-up pass. An explicit Warm up first always runs it. If the seed copy fails, the warm-up pass runs after all.
+
+Every stamp now carries a `book` block: `route_complete` (the pass ended without failure after t0), the game executable's SHA-256, `early_lines`, `warmup_pass`, `run_folder` and `seeded_from`. Older stamps have none, so they never count as covering the route.
+
+A run that skipped the warm-up because the layer precompiled gets the info flag `SHADER_CACHE_PRELOADED` instead of `SHADER_CACHE_NOT_WARM`. This needs the preload's outcome `ok`, or every pre-launch command `ok`. Pipelines outside the list may still compile in the world; the per-segment compiles show them.
+
+**Translator rule (F).** The rule applies to VIctory-family caches only (`[shader_cache] kind = "victory-pipelines"`).
+
+- **Why it is safe.** The translated shaders and compiled pipelines are keyed by the translator id, a BLAKE3 of the translator's sources that is embedded in the executable as 64 hex characters. A cache made by another executable with the same translator stays valid. The layer itself never clears a named cache, so this rule only changes the classification.
+- **The rule.** `classify` still says `stale` for another executable; the rule then turns it `warm` when:
+  - the only cause is the build;
+  - the settings match;
+  - compiled pipelines exist;
+  - the translator matches.
+- **How the translator is matched.** By the cache's `translator.txt` id when present (it is not written in Bench caches). Otherwise, the stamp's `translator_tokens` (the 64-hex tokens of the executable that wrote it) must equal the new executable's.
+- **Evidence.** It is recorded in `evidence.translator_match`.
+- **Limit.** A token set that misses the id, because it sits next to other hex characters in the binary, gives `unknown` or `mismatch`, never a false warm, unless the only 64-hex literals left are constant across builds. A wrong `warm` would show as compiles in the world.
+
 ## Video
 
 `crates/bench-win/src/video.rs`. The run records the game's own window, found by its HWND at
@@ -1024,6 +1081,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
 | `SHADER_CACHE_NOT_WARM` | warn | the cache was cold, stale or unknown before the run and no warm-up pass ran |
+| `SHADER_CACHE_PRELOADED` | info | the cache was not warm and no warm-up pass ran, but the layer precompiled its shaders and listed pipelines before the game started (`shader_cache.prewarm`); pipelines outside its list may still compile in the world |
 | `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
 | `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are now refused) |
 | `LAYER_UNKNOWN`, `CAPABILITY_MISSING`, `COLLECTOR_DROPPED` | warn | no profile matched / the path needs a capability the profile lacks / an enabled collector delivered nothing |

@@ -463,8 +463,22 @@ pub(crate) fn manifest_folder_builds(dir: &Path) -> Vec<bench_core::builds::Know
     out
 }
 
-/// bench-win's cache listing, stamp and warm-up mark into bench-core's `classify`.
+/// bench-win's cache listing, stamp and warm-up mark into bench-core's `classify`, then the
+/// translator rule (docs/DESIGN.md, "Shader pre-warm"): a VIctory-family cache made by another
+/// layer executable with the same shader translator stays warm.
 pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
+    -> Value {
+    let st = classify_cache(profile, layer_exe, settings, cache_dir, home, label);
+    if profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) != Some("victory-pipelines") {
+        return st;
+    }
+    let tokens = layer_exe.and_then(bench_win::shadercache::exe_hex64_tokens);
+    let tr = crate::prewarmrun::translator_of(profile, tokens.as_deref(), bench_win::shadercache::translator_txt(cache_dir).as_deref(),
+                                              bench_win::shadercache::read_stamp(cache_dir).as_ref());
+    bench_core::prewarm::apply_translator_rule(&st, tr)
+}
+
+fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
     -> Value {
     let spec = profile.data.get("shader_cache").cloned().unwrap_or(json!({}));
     let layer_sha = layer_exe.and_then(bench_win::clues::sha256_file);

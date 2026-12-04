@@ -8,6 +8,7 @@ pub mod commands;
 pub mod dto;
 pub mod maps;
 pub mod mock;
+pub(crate) mod prewarmrun;
 pub mod platform;
 pub mod real;
 pub mod resultfile;

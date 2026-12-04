@@ -1633,7 +1633,8 @@
       "LEONIDA_CACHE_DIR": "{cache}",
       "LEONIDA_DATA_DIR": "{save}",
       "LEONIDA_KEYS_FILE": "{run}/keys.txt",
-      "LEONIDA_FRAME_TIMES": "{run}/frame-times.txt"
+      "LEONIDA_FRAME_TIMES": "{run}/frame-times.txt",
+      "LEONIDA_PIPELINE_BOOK": "1"
      },
      "keys_file_format": "held",
      "runtime": {
@@ -1877,7 +1878,27 @@
       "commit": "d9b618f10150f275c30088e4769c1acbf1d8d689",
       "repo": "https://github.com/ProjectLeonida/mandy"
      }
-    ]
+    ],
+    "prewarm": {
+     "mode": "commands",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ]
+      },
+      {
+       "name": "warm",
+       "args": [
+        "warm",
+        "--used"
+       ],
+       "needs_book": true
+      }
+     ]
+    }
    }
   },
   "jaxe": {
@@ -1990,7 +2011,8 @@
       "JAXE_CACHE_DIR": "{cache}",
       "JAXE_DATA_DIR": "{save}",
       "JAXE_KEYS_FILE": "{run}/keys.txt",
-      "JAXE_FRAME_TIMES": "{run}/frame-times.txt"
+      "JAXE_FRAME_TIMES": "{run}/frame-times.txt",
+      "JAXE_PIPELINE_BOOK": "1"
      }
     },
     "capabilities": {
@@ -2196,6 +2218,448 @@
       "repo": "github.com/eikkapine/victory-amd",
       "commit": "444fe344e42209b7787bf86cffa1ea6ff54a591a",
       "note": "interface survey 2026-12-03: same switches as Leonida under JAXE_, plus JAXE_TIME_OF_DAY"
+     }
+    ],
+    "prewarm": {
+     "mode": "commands",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ]
+      },
+      {
+       "name": "warm",
+       "args": [
+        "warm",
+        "--used"
+       ],
+       "needs_book": true
+      }
+     ]
+    }
+   }
+  },
+  "jaxe-amd": {
+   "version": "1.0.0",
+   "status": "unverified",
+   "title": "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only",
+   "file": "leonida.toml",
+   "capabilities": {
+    "settings": [
+     "console_profile",
+     "output_resolution",
+     "upscaler",
+     "upscaler_mode",
+     "framegen",
+     "ray_tracing",
+     "window_mode"
+    ],
+    "key_file_input": "JAXE_KEYS_FILE (same line format as the VIctory family)",
+    "live_settings": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
+    "weather_pin": null,
+    "time_of_day": null,
+    "teleport": null,
+    "camera_path_player": null,
+    "frame_log": null,
+    "frame_log_summary": "stats-line-5s",
+    "graceful_close": "sc-close",
+    "effective_settings_readback": null,
+    "shader_compile_log": null,
+    "launch": true
+   },
+   "capability_lines": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: external: the title's clock-pause flag (same map)",
+    "title-screen press: JAXE_KEYS_FILE (same line format as the VIctory family)",
+    "compile count: not measured",
+    "settings read back: no"
+   ],
+   "save_env": "JAXE_DATA_DIR",
+   "launchable": true,
+   "data": {
+    "schema": "gtavi-bench/layer-profile/1.0.0",
+    "version": "1.0.0",
+    "licence_of_layer": "GPL-3.0",
+    "detect": {
+     "exe_names": [
+      "jaxe.exe"
+     ],
+     "exe_dirs": [
+      "d3d12/target/diag",
+      "d3d12/target/release"
+     ],
+     "cargo_crates": [
+      "jaxe-gpu",
+      "jaxe-hle",
+      "jaxe-loader",
+      "jaxe-menu"
+     ],
+     "files": [
+      "d3d12/crates/jaxe-gpu/Cargo.toml",
+      "d3d12/crates/jaxe-hle/Cargo.toml",
+      "d3d12/crates/jaxe-loader/Cargo.toml",
+      "jaxe.example.toml",
+      "d3d12/jaxe.example.toml",
+      "fidelityfx/amd_fidelityfx_upscaler_dx12.dll",
+      "D3D12/D3D12Core.dll",
+      "jaxe Launcher.cmd"
+     ],
+     "text_markers": {
+      "README.md": "JAXE_"
+     },
+     "exe_strings": {
+      "JAXE_KEYS_FILE": -2,
+      "JAXE_DATA_DIR": 2,
+      "JAXE_TELEPORT": 2,
+      "JAXE_FRAME_TIMES": 1,
+      "JAXE_FSR_4K": 3,
+      "JAXE_FSR_PC": 1,
+      "JAXE_DLSS": -2
+     },
+     "priority": 3,
+     "exe_strings_required": [
+      "JAXE_FSR_4K"
+     ]
+    },
+    "capability_evidence": {
+     "key_file_input": "JAXE_KEYS_FILE",
+     "frame_log": "JAXE_FRAME_TIMES",
+     "teleport": "JAXE_TELEPORT"
+    },
+    "save": {
+     "data_env": "JAXE_DATA_DIR",
+     "layout": "victory-data"
+    },
+    "launch": {
+     "supported": true,
+     "argv": [
+      "{layer_exe}",
+      "run",
+      "{game_exe}",
+      "--execute"
+     ],
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "JAXE_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ],
+     "env": {
+      "LOCALAPPDATA": "{home}/localappdata",
+      "NO_COLOR": "1",
+      "JAXE_LOG": "info",
+      "JAXE_CACHE_DIR": "{cache}",
+      "JAXE_DATA_DIR": "{save}",
+      "JAXE_KEYS_FILE": "{run}/keys.txt",
+      "JAXE_FRAME_TIMES": "{run}/frame-times.txt"
+     },
+     "runtime": {
+      "env": "JAXE_FIDELITYFX_DIR",
+      "file": "amd_fidelityfx_upscaler_dx12.dll",
+      "search": [
+       "{parent_env}",
+       "{layer}/fidelityfx",
+       "{layer}/ffx"
+      ],
+      "flag": "FSR_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "fsr"
+       }
+      ]
+     }
+    },
+    "capabilities": {
+     "settings": [
+      "console_profile",
+      "output_resolution",
+      "upscaler",
+      "upscaler_mode",
+      "framegen",
+      "ray_tracing",
+      "window_mode"
+     ],
+     "key_file_input": "JAXE_KEYS_FILE (same line format as the VIctory family)",
+     "live_settings": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
+     "weather_pin": "",
+     "time_of_day": "",
+     "teleport": "",
+     "camera_path_player": "",
+     "frame_log": "",
+     "frame_log_summary": "stats-line-5s",
+     "graceful_close": "sc-close",
+     "effective_settings_readback": "",
+     "shader_compile_log": ""
+    },
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*jaxe-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    },
+    "frame_log": {
+     "kind": "frame-epoch-us",
+     "switch": "JAXE_FRAME_TIMES",
+     "note": "lines '<frame> <microseconds since 1970>', flushed about every second; exact alignment with the harness clock"
+    },
+    "map": [
+     {
+      "setting": "console_profile",
+      "channel": "cli",
+      "key": "--console",
+      "values": {
+       "series-x": "series-x",
+       "series-s": "series-s"
+      }
+     },
+     {
+      "setting": "output_resolution",
+      "channel": "env",
+      "key": "JAXE_OUTPUT",
+      "values": {
+       "1920x1080": "1920x1080",
+       "2560x1440": "2560x1440",
+       "3840x2160": "3840x2160"
+      }
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "JAXE_DLSS_QUALITY",
+      "from": "upscaler_mode",
+      "values": {
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance",
+       "ultraperformance": "ultra"
+      }
+     },
+     {
+      "setting": "upscaler_mode",
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": [
+        "2x",
+        "3x",
+        "4x",
+        "5x",
+        "6x"
+       ]
+      },
+      "channel": "env",
+      "key": "JAXE_FRAME_GEN",
+      "values": {
+       "2x": "2",
+       "3x": "3",
+       "4x": "4",
+       "5x": "5",
+       "6x": "6"
+      }
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": [
+        "software",
+        "hardware"
+       ]
+      },
+      "channel": "env",
+      "key": "JAXE_BVH_BUILDER",
+      "value": "1"
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "hardware"
+      },
+      "channel": "env",
+      "key": "JAXE_HW_RT",
+      "value": "1"
+     },
+     {
+      "setting": "frame_cap_fps",
+      "channel": "env",
+      "key": "JAXE_FPS_CAP",
+      "values": {
+       "0": "0",
+       "30": "30",
+       "60": "60",
+       "120": "120"
+      }
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "windowed"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "borderless"
+      },
+      "channel": "env",
+      "key": "JAXE_FULLSCREEN",
+      "value": "1"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "fsr"
+      },
+      "channel": "env",
+      "key": "JAXE_FSR_PC",
+      "value": "1"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": "fsr"
+      },
+      "channel": "env",
+      "key": "JAXE_FSR_4K",
+      "values": {
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance"
+      }
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "env",
+      "key": "JAXE_FIDELITYFX_FRAMEGEN",
+      "value": "0"
+     },
+     {
+      "setting": "window_mode",
+      "channel": "env",
+      "key": "JAXE_WINDOW_MODE",
+      "values": {
+       "windowed": "windowed",
+       "borderless": "borderless"
+      }
+     }
+    ],
+    "upscaling": {
+     "vendors": [
+      "amd"
+     ],
+     "upscalers": {
+      "dlss": [],
+      "fsr": [
+       "quality",
+       "balanced",
+       "performance"
+      ],
+      "xess": []
+     },
+     "note": "AMD's PC FidelityFX upscaler through JAXE_FSR_4K (quality, balanced, performance or 0), at 3840x2160 on the Series X profile; the Series S 1080p path of its launcher is not used by the tool"
+    },
+    "constraint": [
+     {
+      "forbid": {
+       "upscaler": "dlss",
+       "upscaler_mode": "dlaa"
+      },
+      "message": "no DLAA mode in this lineage's DLSS switch"
+     },
+     {
+      "forbid": {
+       "upscaler": [
+        "title",
+        "none"
+       ]
+      },
+      "message": "turning DLSS off is a launch-script switch whose variable the survey did not name"
+     },
+     {
+      "forbid": {
+       "upscaler": "dlss"
+      },
+      "message": "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+     },
+     {
+      "forbid": {
+       "framegen": [
+        "2x",
+        "3x",
+        "4x",
+        "5x",
+        "6x"
+       ]
+      },
+      "message": "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped"
+     },
+     {
+      "forbid": {
+       "ray_tracing": "hardware"
+      },
+      "message": "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)"
+     },
+     {
+      "when": {
+       "upscaler": "fsr"
+      },
+      "require": {
+       "console_profile": "series-x",
+       "output_resolution": "3840x2160"
+      },
+      "message": "upscaler=fsr: the tool sets this build's FSR at the Series X profile's 3840x2160 output only"
+     }
+    ],
+    "id": "jaxe-amd",
+    "prefix": "JAXE",
+    "status": "unverified",
+    "title": "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only",
+    "notes": {
+     "launcher": "the release's `jaxe Launcher.cmd` starts jaxe.ps1 (PowerShell launcher, jaxe.ini beside it, an AMD-card check); the tool runs jaxe.exe itself: run --console <c> <game exe> --execute",
+     "d3d12": "the release ships its own D3D12 runtime (D3D12/D3D12Core.dll; the exe names ./D3D12/ as its D3D12SDKPath, which Windows resolves beside the exe, not the working folder)",
+     "frame_log": "this build writes JAXE_FRAME_TIMES_FILE as CSV with elapsed_s,dt_ms,draws (seconds, not the csv-header reader's elapsed_ms): not used; frame times from the 5 s line",
+     "input": "no JAXE_KEYS_FILE in this build (only the timed JAXE_KEYS list): no key-file input"
+    },
+    "evidence": [
+     {
+      "repo": "github.com/eikkapine/victory-amd",
+      "commit": "d284ef9612a2cbd271c98080fe464aabd7c88015",
+      "note": "release v2026.12.03.1 (tag commit; zip jaxe-amd-v2026.12.03.1.zip sha256 7ad9a0b3..., jaxe.exe sha256 ebf23e38...) read statically 2026-12-04, never run: jaxe.ps1 starts jaxe.exe run --console <series-x|series-s> <game exe> --execute with JAXE_FIDELITYFX_DIR=<root>/fidelityfx, JAXE_FSR_PC=1, JAXE_FSR_4K=<quality>, JAXE_WINDOW_MODE, JAXE_FIDELITYFX_FRAMEGEN; the exe has JAXE_FSR_4K, JAXE_FSR_PC, JAXE_FSR_VERSION, JAXE_OUTPUT, JAXE_DATA_DIR, JAXE_CACHE_DIR, JAXE_BVH_BUILDER, JAXE_KEYS (timed list), JAXE_FRAME_TIMES_FILE; no JAXE_KEYS_FILE, JAXE_DLSS, JAXE_TELEPORT, JAXE_FRAME_GEN, JAXE_FPS_CAP, JAXE_FULLSCREEN or JAXE_HW_RT"
      }
     ]
    }
@@ -3680,6 +4144,7 @@
       "VICTORY_STATS_LOG": "1",
       "VICTORY_LOG": "info",
       "NO_COLOR": "1",
+      "VICTORY_PIPELINE_BOOK": "1",
       "VICTORY_LIBRARY_SAVE": "0",
       "VICTORY_KEYS": "15:Enter,20:Enter,25:Enter,30:Enter,35:Enter,40:Enter,45:Enter,50:Enter,55:Enter,60:Enter,70:Enter,80:Enter,90:Enter,100:Enter,110:Enter,120:Enter,140:Enter,160:Enter,180:Enter,200:Enter,220:Enter,240:Enter",
       "VICTORY_AMBIENT_AIR": "1.5",
@@ -3886,7 +4351,27 @@
       "commit": "b8012aca69653ba7f77af5255168151aa8544f70",
       "repo": "https://github.com/composerdemon-design/HITMAN-V7"
      }
-    ]
+    ],
+    "prewarm": {
+     "mode": "commands",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ]
+      },
+      {
+       "name": "warm",
+       "args": [
+        "warm",
+        "--used"
+       ],
+       "needs_book": true
+      }
+     ]
+    }
    }
   },
   "revictory": {
@@ -4003,6 +4488,7 @@
       "VICTORY_STATS_LOG": "1",
       "VICTORY_LOG": "info",
       "NO_COLOR": "1",
+      "VICTORY_PIPELINE_BOOK": "1",
       "VICTORY_BENCH": "{run}/layer-bench.toml"
      },
      "self_title_press": "VICTORY_BENCH wait_world script: pad A every 1.6 s from 4 s until the player is in the world",
@@ -4223,7 +4709,27 @@
       "commit": "631b2ed4f2c3e41b7115198913c857a9310389c7",
       "repo": "https://github.com/ReTerryDavis/ReVIctory"
      }
-    ]
+    ],
+    "prewarm": {
+     "mode": "commands",
+     "commands": [
+      {
+       "name": "shaders",
+       "args": [
+        "shaders",
+        "{game_dir}"
+       ]
+      },
+      {
+       "name": "warm",
+       "args": [
+        "warm",
+        "--used"
+       ],
+       "needs_book": true
+      }
+     ]
+    }
    }
   },
   "victory-xmem": {
@@ -5642,6 +6148,16 @@
     "prefix": "DARNER",
     "status": "reference",
     "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
+    "prewarm": {
+     "mode": "play-preload",
+     "omit_set": [
+      "DARNER_WARMUP_RESTART"
+     ],
+     "set": {
+      "DARNER_FIRST_START_PRELOAD": "1"
+     },
+     "requires_exe_string": "has no pipelines made for this version"
+    },
     "frame_log": {
      "kind": "csv-header",
      "switch": "DARNER_BENCH_CSV",
@@ -6380,6 +6896,12 @@
     "prefix": "LONGROAD",
     "status": "partial",
     "title": "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only",
+    "prewarm": {
+     "mode": "explicit-preload",
+     "cold_env": {
+      "LONGROAD_PRELOAD": "1"
+     }
+    },
     "evidence": [
      {
       "repo": "github.com/Lesloo/longroad",
@@ -7135,6 +7657,13 @@
     "id": "victory",
     "status": "reference",
     "title": "VIctory, play front-end with per-frame log (F1a)",
+    "prewarm": {
+     "mode": "play-preload",
+     "omit_set": [
+      "VICTORY_WARMUP_RESTART"
+     ],
+     "requires_exe_string": "has no pipelines made for this version"
+    },
     "frame_log": {
      "kind": "csv-header",
      "switch": "VICTORY_BENCH_CSV",
@@ -21884,6 +22413,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "3840x2160",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FPS_CAP": "0"
@@ -22037,6 +22567,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FPS_CAP": "0"
@@ -22188,6 +22719,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "3840x2160",
     "LEONIDA_FRAME_GEN": "2",
     "LEONIDA_FPS_CAP": "60"
@@ -22343,6 +22875,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "3840x2160",
     "LEONIDA_BVH_BUILDER": "1",
     "LEONIDA_HW_RT": "1",
@@ -22507,6 +23040,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FPS_CAP": "0"
@@ -22658,6 +23192,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FPS_CAP": "0"
@@ -22809,6 +23344,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_FRAME_GEN": "2",
     "LEONIDA_FPS_CAP": "60"
@@ -22962,6 +23498,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_BVH_BUILDER": "1",
     "LEONIDA_HW_RT": "1",
@@ -23123,6 +23660,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "3840x2160",
     "LEONIDA_FPS_CAP": "0"
    },
@@ -23275,6 +23813,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_FPS_CAP": "0"
    },
@@ -23424,6 +23963,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "3840x2160",
     "LEONIDA_FRAME_GEN": "2",
     "LEONIDA_FPS_CAP": "60"
@@ -23579,6 +24119,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "3840x2160",
     "LEONIDA_BVH_BUILDER": "1",
     "LEONIDA_HW_RT": "1",
@@ -23743,6 +24284,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "2560x1440",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FPS_CAP": "0"
@@ -23896,6 +24438,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FPS_CAP": "0"
@@ -24047,6 +24590,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "2560x1440",
     "LEONIDA_FRAME_GEN": "2",
     "LEONIDA_FPS_CAP": "60"
@@ -24202,6 +24746,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "2560x1440",
     "LEONIDA_BVH_BUILDER": "1",
     "LEONIDA_HW_RT": "1",
@@ -24366,6 +24911,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "2560x1440",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FRAME_GEN": "2",
@@ -24522,6 +25068,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "1920x1080",
     "LEONIDA_DLSS_QUALITY": "quality",
     "LEONIDA_FRAME_GEN": "2",
@@ -24676,6 +25223,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "2560x1440",
     "LEONIDA_FRAME_GEN": "2",
     "LEONIDA_FPS_CAP": "60"
@@ -24831,6 +25379,7 @@
     "LEONIDA_DATA_DIR": "S",
     "LEONIDA_KEYS_FILE": "R/keys.txt",
     "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_PIPELINE_BOOK": "1",
     "LEONIDA_OUTPUT": "2560x1440",
     "LEONIDA_FRAME_GEN": "2",
     "LEONIDA_BVH_BUILDER": "1",

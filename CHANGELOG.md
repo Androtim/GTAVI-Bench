@@ -4,6 +4,20 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.2] - Unreleased
+
+### Added
+
+- Shader pre-warm: a cold cache is seeded from the same layer's previous Bench cache and the layer
+  precompiles before its window (Precompiling… status); no separate warm-up pass when the seeded
+  list covers the route; run --execute layers record a pipeline book and run shaders/warm --used;
+  the translator rule keeps a cache warm across builds.
+
+### Changed
+
+- The result card's RAM tile shows the game's working set median as "RAM used" with its peak, and a
+  sub-line for the private working set and commit.
+
 ## [0.5.1] - Unreleased
 
 ### Added

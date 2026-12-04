@@ -145,6 +145,10 @@ pub struct Status {
     pub wait_so_far_s: Option<f64>,
     /// When the wait gives up (seconds since it started).
     pub wait_limit_s: Option<f64>,
+    /// The layer precompiling the title's shaders before its window (docs/DESIGN.md, "Shader
+    /// pre-warm"): shown instead of the window wait while it runs.
+    #[serde(default)]
+    pub preload: Option<PreloadProgress>,
     pub title_presses: u32,
     pub title_max_presses: u32,
     pub segment: Option<Segment>,
@@ -201,6 +205,36 @@ pub struct WarmProgress {
     /// Pipelines made over earlier warm-ups (learned), where known.
     #[serde(default)]
     pub made_expected: Option<f64>,
+}
+
+/// The layer's own shader preload before the game window, from its console lines
+/// ([`crate::prewarm::PreloadWatch`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PreloadProgress {
+    /// 0..1 of the preload done (translation, pipeline compiles and the library, weighted).
+    pub fraction: f64,
+    /// Seconds left from its pace so far; None while estimating.
+    pub left_s: Option<f64>,
+    /// What it does now ("Compiling 6000 pipelines").
+    pub step: String,
+    pub elapsed_s: f64,
+}
+
+/// The preload's lines: "Precompiling shaders before the game starts: 42 % · about 3 min left",
+/// a bar, and the step with the time so far.
+pub fn preload_lines(p: &PreloadProgress) -> Vec<Line> {
+    let pct = (p.fraction.clamp(0.0, 1.0) * 100.0).floor();
+    let left = match p.left_s {
+        Some(l) => format!("about {} left", min_s(l)),
+        None => "time left: estimating\u{2026}".into(),
+    };
+    let filled = ((p.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
+    let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
+    let step = if p.step.is_empty() { "Starting".to_string() } else { p.step.clone() };
+    vec![Line::new(Style::Big, format!("Precompiling shaders before the game starts: {pct:.0} % \u{b7} {left}")),
+         Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %")),
+         Line::new(Style::Normal, format!("{step}: {} so far (the game window opens after it)", clock(p.elapsed_s)))]
 }
 
 /// The "Now" value of the status line, fed while the game runs: the median frame time of the last
@@ -366,6 +400,7 @@ pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
 pub fn stage_title(s: &Status) -> String {
     let t = match s.stage {
         Stage::Preparing => "PREPARING",
+        Stage::Launching if s.preload.is_some() => "PRECOMPILING SHADERS",
         Stage::Launching | Stage::TitleWait => "LOADING",
         Stage::Title => "TITLE SCREEN",
         Stage::WaitingWorld => "WAITING FOR THE WORLD",
@@ -430,7 +465,10 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
     // what is happening now
     match s.stage {
         Stage::Preparing => out.push(Line::new(Style::Normal, format!("Preparing: {}", s.waiting_for.as_deref().unwrap_or("the run folder and the save")))),
-        Stage::Launching => out.push(Line::new(Style::Normal, wait_line("Starting the game, waiting for its window", s))),
+        Stage::Launching => match &s.preload {
+            Some(p) => out.extend(preload_lines(p)),
+            None => out.push(Line::new(Style::Normal, wait_line("Starting the game, waiting for its window", s))),
+        },
         Stage::TitleWait => out.push(Line::new(Style::Normal, wait_line("Waiting for the title screen", s))),
         Stage::Title => {
             let what = if s.title_presses == 0 {
@@ -709,6 +747,22 @@ mod tests {
         assert_eq!(about_coarse(250.0), "about 4 min");
         assert_eq!(about_coarse(90.0), "about 1 to 2 min");
         assert_eq!(about_coarse(10.0), "under a minute");
+    }
+
+    #[test]
+    fn the_preload_has_its_own_lines() {
+        let p = PreloadProgress { fraction: 0.42, left_s: Some(190.0), step: "Compiling 6000 pipelines".into(), elapsed_s: 125.0 };
+        let s = Status { stage: Stage::Launching, preload: Some(p), total_left_s: Some(600.0), total_estimated: true,
+                         wait: Some(crate::countdown::WaitKind::Precompile), ..Default::default() };
+        assert_eq!(stage_title(&s), "PRECOMPILING SHADERS");
+        let t = texts(&s);
+        assert!(t.contains(&"TOTAL TIME LEFT: about 10:00 - Precompiling\u{2026}".to_string()), "{t:?}");
+        assert!(t.contains(&"Precompiling shaders before the game starts: 42 % \u{b7} about 3 min 10 s left".to_string()), "{t:?}");
+        assert!(t.contains(&"Compiling 6000 pipelines: 2:05 so far (the game window opens after it)".to_string()), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains("waiting for its window")), "{t:?}");
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(PreloadProgress::default()), ..Default::default() });
+        assert!(t.iter().any(|l| l.ends_with("time left: estimating\u{2026}")), "{t:?}");
+        assert_eq!(stage_title(&Status { stage: Stage::Launching, ..Default::default() }), "LOADING");
     }
 
     #[test]

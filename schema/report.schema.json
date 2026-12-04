@@ -1829,6 +1829,10 @@
         "this_run_is_warmup": {
           "type": "boolean"
         },
+        "prewarm": {
+          "type": ["object", "null"],
+          "description": "Shader pre-warm before the launch (optional): the seed copied into a cold cache and where from, the warm-up pass decision, launch changes, the layer's own preload (outcome, seconds, translation and pipeline counts) or the pre-launch commands. Present only when the run made one."
+        },
         "compiles": {
           "type": "object",
           "required": [
@@ -2572,6 +2576,7 @@
                 "DLSS_UNAVAILABLE",
                 "TITLE_PRESS_RETRIED",
                 "LOAD_CACHE_NOT_WARM",
+                "SHADER_CACHE_PRELOADED",
                 "TITLE_GATE_MANUAL",
                 "USER_INPUT_DURING_SHOT",
                 "WINDOW_FOCUSED_DURING_SHOT",

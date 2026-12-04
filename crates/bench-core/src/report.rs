@@ -626,13 +626,28 @@ fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Valu
     let before = meta.get("shader_cache").filter(|v| truthy(v)).cloned()
         .unwrap_or(json!({"state": "unknown", "evidence": {"notes": ["not recorded for this run"]}}));
     let src = profile.cap("shader_compile_log").filter(|v| truthy(v)).cloned().unwrap_or(Value::Null);
-    json!({
+    let mut b = json!({
         "before_run": before,
         "warmup_pass_before": meta.get("warmup_before").cloned().unwrap_or(Value::Null),
         "this_run_is_warmup": meta.get("warmup_pass").map(truthy).unwrap_or(false),
         "compiles": {"source": src, "per_segment": rows,
                      "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"},
-    })
+    });
+    // the shader pre-warm before the launch (docs/DESIGN.md, "Shader pre-warm"): only when recorded
+    if let Some(p) = meta.get("prewarm").filter(|v| truthy(v)) {
+        b["prewarm"] = p.clone();
+    }
+    b
+}
+
+/// The layer precompiled its shaders before the game started (its own preload finished, or every
+/// pre-launch command did): the pre-warm record's outcome.
+fn prewarm_preloaded(meta: &Value) -> bool {
+    let Some(p) = meta.get("prewarm") else { return false };
+    let preload_ok = p.pointer("/preload/outcome").and_then(|v| v.as_str()) == Some("ok");
+    let cmds = p.get("commands").and_then(|v| v.as_array()).filter(|a| !a.is_empty());
+    let cmds_ok = cmds.map(|a| a.iter().all(|c| c.get("outcome").and_then(|v| v.as_str()) == Some("ok"))).unwrap_or(false);
+    preload_ok || cmds_ok
 }
 
 /// Options of `build` beyond the run and its definitions.
@@ -727,7 +742,12 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     let sc_before = meta.pointer("/shader_cache/state").and_then(|v| v.as_str());
     if matches!(sc_before, Some("cold" | "stale" | "unknown")) && !meta.get("warmup_before").map(truthy).unwrap_or(false) {
-        flags.add("SHADER_CACHE_NOT_WARM", "warn", format!("the shader cache was {} before the run and no warm-up pass ran", sc_before.unwrap()), None);
+        if prewarm_preloaded(meta) {
+            // the layer precompiled before its window: pipelines outside its list may still compile in the world (see compiles)
+            flags.add("SHADER_CACHE_PRELOADED", "info", format!("the shader cache was {} before the run; no warm-up pass ran, the layer precompiled its shaders and listed pipelines before the game started (shader_cache.prewarm); pipelines outside its list may still compile in the world", sc_before.unwrap()), None);
+        } else {
+            flags.add("SHADER_CACHE_NOT_WARM", "warn", format!("the shader cache was {} before the run and no warm-up pass ran", sc_before.unwrap()), None);
+        }
     }
     if meta.get("warmup_pass").map(truthy).unwrap_or(false) {
         flags.add("WARMUP_PASS", "invalid", "this run was a shader warm-up pass: its results are discarded by design", None);
