@@ -14,6 +14,7 @@ game and your own compatibility layer.
 
 - Windows 10 or 11, 64-bit.
 - Your own copy of the game and a compatibility layer to test.
+
 Nothing else is needed: frame times, memory, GPU memory and GPU engine use work out of the box.
 Counts of displayed and generated frames (frame generation) are captured by the tool itself when
 you run it as administrator or your account is in the "Performance Log Users" group (add it in
