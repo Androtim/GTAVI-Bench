@@ -28,11 +28,16 @@
     layerId: null,                      // the layer exe's identity (sha-256, automatic name)
     layerBusy: false,                   // detect_layer is running: layer field locked, Run greyed out
     settingsBusy: false,                // effective_settings + the cache check: preset locked, Run greyed out
+    running: false,                     // a run or a warm-up-only pass is going: Run and Warm up shaders greyed out
   };
   // Request ids per kind of question: an answer to a superseded question is dropped.
   const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest() };
   let keptLayer = "";                   // the saved layer: kept in the config file (the CLI uses it) until one is picked here
   let runId = null, finished = false;
+  let warmOnly = false;                 // the run view shows a warm-up-only pass (Warm up shaders)
+  let warmingFor = "";                 // what the running warm-up-only pass warms
+  let warmedFor = "";                   // what a finished warm-up-only pass warmed (layer, game, preset): the notice turns green
+  const warmKey = () => JSON.stringify([cfg.layerPath, cfg.gamePath, cfg.presetId, cfg.overrides]);
 
   async function call(name, args) {
     try { return { ok: await invoke(name, args) }; } catch (e) { return { err: typeof e === "object" ? e : { code: "error", message: String(e) } }; }
@@ -74,18 +79,21 @@
   }
 
   // ---------------------------------------------------------------- layer name
-  // The user's own name for this exe, remembered by its sha-256; empty: the automatic name.
+  // The Layer name field: the detected name ("kilo-nvidia · landing13") is filled in as its real
+  // value; an edit is remembered for this exe's sha-256 and wins from then on; clearing it (or
+  // typing the detected name back) forgets the edit and the detected name fills in again.
   function renderLayerName() {
-    const row = $("layer-name-row"), id = st.layerId;
-    row.hidden = !(id && id.sha256);
-    if (row.hidden) return;
-    const names = cfg.advanced.layerNames || {};
-    const auto = id.name || "";
-    $("layer-name").placeholder = auto ? `${auto} (automatic)` : "A name for this build";
-    if (document.activeElement !== $("layer-name")) $("layer-name").value = names[id.sha256.toLowerCase()] || "";
-    const src = { user_label: "your name", product_name: "the exe's product name", file_description: "the exe's description",
+    const f = L.layerNameField(st.layerId, cfg.advanced.layerNames);
+    const row = $("layer-name-row"), input = $("layer-name");
+    row.hidden = !f.shown;
+    if (!f.shown) return;
+    input.placeholder = "A name for this build";
+    if (document.activeElement !== input) input.value = f.value;
+    const id = st.layerId;
+    const src = { product_name: "the exe's product name", file_description: "the exe's description",
       window_title: "the window title", readme: "the README next to it", folder_name: "its folder", exe_file_name: "the exe's name" }[id.name_source];
-    $("layer-name-source").textContent = $("layer-name").value.trim() ? "shown on the result image" : (src ? `automatic, from ${src}` : "");
+    $("layer-name-source").textContent = f.saved ? "your name, shown on the result image"
+      : src ? `detected from ${src}; type to change it` : "detected; type to change it";
   }
 
   function setLayerName(v) {
@@ -93,7 +101,8 @@
     if (!id || !id.sha256) return;
     const names = Object.assign({}, cfg.advanced.layerNames || {});
     const key = id.sha256.toLowerCase();
-    if (v.trim()) names[key] = v.trim(); else delete names[key];
+    const own = L.layerNameToSave(v, L.detectedLayerName(id));
+    if (own) names[key] = own; else delete names[key];
     cfg.advanced.layerNames = names;
     save();
     renderLayerName();
@@ -153,15 +162,20 @@
     $("preset-blocker").textContent = pb ? pb.text : "";
     $("custom-badge").hidden = !s.custom;
     $("lock-badge").hidden = !s.locked;
-    const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache, cfg.advanced.warmup);
+    const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache,
+      cfg.advanced.warmup, warmedFor !== "" && warmedFor === warmKey());
     $("cache-banner").hidden = !b;
     if (b) {
+      $("cache-banner").classList.toggle("ok", !!b.ok);
+      $("cache-dot").className = `dot ${b.ok ? "green" : "amber"}`;
       $("cache-text").textContent = b.message;
-      if (b.forced) $("cache-choice").replaceChildren(b.choiceText);
+      if (b.forced || b.ok) $("cache-choice").replaceChildren(b.choiceText);
       else $("cache-choice").replaceChildren(b.choiceText + " ",
-        el("button", { class: "link", onclick: () => run("warm") }, "Warm up first"), " · ",
         el("button", { class: "link", onclick: () => run("proceed") }, "Run anyway"));
     }
+    const wb = L.warmButton(st, b);
+    $("warm-up").hidden = !wb.shown;
+    $("warm-up").disabled = !wb.enabled;
     if (!$("missing").hidden) {
       const m = L.missing(st);
       if (m.length) showMissing(m); else $("missing").hidden = true;
@@ -433,17 +447,37 @@
       return;
     }
     $("missing").hidden = true;
+    startRun(d.warmup, false);
+  }
+
+  // Warm up shaders: only the warm-up pass (launch, title, world, route, shader drain), then the
+  // game closes and the cache is checked again. Nothing is measured and no report is written.
+  function warmUp() {
+    const d = L.runDecision(st, "warm");
+    if (d.action === "blocked") { render(); return; }
+    if (d.action === "missing") { showMissing(d.items); return; }
+    if (!L.warmButton(st, L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr),
+      st.cache, cfg.advanced.warmup)).enabled) return;
+    $("missing").hidden = true;
+    startRun("only", true);
+  }
+
+  async function startRun(warmup, only) {
     const req = { layerPath: cfg.layerPath, gamePath: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides,
-      outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, video: cfg.video, warmup: d.warmup, advanced: cfg.advanced };
+      outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, video: cfg.video, warmup, advanced: cfg.advanced };
     finished = false;
+    warmOnly = only;
+    warmingFor = only ? warmKey() : "";
     enterRun();
     const r = await call("start_run", { req });
-    if (r.err) { leaveRun(); showMissing([r.err.message], "Can't start the test:"); return; }
+    if (r.err) { leaveRun(); showMissing([r.err.message], only ? "Can't warm the shaders up:" : "Can't start the test:"); return; }
     runId = r.ok.runId;
   }
 
   function enterRun() {
+    st.running = true;
     $("view-setup").hidden = true; $("view-run").hidden = false;
+    $("hands-off").hidden = false;
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
     $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true;
     $("run-result").hidden = true;
@@ -452,14 +486,19 @@
     $("image-status").textContent = ""; $("result-files").textContent = "";
     $("run-phase").textContent = "Preparing"; $("run-detail").textContent = ""; $("run-ends").textContent = "";
     $("run-shot").textContent = "Waiting for the world";
+    $("cancel-run").textContent = warmOnly ? "Cancel warm-up" : "Cancel test";
+    $("start-now").title = "Start measuring now (the report is flagged MANUAL_START)";
     $("run-bar").parentElement.classList.add("indeterminate"); $("run-bar").style.width = "";
     ["m-frame", "m-commit", "m-ws"].forEach((id) => { $(id).textContent = "–"; });
     $("run-warnings").replaceChildren(); $("run-elapsed").textContent = "";
+    $("run-shots").hidden = warmOnly;
     $("run-shots").replaceChildren(...shots.map((s, i) => el("div", { "data-i": i }, L.fmt.shot(i, shots.length, s).replace(/^Shot \d+ of \d+ · /, ""))));
   }
 
   function leaveRun() {
     runId = null;
+    st.running = false;
+    warmOnly = false;
     $("view-setup").hidden = false; $("view-run").hidden = true;
     $("setup-actions").hidden = false; $("run-actions").hidden = true;
     checkCache();
@@ -491,7 +530,7 @@
     $("m-ws").textContent = L.fmt.gib(s.workingSetGib);
     $("run-elapsed").textContent = `Elapsed ${L.fmt.clock(s.elapsedS)}`;
     $("run-warnings").replaceChildren(...(s.warnings || []).map((w) => el("li", {}, w)));
-    $("start-now").hidden = !["loading", "settling"].includes(s.phase);
+    $("start-now").hidden = warmOnly || !["loading", "settling"].includes(s.phase);
     // the same labelled lines as the in-game overlay (header, TOTAL TIME LEFT, details, live status)
     if (s.lines && s.lines.length) {
       $("run-phase").textContent = s.lines[0].text;
@@ -502,7 +541,9 @@
   function onFinished(r) {
     if (runId && r.runId !== runId) return;
     finished = true;
+    $("hands-off").hidden = true;       // the game is closed: hands back
     const ok = r.status === "completed";
+    if (warmOnly) { warmOnlyFinished(r, ok); return; }
     const box = $("run-result");
     box.hidden = false;
     box.className = `result ${ok ? "ok" : "fail"}`;
@@ -521,6 +562,30 @@
     const bar = $("run-bar").parentElement;
     bar.classList.remove("indeterminate");
     $("run-bar").style.width = ok ? "100%" : $("run-bar").style.width;
+    $("start-now").hidden = true; $("cancel-run").hidden = true;
+    $("open-results").hidden = !r.runFolder; $("back").hidden = false;
+    $("open-results").dataset.path = r.runFolder || "";
+    call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
+  }
+
+  // The end of a warm-up-only pass: back to the setup with a green "Shaders warmed up" notice
+  // (the cache is checked again); a failed or cancelled pass stays on the run view with what happened.
+  function warmOnlyFinished(r, ok) {
+    if (ok) {
+      warmedFor = warmingFor;
+      call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
+      leaveRun();
+      return;
+    }
+    const box = $("run-result");
+    box.hidden = false;
+    box.className = "result fail";
+    $("result-title").textContent = r.status === "cancelled" ? "The warm-up was cancelled" : "The warm-up did not complete";
+    $("result-lines").replaceChildren(...L.resultLines(r).map((l) => el("li", {}, l)));
+    $("run-phase").textContent = r.status === "cancelled" ? "Cancelled" : "Stopped";
+    $("run-detail").textContent = "";
+    $("run-ends").textContent = "";
+    $("run-bar").parentElement.classList.remove("indeterminate");
     $("start-now").hidden = true; $("cancel-run").hidden = true;
     $("open-results").hidden = !r.runFolder; $("back").hidden = false;
     $("open-results").dataset.path = r.runFolder || "";
@@ -580,7 +645,15 @@
     if (src) {
       const img = await call("result_image", { path: src });
       if (lastResult !== r) return;
-      if (img.ok) { $("result-card").src = img.ok; $("result-figure").hidden = false; }
+      if (img.ok) {
+        // decoded off the main thread before it is shown (a 4K card is a large picture)
+        const card = $("result-card");
+        card.decoding = "async";
+        card.src = img.ok;
+        await card.decode().catch(() => {});
+        if (lastResult !== r) return;
+        $("result-figure").hidden = false;
+      }
       else $("result-files").append(el("div", { class: "amber" }, `The result image could not be shown: ${img.err.message || img.err}`));
     }
   }
@@ -646,6 +719,9 @@
     bindAdvanced("adv-keep-raw", "keepRaw", (e) => e.checked);
     bindAdvanced("adv-mosaic", "stillsMosaic", (e) => e.checked);
     $("layer-name").addEventListener("change", () => setLayerName($("layer-name").value));
+    // the whole name is selected on focus, so typing replaces it (after the click's own caret)
+    $("layer-name").addEventListener("focus", () => setTimeout(() => { if (document.activeElement === $("layer-name")) $("layer-name").select(); }, 0));
+    $("layer-name").addEventListener("blur", () => renderLayerName());
     $("copy-image").addEventListener("click", copyImage);
     $("save-image").addEventListener("click", saveImage);
     $("open-html").addEventListener("click", () => resultPath("html") && call("open_report", { path: resultPath("html") }));
@@ -653,6 +729,7 @@
     bindAdvanced("adv-channel", "updateChannel", (e) => e.value);
     bindAdvanced("adv-repo", "updateRepo", (e) => e.value.trim());
     $("run").addEventListener("click", () => run());
+    $("warm-up").addEventListener("click", warmUp);
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
@@ -678,7 +755,13 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") ["sheet-settings", "sheet-details"].forEach((id) => { $(id).hidden = true; });
     });
-    await T.event.listen("run-progress", (e) => onProgress(e.payload));
+    // at most one progress render per frame: the newest event wins (no backlog of DOM work)
+    let pendingProgress = null;
+    await T.event.listen("run-progress", (e) => {
+      const first = pendingProgress === null;
+      pendingProgress = e.payload;
+      if (first) requestAnimationFrame(() => { const s = pendingProgress; pendingProgress = null; if (s) onProgress(s); });
+    });
     await T.event.listen("run-finished", (e) => onFinished(e.payload));
 
     st.layerPath = cfg.layerPath; st.gamePath = cfg.gamePath;

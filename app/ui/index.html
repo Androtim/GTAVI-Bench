@@ -73,11 +73,12 @@
     </label>
 
     <div id="cache-banner" class="banner" hidden>
-      <span class="dot amber"></span>
-      <div>
+      <span id="cache-dot" class="dot amber"></span>
+      <div class="banner-body">
         <div id="cache-text"></div>
         <div class="muted small" id="cache-choice"></div>
       </div>
+      <button id="warm-up" class="btn banner-action" hidden>Warm up shaders</button>
     </div>
 
     <div id="missing" class="callout" hidden></div>
@@ -85,6 +86,13 @@
 
   <!-- ===================== run view ===================== -->
   <section id="view-run" class="view" hidden>
+    <div id="hands-off" class="notice-card amber" role="note">
+      <svg class="notice-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2 1 21h22L12 2zm0 4.2L19.5 19h-15L12 6.2zM11 10v5h2v-5h-2zm0 6v2h2v-2h-2z"/></svg>
+      <div>
+        <div class="notice-title">Hands off the game</div>
+        <div class="notice-body">Don't click in or type into the game window, and don't touch a controller, until the test ends. Input that reaches the game is flagged on that shot. Using other windows is fine.</div>
+      </div>
+    </div>
     <div class="run-head">
       <div>
         <div id="run-phase" class="h1">Preparing</div>
@@ -100,7 +108,6 @@
       </div>
       <div class="bar"><div id="run-bar" class="bar-fill"></div></div>
       <div class="shots" id="run-shots"></div>
-      <div class="muted small" id="run-hands-off">Don't touch the game window or a controller during the run: input that reaches the game is flagged on that shot. Using other windows is fine.</div>
     </div>
 
     <div class="tiles">
@@ -116,7 +123,7 @@
       <div id="result-title" class="h1"></div>
       <div id="result-score" class="result-score" hidden></div>
       <figure id="result-figure" class="result-figure" hidden>
-        <img id="result-card" alt="The result image: playable score, parts, game RAM and the shots">
+        <img id="result-card" decoding="async" alt="The result image: playable score, parts, game RAM and the shots">
         <div class="result-actions">
           <button id="copy-image" class="btn">Copy image</button>
           <button id="save-image" class="btn">Save image&hellip;</button>
@@ -143,7 +150,7 @@
       <button id="run" class="btn btn-primary">Run</button>
     </div>
     <div class="right" id="run-actions" hidden>
-      <button id="cancel-run" class="btn btn-quiet">Cancel test</button>
+      <button id="cancel-run" class="btn btn-danger">Cancel test</button>
       <button id="start-now" class="btn" title="Start measuring now (the report is flagged MANUAL_START)">Start test now</button>
       <button id="open-results" class="btn" hidden>Open results folder</button>
       <button id="back" class="btn btn-primary" hidden>Done</button>

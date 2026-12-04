@@ -55,7 +55,7 @@
     load_config: () => ({ layerPath: layer, gamePath: game, presetId: startPreset, overrides, outputDir: "", overlay: true, video: false,
       advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable",
         keepRaw: false, stillsMosaic: false, layerNames: {} } }),
-    layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
+    layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", git: { release: "landing13" }, sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
     result_image: () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760"><rect width="960" height="760" rx="22" fill="#13151d"/><text x="40" y="80" fill="#a4abbd" font-family="sans-serif" font-size="18">result image (preview stand-in)</text></svg>'),
     detect_layer: (a) => mode === "loading" ? new Promise(() => {}) : det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
@@ -69,9 +69,11 @@
       return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "",
         runBlocker: mode === "portwatch" && p.id === "portwatch" && a.layer ? portwatchBlocker : null };
     },
-    check_shader_cache: () => mode === "cold" ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
+    check_shader_cache: () => ["cold", "warmup", "warmed"].includes(mode) && !warmedNow
+      ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
     start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
   };
+  let warmedNow = false;                // "warmed": the warm-up-only pass has finished
   window.__TAURI__ = {
     core: { invoke: async (name, args) => (answers[name] ? answers[name](args || {}) : null) },
     event: { listen: async (name, cb) => { listeners[name] = cb; return () => {}; } },
@@ -95,6 +97,19 @@
     if (mode === "create") { await new Promise((r) => setTimeout(r, 50)); [...document.querySelectorAll("#preset-head button")].find((b) => b.textContent.startsWith("Create")).click(); }
     if (mode === "details") document.querySelector("#layer-status .link").click();
     if (mode === "missing") { document.getElementById("game").value = ""; }
+    if (mode === "warmup" || mode === "warmed") {
+      document.getElementById("warm-up").click();
+      await new Promise((r) => setTimeout(r, 50));
+      listeners["run-progress"]({ payload: { runId: "r1", phase: "warmup", phaseLabel: "Warming up shaders", detail: null, shotIndex: null, shotCount: 4,
+        progress: null, endsInS: null, waitLeftS: null, elapsedS: 214, frameTimeMs: 31.2, privateCommitGib: 18.1, workingSetGib: 10.9, warnings: [],
+        warmupFraction: 0.42, lines: [{ text: "GTAVI-Bench  WARMING UP SHADERS (not measured)", style: "header" }, { text: "TOTAL TIME LEFT: about 7:40", style: "big" },
+          { text: "Shader warm-up: 42 % compiled", style: "normal" }, { text: "Only the warm-up pass: the game closes after it, nothing is measured", style: "normal" }] } });
+      if (mode === "warmed") {
+        warmedNow = true;
+        listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Shaders warmed up (the warm-up pass finished; nothing was measured).",
+          runFolder: "C:\\out\\r1-warmup", reportPath: null, shots: [], flags: [], result: null } });
+      }
+    }
     if (mode === "run" || mode === "result") {
       document.getElementById("run").click();
       await new Promise((r) => setTimeout(r, 50));
@@ -118,6 +133,8 @@
             gpu: "RTX 5070 Ti 16 GB", bottleneck: { kind: "cpu", text: "CPU-bound: busiest core 94 %, GPU 68 %" },
             paging: { perS: 7.1, high: false, text: "paging 7.1 hard faults/s (game process, 1575 total)" } } } } });
     }
+    // progress is drawn on the next animation frame (app.js merges events per frame)
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     window.__shot = true;
   });
 })();

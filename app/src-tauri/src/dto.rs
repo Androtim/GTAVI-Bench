@@ -265,6 +265,10 @@ pub enum WarmupMode {
     /// Skip the warm-up when the cache's state is unknown (the report flags the cache state). A
     /// cold or stale cache still gets the warm-up pass first (`runner::warmup_decision`).
     Proceed,
+    /// Only the warm-up pass, whatever the cache state, then stop: no measured pass, no measured
+    /// report ("Warm up shaders" in the launcher, `--warmup-only` in the CLI). A run request
+    /// choice, not a saved setting.
+    Only,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
