@@ -4,6 +4,23 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.16] - Unreleased
+
+### Added
+
+- One frame-time line on the result image, the HTML report and summary.md: measured by Bench (elevated), from the layer's log, or 5 s averages only (Bench not elevated). run.json records `bench_elevated` and `present_capture`, and the report's `frame_time_source` carries them.
+
+### Changed
+
+- The shader notice is information only, with no buttons. The only run actions are the footer's Warm shaders and run, and Run. Run copies from the play cache first.
+- "Run with elevated privileges" is an orange button in the bottom bar.
+- The default window is 760x880 (the minimum size is unchanged).
+- No result image when no shot was recorded in full. Copy results image shows only when the image file was read back.
+
+### Fixed
+
+- The elevated relaunch came up with an empty layer field: it now passes `--layer`, `--preset` and `--game`, and the page fills them in.
+
 ## [0.5.15] - Unreleased
 
 ### Added
