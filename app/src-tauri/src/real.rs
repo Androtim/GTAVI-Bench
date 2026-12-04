@@ -237,25 +237,19 @@ impl RealService {
         layers::resolve_for(p, &IndexMap::new(), self.vendor_key(p))
     }
 
-    /// The PortWatch output check, before a run: Ok(a note about how the output gets to 3840x2160)
-    /// or Err(why the run must not start and what to do).
-    /// First the upscaler: the port must apply the exact upscaler and mode the card maker's row
-    /// asks for (never another mode instead), then the output.
-    pub(crate) fn portwatch_gate(&self, profile: &layers::Profile, resolved: &layers::Resolved) -> Result<String, String> {
+    /// The PortWatch checks, before a run: Ok(the settings the run applies: the exact PortWatch
+    /// row, or the closest settings this port supports with every difference listed) or Err(why
+    /// the run must not start). Closest PortWatch (owner, 2026-12-04): a port that can't apply a
+    /// value exactly runs the closest one with a warning; refused are only an unknown card, a port
+    /// made for other cards and a port that can't apply even the closest settings.
+    pub(crate) fn portwatch_gate(&self, profile: &layers::Profile, resolved: &layers::Resolved) -> Result<portwatch::Plan, String> {
         let facts = self.vendor_facts();
         if let Some(e) = &facts.override_error {
             return Err(format!("The graphics card maker override is not valid: {e}."));
         }
         let (_, desktop) = self.machine_facts();
         let Some(vendor) = facts.used else { return Err(portwatch::vendor_unknown_message()) };
-        let mapping = layers::map_settings(profile, &resolved.settings);
-        let upscaler = portwatch::upscaler_check(profile, &mapping, &resolved.settings, vendor)?;
-        let output = match portwatch::output_check(desktop, portwatch::layer_sets_resolution(&mapping), Some(vendor)) {
-            portwatch::OutputCheck::Desktop4k => format!("the Windows desktop is 3840x2160 ({} graphics card)", vendor.name()),
-            portwatch::OutputCheck::LayerSets(n) => n,
-            portwatch::OutputCheck::Block(m) => return Err(m),
-        };
-        Ok(format!("PortWatch: {output}; {upscaler}"))
+        portwatch::plan(profile, &resolved.settings, vendor, desktop)
     }
 
     pub(crate) fn load_preset(&self, id: &str) -> ServiceResult<defs::Loaded> {
@@ -318,26 +312,22 @@ impl RealService {
         DEFAULT_PRESET.into()
     }
 
-    /// Before Run, for the launcher: why a run with this preset on this port would be refused by
-    /// the PortWatch checks, or None. The same checks as [`Self::portwatch_gate`]; a desktop that
-    /// is not 3840x2160 (and a port that cannot set the resolution) gets the before-Run wording
-    /// ("PortWatch needs a 3840x2160 desktop: ... steps").
-    pub(crate) fn portwatch_blocker(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved) -> Option<String> {
+    /// Before Run, for the launcher: the PortWatch checks of [`Self::portwatch_gate`] for this
+    /// preset on this port. None: not the PortWatch preset. Some(Err): why the run would be refused
+    /// (without "The run was not started."); Some(Ok(plan)): the settings it would apply (exact, or
+    /// the closest with the warning).
+    pub(crate) fn portwatch_check(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved) -> Option<Result<portwatch::Plan, String>> {
         if !portwatch::is_portwatch(preset) {
             return None;
         }
-        let why = self.portwatch_gate(profile, resolved).err()?;
-        let facts = self.vendor_facts();
-        let (_, desktop) = self.machine_facts();
-        let mapping = layers::map_settings(profile, &resolved.settings);
-        let output_blocked = facts.override_error.is_none() && facts.used.is_some()
-            && matches!(portwatch::output_check(desktop, portwatch::layer_sets_resolution(&mapping), facts.used), portwatch::OutputCheck::Block(_))
-            && facts.used.is_some_and(|v| portwatch::upscaler_check(profile, &mapping, &resolved.settings, v).is_ok());
-        Some(if output_blocked {
-            portwatch::desktop_needed_message(desktop, facts.used)
-        } else {
-            why.replace(" The run was not started.", "")
-        })
+        Some(self.portwatch_gate(profile, resolved).map_err(|why| why.replace(" The run was not started.", "")))
+    }
+
+    /// Before Run: why a run with this preset on this port would be refused, or None (tests;
+    /// effective_settings reads portwatch_check for the refusal and the closest plan together).
+    #[cfg(test)]
+    pub(crate) fn portwatch_blocker(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved) -> Option<String> {
+        self.portwatch_check(preset, profile, resolved)?.err()
     }
 
     pub(crate) fn check_overrides(&self, overrides: &Overrides) -> ServiceResult<IndexMap<String, Value>> {
@@ -903,10 +893,12 @@ impl Service for RealService {
         } else {
             changed.join("; ")
         };
-        // the PortWatch refusal, known before Run (only with a port: the checks depend on it)
-        let run_blocker = profile.as_ref().and_then(|p| self.portwatch_blocker(&preset, p, &resolved));
+        // the PortWatch refusal or closest settings, known before Run (only with a port: the checks depend on it)
+        let pw = profile.as_ref().and_then(|p| self.portwatch_check(&preset, p, &resolved));
+        let run_blocker = pw.as_ref().and_then(|r| r.as_ref().err().cloned());
+        let not_exact = pw.as_ref().and_then(|r| r.as_ref().ok()).filter(|p| !p.exact()).map(NotExact::of);
         Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: kind != "base", settings, summary,
-            kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker })
+            kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker, not_exact })
     }
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
@@ -1070,14 +1062,21 @@ impl Service for RealService {
         }
         // PortWatch: the game's output must be able to reach 3840x2160
         if portwatch::is_portwatch(&preset) {
-            match self.portwatch_gate(&prof, &resolved) {
-                Ok(note) => out.lines.push(note),
-                Err(why) => {
-                    out.lines.push("PortWatch: the output cannot be 3840x2160 yet (see the reason above)".into());
-                    out.blockers.push(why);
+            let file = match self.portwatch_gate(&prof, &resolved) {
+                Ok(plan) => {
+                    out.lines.push(plan.note.clone());
+                    if let Some(w) = plan.warning() {
+                        out.lines.push(format!("WARNING: {}", w.lines().next().unwrap_or_default()));
+                    }
+                    if plan.exact() { portwatch::EVIDENCE_FILE } else { portwatch::EVIDENCE_FILE_CLOSEST }
                 }
-            }
-            out.lines.push(format!("PortWatch evidence: {} in the run folder, the game window at full resolution, stamped with the fps", portwatch::EVIDENCE_FILE));
+                Err(why) => {
+                    out.lines.push("PortWatch: this port can't run it, not even with the closest settings (see the reason above)".into());
+                    out.blockers.push(why);
+                    portwatch::EVIDENCE_FILE
+                }
+            };
+            out.lines.push(format!("PortWatch evidence: {file} in the run folder, the game window at full resolution, stamped with the fps"));
         }
         // the camera: a path that needs a pinned camera is refused without one
         match self.camera_problem(&prof, &cfg, self.find_game_exe(game).as_deref())? {
@@ -1246,7 +1245,10 @@ impl Service for RealService {
                 if let Some(v) = facts.used {
                     out.push_str(&format!("  {} card: {}\n", v.name(), match portwatch::upscaler_check(&prof, &m, &r.settings, v) {
                         Ok(n) => n,
-                        Err(e) => format!("REFUSED: {e}"),
+                        Err(e) => match portwatch::plan(&prof, &r.settings, v, self.machine_facts().1) {
+                            Ok(plan) if !plan.exact() => format!("CLOSEST (not exact PortWatch): {}", plan.short_line()),
+                            _ => format!("REFUSED: {e}"),
+                        },
                     }));
                 }
             }
@@ -1472,13 +1474,20 @@ mod portwatch_tests {
 
     #[test]
     fn the_portwatch_refusal_is_known_before_run() {
-        // a 2560x1440 desktop and a port that cannot set the resolution: the before-Run line with the steps
+        // a 2560x1440 desktop and a port that cannot set the resolution: no refusal any more, the
+        // closest PortWatch (the desktop's 2560x1440) with the warning and the exact steps
         let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 2560, 1440);
         let p = svc.load_preset("portwatch").unwrap();
         let r = svc.resolve(&p);
-        let why = svc.portwatch_blocker(&p, &generic(), &r).expect("blocked");
-        assert!(why.starts_with("PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440"), "{why}");
-        assert!(why.contains("DSR") && why.contains("3. Click Run.") && !why.contains("was not started"), "{why}");
+        assert_eq!(svc.portwatch_blocker(&p, &generic(), &r), None);
+        let plan = svc.portwatch_check(&p, &generic(), &r).expect("checked").expect("closest, not refused");
+        assert!(!plan.exact());
+        let w = plan.warning().unwrap();
+        assert!(w.starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160 \u{2192} 2560x1440 (desktop)"), "{w}");
+        assert!(w.contains("DSR") && w.contains("never ranked as a PortWatch result"), "{w}");
+        let ne = crate::dto::NotExact::of(&plan);
+        assert_eq!((ne.badge.as_str(), ne.label.as_str()), ("Not exact", "PortWatch (closest)"));
+        assert_eq!(ne.line, "output 3840x2160 \u{2192} 2560x1440 (desktop)");
         // a port that sets the resolution, or a 4K desktop: nothing to say
         assert_eq!(svc.portwatch_blocker(&p, &victory(), &r), None);
         let k4 = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
@@ -1520,24 +1529,28 @@ mod portwatch_tests {
         let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
         let p = svc.load_preset("portwatch").unwrap();
         let r = svc.resolve(&p);
-        assert!(svc.portwatch_gate(&generic(), &r).unwrap().contains("3840x2160"));
+        let plan = svc.portwatch_gate(&generic(), &r).unwrap();
+        assert!(plan.exact() && plan.mismatches.is_empty() && plan.note.contains("3840x2160"), "{plan:?}");
     }
 
     #[test]
-    fn the_output_check_blocks_a_smaller_desktop_for_a_layer_that_cannot_set_the_resolution() {
+    fn a_smaller_desktop_runs_the_closest_portwatch_for_a_port_that_cannot_set_the_resolution() {
         let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 2560, 1440);
         let p = svc.load_preset("portwatch").unwrap();
         let r = svc.resolve(&p);
-        let why = svc.portwatch_gate(&generic(), &r).unwrap_err();
-        assert!(why.contains("2560x1440") && why.contains("DSR") && why.contains("never changes Windows"), "{why}");
-        // a port whose menu file sets the resolution goes on, the frame is checked afterwards
-        let note = svc.portwatch_gate(&victory(), &r).unwrap();
-        assert!(note.contains("PORTWATCH_OUTPUT_NOT_4K"), "{note}");
+        let plan = svc.portwatch_gate(&generic(), &r).unwrap();
+        assert!(!plan.exact(), "{plan:?}");
+        let w = plan.warning().unwrap();
+        assert!(w.contains("2560x1440 (desktop)") && w.contains("DSR") && w.contains("never changes Windows"), "{w}");
+        // a port whose menu file sets the resolution goes on exactly, the frame is checked afterwards
+        let plan = svc.portwatch_gate(&victory(), &r).unwrap();
+        assert!(plan.exact() && plan.note.contains("PORTWATCH_OUTPUT_NOT_4K"), "{plan:?}");
         // AMD gets the VSR steps
         let amd = host(&[("AMD Radeon RX 7900 XTX", 24576)], 1920, 1080);
         let r = amd.resolve(&amd.load_preset("portwatch").unwrap());
-        let why = amd.portwatch_gate(&generic(), &r).unwrap_err();
-        assert!(why.contains("Virtual Super Resolution") && !why.contains("DSR"), "{why}");
+        let plan = amd.portwatch_gate(&generic(), &r).unwrap();
+        let w = plan.warning().unwrap();
+        assert!(w.contains("1920x1080 (desktop)") && w.contains("Virtual Super Resolution") && !w.contains("DSR"), "{w}");
         // an unknown card: refused, not guessed
         let none = host(&[("Microsoft Basic Render Driver", 0)], 3840, 2160);
         let r = none.resolve(&none.load_preset("portwatch").unwrap());
@@ -1571,13 +1584,15 @@ mod portwatch_tests {
         // our layer: refused with the reason, before anything starts
         let why = svc.portwatch_gate(&victory(), &r).unwrap_err();
         assert!(why.starts_with("This port (victory profile): DLSS only, needs an NVIDIA GPU."), "{why}");
-        // ReVIctory, the AMD FSR 4K forks: FSR Quality
+        // ReVIctory, the AMD FSR 4K forks: FSR Quality, exactly
         for id in ["revictory", "victory-fsr4k"] {
-            let note = svc.portwatch_gate(&profile(id), &r).unwrap_or_else(|e| panic!("{id}: {e}"));
-            assert!(note.contains("FSR Quality on the AMD card") && note.contains("VICTORY_FSR_4K=quality"), "{id}: {note}");
+            let plan = svc.portwatch_gate(&profile(id), &r).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert!(plan.exact() && plan.note.contains("FSR Quality on the AMD card") && plan.note.contains("VICTORY_FSR_4K=quality"), "{id}: {plan:?}");
         }
-        // longroad runs on AMD cards, but with the game's own upscaling: no FSR, refused
-        assert!(svc.portwatch_gate(&profile("longroad"), &r).unwrap_err().contains("has no FSR upscaler (it has DLSS)"));
+        // longroad runs on AMD cards, but with the game's own upscaling: no FSR, so the closest
+        let plan = svc.portwatch_gate(&profile("longroad"), &r).unwrap();
+        assert!(!plan.exact(), "{plan:?}");
+        assert!(plan.short_line().starts_with("FSR Quality \u{2192} "), "{}", plan.short_line());
         // the plan and the settings text say it is a test override
         let text = svc.settings_text("portwatch", Some("revictory"), &Overrides::new()).unwrap();
         assert!(text.contains("TEST OVERRIDE: the graphics card maker is taken as AMD") && text.contains("AMD card: upscaler: FSR Quality"), "{text}");
@@ -1595,11 +1610,14 @@ mod portwatch_tests {
         let r = svc.resolve(&svc.load_preset("portwatch").unwrap());
         assert_eq!((r.settings["upscaler"].as_str(), r.settings["upscaler_mode"].as_str()), (Some("xess"), Some("ultraquality")));
         // VIctory-Intel-Arc has XeSS Ultra Quality (the output comes from the 4K desktop)
-        let note = svc.portwatch_gate(&profile("victory-xess"), &r).unwrap();
+        let note = svc.portwatch_gate(&profile("victory-xess"), &r).unwrap().note;
         assert!(note.contains("XeSS Ultra Quality on the Intel card") && note.contains("VICTORY_XESS_QUALITY=ultra_quality"), "{note}");
-        // VIctory-INTEL has XeSS without Ultra Quality: refused, never another mode
-        let why = svc.portwatch_gate(&profile("victory-intel"), &r).unwrap_err();
-        assert!(why.contains("not Ultra Quality") && why.contains("never uses another mode instead"), "{why}");
+        // VIctory-INTEL has XeSS without Ultra Quality, on its Series S profile only: the closest
+        // PortWatch keeps the Series X profile (decided first), so the upscaler falls back to what
+        // the port can set there (never silently: the mismatch is listed)
+        let plan = svc.portwatch_gate(&profile("victory-intel"), &r).unwrap();
+        assert!(!plan.exact(), "{plan:?}");
+        assert!(plan.short_line().starts_with("XeSS Ultra Quality \u{2192} "), "{}", plan.short_line());
         // the test option comes before the config
         assert_eq!(overridden(tmp.path(), Some("nvidia")).vendor_facts().used, Some(portwatch::Vendor::Nvidia));
         assert!(overridden(tmp.path(), Some("nvidia")).vendor_facts().overridden(), "naming the machine's own maker is still an override");

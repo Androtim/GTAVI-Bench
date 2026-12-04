@@ -594,6 +594,8 @@ message = "needs an AMD GPU with resizable BAR on Linux and the patched RADV dri
 vendors = ["amd"]
 upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
 note = "FSR 4.1 only (AMD's PC FidelityFX 4.1.2; no FSR 3 fallback), Series X profile, through VICTORY_FSR_4K; no DLSS"
+fixed_output = "3840x2160"     # the FSR 4K profile draws a 3840x2160 output itself (fsr_4k.rs), whatever the desktop: closest PortWatch checks it
+fixed_output_when = { upscaler = "fsr", console_profile = "series-x" }
 [variant.capabilities]
 settings = ["console_profile", "upscaler", "upscaler_mode", "ray_tracing"]
 [[variant.map]]

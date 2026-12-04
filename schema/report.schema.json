@@ -2621,6 +2621,7 @@
                 "LONG_STALL",
                 "PORTWATCH_OUTPUT_NOT_4K",
                 "PORTWATCH_NO_EVIDENCE",
+                "PORTWATCH_CLOSEST",
                 "SHOT_FOV_NOT_SET",
                 "PROFILE_SETTINGS_NOT_SET",
                 "CLOCK_NOT_HELD",
@@ -3183,6 +3184,40 @@
         },
         "settings_hash": {
           "$ref": "#/$defs/sha256"
+        },
+        "match": {
+          "enum": [
+            "closest"
+          ],
+          "description": "PortWatch only, when the port could not apply it exactly: the run used the closest settings the port supports (docs/DESIGN.md, Closest PortWatch). Never an exact PortWatch result; absent for the exact PortWatch and other presets."
+        },
+        "mismatches": {
+          "type": "array",
+          "description": "With match closest: each setting that differs from the PortWatch criteria, in words.",
+          "items": {
+            "type": "object",
+            "required": [
+              "setting",
+              "asked",
+              "used",
+              "why"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "setting": {
+                "type": "string"
+              },
+              "asked": {
+                "type": "string"
+              },
+              "used": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            }
+          }
         },
         "based_on": {
           "oneOf": [

@@ -376,6 +376,39 @@ fn matches(when: Option<&Value>, s: &IndexMap<String, Value>) -> bool {
     true
 }
 
+/// Whether every entry of a rule's `when` table matches `settings` (a list means any of; an
+/// absent table matches).
+pub fn settings_match(when: Option<&Value>, settings: &IndexMap<String, Value>) -> bool {
+    matches(when, settings)
+}
+
+/// The profile's `[[constraint]]` entries these settings break: (the settings each one names,
+/// its message). The same test [`map_settings`] makes, with the keys it depends on.
+pub fn constraint_violations(profile: &Profile, settings: &IndexMap<String, Value>) -> Vec<(Vec<String>, String)> {
+    let keys = |vs: &[Option<&Value>]| -> Vec<String> {
+        let mut k: Vec<String> = vec![];
+        for v in vs.iter().flatten() {
+            for name in v.as_object().into_iter().flat_map(|o| o.keys()) {
+                if !k.contains(name) {
+                    k.push(name.clone());
+                }
+            }
+        }
+        k
+    };
+    let mut out = vec![];
+    for c in profile.data.get("constraint").and_then(|v| v.as_array()).into_iter().flatten() {
+        if let Some(f) = c.get("forbid") {
+            if matches(Some(f), settings) {
+                out.push((keys(&[Some(f)]), str_of(c, "message").map(String::from).unwrap_or_else(|| format!("not offered: {}", f))));
+            }
+        } else if matches(c.get("when"), settings) && !matches(c.get("require"), settings) {
+            out.push((keys(&[c.get("when"), c.get("require")]), str_of(c, "message").map(String::from).unwrap_or_else(|| format!("constraint {}", c))));
+        }
+    }
+    out
+}
+
 pub fn map_settings(profile: &Profile, settings: &IndexMap<String, Value>) -> Mapping {
     let mut m = Mapping::default();
     for key in settings.keys() {
@@ -402,6 +435,11 @@ pub fn map_settings(profile: &Profile, settings: &IndexMap<String, Value>) -> Ma
             continue;
         }
         let src = str_of(rule, "from").unwrap_or(setting);
+        // a setting left out of the settings is left to the port's own default (closest PortWatch,
+        // portwatch::plan): nothing to set for it
+        if !settings.contains_key(src) && rule.get("value").is_none() {
+            continue;
+        }
         let raw = settings.get(src).cloned().unwrap_or(Value::Null);
         let out = if let Some(v) = rule.get("value") {
             v.clone()

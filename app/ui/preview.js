@@ -28,7 +28,8 @@
     ["framegen", "Framegen", ["off", "2x", "3x", "4x"], "off"], ["framegen_type", "Framegen type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
     ["ray_tracing", "Ray tracing", ["off", "software", "hardware"], "off"], ["frame_cap_fps", "Frame cap (fps)", [], "0"], ["window_mode", "Window mode", ["windowed", "borderless"], "windowed"]];
   const overrides = {};
-  // portwatch: the default preset; ?preview=portwatch shows its refusal before Run (a 2560x1440 desktop)
+  // portwatch: the default preset; ?preview=portwatch shows its closest-PortWatch warning before Run
+  // (a 2560x1440 desktop, a port with FSR only): the "Not exact" badge, and Run stays allowed
   const presetList = [{ id: "portwatch", version: "1.0.0", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
     { id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no framegen", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
     { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
@@ -36,9 +37,14 @@
       basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "" } }];
   const customValues = { framegen: "2x", window_mode: "borderless" };
   const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : mode === "portwatch" ? "portwatch" : "series-x-default";
-  const portwatchBlocker = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this port draws at the desktop's size (its settings cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n"
-    + "1. In the NVIDIA Control Panel, Manage 3D settings, turn on DSR - Factors (2.25x DL on a 2560x1440 screen), then Apply.\n"
-    + "2. In Windows Settings, System, Display, set the display resolution to 3840x2160.\n3. Click Run.\n4. When it has finished, set Windows' display resolution back.";
+  const portwatchNotExact = { label: "PortWatch (closest)", badge: "Not exact",
+    title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS the tool can set)\noutput 3840x2160 \u2192 2560x1440 (desktop) (the desktop is 2560x1440 and this port draws at the desktop's size)",
+    line: "DLSS Quality \u2192 FSR Quality; output 3840x2160 \u2192 2560x1440 (desktop)",
+    warning: "This port can't run PortWatch exactly. Closest settings: DLSS Quality \u2192 FSR Quality; output 3840x2160 \u2192 2560x1440 (desktop).\n"
+      + "- DLSS Quality \u2192 FSR Quality: this port has no DLSS the tool can set\n"
+      + "- output 3840x2160 \u2192 2560x1440 (desktop): the desktop is 2560x1440 and this port draws at the desktop's size\n"
+      + "The run is allowed: its result is marked \"not exact PortWatch\" (PORTWATCH_CLOSEST) and is never ranked as a PortWatch result.",
+    mismatches: [] };
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
     .map(([id, area, camera]) => ({ id, area, camera }));
   const listeners = {};
@@ -67,7 +73,7 @@
       });
       const p = presetList.find((x) => x.id === a.presetId) || presetList[0];
       return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "",
-        runBlocker: mode === "portwatch" && p.id === "portwatch" && a.layer ? portwatchBlocker : null };
+        runBlocker: null, notExact: mode === "portwatch" && p.id === "portwatch" && a.layer ? portwatchNotExact : null };
     },
     check_shader_cache: () => ["cold", "warmup", "warmed"].includes(mode) && !warmedNow
       ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },

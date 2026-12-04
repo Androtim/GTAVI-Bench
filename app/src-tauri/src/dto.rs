@@ -223,6 +223,39 @@ pub struct EffectiveSettings {
     /// None: nothing found, or no port given.
     #[serde(default)]
     pub run_blocker: Option<String>,
+    /// The port can't apply the PortWatch row exactly: the run uses the closest settings. The
+    /// launcher shows the "Not exact" badge next to the preset and the warning under it; Run stays
+    /// enabled. None: the exact PortWatch, another preset, or no port given.
+    #[serde(default)]
+    pub not_exact: Option<NotExact>,
+}
+
+/// Closest PortWatch (owner, 2026-12-04): the badge, the warning and the settings that differ.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotExact {
+    /// The preset's name for such a run: "PortWatch (closest)".
+    pub label: String,
+    /// The badge's words: "Not exact".
+    pub badge: String,
+    /// The badge's hover text: every mismatch on its own line.
+    pub title: String,
+    /// The mismatches in one short line: "DLSS Quality → FSR Quality; output 3840x2160 → 2560x1440 (desktop)".
+    pub line: String,
+    /// The warning shown under the preset (first line: "This port can't run PortWatch exactly. ...").
+    pub warning: String,
+    pub mismatches: Vec<bench_core::portwatch::Mismatch>,
+}
+
+impl NotExact {
+    pub fn from_mismatches(ms: &[bench_core::portwatch::Mismatch], warning: String) -> NotExact {
+        use bench_core::portwatch as pw;
+        NotExact { label: pw::CLOSEST_LABEL.into(), badge: pw::NOT_EXACT.into(), title: pw::badge_title(ms), line: pw::short_line(ms),
+                   warning, mismatches: ms.to_vec() }
+    }
+    pub fn of(plan: &bench_core::portwatch::Plan) -> NotExact {
+        NotExact::from_mismatches(&plan.mismatches, plan.warning().unwrap_or_default())
+    }
 }
 
 // ---------------------------------------------------------------- shader cache
@@ -477,6 +510,9 @@ pub struct RunResult {
     /// The run's one file, result image and score (docs/DESIGN.md, "One file per run").
     #[serde(default)]
     pub result: Option<RunFiles>,
+    /// A closest-PortWatch run: the "Not exact" badge next to the result's title, with the mismatches.
+    #[serde(default)]
+    pub not_exact: Option<NotExact>,
 }
 
 /// One loading phase on the results screen.

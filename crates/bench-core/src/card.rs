@@ -152,14 +152,21 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         let (ds, dt) = c.fit(r, 10.5, 8.5, &layer_detail, 0.0, 520.0);
         c.text(r, ds, lx, cy + 181.0, &dt, solid(GREY), 0.0);
     }
-    // preset and settings: names bold white, the rest grey, and a chip
-    let preset = s(rep, "/run/preset/name").or(s(rep, "/run/preset/id")).unwrap_or("unknown").to_string();
+    // preset and settings: names bold white, the rest grey, and a chip. A closest-PortWatch run
+    // (owner, 2026-12-04): "PortWatch (closest)", an amber "Not exact" badge and the mismatches in
+    // one short amber line instead of the settings words
+    let closest = crate::portwatch::report_mismatches(rep);
+    let preset = match &closest {
+        Some(_) => crate::portwatch::CLOSEST_LABEL.to_string(),
+        None => s(rep, "/run/preset/name").or(s(rep, "/run/preset/id")).unwrap_or("unknown").to_string(),
+    };
     let (bits, chip) = settings_bits(rep);
+    let chip = if closest.is_some() { None } else { chip };
     let y1 = cy + 201.0;
     let mut x = lx;
     let segs: Vec<(String, u8)> = vec![
         ("Preset: ".into(), 0), (preset, 1),
-        (if bits.len() > 1 { format!("  \u{00b7}  {}", bits[1]) } else { String::new() }, 0),
+        (if bits.len() > 1 && closest.is_none() { format!("  \u{00b7}  {}", bits[1]) } else { String::new() }, 0),
     ];
     for (t, bold) in &segs {
         if t.is_empty() {
@@ -177,6 +184,13 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         let px = x + 10.0;
         c.rounded_rect(px, y1 - 11.5, tw + 12.0, 16.0, 5.0, Paint::Solid(Rgba::hex(0xffffff).a(0.09)));
         c.text(b, 8.5, px + 6.0, y1 - 0.5, &chip, solid(WHITE), 0.2);
+    }
+    if let Some(ms) = &closest {
+        let bx = x + 10.0;
+        let bw = not_exact_badge(&mut c, &fonts, bx, y1);
+        let line = crate::portwatch::short_line(ms);
+        let (ls, lt) = c.fit(md, 10.5, 7.5, &line, 0.0, rx - bx - bw - 10.0);
+        c.text(md, ls, bx + bw + 10.0, y1 - 0.5, &lt, solid(AMBER), 0.0);
     }
     // the machine (GPU with its VRAM, CPU) and the bottleneck; then the frame-time numbers and
     // the game process's paging (amber when high); the PC's RAM on its own line
@@ -441,7 +455,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     if !legend.is_empty() {
         let ly = cy + parts_y + 62.0 + 16.0;
         c.text(md, 7.5, lx, ly + 6.0, "WHAT THE BADGES ON THE SHOTS MEAN", solid(DIM), 0.7);
-        let col_w = legend.iter().map(|(l, _)| c.measure(b, 7.0, l, 0.6) + 10.0).fold(0.0f32, f32::max);
+        let col_w = legend.iter().map(|(l, _)| c.measure(b, 7.0, l, if *l == INVALID { 0.3 } else { 0.6 }) + 10.0).fold(0.0f32, f32::max);
         for (i, (label, meaning)) in legend.iter().enumerate() {
             let ry = ly + LEGEND_HEAD - 4.0 + i as f32 * LEGEND_ROW;
             chip_draw(&mut c, &fonts, lx, ry, label, chip_colour(label));
@@ -473,6 +487,15 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     c.to_png()
 }
 
+/// The amber "Not exact" badge after the preset's name (baseline `y`); returns its width.
+fn not_exact_badge(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32) -> f32 {
+    let label = crate::portwatch::NOT_EXACT;
+    let w = c.measure(&fonts.bold, 9.0, label, 0.3) + 16.0;
+    c.rounded_rect(x, y - 12.5, w, 17.0, 8.5, Paint::Solid(Rgba::hex(AMBER)));
+    c.text(&fonts.bold, 9.0, x + 8.0, y - 0.6, label, Paint::Solid(Rgba::hex(0x111318)), 0.3);
+    w
+}
+
 /// The card's fill: the dark slate with a faint diagonal violet tint (top-left to bottom-right).
 fn card_paint(x: f32, y: f32, w: f32, h: f32, alpha: f32) -> Paint {
     Paint::Linear { x0: x, y0: y, x1: x + w, y1: y + h, c0: Rgba::hex(CARD_TL).a(alpha), c1: Rgba::hex(CARD_BR).a(alpha) }
@@ -486,7 +509,7 @@ const LEGEND_ROW: f32 = 15.0;
 
 /// Draws one badge (12 units high) at (x, y); returns its width.
 fn chip_draw(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32, label: &str, colour: u32) -> f32 {
-    let sp = if label == "invalid" { 0.3 } else { 0.6 };
+    let sp = if label == INVALID { 0.3 } else { 0.6 };
     let cw = c.measure(&fonts.bold, 7.0, label, sp) + 10.0;
     c.rounded_rect(x, y, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(BG).a(0.3)));
     c.rounded_rect(x, y, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(colour).a(CHIP_ALPHA)));
@@ -497,7 +520,48 @@ fn chip_draw(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32, label: &str, colour:
 }
 
 fn chip_colour(label: &str) -> u32 {
-    if label == "invalid" { RED } else { AMBER }
+    if label == INVALID { RED } else { AMBER }
+}
+
+/// The red badge of a shot left out of the score (owner, 2026-12-04: "Invalid", one word).
+pub const INVALID: &str = "Invalid";
+
+/// Why a shot was left out of the score, in plain words, for one invalidating flag.
+pub fn invalid_reason(code: &str) -> String {
+    match code {
+        "SHOT_NOT_READY" => "scene not ready".into(),
+        "CAMERA_PATH_UNAVAILABLE" => "camera path missing".into(),
+        "CAMERA_OVERRIDDEN" => "camera moved".into(),
+        "FOCUS_UNAVAILABLE" => "window lost focus".into(),
+        "IMAGE_SOFTENED" => "image softened".into(),
+        "NOT_MEASURED" => "not measured".into(),
+        other => other.to_lowercase().replace('_', " "),
+    }
+}
+
+/// A dropped shot's reasons: its invalid-severity flags (the report's `validity.dropped_shots`,
+/// else its own flags whose run-level severity is invalid), at most two, then "+N".
+fn invalid_reasons(rep: &Value, shot: &Value) -> String {
+    let id = shot["id"].as_str().unwrap_or("");
+    let invalid_codes: Vec<&str> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+        .filter(|f| f["severity"] == "invalid").filter_map(|f| f["code"].as_str()).collect();
+    let mut codes: Vec<String> = rep.pointer("/validity/dropped_shots").and_then(Value::as_array).into_iter().flatten()
+        .filter(|d| d["id"] == id).flat_map(|d| d["codes"].as_array().cloned().unwrap_or_default())
+        .filter_map(|c| c.as_str().map(String::from)).collect();
+    if codes.is_empty() {
+        codes = shot["flags"].as_array().into_iter().flatten()
+            .filter_map(|f| f.as_str().or(f["code"].as_str()))
+            .filter(|c| invalid_codes.contains(c)).map(String::from).collect();
+    }
+    codes.dedup();
+    if codes.is_empty() && f(shot, "/frame_time/mean_fps").is_none() {
+        codes.push("NOT_MEASURED".into());
+    }
+    let mut words: Vec<String> = codes.iter().take(2).map(|c| invalid_reason(c)).collect();
+    if codes.len() > 2 {
+        words.push(format!("+{}", codes.len() - 2));
+    }
+    words.join(", ")
 }
 
 /// The plain-words meaning of a badge (from the flag table in DESIGN.md).
@@ -506,13 +570,13 @@ pub fn chip_meaning(label: &str) -> &'static str {
         "STALL" => "a frame of 2 s or more inside the measured window; counted in the shot's numbers",
         "STREAMING" => "the world was still loading when the shot started",
         "INPUT" => "keyboard, mouse or controller input reached the game during the shot",
-        "invalid" => "the shot was dropped from the score",
+        INVALID => "the shot was dropped from the score",
         _ => "",
     }
 }
 
 /// The badge legend of a report: the badges visible on its shots (see `Strip::legend`).
-pub fn legend_of(rep: &Value) -> Vec<(&'static str, &'static str)> {
+pub fn legend_of(rep: &Value) -> Vec<(&'static str, String)> {
     Strip::of(rep).map(|t| t.legend()).unwrap_or_default()
 }
 
@@ -530,7 +594,8 @@ struct StripShot {
     name: String,
     fps: Option<f64>,
     valid: bool,
-    lighting: Option<&'static str>,
+    /// why an invalid shot was left out, in plain words (the legend's Invalid line)
+    reasons: String,
     hero: bool,
     /// small amber warning chips on the thumbnail (INPUT, STREAMING, STALL; [`shot_chips`])
     chips: Vec<&'static str>,
@@ -540,49 +605,6 @@ const STRIP_W: f32 = 828.0; // the card's inner width
 const STRIP_GAP: f32 = 6.0;
 const STRIP_TEXT_H: f32 = 42.0;
 const RED: u32 = 0xef4444;
-
-/// Day, dawn, dusk or night for a shot: `lighting`, a `time_of_day` word, else its hour.
-pub fn lighting(shot: &Value) -> Option<&'static str> {
-    let word = |t: &str| -> Option<&'static str> {
-        let t = t.to_ascii_lowercase();
-        for w in ["night", "dawn", "dusk", "day"] {
-            if t.contains(w) {
-                return Some(w);
-            }
-        }
-        if t.contains("sunrise") || t.contains("morning") {
-            return Some("dawn");
-        }
-        if t.contains("sunset") || t.contains("evening") {
-            return Some("dusk");
-        }
-        if t.contains("noon") || t.contains("afternoon") {
-            return Some("day");
-        }
-        // an hour: "12:0:0", "06:30"
-        let h: u32 = t.split(':').next()?.trim().parse().ok()?;
-        Some(match h {
-            5..=6 => "dawn",
-            7..=17 => "day",
-            18..=19 => "dusk",
-            0..=23 => "night",
-            _ => return None,
-        })
-    };
-    let tod = &shot["time_of_day"];
-    shot["lighting"].as_str().and_then(word)
-        .or_else(|| tod.as_str().and_then(word))
-        .or_else(|| ["lighting", "label", "requested", "observed_at_end"].iter().find_map(|k| tod[*k].as_str().and_then(word)))
-}
-
-fn lighting_colour(l: &str) -> u32 {
-    match l {
-        "day" => 0xffd166,
-        "dawn" => 0xff9f68,
-        "dusk" => 0xf97316,
-        _ => 0x818cf8,
-    }
-}
 
 /// The colour of an fps on the playable scale: red under 20, amber 20 to 30, teal 30 and up.
 fn fps_colour(fps: f64) -> u32 {
@@ -598,7 +620,7 @@ impl Strip {
             name: s["title"].as_str().filter(|t| !t.is_empty()).or(s["id"].as_str()).unwrap_or("shot").to_string(),
             fps: f(s, "/frame_time/mean_fps"),
             valid: s["valid"] == true,
-            lighting: lighting(s),
+            reasons: if s["valid"] == true { String::new() } else { invalid_reasons(rep, s) },
             hero: is_hero(s),
             chips: shot_chips(s),
         }).collect();
@@ -612,14 +634,26 @@ impl Strip {
     }
 
     /// The legend: only the badges that appear on this card (deduplicated, in a fixed order:
-    /// INPUT, STREAMING, STALL, invalid), each with its meaning. Empty when none is shown.
-    fn legend(&self) -> Vec<(&'static str, &'static str)> {
+    /// INPUT, STREAMING, STALL, Invalid), each with its meaning. The Invalid line names each
+    /// dropped shot and why (owner, 2026-12-04): "the shot was dropped from the score — City
+    /// centre intersection: scene not ready; Swamp: camera moved". Empty when none is shown.
+    fn legend(&self) -> Vec<(&'static str, String)> {
         if self.preview {
             return vec![];
         }
-        ["INPUT", "STREAMING", "STALL", "invalid"].into_iter()
-            .filter(|k| self.shots.iter().any(|s| if *k == "invalid" { !s.valid } else { s.chips.contains(k) }))
-            .map(|k| (k, chip_meaning(k))).collect()
+        ["INPUT", "STREAMING", "STALL", INVALID].into_iter()
+            .filter(|k| self.shots.iter().any(|s| if *k == INVALID { !s.valid } else { s.chips.contains(k) }))
+            .map(|k| {
+                let mut m = chip_meaning(k).to_string();
+                if k == INVALID {
+                    let why: Vec<String> = self.shots.iter().filter(|s| !s.valid && !s.reasons.is_empty())
+                        .map(|s| format!("{}: {}", s.name, s.reasons)).collect();
+                    if !why.is_empty() {
+                        m = format!("{m} \u{2014} {}", why.join("; "));
+                    }
+                }
+                (k, m)
+            }).collect()
     }
 
     fn tile_w(&self) -> f32 {
@@ -640,11 +674,6 @@ impl Strip {
 
     fn draw(&self, c: &mut Canvas, fonts: &Fonts, stills: &[(String, Rgb)], x0: f32, y0: f32, tile: Rgba) {
         let (tw, th, ih) = (self.tile_w(), self.tile_h(), self.thumb_h());
-        // the best valid shot gets a thin violet outline (only when there is more than one)
-        let best = if self.preview || self.shots.len() < 2 { None } else {
-            self.shots.iter().enumerate().filter(|(_, s)| s.valid).filter_map(|(i, s)| s.fps.map(|v| (i, v)))
-                .max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
-        };
         for (i, sh) in self.shots.iter().enumerate() {
             let (row, col) = (i / self.cols, i % self.cols);
             let (x, y) = (x0 + col as f32 * (tw + STRIP_GAP), y0 + row as f32 * (th + STRIP_GAP));
@@ -659,11 +688,6 @@ impl Strip {
                     c.text(&fonts.regular, ns, x + (tw - nw) / 2.0, y + ih / 2.0 + 2.5, &nt, Paint::Solid(Rgba::hex(DIM)), 0.0);
                 }
             }
-            // lighting: a small dot in the thumbnail's corner
-            if let Some(l) = sh.lighting {
-                c.circle(x + tw - 8.0, y + 8.0, 3.6, Paint::Solid(Rgba::hex(BG).a(0.8)));
-                c.circle(x + tw - 8.0, y + 8.0, 2.6, Paint::Solid(Rgba::hex(lighting_colour(l))));
-            }
             // name (grey) and the average fps (big, white)
             let (ns, nt) = c.fit(&fonts.medium, 8.5, 6.5, &sh.name, 0.0, tw - 14.0);
             c.text(&fonts.medium, ns, x + 7.0, y + ih + 12.0, &nt, Paint::Solid(Rgba::hex(GREY)), 0.0);
@@ -673,7 +697,9 @@ impl Strip {
                 }
                 Some(v) => {
                     let vt = format!("{v:.1}");
-                    let vw = c.text(&fonts.display, 16.0, x + 7.0, y + ih + 30.0, &vt, Paint::Solid(Rgba::hex(WHITE)), -0.4);
+                    // an invalid shot's fps stays readable but dimmed: it is not counted
+                    let vcol = if sh.valid { WHITE } else { GREY };
+                    let vw = c.text(&fonts.display, 16.0, x + 7.0, y + ih + 30.0, &vt, Paint::Solid(Rgba::hex(vcol)), -0.4);
                     c.text(&fonts.regular, 8.0, x + 10.0 + vw, y + ih + 30.0, "fps", Paint::Solid(Rgba::hex(GREY)), 0.0);
                     // the playable-scale bar along the bottom
                     c.rounded_rect(x + 7.0, y + th - 5.0, tw - 14.0, 2.5, 1.25, Paint::Solid(Rgba::hex(fps_colour(v))));
@@ -681,9 +707,6 @@ impl Strip {
                 None => {
                     c.text(&fonts.regular, 9.0, x + 7.0, y + ih + 29.0, "not measured", Paint::Solid(Rgba::hex(DIM)), 0.0);
                 }
-            }
-            if best == Some(i) {
-                c.rounded_border(x, y, tw, th, 8.0, 1.2, Rgba::hex(VIOLET).a(0.85));
             }
             if self.preview && sh.hero {
                 let cw = c.measure(&fonts.bold, 7.0, "HERO", 0.6) + 10.0;
@@ -699,9 +722,9 @@ impl Strip {
                 }
             }
             if !sh.valid && !self.preview {
-                // dimmed, with an "invalid" chip
-                c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.55)));
-                chip_draw(c, fonts, x + 5.0, y + 5.0, "invalid", RED);
+                // dimmed, with the red Invalid chip (the reason is in the legend)
+                c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.45)));
+                chip_draw(c, fonts, x + 5.0, y + 5.0, INVALID, RED);
             }
         }
     }
@@ -842,7 +865,7 @@ mod tests {
     }
 
     #[test]
-    fn strip_grows_the_image_and_reads_lighting() {
+    fn strip_grows_the_image() {
         let shots: Vec<Value> = (0..16).map(|i| json!({"id": format!("s{i}"), "title": format!("Shot {i}"), "valid": i != 3,
             "frame_time": {"mean_fps": 10.0 + i as f64 * 2.0}, "time_of_day": {"observed_at_end": "21:0:0"}})).collect();
         let rep = json!({"shots": shots});
@@ -853,10 +876,6 @@ mod tests {
         let (w, h, _) = crate::canvas::decode_png_rgba(&png).unwrap();
         assert_eq!(w, W * 2);
         assert!(h > H * 2, "the strip makes the image taller");
-        assert_eq!(lighting(&json!({"time_of_day": {"observed_at_end": "12:0:0"}})), Some("day"));
-        assert_eq!(lighting(&json!({"lighting": "Dusk"})), Some("dusk"));
-        assert_eq!(lighting(&json!({"time_of_day": "night"})), Some("night"));
-        assert_eq!(lighting(&json!({})), None);
         assert_eq!(fps_colour(19.9), RED);
         assert_eq!(fps_colour(25.0), AMBER);
         assert_eq!(fps_colour(30.0), TEAL);
@@ -874,7 +893,7 @@ mod tests {
             shot("c", true, &["STREAM_NOT_SETTLED", "IDLE_CAMERA_ACTIVE"]),
         ]});
         let kinds: Vec<&str> = legend_of(&rep).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(kinds, ["INPUT", "STREAMING", "STALL", "invalid"]);
+        assert_eq!(kinds, ["INPUT", "STREAMING", "STALL", "Invalid"]);
         assert!(legend_of(&rep).iter().all(|(_, m)| !m.is_empty()));
         let only_hud = json!({"shots": [shot("a", true, &["HUD_VISIBLE"]), shot("b", true, &["HUD_VISIBLE"])]});
         // no HUD badge (owner, 2026-12-04): HUD_VISIBLE alone gives no legend
@@ -889,6 +908,78 @@ mod tests {
         let (_, h0, _) = crate::canvas::decode_png_rgba(&render(&clean, None, &[], "t").unwrap()).unwrap();
         let (_, h1, _) = crate::canvas::decode_png_rgba(&render(&busy, None, &[], "t").unwrap()).unwrap();
         assert!(h1 >= h0);
+    }
+
+    /// Pixels close to `colour` (within `tol` per channel) in a region (units, 2x density).
+    fn count_colour(png: &[u8], colour: u32, region: (f32, f32, f32, f32), tol: i32) -> usize {
+        let (w, _h, px) = crate::canvas::decode_png_rgba(png).unwrap();
+        let (r, g, b) = (((colour >> 16) & 255) as i32, ((colour >> 8) & 255) as i32, (colour & 255) as i32);
+        let (x0, y0, x1, y1) = ((region.0 * SCALE) as u32, (region.1 * SCALE) as u32, (region.2 * SCALE) as u32, (region.3 * SCALE) as u32);
+        let mut n = 0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = ((y * w + x) * 4) as usize;
+                if i + 2 < px.len() && (px[i] as i32 - r).abs() <= tol && (px[i + 1] as i32 - g).abs() <= tol && (px[i + 2] as i32 - b).abs() <= tol {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    fn closest_report() -> Value {
+        json!({"run": {"preset": {"id": "portwatch", "name": "portwatch", "kind": "base", "match": "closest",
+            "mismatches": [{"setting": "upscaler", "asked": "DLSS Quality", "used": "FSR Quality", "why": "this port has no DLSS the tool can set"},
+                           {"setting": "output_resolution", "asked": "3840x2160", "used": "2560x1440 (desktop)", "why": "the desktop is 2560x1440"}]},
+            "settings": {"resolved": {"output_resolution": "2560x1440", "upscaler": "fsr", "upscaler_mode": "quality", "framegen": "off"}}}})
+    }
+
+    #[test]
+    fn a_closest_portwatch_run_shows_the_not_exact_badge_next_to_the_preset() {
+        // the preset line: "Preset: PortWatch (closest)" at y = TOP_BAND + 201, the amber badge after it
+        let line = (66.0, TOP_BAND + 186.0, 894.0, TOP_BAND + 206.0);
+        let png = render(&closest_report(), None, &[], "t").unwrap();
+        let amber = count_colour(&png, AMBER, line, 6);
+        assert!(amber > 400, "an amber badge and line on the preset row: {amber} amber pixels");
+        // the exact PortWatch: no badge, no amber on that row
+        let mut exact = closest_report();
+        exact["run"]["preset"].as_object_mut().unwrap().remove("match");
+        let png = render(&exact, None, &[], "t").unwrap();
+        assert_eq!(count_colour(&png, AMBER, line, 6), 0);
+        // the label and the line the badge stands with
+        let ms = crate::portwatch::report_mismatches(&closest_report()).unwrap();
+        assert_eq!(crate::portwatch::short_line(&ms), "DLSS Quality \u{2192} FSR Quality; output 3840x2160 \u{2192} 2560x1440 (desktop)");
+        assert!(crate::portwatch::report_mismatches(&exact).is_none());
+    }
+
+    #[test]
+    fn an_invalid_shot_has_the_red_chip_and_its_reason_is_in_the_legend() {
+        let rep = json!({
+            "validity": {"valid": true, "flags": [
+                {"code": "SHOT_NOT_READY", "severity": "invalid", "detail": "x", "segments": ["seg-a"]},
+                {"code": "CAMERA_OVERRIDDEN", "severity": "invalid", "detail": "x", "segments": ["seg-b"]},
+                {"code": "IMAGE_SOFTENED", "severity": "invalid", "detail": "x", "segments": ["seg-b"]},
+                {"code": "FOCUS_UNAVAILABLE", "severity": "invalid", "detail": "x", "segments": ["seg-b"]},
+                {"code": "LONG_STALL", "severity": "warn", "detail": "x", "segments": ["seg-a"]}],
+                "dropped_shots": [{"id": "city", "codes": ["SHOT_NOT_READY"]}]},
+            "shots": [
+                {"id": "city", "title": "City centre intersection", "valid": false, "flags": ["SHOT_NOT_READY", "LONG_STALL"], "frame_time": {"mean_fps": 41.0}},
+                {"id": "swamp", "title": "Swamp", "valid": false, "flags": ["CAMERA_OVERRIDDEN", "IMAGE_SOFTENED", "FOCUS_UNAVAILABLE"], "frame_time": {"mean_fps": 38.0}},
+                {"id": "beach", "title": "Beach", "valid": true, "flags": [], "frame_time": {"mean_fps": 50.0}}]});
+        let leg = legend_of(&rep);
+        let inv = leg.iter().find(|(k, _)| *k == INVALID).expect("an Invalid line");
+        assert_eq!(inv.1, "the shot was dropped from the score \u{2014} City centre intersection: scene not ready; \
+                           Swamp: camera moved, image softened, +1");
+        // only invalid-severity flags give a reason (LONG_STALL is a warning: its own STALL badge)
+        assert!(!inv.1.contains("stall"), "{}", inv.1);
+        assert_eq!(invalid_reason("STREAMING_NOT_READY"), "streaming not ready");
+        // the tile: a red chip on the dropped shot, none on the valid one
+        let png = render(&rep, None, &[], "t").unwrap();
+        let t = Strip::of(&rep).unwrap();
+        let (tw, sy) = (t.tile_w(), TOP_BAND + 322.0 + 18.0 + 44.0);
+        let red = |col: f32| count_colour(&png, RED, (34.0 + 32.0 + col * (tw + STRIP_GAP), sy, 34.0 + 32.0 + col * (tw + STRIP_GAP) + 60.0, sy + 20.0), 40);
+        assert!(red(0.0) > 20 && red(1.0) > 20, "red chips on the dropped shots: {} {}", red(0.0), red(1.0));
+        assert_eq!(red(2.0), 0, "no chip on the valid shot");
     }
 
     #[test]

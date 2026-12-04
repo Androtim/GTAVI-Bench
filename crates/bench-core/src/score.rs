@@ -827,7 +827,9 @@ pub fn display(rep: &Value) -> Display {
     if let Some(r) = f(rep, "/system/ram/total_gib") {
         about.push(("RAM".into(), format!("{r:.1} GiB")));
     }
-    let preset = s(rep, "/run/preset/name").or(s(rep, "/run/preset/id")).unwrap_or("unknown");
+    // a closest-PortWatch run is named so (never "portwatch" alone: it is not a PortWatch result)
+    let preset = if crate::portwatch::report_mismatches(rep).is_some() { crate::portwatch::CLOSEST_LABEL }
+        else { s(rep, "/run/preset/name").or(s(rep, "/run/preset/id")).unwrap_or("unknown") };
     let rs = &rep["run"]["settings"]["resolved"];
     let mut bits = vec![];
     if let Some(r) = rs.get("output_resolution").and_then(Value::as_str) {

@@ -115,6 +115,7 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .inline-msg { font-size: 13px; }
 .inline-msg.ok { color: var(--green); }
 .inline-msg.error { color: var(--red); }
+.inline-msg.warn { color: var(--amber); }
 .suggest { margin-top: 6px; font-size: 13px; }
 
 .summary { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 13px; }
@@ -272,3 +273,5 @@ select:disabled { opacity: .6; cursor: progress; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 /* The preset's refusal known before Run (PortWatch: desktop not 3840x2160), steps on their own lines */
 .preset-blocker { white-space: pre-line; margin-top: 6px; }
+/* closest PortWatch: amber "Not exact" chip (plain words; its title lists the mismatches) */
+.badge-notexact { color: #111318; background: #f5a524; border-color: #f5a524; text-transform: none; cursor: help; }

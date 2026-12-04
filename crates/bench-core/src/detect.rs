@@ -536,7 +536,7 @@ fn score(p: &Profile, t: &Tree, exe: Option<String>, found: Option<&[String]>, s
 /// contains the string: a fork without that switch does not offer the rule's values (a run asking
 /// for them is refused), and a setting left with no rule at all is left to the port. Status keys:
 /// `setting:<key>` and `requires:<string>`.
-fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, Map<String, Value>, Vec<String>) {
+pub(crate) fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, Map<String, Value>, Vec<String>) {
     let empty = Map::new();
     let req = p.data.get("capability_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
     let sreq = p.data.get("setting_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);

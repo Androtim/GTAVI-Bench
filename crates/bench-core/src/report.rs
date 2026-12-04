@@ -808,7 +808,20 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         Some(o) => o.clone(),
         None => layers::overrides_from_value(meta.get("overrides").unwrap_or(&Value::Null))?,
     };
-    let resolved = layers::resolve(preset, &ov);
+    let mut resolved = layers::resolve(preset, &ov);
+    // closest PortWatch: the run applied the closest settings the port supports, not the preset's
+    // (run.json portwatch.settings_used); never an exact PortWatch result (PORTWATCH_CLOSEST)
+    let pw_closest = meta.get("portwatch").filter(|p| p.get("match").and_then(|v| v.as_str()) == Some("closest"));
+    if let Some(used) = pw_closest.and_then(|p| p.get("settings_used")).and_then(|v| v.as_object()) {
+        // a setting left to the port's own default is absent there: null here (the schema lists every setting)
+        resolved.settings = resolved.settings.keys().map(|k| (k.clone(), used.get(k).cloned().unwrap_or(Value::Null))).collect();
+    }
+    let pw_mismatches: Vec<crate::portwatch::Mismatch> = pw_closest.and_then(|p| p.get("mismatches"))
+        .and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    if pw_closest.is_some() {
+        flags.add(crate::portwatch::FLAG_CLOSEST, "warn", format!("not exact PortWatch: this port can't run PortWatch exactly, so the run used the closest settings ({}); \
+            the score is shown but is not a PortWatch result and is never ranked as one", crate::portwatch::short_line(&pw_mismatches)), None);
+    }
     if resolved.custom() {
         flags.add("CUSTOM_SETTINGS", "info", format!("settings changed from the preset: {}", resolved.overrides.iter()
             .map(|o| format!("{} {} -> {}", o.key, py_str(&o.preset_value), py_str(&o.value))).collect::<Vec<_>>().join(", ")), None);
@@ -1525,6 +1538,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut preset_ref = pref.clone();
     if let (Some(m), Value::Object(b)) = (preset_ref.as_object_mut(), crate::presets::preset_block(preset, &resolved)) {
         m.extend(b);
+        if pw_closest.is_some() {
+            m.insert("match".into(), json!("closest"));
+            m.insert("mismatches".into(), json!(pw_mismatches));
+        }
     }
     let report = json!({
         "schema": SCHEMA_ID,
