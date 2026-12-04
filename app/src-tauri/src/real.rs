@@ -1070,6 +1070,11 @@ mod retired_key_tests {
     }
 }
 
+/// The text without a leading UTF-8 byte-order mark.
+pub fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 #[cfg(test)]
 mod bom_tests {
     #[test]
