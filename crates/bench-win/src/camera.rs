@@ -2236,7 +2236,7 @@ mod tests {
         let maps = [state(serde_json::json!({"name": "fov", "at": {"frame_offset": 0x50}, "size": 4, "mode": "hold", "value": "0000803f", "flag": "CAMERA_STATE_DRIFT"})),
                     state(serde_json::json!({"name": "flags", "at": {"frame_offset": 0xa4}, "size": 1, "mode": "hold", "value": "00", "mask": "01", "flag": "CAMERA_STATE_DRIFT"}))];
         for m in &maps {
-            let e = pin.resolve_state(m, None, &|v| Ok(v)).unwrap();
+            let e = pin.resolve_state(m, &mut Scan::default(), &|v| Ok(v)).unwrap();
             pin.state.push(e);
         }
         pin.state_raised = std::sync::Mutex::new(vec![false; 2]);
@@ -2269,7 +2269,7 @@ mod tests {
         assert_eq!(pin.set_fov(None), Ok(0));
         let fov = state(serde_json::json!({"name": "fov", "at": {"frame_offset": 0x50}, "size": 4, "mode": "hold",
             "value": hex(&50.75f32.to_le_bytes()), "flag": "CAMERA_STATE_DRIFT", "fov": true}));
-        let e = pin.resolve_state(&fov, None, &|v| Ok(v)).unwrap();
+        let e = pin.resolve_state(&fov, &mut Scan::default(), &|v| Ok(v)).unwrap();
         pin.state.push(e);
         pin.state_raised = std::sync::Mutex::new(vec![false; 1]);
         assert!(pin.apply_state().is_empty());
@@ -2306,7 +2306,7 @@ mod tests {
         let lb = state(serde_json::json!({"name": "letterbox", "at": {"va": format!("{:#x}", &*bars as *const f32 as u64)},
             "size": 4, "mode": "watch", "flag_when": "f32_above", "threshold": 0.01, "flag": "LETTERBOX_VISIBLE"}));
         for m in [&idle, &lb] {
-            let e = pin.resolve_state(m, None, &|v| Ok(v)).unwrap();
+            let e = pin.resolve_state(m, &mut Scan::default(), &|v| Ok(v)).unwrap();
             pin.state.push(e);
         }
         pin.state_raised = std::sync::Mutex::new(vec![false; 2]);
