@@ -74,11 +74,13 @@ impl Rgba {
     }
 }
 
-/// What fills a shape: one colour, or a linear gradient from (x0, y0) to (x1, y1).
+/// What fills a shape: one colour, a linear gradient from (x0, y0) to (x1, y1), or a radial
+/// gradient from c0 at (cx, cy) to c1 at radius r.
 #[derive(Clone, Copy, Debug)]
 pub enum Paint {
     Solid(Rgba),
     Linear { x0: f32, y0: f32, x1: f32, y1: f32, c0: Rgba, c1: Rgba },
+    Radial { cx: f32, cy: f32, r: f32, c0: Rgba, c1: Rgba },
 }
 
 impl Paint {
@@ -90,6 +92,10 @@ impl Paint {
                 let l2 = dx * dx + dy * dy;
                 let t = if l2 > 0.0 { ((x - x0) * dx + (y - y0) * dy) / l2 } else { 0.0 };
                 c0.lerp(c1, t)
+            }
+            Paint::Radial { cx, cy, r, c0, c1 } => {
+                let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+                c0.lerp(c1, d / r.max(1e-3))
             }
         }
     }
@@ -173,9 +179,14 @@ impl Canvas {
 
     /// A rounded rectangle's outline, `t` units thick, inside its bounds.
     pub fn rounded_border(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, t: f32, c: Rgba) {
+        self.rounded_border_paint(x, y, w, h, r, t, Paint::Solid(c));
+    }
+
+    /// A rounded rectangle's border `t` units thick, filled with `paint` (e.g. a gradient).
+    pub fn rounded_border_paint(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, t: f32, paint: Paint) {
         let sd = self.rr_sd(x, y, w, h, r);
         let tp = t * self.scale;
-        self.fill_sdf((x, y, x + w, y + h), &Paint::Solid(c), move |px, py| {
+        self.fill_sdf((x, y, x + w, y + h), &paint, move |px, py| {
             let d = sd(px, py);
             // inside the band [-tp, 0]
             (d).max(-d - tp)

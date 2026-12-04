@@ -478,6 +478,22 @@ pub struct PcRam {
 /// Available RAM under this while measuring explains hitches and paging (shown in amber).
 pub const LOW_AVAILABLE_GIB: f64 = 1.5;
 
+/// The judge words for a part's points against the 1000 reference: (lowest points, word,
+/// colour), best first. Below the last threshold: BAD.
+pub const JUDGES: [(f64, &str, u32); 4] = [
+    (1400.0, "EXCELLENT", 0x14c8a8),
+    (1000.0, "GOOD", 0x22c55e),
+    (700.0, "MEH", 0xeab308),
+    (400.0, "POOR", 0xf59e0b),
+];
+pub const JUDGE_BAD: (&str, u32) = ("BAD", 0xef4444);
+
+/// A part's judge word and its colour (0xRRGGBB): EXCELLENT from 1400 points, GOOD from 1000,
+/// MEH from 700, POOR from 400, else BAD. A part that is not measured has no word.
+pub fn judge(points: f64) -> (&'static str, u32) {
+    JUDGES.iter().find(|(min, _, _)| points >= *min).map(|(_, w, c)| (*w, *c)).unwrap_or(JUDGE_BAD)
+}
+
 const DOT: &str = " \u{00b7} ";
 
 /// The game process's memory over the measured window; None when no counter was measured.
@@ -751,6 +767,21 @@ mod tests {
         assert_eq!(pts(&sc, "frame_rate"), Some(2000.0)); // never saturates: 60 fps = 2000
         let d = display(&r);
         assert_eq!(d.playable, "Playable: 200.0 % (60.0 fps average)");
+    }
+
+    #[test]
+    fn judge_words_at_their_boundaries() {
+        assert_eq!(judge(2000.0).0, "EXCELLENT");
+        assert_eq!(judge(1400.0).0, "EXCELLENT");
+        assert_eq!(judge(1399.9).0, "GOOD");
+        assert_eq!(judge(1000.0).0, "GOOD");
+        assert_eq!(judge(999.9).0, "MEH");
+        assert_eq!(judge(700.0).0, "MEH");
+        assert_eq!(judge(699.9).0, "POOR");
+        assert_eq!(judge(400.0).0, "POOR");
+        assert_eq!(judge(399.9).0, "BAD");
+        assert_eq!(judge(0.0), ("BAD", 0xef4444));
+        assert_eq!(judge(1400.0).1, 0x14c8a8);
     }
 
     #[test]
