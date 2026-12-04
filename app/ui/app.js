@@ -26,8 +26,12 @@
     layerPath: "", det: null, detErr: null, gamePath: "", game: null, gameErr: null,
     eff: null, effErr: null, cache: null, warmup: "ask",
     layerId: null,                      // the layer exe's identity (sha-256, automatic name)
+    layerBusy: false,                   // detect_layer is running: layer field locked, Run greyed out
+    settingsBusy: false,                // effective_settings + the cache check: preset locked, Run greyed out
   };
-  let seq = 0;                          // drops answers to superseded questions
+  // Request ids per kind of question: an answer to a superseded question is dropped.
+  const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest() };
+  let keptLayer = "";                   // the saved layer: kept in the config file (the CLI uses it) until one is picked here
   let runId = null, finished = false;
 
   async function call(name, args) {
@@ -37,28 +41,36 @@
   let saveTimer = null;
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => call("save_config", { cfg }), 300);
+    saveTimer = setTimeout(() => call("save_config", { cfg: L.configToSave(cfg, keptLayer) }), 300);
   }
 
   // ---------------------------------------------------------------- checks
+  // Every check runs in the app's background threads (commands.rs); while the layer or the preset
+  // is being checked, its field is locked and Run is greyed out (L.runState).
   async function checkLayer() {
-    const my = ++seq;
-    st.layerPath = cfg.layerPath; st.det = null; st.detErr = null; st.cache = null;
-    if (cfg.layerPath.trim()) {
-      render();
-      const r = await call("detect_layer", { path: cfg.layerPath });
-      if (my !== seq) return;
-      st.det = r.ok || null; st.detErr = r.err || null;
-    }
-    st.layerId = null;
+    const my = req.layer.begin();
+    req.ident.begin();                  // drop a pending identity answer for the old layer
+    st.layerPath = cfg.layerPath; st.det = null; st.detErr = null; st.cache = null; st.layerId = null;
+    st.layerBusy = !!cfg.layerPath.trim();
     renderLayerName();
-    if (st.det && st.det.exe) {
-      const id = await call("layer_identity", { exe: st.det.exe, family: st.det.family || null });
-      if (my !== seq) return;
-      st.layerId = id.ok || null;
-      renderLayerName();
+    render();
+    if (st.layerBusy) {
+      const r = await call("detect_layer", { path: cfg.layerPath });
+      if (!req.layer.isLatest(my)) return;
+      st.det = r.ok || null; st.detErr = r.err || null;
+      st.layerBusy = false;
     }
+    if (st.det && st.det.exe) identifyLayer(st.det);
     await checkSettings();
+  }
+
+  // The layer name row (sha-256 of the exe): fills in when ready; never holds up Run.
+  async function identifyLayer(det) {
+    const my = req.ident.begin();
+    const id = await call("layer_identity", { exe: det.exe, family: det.family || null });
+    if (!req.ident.isLatest(my) || st.det !== det) return;
+    st.layerId = id.ok || null;
+    renderLayerName();
   }
 
   // ---------------------------------------------------------------- layer name
@@ -88,30 +100,39 @@
   }
 
   async function checkGame() {
-    const my = ++seq;
+    const my = req.game.begin();
     st.gamePath = cfg.gamePath; st.game = null; st.gameErr = null; st.cache = null;
     if (cfg.gamePath.trim()) {
       render();
       const r = await call("validate_game_folder", { path: cfg.gamePath });
-      if (my !== seq) return;
+      if (!req.game.isLatest(my)) return;
       st.game = r.ok || null; st.gameErr = r.err || null;
     }
     await checkCache();
   }
 
+  // The preset's settings, then the shader cache for them: the preset field is locked and Run
+  // greyed out until both have answered (or a newer check took over).
   async function checkSettings() {
+    const my = req.settings.begin();
+    st.settingsBusy = true;
+    render();
     const r = await call("effective_settings", { presetId: cfg.presetId, overrides: cfg.overrides, layer: cfg.layerPath || null });
+    if (!req.settings.isLatest(my)) return;
     st.eff = r.ok || null; st.effErr = r.err || null;
     await checkCache();
+    if (!req.settings.isLatest(my)) return;
+    st.settingsBusy = false;
+    render();
   }
 
   async function checkCache() {
+    const my = req.cache.begin();
     st.cache = null;
     const lv = L.layerView(st.layerPath, st.det, st.detErr), gv = L.gameView(st.gamePath, st.game, st.gameErr);
     if (L.shouldCheckCache(lv, gv) && !st.effErr) {
-      const my = seq;
       const r = await call("check_shader_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides });
-      if (my !== seq) return;
+      if (!req.cache.isLatest(my)) return;
       st.cache = r.ok || null;
     }
     render();
@@ -122,8 +143,11 @@
     st.warmup = cfg.advanced.warmup;
     renderLayer(L.layerView(st.layerPath, st.det, st.detErr));
     renderGame(L.gameView(st.gamePath, st.game, st.gameErr));
+    renderRunState();
     const s = L.settingsLine(st.eff);
-    $("settings-line").textContent = s.line;
+    $("settings-line").replaceChildren(...(st.settingsBusy
+      ? [el("span", { class: "spinner", "aria-hidden": "true" }), "Loading the preset…"] : [s.line]));
+    $("settings-line").classList.toggle("loading", st.settingsBusy);
     $("custom-badge").hidden = !s.custom;
     $("lock-badge").hidden = !s.locked;
     const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache, cfg.advanced.warmup);
@@ -142,11 +166,31 @@
     if (!$("sheet-settings").hidden) renderSettingsRows();
   }
 
+  // Run greyed out while the layer or the preset is checked, or for an unsupported layer (with
+  // "Can't run: <reason>"); the layer field and the preset are locked while their check runs.
+  function renderRunState() {
+    const rs = L.runState(st);
+    $("run").disabled = !rs.enabled;
+    $("run").dataset.loading = rs.loading ? "1" : "";
+    $("run-reason").hidden = !rs.reason;
+    $("run-reason").textContent = rs.reason || "";
+    $("run-reason").classList.toggle("blocked", !rs.enabled && !rs.loading);
+    $("layer").readOnly = st.layerBusy;
+    $("layer").classList.toggle("busy", st.layerBusy);
+    $("browse-layer").disabled = st.layerBusy;
+    $("browse-layer-more").disabled = st.layerBusy;
+    if (st.layerBusy) $("browse-layer-menu").hidden = true;
+    $("preset").disabled = st.settingsBusy;
+  }
+
   function renderLayer(lv) {
     const box = $("layer-status");
     box.replaceChildren();
     if (lv.state === "empty") { box.append(el("div", { class: "hint empty" }, lv.hint)); return; }
-    if (lv.state === "checking") { box.append(el("div", { class: "hint" }, "Checking…")); return; }
+    if (lv.state === "checking") {
+      box.append(el("div", { class: "hint loading" }, el("span", { class: "spinner", "aria-hidden": "true" }), "Checking the compat layer…"));
+      return;
+    }
     if (lv.state === "error") { box.append(el("div", { class: "inline-msg error" }, lv.message)); return; }
     box.append(el("div", { class: "pill-row" },
       el("span", { class: `pill ${lv.color}` }, el("span", { class: "dot" }), lv.label),
@@ -177,7 +221,13 @@
 
   // ---------------------------------------------------------------- fields
   async function setField(key, value) {
+    // locked while its check runs (the field shows it; this also stops a late browse/click)
+    if ((key === "layerPath" && st.layerBusy) || (key === "presetId" && st.settingsBusy)) {
+      if (key === "layerPath") $("layer").value = cfg.layerPath; else $("preset").value = cfg.presetId;
+      return;
+    }
     cfg[key] = typeof value === "string" ? value.trim().replace(/^"|"$/g, "") : value;
+    if (key === "layerPath") keptLayer = "";   // picked here: this choice is what gets saved
     save();
     if (key === "layerPath") { $("layer").value = cfg.layerPath; await checkLayer(); }
     else if (key === "gamePath") { $("game").value = cfg.gamePath; await checkGame(); }
@@ -226,9 +276,10 @@
     list.replaceChildren(...presets.map((p) => {
       const r = L.presetRow(p);
       const b = el("button", { class: "preset-item" + (p.id === cfg.presetId ? " selected" : ""), role: "option", "aria-selected": String(p.id === cfg.presetId),
-        onclick: () => { form.mode = null; setField("presetId", p.id).then(() => { $("preset").value = p.id; }); } },
+        onclick: () => { if (st.settingsBusy) return; form.mode = null; setField("presetId", p.id).then(() => { $("preset").value = cfg.presetId; }); } },
         r.locked ? el("span", { class: "lock", title: "Locked base preset" }) : el("span", { class: "badge" }, "custom"),
         el("span", { class: "name" }, r.name), el("span", { class: "sub" }, r.sub));
+      b.disabled = st.settingsBusy;
       return b;
     }));
   }
@@ -305,7 +356,7 @@
         input = el("input", { id: `set-${r.key}`, type: "number", min: "0", step: "1" });
       }
       input.value = r.value;
-      input.disabled = !editable;
+      input.disabled = !editable || st.settingsBusy;
       input.addEventListener("change", () => editSetting(r.key, input.value));
       const note = editable && r.overridden ? el("span", { class: "muted small" }, `base: ${L.valueLabel(r.key, r.presetValue)}`) : null;
       grid.append(el("label", { for: `set-${r.key}`, title: def.help || "" }, L.LABELS[r.key] || r.label),
@@ -370,6 +421,7 @@
   // ---------------------------------------------------------------- run
   async function run(choice = null) {
     const d = L.runDecision(st, choice);
+    if (d.action === "blocked") { render(); return; }   // greyed out: checking, or an unsupported layer
     if (d.action === "missing") { showMissing(d.items); return; }
     if (d.action === "ask") {
       const c = await ask("Shaders aren't warmed up", d.message + " Warm-up runs the test once without measuring, so the measured run doesn't compile shaders.",
@@ -552,8 +604,9 @@
     presets = (await call("list_presets")).ok || [];
     specs = (await call("list_settings")).ok || [];
     shots = (await call("shots")).ok || [];
-    cfg = (await call("load_config")).ok;
-    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} };
+    // No compat layer is filled in at launch (owner, 2026-12-04); the saved one stays in the
+    // config file for the CLI until one is picked here (L.startupConfig / L.configToSave).
+    ({ cfg, keptLayer } = L.startupConfig((await call("load_config")).ok));
     if (cfg.video === undefined) cfg.video = true;
     cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;
@@ -628,8 +681,7 @@
     st.layerPath = cfg.layerPath; st.gamePath = cfg.gamePath;
     render();
     call("ui_ready");
-    if (cfg.layerPath) await checkLayer(); else await checkSettings();
-    if (cfg.gamePath) await checkGame();
+    await Promise.all([checkSettings(), cfg.gamePath ? checkGame() : null]);
     window.__ready = true;
   }
 

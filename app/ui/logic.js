@@ -164,8 +164,49 @@
     return out;
   }
 
+  /** The Run button. Greyed out (enabled: false) while the compat layer or the preset is being
+   *  checked (loading: true) and when the layer is unsupported ("Can't run: <reason>"). Anything
+   *  else missing (no layer picked yet, no game folder) keeps Run clickable: the click lists it.
+   *  st.layerBusy: detect_layer is running; st.settingsBusy: effective_settings and the cache
+   *  check after it are running (owner, 2026-12-04). */
+  function runState(st) {
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    if (st.layerBusy || (lv.state === "checking" && !blank(st.layerPath))) {
+      return { enabled: false, loading: true, reason: "Checking the compat layer…" };
+    }
+    if (st.settingsBusy) return { enabled: false, loading: true, reason: "Loading the preset…" };
+    if (lv.state === "unsupported") return { enabled: false, loading: false, reason: "Can't run: " + (lv.reasons[0] || lv.label) };
+    return { enabled: true, loading: false, reason: null };
+  }
+
+  /** Request ids for one kind of question: begin() before asking, isLatest(id) when the answer
+   *  arrives; an answer to a superseded question is dropped (a slow old answer never overwrites a
+   *  newer one). */
+  function latest() {
+    let n = 0;
+    return { begin: () => ++n, isLatest: (id) => id === n };
+  }
+
+  /** The choices the launcher starts with: the saved ones, but never a compat layer (owner,
+   *  2026-12-04: "no compat layer should be filled in by default"). The saved layer stays in the
+   *  config file (the CLI uses it) until the user picks one here: keptLayer. */
+  function startupConfig(saved) {
+    const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} }, saved || {});
+    const keptLayer = cfg.layerPath || "";
+    cfg.layerPath = "";
+    return { cfg, keptLayer };
+  }
+
+  /** What save_config writes: the launcher's choices, with the kept layer while the field is empty
+   *  and untouched. */
+  function configToSave(cfg, keptLayer) {
+    return keptLayer && !cfg.layerPath ? Object.assign({}, cfg, { layerPath: keptLayer }) : cfg;
+  }
+
   /** Run clicked: list what is missing, ask about warm-up, or start with a warm-up decision. */
   function runDecision(st, choice) {
+    const rs = runState(st);
+    if (!rs.enabled) return { action: "blocked", reason: rs.reason };
     const m = missing(st);
     if (m.length) return { action: "missing", items: m };
     const lv = layerView(st.layerPath, st.det, st.detErr);
@@ -227,7 +268,7 @@
   }
 
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt };
+    presetGroups, presetRow, missing, runState, latest, startupConfig, configToSave, runDecision, fmt, resultLines, inputShotAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
 })(typeof self !== "undefined" ? self : this);

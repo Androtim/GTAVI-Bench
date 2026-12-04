@@ -8,7 +8,9 @@
   const q = new URLSearchParams(location.search);
   const mode = q.get("preview");
   if (!mode) return;
-  const layer = { empty: "", source: "C:\\layers\\my-layer\\src", cold: "C:\\layers\\victory\\victory.exe", partial: "C:\\layers\\victory-xmem\\victory.exe" }[mode]
+  // loading: the layer check never answers (field locked, Run greyed out); source/unsupported: an
+  // unsupported layer (Run greyed out with "Can't run: ...")
+  const layer = { empty: "", source: "C:\\layers\\my-layer\\src", unsupported: "C:\\layers\\my-layer\\src", cold: "C:\\layers\\victory\\victory.exe", partial: "C:\\layers\\victory-xmem\\victory.exe" }[mode]
     ?? "C:\\layers\\victory\\victory.exe";
   const game = mode === "empty" ? "" : "D:\\Games\\GTAVI";
   const det = (p) => {
@@ -50,7 +52,7 @@
         keepRaw: false, stillsMosaic: false, layerNames: {} } }),
     layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
     result_image: () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760"><rect width="960" height="760" rx="22" fill="#13151d"/><text x="40" y="80" fill="#a4abbd" font-family="sans-serif" font-size="18">result image (preview stand-in)</text></svg>'),
-    detect_layer: (a) => det(a.path),
+    detect_layer: (a) => mode === "loading" ? new Promise(() => {}) : det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
     effective_settings: (a) => {
       const settings = specs.map(([key, label, , pv]) => {
@@ -71,6 +73,18 @@
   // Drive the views the screenshot wants once the page is up.
   const until = () => new Promise((r) => { const t = setInterval(() => { if (window.__ready) { clearInterval(t); r(); } }, 20); });
   until().then(async () => {
+    // The launcher starts with an empty layer field (a saved layer is not filled in): pick it the
+    // way a user would, then wait for its check (and the preset's) unless it never answers.
+    if (layer) {
+      const input = document.getElementById("layer");
+      input.value = layer;
+      input.dispatchEvent(new Event("change"));
+      const t0 = Date.now();
+      while (mode !== "loading" && Date.now() - t0 < 2000 && (input.readOnly || document.getElementById("run").dataset.loading === "1")) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
     if (mode === "settings" || mode === "custom" || mode === "create") document.getElementById("open-settings").click();
     if (mode === "create") { await new Promise((r) => setTimeout(r, 50)); [...document.querySelectorAll("#preset-head button")].find((b) => b.textContent.startsWith("Create")).click(); }
     if (mode === "details") document.querySelector("#layer-status .link").click();
