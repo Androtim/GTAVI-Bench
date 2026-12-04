@@ -69,7 +69,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 130
@@ -160,7 +159,6 @@
     "real_input_ignored": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 80
@@ -253,7 +251,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 113
@@ -351,7 +348,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 78
@@ -446,7 +442,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 93
@@ -538,7 +533,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "darner.exe",
     "bytes": 75
@@ -624,7 +618,6 @@
     "key_file_input": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "longroad.exe",
     "bytes": 65
@@ -717,7 +710,6 @@
     "teleport": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "leonida.exe",
     "bytes": 58
@@ -824,7 +816,6 @@
     "requires:VICTORY_FULLSCREEN": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 23
@@ -935,7 +926,6 @@
     "requires:VICTORY_FULLSCREEN": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 9
@@ -1073,7 +1063,6 @@
     "requires:VICTORY_BVH_BUILDER": "not checked"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -1160,7 +1149,6 @@
     "key_file_input": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "zephyr.exe",
     "bytes": 108
@@ -1266,7 +1254,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 114
@@ -1345,7 +1332,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "notepad.exe",
     "bytes": 14
@@ -1422,7 +1408,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -1559,7 +1544,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 43
@@ -1679,7 +1663,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory-0123.exe",
     "bytes": 26
@@ -1833,7 +1816,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 43
@@ -1967,7 +1949,6 @@
     "real_input_ignored": "not checked"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -2029,7 +2010,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -2089,7 +2069,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },

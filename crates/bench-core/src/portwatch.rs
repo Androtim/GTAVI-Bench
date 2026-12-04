@@ -724,10 +724,17 @@ mod tests {
         assert!(upscaler_check(&p, &m, &s, Vendor::Amd).is_ok());
         let e = upscaler_check(&p, &m, &s, Vendor::Intel).unwrap_err();
         assert!(e.contains("is made for AMD graphics cards") && e.contains("main graphics card is Intel"), "{e}");
-        // the profile says it has it, but no switch reaches the layer
+        // the profile says it has it, but its mapping rules refuse the setting (victory-env maps DLSS only)
         let mut p = layers::get_profile("victory-env", &defs::Source::embedded()).unwrap();
         p.data["upscaling"]["upscalers"]["fsr"] = json!(["quality"]);
         let m = layers::map_settings(&p, &s);
+        let e = upscaler_check(&p, &m, &s, Vendor::Amd).unwrap_err();
+        assert!(e.contains("cannot apply FSR Quality") && e.contains("upscaler=fsr: no mapping rule matched"), "{e}");
+        // the profile says it has it, nothing refuses it, but no switch reaches the layer
+        let mut m = m.clone();
+        m.unsupported.retain(|x| !x.starts_with("upscaler"));
+        m.applied.shift_remove("upscaler");
+        m.applied.shift_remove("upscaler_mode");
         let e = upscaler_check(&p, &m, &s, Vendor::Amd).unwrap_err();
         assert!(e.contains("the tool has no switch to set it for this layer yet"), "{e}");
     }

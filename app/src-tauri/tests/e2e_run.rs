@@ -76,7 +76,7 @@ fn start_run_end_to_end_against_the_fake_game() {
         assert!(texts.iter().any(|t| t.starts_with("Warming shaders: ") && (t.contains(" left") || t.contains("estimating"))), "{texts:?}");
         assert!(texts.iter().any(|t| t.starts_with("Progress: ")), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("NaN") || t.contains("inf")), "{texts:?}");
-        assert!(progress.iter().filter(|p| p.phase == RunPhase::Measuring && p.lines.first().is_some_and(|l| !l.text.contains("WARM-UP")))
+        assert!(progress.iter().filter(|p| p.phase == RunPhase::Measuring && p.lines.first().is_some_and(|l| !l.text.contains("WARMING UP")))
             .all(|p| p.warmup_fraction.is_none()), "the measured pass shows no warm-up progress");
     }
     let wdir = d.join("out").join(runs.iter().find(|n| n.ends_with("-warmup")).unwrap());
