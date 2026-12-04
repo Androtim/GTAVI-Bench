@@ -2081,7 +2081,6 @@
             "OVERLAY_VISIBLE_DURING_MEASUREMENT",
             "FG_DISPLAYED_NOT_MEASURED",
             "GPU_TELEMETRY_NOT_MEASURED",
-            "TIME_OF_DAY_NOT_SET",
             "DLSS_UNAVAILABLE",
             "TITLE_PRESS_RETRIED",
             "TITLE_GATE_MANUAL"

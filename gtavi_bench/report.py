@@ -215,14 +215,6 @@ def time_of_day_request(path: dict) -> tuple[str, str | None] | None:
     return t.strip(), (w.strip() if isinstance(w, str) and w.strip() else None)
 
 
-def _hms(s: str) -> tuple | None:
-    try:
-        p = [int(x) for x in s.strip().split(":")]
-    except ValueError:
-        return None
-    return (p[0], p[1], 0) if len(p) == 2 else tuple(p) if len(p) == 3 else None
-
-
 def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: str | None = None,
           t0: float | None = None, game_build: str | None = None, overrides=None, output: dict | None = None) -> dict:
     """overrides: per-setting changes on top of the preset (default: those the run recorded).
@@ -312,8 +304,9 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             what = "the settings ask for DLSS, but its runtime is unavailable" if wanted else "DLSS's runtime is unavailable"
             flags.add(e.get("flag") or "DLSS_UNAVAILABLE", "warn" if wanted else "info",
                       f"{what}: {e.get('reason') or 'no reason recorded'}", None)
-    # 1.4.0: the path's fixed time of day (and weather), set straight after the pause; it replaces
-    # CLOCK_NOT_PINNED with TIME_OF_DAY_NOT_SET when the path names a time.
+    # 1.4.0: the path's fixed time of day (and weather), set straight after the pause, recorded as
+    # plain data: no flag (TIME_OF_DAY_NOT_SET was removed, owner 2026-12-04) and no CLOCK_NOT_PINNED
+    # when the path names a time.
     tod = time_of_day_request(path.data)
     tod_ev, wx_ev = run.event("time-of-day"), run.event("weather")
     run_tod = None
@@ -321,11 +314,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         req, wreq = tod
         why = lambda e: (e.get("reason") or "no reason recorded") if e else "the run recorded no attempt to set it"
         tset = bool(tod_ev and tod_ev.get("set") is True)
-        if not tset:
-            flags.add("TIME_OF_DAY_NOT_SET", "warn", f"the time of day was not set to {req}: {why(tod_ev)}", None)
         wset = None if wreq is None else bool(wx_ev and wx_ev.get("set") is True)
-        if wset is False:
-            flags.add("TIME_OF_DAY_NOT_SET", "warn", f"the weather was not set to {wreq}: {why(wx_ev)}", None)
         run_tod = {"requested": req, "set": tset, "observed_at_pin": tod_ev.get("observed") if tod_ev else None,
                    "weather_requested": wreq, "weather_set": wset, "weather_at_pin": wx_ev.get("observed") if wx_ev else None,
                    "reason": None if tset else why(tod_ev)}
@@ -403,14 +392,6 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 elif cam["samples"] and (cam["max_abs_dev"] or 0) > CAMERA_DEV_EPS:
                     flags.add("CAMERA_DRIFT", "invalid", f"camera moved {cam['max_abs_dev']} from its pose", seg["id"])
                     sflags.append("CAMERA_DRIFT")
-            c = tod_check(seg["id"]) if tod else None
-            if c is not None:
-                req, wreq = tod
-                obs = c.get("observed") or ""
-                if _hms(obs) is None or _hms(obs) != _hms(req) or (wreq is not None and c.get("weather") != wreq):
-                    flags.add("TIME_OF_DAY_NOT_SET", "warn", f"drifted: at the end of {seg['id']} the clock read {obs or 'nothing'} "
-                              f"(weather {c.get('weather') or 'unknown'}), requested {req}" + (f" ({wreq})" if wreq else ""), seg["id"])
-                    sflags.append("TIME_OF_DAY_NOT_SET")
             if clock_needed and not tod and cam["samples"] and cam["clock_pinned"] is False:
                 flags.add("CLOCK_NOT_PINNED", "warn", "the game clock moved during a measured segment", seg["id"])
                 sflags.append("CLOCK_NOT_PINNED")

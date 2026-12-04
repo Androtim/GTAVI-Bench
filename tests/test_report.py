@@ -239,9 +239,9 @@ def test_shader_cache_section_and_compile_flags():
     assert "SHADERS COMPILED DURING MEASUREMENT" in text and "Shader cache before the run: cold" in text
 
 
-def test_time_of_day_not_set_and_drift():
-    """1.4.0: a path naming a time of day gets run/shot time_of_day and TIME_OF_DAY_NOT_SET
-    (not set, or drifted at a shot's end) instead of CLOCK_NOT_PINNED."""
+def test_time_of_day_is_data_without_a_flag():
+    """1.4.0: a path naming a time of day gets run/shot time_of_day as plain data: no flag when it
+    was not set or drifted (TIME_OF_DAY_NOT_SET was removed, owner 2026-12-04), no CLOCK_NOT_PINNED."""
     from gtavi_bench.definitions import plan
     sc = load_scenario("indoor", FIX)
     path = load_path(sc.data["path"], FIX)
@@ -253,8 +253,8 @@ def test_time_of_day_not_set_and_drift():
     r = build(run, sc, path, load_preset(sc.data["preset"]))
     assert validate(r) == []
     codes = {f["code"]: f for f in r["validity"]["flags"]}
-    assert "no map" in codes["TIME_OF_DAY_NOT_SET"]["detail"] and "CLOCK_NOT_PINNED" not in codes
-    assert r["run"]["time_of_day"]["set"] is False
+    assert "TIME_OF_DAY_NOT_SET" not in codes and "CLOCK_NOT_PINNED" not in codes
+    assert r["run"]["time_of_day"]["set"] is False and "no map" in r["run"]["time_of_day"]["reason"]
     run = load(LEGACY)
     run.events += [{"event": "time-of-day", "requested": "12:00", "set": True, "observed": "12:0:0"},
                    {"event": "time-of-day-check", "segment": measured[0], "observed": "12:0:0", "weather": None},
@@ -262,8 +262,7 @@ def test_time_of_day_not_set_and_drift():
     r = build(run, sc, path, load_preset(sc.data["preset"]))
     assert validate(r) == []
     assert r["run"]["time_of_day"]["observed_at_pin"] == "12:0:0"
-    f = next(f for f in r["validity"]["flags"] if f["code"] == "TIME_OF_DAY_NOT_SET")
-    assert "drifted" in f["detail"] and measured[-1] in f["segments"]
+    assert not any(f["code"] == "TIME_OF_DAY_NOT_SET" for f in r["validity"]["flags"])
 
 
 def test_dlss_unavailable_flag():

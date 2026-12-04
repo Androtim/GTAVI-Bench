@@ -435,8 +435,9 @@ fn external_tools_flags_and_gpu_memory() {
     assert_eq!(pm["status"], "measured");
 }
 
-/// 1.4.0: a path that names a time of day gets run/shot `time_of_day` and TIME_OF_DAY_NOT_SET
-/// (not set, or drifted by the end of a shot) instead of CLOCK_NOT_PINNED.
+/// 1.4.0: a path that names a time of day gets run/shot `time_of_day` as plain data: no flag when
+/// it was not set or drifted (TIME_OF_DAY_NOT_SET was removed, owner 2026-12-04), and no
+/// CLOCK_NOT_PINNED.
 #[test]
 fn time_of_day_requested_set_and_drift() {
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
@@ -456,10 +457,9 @@ fn time_of_day_requested_set_and_drift() {
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let f = flags(&r);
-    let t = f.iter().find(|f| f["code"] == "TIME_OF_DAY_NOT_SET").expect("flag");
-    assert!(t["detail"].as_str().unwrap().contains("no map"), "{t}");
-    assert!(!f.iter().any(|f| f["code"] == "CLOCK_NOT_PINNED"), "replaced: {f:?}");
+    assert!(!f.iter().any(|f| f["code"] == "TIME_OF_DAY_NOT_SET" || f["code"] == "CLOCK_NOT_PINNED"), "no warning: {f:?}");
     assert_eq!(r["run"]["time_of_day"]["set"], false);
+    assert!(r["run"]["time_of_day"]["reason"].as_str().unwrap().contains("no map"), "{}", r["run"]["time_of_day"]);
 
     // set, held in the first shot, drifted by the end of the second
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
@@ -473,14 +473,11 @@ fn time_of_day_requested_set_and_drift() {
     assert_eq!((r["run"]["time_of_day"]["set"].as_bool(), r["run"]["time_of_day"]["observed_at_pin"].as_str()), (Some(true), Some("12:0:0")));
     let shot0 = r["shots"].as_array().unwrap().iter().find(|s| s["measured_segment"] == json!(measured[0])).unwrap();
     assert_eq!(shot0["time_of_day"]["observed_at_end"], "12:0:0");
-    let f = flags(&r);
-    let drift = f.iter().find(|f| f["code"] == "TIME_OF_DAY_NOT_SET");
     if measured.len() > 1 {
-        let d = drift.expect("drift flag");
-        assert!(d["detail"].as_str().unwrap().contains("drifted") && d["segments"].as_array().unwrap().contains(&json!(measured[1])), "{d}");
-    } else {
-        assert!(drift.is_none());
+        let shot1 = r["shots"].as_array().unwrap().iter().find(|s| s["measured_segment"] == json!(measured[1])).unwrap();
+        assert_eq!(shot1["time_of_day"]["observed_at_end"], "12:3:10", "the drift stays visible as data");
     }
+    assert!(!flags(&r).iter().any(|f| f["code"] == "TIME_OF_DAY_NOT_SET"), "no drift warning");
 }
 
 #[test]

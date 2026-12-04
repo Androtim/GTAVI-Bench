@@ -740,9 +740,9 @@ Described, not copied; the earlier tooling stays where it is.
   writes the map's `clock.set_fields` (in listed order) and then second, minute, hour with the
   process suspended, waits 1 s and reads back every non-`optional` field, then applies the weather
   from the map's `weather` section. `run.time_of_day` records requested, set, observed and the
-  reason; each shot records `time_of_day.observed_at_end`. `TIME_OF_DAY_NOT_SET` (warn; reasons
-  no map, write failed, readback mismatch, drifted) replaces `CLOCK_NOT_PINNED` when the path names
-  a time. Everything written is restored on every exit. The Python engine reports these fields but
+  reason; each shot records `time_of_day.observed_at_end`. These are plain data: no flag and no
+  effect on validity, and no `CLOCK_NOT_PINNED` when the path names a time (the earlier
+  `TIME_OF_DAY_NOT_SET` warning was removed on the owner's request, 2026-12-04). Everything written is restored on every exit. The Python engine reports these fields but
   does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
   Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS framegen,
   else info). The harness gives the layer its own home, which has no NVIDIA runtime; a profile's

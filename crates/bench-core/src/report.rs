@@ -238,16 +238,6 @@ pub fn time_of_day_request(path: &Value) -> Option<(String, Option<String>)> {
     Some((t.trim().to_string(), w))
 }
 
-/// "h:m[:s]" -> (h, m, s); None when not numeric.
-fn parse_hms(s: &str) -> Option<(i64, i64, i64)> {
-    let p: Vec<i64> = s.trim().split(':').map(|x| x.trim().parse().ok()).collect::<Option<Vec<_>>>()?;
-    match p.as_slice() {
-        [h, m] => Some((*h, *m, 0)),
-        [h, m, s] => Some((*h, *m, *s)),
-        _ => None,
-    }
-}
-
 fn camera_block(run: &RunData, a: f64, b: f64) -> Value {
     let cam: Vec<&crate::runfolder::CameraSample> = run.camera.iter().filter(|c| a <= c.t && c.t < b).collect();
     if cam.is_empty() {
@@ -446,8 +436,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
     // 1.4.0: the path's fixed time of day (and weather), set straight after the pause; requested
-    // and observed at pin and at the end of each measured segment. TIME_OF_DAY_NOT_SET replaces
-    // CLOCK_NOT_PINNED when the path names a time.
+    // and observed at pin and at the end of each measured segment, as plain data: no flag and no
+    // effect on validity (the owner, 2026-12-04: the TIME_OF_DAY_NOT_SET warning is removed), and
+    // no CLOCK_NOT_PINNED either when the path names a time.
     let tod = time_of_day_request(&path.data);
     let tod_ev = run.event("time-of-day", &[]);
     let wx_ev = run.event("weather", &[]);
@@ -456,13 +447,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let set = tod_ev.map(|e| e["set"] == json!(true)).unwrap_or(false);
         let reason = |e: Option<&Value>| e.map(|e| e["reason"].as_str().unwrap_or("no reason recorded").to_string())
             .unwrap_or_else(|| "the run recorded no attempt to set it".into());
-        if !set {
-            flags.add("TIME_OF_DAY_NOT_SET", "warn", format!("the time of day was not set to {req}: {}", reason(tod_ev)), None);
-        }
         let wset = wreq.as_ref().map(|_| wx_ev.map(|e| e["set"] == json!(true)).unwrap_or(false));
-        if let (Some(w), Some(false)) = (wreq, wset) {
-            flags.add("TIME_OF_DAY_NOT_SET", "warn", format!("the weather was not set to {w}: {}", reason(wx_ev)), None);
-        }
         run_tod = json!({"requested": req, "set": set, "observed_at_pin": tod_ev.map(|e| e["observed"].clone()).unwrap_or(Value::Null),
                          "weather_requested": wreq, "weather_set": wset,
                          "weather_at_pin": wx_ev.map(|e| e["observed"].clone()).unwrap_or(Value::Null),
@@ -563,17 +548,6 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 } else if samples > 0 && cam["max_abs_dev"].as_f64().unwrap_or(0.0) > CAMERA_DEV_EPS {
                     flags.add("CAMERA_DRIFT", "invalid", format!("camera moved {} from its pose", py_str(&cam["max_abs_dev"])), Some(id));
                     sf.push("CAMERA_DRIFT");
-                }
-            }
-            if let (Some((req, wreq)), Some(c)) = (&tod, tod_check(id)) {
-                let obs = c["observed"].as_str().unwrap_or("");
-                let same = parse_hms(obs).is_some() && parse_hms(obs) == parse_hms(req);
-                let wx_same = wreq.as_ref().map(|w| c["weather"].as_str() == Some(w.as_str())).unwrap_or(true);
-                if !same || !wx_same {
-                    flags.add("TIME_OF_DAY_NOT_SET", "warn", format!("drifted: at the end of {id} the clock read {} (weather {}), requested {req}{}",
-                        if obs.is_empty() { "nothing" } else { obs }, c["weather"].as_str().unwrap_or("unknown"),
-                        wreq.as_ref().map(|w| format!(" ({w})")).unwrap_or_default()), Some(id));
-                    sf.push("TIME_OF_DAY_NOT_SET");
                 }
             }
             if clock_needed && tod.is_none() && samples > 0 && cam["clock_pinned"] == json!(false) {

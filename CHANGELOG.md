@@ -56,6 +56,11 @@ First public release. Set the date when the release is published.
   stop when the game exits, and a whole-run watchdog writes `run.json`, `report.json` and
   `summary.md` and ends the run if anything else never returns.
 
+### Removed
+
+- The `TIME_OF_DAY_NOT_SET` warning (launcher, overlay, report and summary). The requested and
+  observed time of day stay in the report as plain data, with no effect on validity.
+
 ### Notes
 
 - The exe is not signed. Windows SmartScreen may warn: choose **More info**, then **Run anyway**.

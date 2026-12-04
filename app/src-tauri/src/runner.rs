@@ -1669,7 +1669,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     ev.ev(json!({"event": "time-of-day", "requested": req, "set": true, "observed": obs}))
                 }
                 Err(reason) => {
-                    pr.warnings.push(format!("Time of day not set to {req}: {reason} (report flag TIME_OF_DAY_NOT_SET)."));
+                    // recorded only: no warning (the owner, 2026-12-04)
                     ev.ev(json!({"event": "time-of-day", "requested": req, "set": false, "reason": reason,
                                  "observed": pin.as_ref().and_then(|p| p.clock().1)}))
                 }
@@ -1682,7 +1682,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 match &wres {
                     Ok(obs) => ev.ev(json!({"event": "weather", "requested": w, "set": true, "observed": obs})),
                     Err(reason) => {
-                        pr.warnings.push(format!("Weather not set to {w}: {reason} (report flag TIME_OF_DAY_NOT_SET)."));
                         ev.ev(json!({"event": "weather", "requested": w, "set": false, "reason": reason,
                                      "observed": pin.as_ref().and_then(|p| p.weather())}))
                     }
