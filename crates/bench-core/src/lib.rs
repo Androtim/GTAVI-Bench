@@ -24,6 +24,7 @@ pub mod segcols;
 pub mod shadercache;
 pub mod stats;
 pub mod status;
+pub mod stream;
 pub mod summarize;
 pub mod warmprog;
 

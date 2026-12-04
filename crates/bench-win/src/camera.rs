@@ -344,8 +344,220 @@ pub struct CameraMap {
     pub clock: Option<MapClock>,
     #[serde(default)]
     pub weather: Option<MapWeather>,
+    /// The title's streaming focus (docs/DESIGN.md, "Streaming focus"): where the world is streamed
+    /// and populated around. Absent: the title streams around the player only.
+    #[serde(default)]
+    pub focus: Option<MapFocus>,
+    /// Camera state the pin locks or watches besides the frame (docs/DESIGN.md, "Camera state"):
+    /// held values rewritten on drift, read-only watches that flag a shot or hold the timeline.
+    #[serde(default)]
+    pub state: Vec<MapState>,
     #[serde(default)]
     pub poses: std::collections::BTreeMap<String, String>,
+}
+
+/// The streaming focus (a RAGE focus manager: GTA V's CFocusEntityMgr), located through the title's
+/// own setter (the body of SET_FOCUS_POS_AND_VEL: a dword store of the "position" type, then the
+/// position and velocity stores), found by its bytes: exactly one match, never a fixed address.
+/// Each `*_rip` is [offset of the instruction's disp32 from the hit, offset of the instruction's end].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapFocus {
+    pub signature: String,
+    pub type_rip: [i64; 2],
+    pub pos_rip: [i64; 2],
+    pub vel_rip: [i64; 2],
+    /// The type value meaning "a position set by script" (the setter's immediate).
+    #[serde(default = "default_focus_type")]
+    pub position_type: i32,
+    /// Metres per sector word (x, y): world = frame position + sector words * this. The title's
+    /// frame-to-world function applies (32, 32).
+    #[serde(default = "default_sector_m")]
+    pub sector_m: [f32; 2],
+}
+
+fn default_focus_type() -> i32 {
+    2
+}
+fn default_sector_m() -> [f32; 2] {
+    [32.0, 32.0]
+}
+
+/// The world position of a frame (rows right/forward/up, then position with the sector words in
+/// its w): position + sector words * `sector_m`. None for a frame too short.
+pub fn frame_world(frame: &[u8], position_floats: [usize; 3], sector_m: [f32; 2]) -> Option<[f32; 3]> {
+    if frame.len() < 64 {
+        return None;
+    }
+    let g = |i: usize| f32::from_le_bytes([frame[i * 4], frame[i * 4 + 1], frame[i * 4 + 2], frame[i * 4 + 3]]);
+    let sx = i16::from_le_bytes([frame[60], frame[61]]) as f32;
+    let sy = i16::from_le_bytes([frame[62], frame[63]]) as f32;
+    Some([g(position_floats[0]) + sx * sector_m[0], g(position_floats[1]) + sy * sector_m[1], g(position_floats[2])])
+}
+
+/// The address a RIP-relative instruction inside `code` (read at `at`) refers to: `r` is [offset of
+/// its disp32, offset of its end], both from `at`.
+pub fn rip_target(code: &[u8], at: u64, r: [i64; 2]) -> crate::Result<u64> {
+    let (d, e) = (r[0] as usize, r[1]);
+    if r[0] < 0 || d + 4 > code.len() || e <= r[0] {
+        return Err(format!("bad rip-relative field {r:?}").into());
+    }
+    let disp = i32::from_le_bytes([code[d], code[d + 1], code[d + 2], code[d + 3]]) as i64;
+    Ok((at as i64 + e + disp) as u64)
+}
+
+/// Where a camera-state entry lives: a fixed address at the preferred base (`va`), a signature hit
+/// (exactly one; plus `signature_offset`) followed through RIP-relative operands (`rips`: each
+/// [disp32 offset, instruction end] from the current address, e.g. a call then a load), or an offset
+/// into the frame; then `deref` pointer hops (read at every check: read a pointer, add the offset)
+/// and `add`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapLocator {
+    #[serde(default)]
+    pub va: Option<String>,
+    #[serde(default)]
+    pub signature: Option<String>,
+    #[serde(default)]
+    pub signature_offset: i64,
+    #[serde(default)]
+    pub rips: Vec<[i64; 2]>,
+    #[serde(default)]
+    pub frame_offset: Option<i64>,
+    #[serde(default)]
+    pub deref: Vec<i64>,
+    #[serde(default)]
+    pub add: i64,
+}
+
+/// One camera-state entry. `mode` "hold": `value` is written when the camera is pinned (restored
+/// with the pin unless `restore` is false) and rewritten whenever a check finds other bytes (each
+/// rewrite raises `flag`). `mode` "watch": read only; raises `flag` while `flag_when` holds:
+/// "equals" / "differs" (the bytes under `mask` against `value`) or "f32_above" (`threshold`).
+/// A watch with `wait` holds the timeline before each measured segment until it no longer raises.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapState {
+    pub name: String,
+    pub at: MapLocator,
+    pub size: usize,
+    pub mode: String,
+    #[serde(default)]
+    pub value: Option<String>,
+    #[serde(default)]
+    pub mask: Option<String>,
+    #[serde(default)]
+    pub flag_when: Option<String>,
+    #[serde(default)]
+    pub threshold: Option<f32>,
+    pub flag: String,
+    /// "invalid" (default), "warn" or "info": what the flag does to a measured shot.
+    #[serde(default = "default_severity")]
+    pub severity: String,
+    #[serde(default)]
+    pub wait: bool,
+    #[serde(default = "default_true")]
+    pub restore: bool,
+}
+
+fn default_severity() -> String {
+    "invalid".into()
+}
+fn default_true() -> bool {
+    true
+}
+
+impl MapState {
+    fn check(&self) -> Result<(), String> {
+        let bytes = |h: &Option<String>| h.as_deref().map(parse_hex_bytes).transpose().map_err(|_| "bad hex".to_string());
+        let (v, m) = (bytes(&self.value)?, bytes(&self.mask)?);
+        if self.size == 0 || self.size > 256 {
+            return Err("size must be 1..256".into());
+        }
+        if m.as_ref().is_some_and(|m| m.len() != self.size) || v.as_ref().is_some_and(|v| v.len() != self.size) {
+            return Err("value and mask must have `size` bytes".into());
+        }
+        let l = &self.at;
+        if [l.va.is_some(), l.signature.is_some(), l.frame_offset.is_some()].iter().filter(|x| **x).count() != 1 {
+            return Err("`at` needs exactly one of va, signature, frame_offset".into());
+        }
+        let f = self.flag.as_bytes();
+        if !(3..=64).contains(&f.len()) || !f[0].is_ascii_uppercase() || !f.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_') {
+            return Err("flag must be 3-64 of A-Z, 0-9 and _, starting with a letter (the report's flag codes)".into());
+        }
+        if !["invalid", "warn", "info"].contains(&self.severity.as_str()) {
+            return Err("severity must be invalid, warn or info".into());
+        }
+        match (self.mode.as_str(), self.flag_when.as_deref()) {
+            ("hold", _) if v.is_none() => Err("a hold needs a value".into()),
+            ("hold", _) => Ok(()),
+            ("watch", Some("equals" | "differs")) if v.is_some() => Ok(()),
+            ("watch", Some("f32_above")) if self.threshold.is_some() && self.size == 4 => Ok(()),
+            ("watch", _) => Err("a watch needs flag_when equals/differs with a value, or f32_above with a threshold and size 4".into()),
+            _ => Err("mode must be hold or watch".into()),
+        }
+    }
+}
+
+/// A camera-state entry resolved in the started process (`base`: the address before `deref`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateEntry {
+    pub m: MapState,
+    pub base: u64,
+    pub value: Option<Vec<u8>>,
+    pub mask: Option<Vec<u8>>,
+}
+
+/// A state entry raising its flag at one check.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StateHit {
+    pub name: String,
+    pub flag: String,
+    pub severity: String,
+    pub detail: String,
+    /// Not raised at the previous check (a hold's rewrite is always new).
+    pub onset: bool,
+    pub wait: bool,
+}
+
+/// `a` and `b` equal under `mask` (all bits when None).
+fn masked_eq(a: &[u8], b: &[u8], mask: Option<&[u8]>) -> bool {
+    a.len() == b.len() && a.iter().zip(b).enumerate().all(|(i, (x, y))| {
+        let m = mask.map(|m| m[i]).unwrap_or(0xff);
+        x & m == y & m
+    })
+}
+
+/// A watch's verdict on the bytes read: Some(detail) when it raises its flag.
+fn watch_hit(m: &MapState, value: Option<&[u8]>, mask: Option<&[u8]>, cur: &[u8]) -> Option<String> {
+    match m.flag_when.as_deref() {
+        Some("equals") => {
+            let want = value?;
+            masked_eq(cur, want, mask).then(|| format!("reads {}", hex(cur)))
+        }
+        Some("differs") => {
+            let want = value?;
+            (!masked_eq(cur, want, mask)).then(|| format!("reads {} (expected {} under mask)", hex(cur), hex(want)))
+        }
+        Some("f32_above") => {
+            let (v, th) = (f32::from_le_bytes(cur.get(..4)?.try_into().ok()?), m.threshold?);
+            (v > th).then(|| format!("{v} > {th}"))
+        }
+        _ => None,
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// A resolved streaming focus in the started process.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Focus {
+    /// Where the setter's bytes matched (re-checked when a cached result is reused).
+    pub setter: u64,
+    pub type_addr: u64,
+    pub pos_addr: u64,
+    pub vel_addr: u64,
+    pub position_type: i32,
+    pub sector_m: [f32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -492,12 +704,36 @@ impl CameraMap {
                 }
             }
         }
+        for st in &self.state {
+            if let Err(e) = st.check() {
+                p.push(format!("camera state {}: {e}", st.name));
+            }
+        }
         if p.is_empty() {
             Ok(())
         } else {
             Err(p.join("; ").into())
         }
     }
+}
+
+/// `mem.find` for a map signature, remembered per process: a map often names one signature for
+/// several entries (the camera-motion stores, the letterbox block). A remembered hit is reused while
+/// the signature still matches there.
+fn find_cached(mem: &ProcessMemory, text: &str, module: Option<&str>) -> crate::Result<Vec<u64>> {
+    static CACHE: std::sync::Mutex<Vec<(u32, String, Vec<u64>)>> = std::sync::Mutex::new(Vec::new());
+    let sig = Signature::parse(text)?;
+    let hit = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == mem.pid && c.1 == text).map(|c| c.2.clone());
+    if let Some(h) = hit {
+        if !h.is_empty() && h.iter().all(|a| mem.read(*a, sig.len()).map(|b| sig.matches_at(&b, 0)).unwrap_or(false)) {
+            return Ok(h);
+        }
+    }
+    let hits = mem.find(&sig, module, 4);
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    c.retain(|x| x.0 == mem.pid && x.1 != text);
+    c.push((mem.pid, text.to_string(), hits.clone()));
+    Ok(hits)
 }
 
 /// A resolved site in the running process.
@@ -537,7 +773,16 @@ pub struct CameraPin {
     pub clock_fields: Vec<(u64, MapField)>,
     pub weather_fields: Vec<(String, u64)>,
     pub weather_values: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<u8>>>,
-    /// Bytes overwritten by `set_time_of_day` / `set_weather` (address, original), restored first.
+    /// The title's streaming focus, when the map has it and it was found; else why not.
+    pub focus: Option<Focus>,
+    pub focus_error: Option<String>,
+    /// Camera-state entries found, and why the others were not (never stops the pin).
+    pub state: Vec<StateEntry>,
+    pub state_errors: Vec<String>,
+    /// Which entries raised their flag at the previous check.
+    state_raised: std::sync::Mutex<Vec<bool>>,
+    /// Bytes overwritten by `set_time_of_day` / `set_weather` / `set_focus` (address, original),
+    /// restored first, in reverse order.
     saved: Vec<(u64, Vec<u8>)>,
     /// Sites are patched: [`Drop`] restores them (and the clock) if `restore` was never reached.
     pinned: bool,
@@ -640,6 +885,14 @@ pub fn locate_title_image(map: &CameraMap, pid: u32) -> crate::Result<ImageLocat
     pick_image_base(&cands, &probes, &read)
 }
 
+/// The `va` rebase of [`CameraPin::resolve`] as a function (camera-state entries use it too).
+fn rebase_state(base: Option<u64>, pref: u64) -> impl Fn(u64) -> crate::Result<u64> {
+    move |va: u64| -> crate::Result<u64> {
+        let b = base.ok_or_else(|| crate::Error("the image base is unknown: address entries cannot be placed".into()))?;
+        Ok(b.wrapping_add(va.wrapping_sub(pref)))
+    }
+}
+
 impl CameraPin {
     /// Resolve the map against the started process. `base`: the title image's actual base (from the
     /// layer log) for address sites; signature sites must match exactly once.
@@ -654,7 +907,7 @@ impl CameraPin {
         let mut sites = Vec::new();
         for s in &map.sites {
             let addr = if let Some(sig) = &s.signature {
-                let hits = mem.find(&Signature::parse(sig)?, map.module.as_deref(), 4);
+                let hits = find_cached(&mem, sig, map.module.as_deref())?;
                 match hits.as_slice() {
                     [one] => one.wrapping_add(s.signature_offset as u64),
                     [] => return Err(format!("site {}: signature not found: wrong game build or map; not patching", s.name).into()),
@@ -696,10 +949,226 @@ impl CameraPin {
             }
         }
         let fov_addr = clock_addr(&map.fov_va)?;
+        // a focus that cannot be found never stops the pin: the run streams around the player
+        let (focus, focus_error) = match &map.focus {
+            Some(f) => match Self::resolve_focus(&mem, f, map.module.as_deref()) {
+                Ok(x) => (Some(x), None),
+                Err(e) => (None, Some(e.to_string())),
+            },
+            None => (None, Some("the camera map has no focus section".into())),
+        };
         Ok(CameraPin { mem, sites, frame_addr, frame_size: map.frame.size, compare_skip: map.frame.compare_skip.clone(), reference: None,
             position_floats: map.frame.position_floats, forward_floats: map.frame.forward_floats, up_floats: map.frame.up_floats, fov_addr,
             clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, clock_fields, weather_fields, weather_values,
-            saved: vec![], pinned: false })
+            focus, focus_error, state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false }
+            .with_state(map, &rebase_state(base, pref)))
+    }
+
+    /// A second handle on the same resolved pin for another thread (the path player): its own
+    /// process handle, the same addresses, no camera state and nothing to restore (dropping it
+    /// writes nothing). Resolving the map again after pinning would not do: a signature that
+    /// covers a patched site no longer matches.
+    pub fn player_handle(&self) -> crate::Result<CameraPin> {
+        Ok(CameraPin { mem: ProcessMemory::open(self.mem.pid)?, sites: self.sites.clone(), frame_addr: self.frame_addr,
+            frame_size: self.frame_size, compare_skip: self.compare_skip.clone(), reference: self.reference.clone(),
+            position_floats: self.position_floats, forward_floats: self.forward_floats, up_floats: self.up_floats, fov_addr: self.fov_addr,
+            clock_flag_addr: self.clock_flag_addr, clock_hms_addr: self.clock_hms_addr, clock_paused_value: self.clock_paused_value,
+            clock_before: None, clock_fields: self.clock_fields.clone(), weather_fields: self.weather_fields.clone(),
+            weather_values: self.weather_values.clone(), focus: self.focus.clone(), focus_error: self.focus_error.clone(),
+            state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false })
+    }
+
+    /// Resolve the map's camera-state entries (an entry not found is skipped with its reason).
+    fn with_state(mut self, map: &CameraMap, rebase: &dyn Fn(u64) -> crate::Result<u64>) -> CameraPin {
+        for m in &map.state {
+            match self.resolve_state(m, map.module.as_deref(), rebase) {
+                Ok(e) => self.state.push(e),
+                Err(e) => self.state_errors.push(format!("{}: {e}", m.name)),
+            }
+        }
+        self.state_raised = std::sync::Mutex::new(vec![false; self.state.len()]);
+        self
+    }
+
+    fn resolve_state(&self, m: &MapState, module: Option<&str>, rebase: &dyn Fn(u64) -> crate::Result<u64>) -> crate::Result<StateEntry> {
+        m.check().map_err(crate::Error)?;
+        let l = &m.at;
+        let mut addr = if let Some(off) = l.frame_offset {
+            self.frame_addr.wrapping_add(off as u64)
+        } else if let Some(va) = &l.va {
+            rebase(parse_hex_u64(va)?)?
+        } else {
+            let hits = find_cached(&self.mem, l.signature.as_deref().unwrap_or(""), module)?;
+            match hits.as_slice() {
+                [one] => one.wrapping_add(l.signature_offset as u64),
+                [] => return Err("signature not found: wrong game build or map".into()),
+                _ => return Err(format!("signature found {} times: ambiguous", hits.len()).into()),
+            }
+        };
+        for r in &l.rips {
+            let code = self.mem.read(addr, (r[1].max(0) as usize).max(8))?;
+            addr = rip_target(&code, addr, *r)?;
+        }
+        let bytes = |h: &Option<String>| h.as_deref().map(parse_hex_bytes).transpose();
+        Ok(StateEntry { m: m.clone(), base: addr, value: bytes(&m.value)?, mask: bytes(&m.mask)? })
+    }
+
+    /// The entry's address now (its pointer hops read from the process).
+    pub fn state_addr(&self, e: &StateEntry) -> crate::Result<u64> {
+        let mut a = e.base;
+        for off in &e.m.at.deref {
+            let p = self.mem.read(a, 8)?;
+            let ptr = u64::from_le_bytes(p.try_into().unwrap());
+            if ptr == 0 {
+                return Err(format!("{}: null pointer", e.m.name).into());
+            }
+            a = ptr.wrapping_add(*off as u64);
+        }
+        Ok(a.wrapping_add(e.m.at.add as u64))
+    }
+
+    /// The held entries' bytes for the bytes now at `cur` (unmasked bits kept).
+    fn held_bytes(e: &StateEntry, cur: &[u8]) -> Vec<u8> {
+        let v = e.value.as_deref().unwrap_or(cur);
+        cur.iter().zip(v).enumerate().map(|(i, (c, v))| {
+            let m = e.mask.as_ref().map(|m| m[i]).unwrap_or(0xff);
+            (c & !m) | (v & m)
+        }).collect()
+    }
+
+    /// Write the held entries (remembering the originals of those restored with the pin).
+    /// Returns the entries that could not be written, with the reason.
+    pub fn apply_state(&mut self) -> Vec<String> {
+        let mut bad = vec![];
+        let entries = self.state.clone();
+        for e in entries.iter().filter(|e| e.m.mode == "hold") {
+            let r = (|| -> crate::Result<()> {
+                let a = self.state_addr(e)?;
+                let cur = self.mem.read(a, e.m.size)?;
+                let want = Self::held_bytes(e, &cur);
+                if e.m.restore {
+                    Self::write_saved(&self.mem, &mut self.saved, a, &want)
+                } else {
+                    self.mem.write(a, &want, false)
+                }
+            })();
+            if let Err(err) = r {
+                bad.push(format!("{}: {err}", e.m.name));
+            }
+        }
+        bad
+    }
+
+    /// One check of every camera-state entry (every 250 ms during the path): held entries found
+    /// changed are rewritten, watches evaluated. Returns the entries raising their flag now.
+    pub fn check_state(&self) -> Vec<StateHit> {
+        let mut raised = self.state_raised.lock().unwrap_or_else(|e| e.into_inner());
+        let mut hits = vec![];
+        for (i, e) in self.state.iter().enumerate() {
+            let read = self.state_addr(e).and_then(|a| Ok((a, self.mem.read(a, e.m.size)?)));
+            let detail = match (&read, e.m.mode.as_str()) {
+                (Err(err), _) => Some((format!("unreadable: {err}"), false)),
+                (Ok((a, cur)), "hold") => {
+                    let want = Self::held_bytes(e, cur);
+                    (want != *cur).then(|| {
+                        let _ = self.mem.write(*a, &want, false);
+                        (format!("changed to {} by the title; rewritten to {}", hex(cur), hex(&want)), true)
+                    })
+                }
+                (Ok((_, cur)), _) => watch_hit(&e.m, e.value.as_deref(), e.mask.as_deref(), cur).map(|d| (d, false)),
+            };
+            let was = raised.get(i).copied().unwrap_or(false);
+            if let Some((detail, rewrite)) = detail {
+                hits.push(StateHit { name: e.m.name.clone(), flag: e.m.flag.clone(), severity: e.m.severity.clone(), detail,
+                    onset: rewrite || !was, wait: e.m.wait });
+                if let Some(r) = raised.get_mut(i) {
+                    *r = true;
+                }
+            } else if let Some(r) = raised.get_mut(i) {
+                *r = false;
+            }
+        }
+        hits
+    }
+
+    /// Find the focus setter by its bytes (exactly one match) and read its three RIP-relative stores.
+    pub fn resolve_focus(mem: &ProcessMemory, f: &MapFocus, module: Option<&str>) -> crate::Result<Focus> {
+        // one scan per process and map entry (the run thread and the path player both resolve)
+        static CACHE: std::sync::Mutex<Vec<(u32, MapFocus, Focus)>> = std::sync::Mutex::new(Vec::new());
+        let cached = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == mem.pid && c.1 == *f).map(|c| c.2.clone());
+        if let Some(hit) = cached {
+            let sig = Signature::parse(&f.signature)?;
+            if mem.read(hit.setter, sig.len()).map(|b| sig.matches_at(&b, 0)).unwrap_or(false) {
+                return Ok(hit);
+            }
+        }
+        let focus = Self::scan_focus(mem, f, module)?;
+        let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        c.retain(|x| x.0 != mem.pid);
+        c.push((mem.pid, f.clone(), focus.clone()));
+        Ok(focus)
+    }
+
+    fn scan_focus(mem: &ProcessMemory, f: &MapFocus, module: Option<&str>) -> crate::Result<Focus> {
+        let sig = Signature::parse(&f.signature)?;
+        let hits = mem.find(&sig, module, 4);
+        let at = match hits.as_slice() {
+            [one] => *one,
+            [] => return Err("focus: the setter's signature was not found: wrong game build or map".into()),
+            _ => return Err(format!("focus: the setter's signature was found {} times: ambiguous", hits.len()).into()),
+        };
+        let code = mem.read(at, sig.len())?;
+        let target = |r: [i64; 2]| -> crate::Result<u64> { rip_target(&code, at, r) };
+        let focus = Focus { setter: at, type_addr: target(f.type_rip)?, pos_addr: target(f.pos_rip)?, vel_addr: target(f.vel_rip)?,
+            position_type: f.position_type, sector_m: f.sector_m };
+        if focus.vel_addr != focus.pos_addr + 16 {
+            return Err("focus: the velocity does not follow the position: wrong map".into());
+        }
+        Ok(focus)
+    }
+
+    /// The world position the focus should take for a frame (see [`frame_world`]).
+    pub fn focus_world(&self, frame: &[u8]) -> Option<[f32; 3]> {
+        frame_world(frame, self.position_floats, self.focus.as_ref()?.sector_m)
+    }
+
+    /// (position and velocity, 32 bytes; the type, 4 bytes)
+    fn focus_bytes(f: &Focus, world: [f32; 3], vel: [f32; 3]) -> (Vec<u8>, Vec<u8>) {
+        let mut pv = Vec::with_capacity(32);
+        for v in [world[0], world[1], world[2], 0.0, vel[0], vel[1], vel[2], 0.0] {
+            pv.extend_from_slice(&v.to_le_bytes());
+        }
+        (pv, f.position_type.to_le_bytes().to_vec())
+    }
+
+    /// Point the title's streaming focus at `world` (the state the title's SET_FOCUS_POS_AND_VEL
+    /// leaves: position, zero velocity, then the type), remembering the original bytes for
+    /// [`CameraPin::restore`], which puts the type back first (the title focuses on the player again).
+    pub fn set_focus(&mut self, world: [f32; 3]) -> crate::Result<()> {
+        let f = self.focus.clone().ok_or_else(|| crate::Error("the camera map has no focus section".into()))?;
+        let (pv, ty) = Self::focus_bytes(&f, world, [0.0; 3]);
+        Self::write_saved(&self.mem, &mut self.saved, f.pos_addr, &pv)?;
+        Self::write_saved(&self.mem, &mut self.saved, f.type_addr, &ty)?;
+        Ok(())
+    }
+
+    /// Move a focus another handle set (the path player): position and velocity (m/s; streaming
+    /// looks ahead with it), then the type again (should a script have cleared it). Nothing is
+    /// remembered: the pin that set it restores it.
+    pub fn move_focus(&self, world: [f32; 3], vel: [f32; 3]) -> crate::Result<()> {
+        let f = self.focus.as_ref().ok_or_else(|| crate::Error("the camera map has no focus section".into()))?;
+        let (pv, ty) = Self::focus_bytes(f, world, vel);
+        self.mem.write(f.pos_addr, &pv, false)?;
+        self.mem.write(f.type_addr, &ty, false)
+    }
+
+    /// The focus as the title holds it now: (type, position).
+    pub fn focus_state(&self) -> Option<(i32, [f32; 3])> {
+        let f = self.focus.as_ref()?;
+        let t = self.mem.read(f.type_addr, 4).ok()?;
+        let p = self.mem.read(f.pos_addr, 12).ok()?;
+        let g = |i: usize| f32::from_le_bytes([p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]]);
+        Some((i32::from_le_bytes([t[0], t[1], t[2], t[3]]), [g(0), g(1), g(2)]))
     }
 
     /// Write bytes, remembering the original the first time an address is written (restored by
@@ -999,6 +1468,67 @@ impl CameraPin {
 
 // ------------------------------------------------------------------ the path player
 
+/// The streaming focus follows a move this often (writes a second), with the velocity over this
+/// many seconds of the path.
+pub const FOCUS_HZ: f64 = 60.0;
+pub const FOCUS_VEL_DT: f64 = 0.05;
+
+/// The path's clock: timeline seconds since `t0`, which the streaming gate can hold at a moment of
+/// the timeline (the player keeps that segment's pose meanwhile) and release, shifting the rest of
+/// the timeline by the time held (docs/DESIGN.md, "Streaming focus"). Shared by the run thread
+/// and the path player.
+pub struct TimelineClock {
+    pub t0: f64,
+    offset: std::sync::atomic::AtomicU64,
+    hold: std::sync::atomic::AtomicU64,
+}
+
+impl TimelineClock {
+    pub fn new(t0: f64) -> TimelineClock {
+        use std::sync::atomic::AtomicU64;
+        TimelineClock { t0, offset: AtomicU64::new(0f64.to_bits()), hold: AtomicU64::new(f64::NAN.to_bits()) }
+    }
+
+    fn get(a: &std::sync::atomic::AtomicU64) -> f64 {
+        f64::from_bits(a.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// Timeline seconds at host time `wall` (the held moment while held).
+    pub fn at(&self, wall: f64) -> f64 {
+        let h = Self::get(&self.hold);
+        if h.is_nan() { wall - self.t0 - Self::get(&self.offset) } else { h }
+    }
+
+    /// The host time timeline second `tl` falls on with the shift so far (a moment past a hold
+    /// moves on while held).
+    pub fn wall(&self, tl: f64) -> f64 {
+        self.t0 + Self::get(&self.offset) + tl
+    }
+
+    /// Seconds the timeline has been held so far (released holds only).
+    pub fn offset(&self) -> f64 {
+        Self::get(&self.offset)
+    }
+
+    pub fn held(&self) -> bool {
+        !Self::get(&self.hold).is_nan()
+    }
+
+    /// Hold the timeline at `tl`.
+    pub fn hold(&self, tl: f64) {
+        self.hold.store(tl.to_bits(), std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Release a hold at host time `wall`: the timeline continues from the held moment.
+    pub fn release(&self, wall: f64) {
+        let h = Self::get(&self.hold);
+        if !h.is_nan() {
+            self.offset.store((wall - self.t0 - h).to_bits(), std::sync::atomic::Ordering::SeqCst);
+            self.hold.store(f64::NAN.to_bits(), std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
 /// camera-hold.csv's header when the path player owns the frame: [`HOLD_HEADER`] plus the
 /// segment, its kind, the planned position, the deviation of the readback from the plan at the
 /// moment of the read (`plan_dev`, floats the plan sets) and the player's write count so far.
@@ -1012,11 +1542,14 @@ pub struct PlayerOptions {
     /// Readback samples per second in holds and in moves.
     pub sample_hz_hold: f64,
     pub sample_hz_move: f64,
+    /// Move the title's streaming focus with the camera (the pin must have set it first:
+    /// [`CameraPin::set_focus`]; docs/DESIGN.md, "Streaming focus").
+    pub focus: bool,
 }
 
 impl Default for PlayerOptions {
     fn default() -> Self {
-        PlayerOptions { write_hz: 500.0, sample_hz_hold: 4.0, sample_hz_move: 10.0 }
+        PlayerOptions { write_hz: 500.0, sample_hz_hold: 4.0, sample_hz_move: 10.0, focus: false }
     }
 }
 
@@ -1027,18 +1560,25 @@ impl Default for PlayerOptions {
 /// caller pins the camera first and joins this before restoring the sites. Returns a summary.
 pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64, clock: &dyn Fn() -> f64, stop: &std::sync::atomic::AtomicBool,
                  csv: &mut dyn std::io::Write, opts: PlayerOptions) -> serde_json::Value {
+    play_path_on(rp, plan, &TimelineClock::new(t0), clock, stop, csv, opts)
+}
+
+/// [`play_path`] on a timeline the streaming gate can hold ([`TimelineClock`]).
+pub fn play_path_on(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, tl: &TimelineClock, clock: &dyn Fn() -> f64,
+                    stop: &std::sync::atomic::AtomicBool, csv: &mut dyn std::io::Write, opts: PlayerOptions) -> serde_json::Value {
     use bench_core::campath::{deviation, SegPlan, TICK_BYTES};
     use std::sync::atomic::Ordering;
     let _ = writeln!(csv, "{PATH_HOLD_HEADER}");
     let write_dt = 1.0 / opts.write_hz.max(1.0);
     let (mut samples, mut changed, mut max_dev, mut max_plan_dev, mut writes, mut write_errors) = (0u64, 0u64, 0f32, 0f64, 0u64, 0u64);
-    let (mut max_gap, mut move_ticks) = (0f64, 0u64);
+    let (mut max_gap, mut move_ticks, mut focus_writes) = (0f64, 0u64, 0u64);
     let mut cur: Option<usize> = None;
     // the bytes the frame should hold: what we wrote last, or the frame at a pose-less hold's start
     let mut reference: Option<Vec<u8>> = None;
     let mut last_move_write: Option<f64> = None;
     let mut next_write = 0f64;
     let mut next_sample = 0f64;
+    let mut next_focus = 0f64;
     let mut per_seg: Vec<serde_json::Value> = vec![];
     let mut seg_stats = (0u64, 0u64, 0f64); // samples, changed, max plan dev in the current segment
     let flush_seg = |i: Option<usize>, st: (u64, u64, f64), per: &mut Vec<serde_json::Value>| {
@@ -1055,7 +1595,7 @@ pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64
             break;
         }
         let now = clock();
-        let t = now - t0;
+        let t = tl.at(now);
         let at = plan.at(t);
         let idx = at.as_ref().map(|a| a.0);
         if idx != cur && idx.is_some() {
@@ -1072,6 +1612,14 @@ pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64
                         writes += 1;
                     } else {
                         write_errors += 1;
+                    }
+                    // the streaming focus follows the camera (when the map has one and the pin set it)
+                    if opts.focus {
+                        if let Some(w) = rp.focus_world(&f) {
+                            if rp.move_focus(w, [0.0; 3]).is_ok() {
+                                focus_writes += 1;
+                            }
+                        }
                     }
                     reference = Some(f.to_vec());
                 }
@@ -1101,6 +1649,21 @@ pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64
             if next_write < now {
                 next_write = now + write_dt; // late (scheduling): no burst of catch-up writes
             }
+            if opts.focus && now >= next_focus {
+                // a move carries the streaming focus along (60 Hz), with the path's velocity
+                // (m/s, over the next 50 ms): the title's streaming looks ahead with it
+                if let Some(SegPlan::Move(m)) = cur.map(|i| &plan.segs[i].plan) {
+                    let ts = tl.at(now) - plan.segs[cur.unwrap()].start;
+                    if let (Some(a), Some(b)) = (rp.focus_world(&m.at(ts)), rp.focus_world(&m.at(ts + FOCUS_VEL_DT))) {
+                        let k = if tl.held() { 0.0 } else { 1.0 / FOCUS_VEL_DT as f32 }; // held: standing still
+                        let v = [(b[0] - a[0]) * k, (b[1] - a[1]) * k, (b[2] - a[2]) * k];
+                        if rp.move_focus(a, v).is_ok() {
+                            focus_writes += 1;
+                        }
+                    }
+                }
+                next_focus = now + 1.0 / FOCUS_HZ;
+            }
         }
         if now >= next_sample {
             let Ok(raw) = rp.mem.read(rp.frame_addr, rp.frame_size) else { break };
@@ -1109,7 +1672,7 @@ pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64
             let (row, dev) = rp.hold_row(&raw, &r);
             let planned = cur.and_then(|i| match &plan.segs[i].plan {
                 SegPlan::Hold(f) => *f,
-                SegPlan::Move(m) => Some(m.at(tr - t0 - plan.segs[i].start)),
+                SegPlan::Move(m) => Some(m.at(tl.at(tr) - plan.segs[i].start)),
                 SegPlan::Unavailable(_) => None,
             });
             let plan_dev = planned.map(|p| deviation(&raw, &p));
@@ -1139,13 +1702,13 @@ pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64
         }
         // sleep to the next due tick (a write in a move, else the next sample or segment start),
         // in at most 50 ms steps so a stop is seen quickly
-        let seg_end = cur.map(|i| plan.segs[i].end + t0).unwrap_or(f64::MAX);
-        let next_start = plan.segs.iter().map(|s| s.start + t0).filter(|&s| s > now).fold(f64::MAX, f64::min);
+        let seg_end = cur.map(|i| tl.wall(plan.segs[i].end)).unwrap_or(f64::MAX);
+        let next_start = plan.segs.iter().map(|s| tl.wall(s.start)).filter(|&s| s > now).fold(f64::MAX, f64::min);
         let mut due = next_sample.min(seg_end).min(next_start);
         if moving {
             due = due.min(next_write);
         }
-        let wait = (due - clock()).clamp(0.0, 0.05);
+        let wait = if tl.held() { 0.02 } else { (due - clock()).clamp(0.0, 0.05) };
         if wait > 0.0002 {
             std::thread::sleep(std::time::Duration::from_secs_f64(wait));
         }
@@ -1153,7 +1716,7 @@ pub fn play_path(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, t0: f64
     flush_seg(cur, seg_stats, &mut per_seg);
     serde_json::json!({"samples": samples, "changed_samples": changed, "max_abs_dev": max_dev, "max_plan_dev": max_plan_dev,
                        "writes": writes, "write_errors": write_errors, "move_writes": move_ticks, "max_move_write_gap_ms": max_gap * 1e3,
-                       "write_hz": opts.write_hz, "segments": per_seg})
+                       "write_hz": opts.write_hz, "focus_writes": focus_writes, "segments": per_seg})
 }
 
 impl Drop for CameraPin {
@@ -1186,7 +1749,8 @@ mod tests {
         let mut pin = CameraPin { mem, sites: vec![], frame_addr: 0, frame_size: 64, compare_skip: vec![15], reference: None,
             position_floats: [12, 13, 14], forward_floats: [4, 5, 6], up_floats: [8, 9, 10],
             fov_addr: Some(&*fov as *const f32 as u64), clock_flag_addr: None, clock_hms_addr: None, clock_paused_value: 1,
-            clock_before: None, clock_fields: vec![], weather_fields: vec![], weather_values: Default::default(), saved: vec![], pinned: false };
+            clock_before: None, clock_fields: vec![], weather_fields: vec![], weather_values: Default::default(), focus: None, focus_error: None,
+            state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false };
         let (row, dev) = pin.hold_row(&moved, &raw);
         assert_eq!(dev, 0.0);
         let cols: Vec<&str> = HOLD_HEADER.split(',').skip(2).collect();
@@ -1319,5 +1883,134 @@ mod tests {
         let mut bad = m.clone();
         bad.sites[0].patch = "90".into();
         assert!(bad.validate().is_err());
+    }
+
+    fn test_pin(frame_addr: u64) -> CameraPin {
+        CameraPin { mem: ProcessMemory::open(std::process::id()).unwrap(), sites: vec![], frame_addr, frame_size: 64, compare_skip: vec![15],
+            reference: None, position_floats: [12, 13, 14], forward_floats: [4, 5, 6], up_floats: [8, 9, 10], fov_addr: None,
+            clock_flag_addr: None, clock_hms_addr: None, clock_paused_value: 1, clock_before: None, clock_fields: vec![],
+            weather_fields: vec![], weather_values: Default::default(), focus: None, focus_error: None,
+            state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false }
+    }
+
+    fn state(json: serde_json::Value) -> MapState {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn frame_world_adds_sector_words_times_the_scale() {
+        let mut f = [0u8; 64];
+        f[48..52].copy_from_slice(&10.0f32.to_le_bytes());
+        f[52..56].copy_from_slice(&(-4.0f32).to_le_bytes());
+        f[56..60].copy_from_slice(&30.0f32.to_le_bytes());
+        f[60..62].copy_from_slice(&3i16.to_le_bytes());
+        f[62..64].copy_from_slice(&(-2i16).to_le_bytes());
+        assert_eq!(frame_world(&f, [12, 13, 14], [32.0, 32.0]), Some([106.0, -68.0, 30.0]));
+        assert_eq!(frame_world(&f[..60], [12, 13, 14], [32.0, 32.0]), None);
+    }
+
+    #[test]
+    fn rip_target_follows_the_displacement() {
+        // c7 05 <disp32> 02 00 00 00 at 0x1000: the target is 0x1000 + 10 + disp
+        let mut code = vec![0xc7, 0x05];
+        code.extend_from_slice(&0x20i32.to_le_bytes());
+        code.extend_from_slice(&[2, 0, 0, 0]);
+        assert_eq!(rip_target(&code, 0x1000, [2, 10]).unwrap(), 0x102a);
+        code[2..6].copy_from_slice(&(-0x10i32).to_le_bytes());
+        assert_eq!(rip_target(&code, 0x1000, [2, 10]).unwrap(), 0x1000 + 10 - 0x10);
+        assert!(rip_target(&code, 0x1000, [8, 12]).is_err());
+    }
+
+    #[test]
+    fn timeline_clock_holds_and_shifts() {
+        let c = TimelineClock::new(100.0);
+        assert_eq!(c.at(105.0), 5.0);
+        c.hold(5.0);
+        assert!(c.held());
+        assert_eq!(c.at(130.0), 5.0);
+        c.release(130.0);
+        assert!(!c.held());
+        assert_eq!(c.offset(), 25.0);
+        assert_eq!(c.at(131.0), 6.0);
+        assert_eq!(c.wall(10.0), 135.0);
+    }
+
+    #[test]
+    fn camera_state_holds_rewrites_and_restores() {
+        let buf: Box<[u8; 0xa8]> = Box::new([0u8; 0xa8]);
+        let addr = buf.as_ptr() as u64;
+        let mut pin = test_pin(addr);
+        // a held f32 at frame + 0x50 (1.0) and a masked byte at frame + 0xa4 (bit 0 forced clear)
+        let maps = [state(serde_json::json!({"name": "fov", "at": {"frame_offset": 0x50}, "size": 4, "mode": "hold", "value": "0000803f", "flag": "CAMERA_STATE_DRIFT"})),
+                    state(serde_json::json!({"name": "flags", "at": {"frame_offset": 0xa4}, "size": 1, "mode": "hold", "value": "00", "mask": "01", "flag": "CAMERA_STATE_DRIFT"}))];
+        for m in &maps {
+            let e = pin.resolve_state(m, None, &|v| Ok(v)).unwrap();
+            pin.state.push(e);
+        }
+        pin.state_raised = std::sync::Mutex::new(vec![false; 2]);
+        pin.mem.write(addr + 0xa4, &[0x07], false).unwrap();
+        assert!(pin.apply_state().is_empty());
+        assert_eq!(&buf[0x50..0x54], &1.0f32.to_le_bytes());
+        assert_eq!(buf[0xa4], 0x06, "only the masked bit is written");
+        assert!(pin.check_state().is_empty());
+        // the title changes the FOV: the check rewrites it and raises the flag, every time
+        pin.mem.write(addr + 0x50, &27.8f32.to_le_bytes(), false).unwrap();
+        let hits = pin.check_state();
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].name.as_str(), hits[0].flag.as_str(), hits[0].onset), ("fov", "CAMERA_STATE_DRIFT", true));
+        assert_eq!(&buf[0x50..0x54], &1.0f32.to_le_bytes());
+        assert!(pin.check_state().is_empty());
+        // the originals come back with the pin, last written first (checked through the undo plan:
+        // restoring here would suspend this very process)
+        let undo = pin.undo_plan();
+        assert_eq!(undo.writes, vec![(addr + 0xa4, vec![0x07], None, false), (addr + 0x50, vec![0, 0, 0, 0], None, false)]);
+        pin.saved.clear();
+    }
+
+    #[test]
+    fn camera_state_watches_through_a_pointer() {
+        // a "director" object whose byte +0x3f6 says idle (0x13); a global pointing at it
+        let obj: Box<[u8; 0x400]> = Box::new([0u8; 0x400]);
+        let global: Box<u64> = Box::new(obj.as_ptr() as u64);
+        let bars: Box<f32> = Box::new(0.0);
+        let mut pin = test_pin(0);
+        let idle = state(serde_json::json!({"name": "idle_camera", "at": {"va": format!("{:#x}", &*global as *const u64 as u64), "deref": [0x3f6]},
+            "size": 1, "mode": "watch", "flag_when": "differs", "value": "11", "mask": "11", "flag": "IDLE_CAMERA_LOST", "wait": true}));
+        let lb = state(serde_json::json!({"name": "letterbox", "at": {"va": format!("{:#x}", &*bars as *const f32 as u64)},
+            "size": 4, "mode": "watch", "flag_when": "f32_above", "threshold": 0.01, "flag": "LETTERBOX_VISIBLE"}));
+        for m in [&idle, &lb] {
+            let e = pin.resolve_state(m, None, &|v| Ok(v)).unwrap();
+            pin.state.push(e);
+        }
+        pin.state_raised = std::sync::Mutex::new(vec![false; 2]);
+        let hits = pin.check_state();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].wait && hits[0].onset && hits[0].flag == "IDLE_CAMERA_LOST");
+        assert!(!pin.check_state()[0].onset, "still raised: not a new onset");
+        pin.mem.write(obj.as_ptr() as u64 + 0x3f6, &[0x13], false).unwrap();
+        pin.mem.write(&*bars as *const f32 as u64, &0.5f32.to_le_bytes(), false).unwrap();
+        let hits = pin.check_state();
+        assert_eq!(hits.iter().map(|h| h.flag.as_str()).collect::<Vec<_>>(), ["LETTERBOX_VISIBLE"]);
+        // a null pointer reads as unreadable (raised), never as a pass
+        pin.mem.write(&*global as *const u64 as u64, &0u64.to_le_bytes(), false).unwrap();
+        assert!(pin.check_state().iter().any(|h| h.name == "idle_camera" && h.detail.contains("null")));
+    }
+
+    #[test]
+    fn camera_state_entries_are_validated() {
+        let ok = state(serde_json::json!({"name": "a", "at": {"frame_offset": 0}, "size": 4, "mode": "hold", "value": "00000000", "flag": "CAMERA_STATE_DRIFT"}));
+        assert!(ok.check().is_ok());
+        let mut bad = ok.clone();
+        bad.value = Some("00".into());
+        assert!(bad.check().is_err());
+        let mut bad = ok.clone();
+        bad.at.va = Some("0x1".into());
+        assert!(bad.check().is_err(), "two locations");
+        let mut bad = ok.clone();
+        bad.flag = "fov drift".into();
+        assert!(bad.check().is_err(), "a flag code the report cannot carry");
+        let mut bad = ok.clone();
+        bad.mode = "watch".into();
+        assert!(bad.check().is_err(), "a watch without a condition");
     }
 }
