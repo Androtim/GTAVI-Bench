@@ -346,12 +346,13 @@ impl Service for MockService {
         }
         let eff = self.effective_settings(&req.preset_id, &req.overrides, Some(Path::new(&req.layer_path)))?;
         let cache = self.check_shader_cache(Path::new(&req.layer_path), Path::new(&req.game_path), &req.preset_id, &req.overrides)?;
-        // as runner::warmup_decision: a cold or stale cache always gets the warm-up pass first
-        let forced = matches!(cache.state, CacheState::Cold | CacheState::Stale | CacheState::Partial);
+        // as runner::warmup_decision: Run never warms by itself (owner, 2026-12-04); warming only for
+        // "Warm up shaders" and "Warm shaders and run"; a cache that is not warm with no choice is refused
         let warm_only = req.warmup == WarmupMode::Only;
-        let warm_up = warm_only || forced || (cache.state == CacheState::Unknown && req.warmup == WarmupMode::Warm);
-        if cache.state == CacheState::Unknown && req.warmup == WarmupMode::Ask {
-            return Err(ServiceError::new("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway."));
+        let wtm = req.warmup == WarmupMode::WarmThenMeasure;
+        let warm_up = warm_only || wtm;
+        if cache.state != CacheState::Warm && matches!(req.warmup, WarmupMode::Ask | WarmupMode::Warm) {
+            return Err(ServiceError::new("cache-not-warm", "The shaders aren't warmed for this layer: choose Warm shaders and run, or Run anyway."));
         }
         let mut slot = self.current.lock().unwrap();
         if slot.is_some() {
@@ -368,7 +369,8 @@ impl Service for MockService {
         let flags: Vec<String> = [
             (eff.custom, "CUSTOM_SETTINGS"),
             (cache.state != CacheState::Warm && !warm_up, "SHADER_CACHE_NOT_WARM"),
-            (warm_up, "WARMUP_PASS"),
+            (warm_up && !wtm, "WARMUP_PASS"),
+            (wtm, "WARM_THEN_MEASURE"),
             (!req.overlay, "NO_OVERLAY"),
             (!req.video, "VIDEO_MISSING"),
         ].iter().filter(|(on, _)| *on).map(|(_, f)| f.to_string()).collect();
@@ -605,7 +607,7 @@ impl RunThread {
                                 role: "measure".into(), left_s: 0.0, len_s: 0.0, ..Default::default() }),
                             camera: measuring.then(|| "pinned".to_string()), ..Default::default() })
                     },
-                    warmup_fraction: None,
+                    warmup_fraction: None, overall_fraction: None,
                     // per-shot average fps: finals for the shots done, the live one for the current, none ahead
                     shot_fps: if measuring { (0..4).map(|j| (j <= i).then(|| 1000.0 / SHOTS[j].3 + 0.3 * (j as f64 - 1.5))).collect() } else { vec![] },
                     shot_len_s: vec![TIMELINE_S / 4.0; 4],

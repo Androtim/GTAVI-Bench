@@ -1008,3 +1008,36 @@ fn the_shipped_map_expects_the_idle_camera_off_and_its_flag_is_info() {
         assert!(bench_core::card::shot_chips(&json!({"flags": [code]})).is_empty(), "{code}");
     }
 }
+
+#[test]
+fn warm_then_measure_is_flagged_and_explained() {
+    // "Warm shaders and run" (owner, 2026-12-04): the measured pass followed a warm-up in the same
+    // game process; the report says so (info flag, shader cache record, warm-up record, summary)
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let plain = report::build(&runfolder::load(&golden("synthetic-run"), true).unwrap(), &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(!codes(&plain).contains(&"WARM_THEN_MEASURE".to_string()));
+    assert!(plain["shader_cache"].get("warm_then_measure").is_none());
+
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["warm_then_measure"] = json!(true);
+    run.meta["warmup_before"] = json!(true);
+    run.meta["warm_then_measure_warmup"] = json!({"same_process": true, "warmup_s": 412.5, "route_s": 300.0, "shaders_compiled": 1211});
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(c.contains(&"WARM_THEN_MEASURE".to_string()) && !c.contains(&"WARMUP_PASS".to_string()), "{c:?}");
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "WARM_THEN_MEASURE").unwrap();
+    assert_eq!(f["severity"], "info", "{f}");
+    assert_eq!(r["validity"]["valid"], plain["validity"]["valid"], "an info flag: validity unchanged");
+    let w = &r["shader_cache"]["warm_then_measure"];
+    assert_eq!((w["same_process"].as_bool(), w["warmup_s"].as_f64(), w["shaders_compiled"].as_u64()), (Some(true), Some(412.5), Some(1211)), "{w}");
+    assert!(w["note"].as_str().unwrap().starts_with("measured after a warm-up in the same process"), "{w}");
+    assert_eq!(r["run"]["loading"]["warmup"]["pass"], "a warm-up in the same game process, just before this measured pass");
+    let s = bench_core::summarize::summarize(&r);
+    assert!(s.contains("Measured after a warm-up in the same process"), "{s}");
+}

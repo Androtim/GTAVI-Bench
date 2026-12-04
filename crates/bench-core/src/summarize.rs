@@ -53,10 +53,16 @@ pub fn summarize(r: &Value) -> String {
             hot.iter().map(|x| format!("{} (up to {} pipelines at once)", py_str(&x["id"]), py_str(&x["max_being_made"]))).collect::<Vec<_>>().join(", ")));
         out.push(String::new());
     }
+    if sc.get("warm_then_measure").map(truthy).unwrap_or(false) {
+        // "Warm shaders and run" (owner, 2026-12-04): said up front, with the memory caveat
+        out.push(format!("> **Measured after a warm-up in the same process** (Warm shaders and run): {}.", crate::report::WTM_NOTE));
+        out.push(String::new());
+    }
     if let Some(before) = sc.get("before_run").filter(|b| truthy(b)) {
         if before.get("state").map(py_str).as_deref() != Some("warm") {
             let notes = strs(before.pointer("/evidence/notes").unwrap_or(&Value::Null)).join("; ");
             let wp = match sc.get("warmup_pass_before") {
+                Some(Value::Bool(true)) if sc.get("warm_then_measure").map(truthy).unwrap_or(false) => "; a warm-up ran first in the same game process.",
                 Some(Value::Bool(true)) => "; a warm-up pass ran first.",
                 Some(Value::Bool(false)) => "; no warm-up pass ran first.",
                 _ => "; warm-up pass: not recorded.",

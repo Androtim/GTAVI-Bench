@@ -54,23 +54,24 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
   for (const state of ["cold", "stale"]) {
     const b = L.cacheBanner(ok, g, { state, message: "m" }, "proceed");
     assert.equal(b.state, state);
-    assert.equal(b.forced, true, "a cold or stale cache always gets the warm-up pass");
-    assert.equal(b.choice, "warm");
-    assert.equal(b.choiceText, "Run warms them first (not measured, can take 10+ minutes).");
-    assert.equal(b.canWarm, true, "the Warm up shaders button is offered");
+    assert.equal(b.forced, false, "Run never warms by itself: nothing is forced");
+    assert.equal(b.choice, "ask");
+    assert.equal(b.choiceText, "Use Warm shaders and run (not measured warm-up first, can take 10+ minutes). Run asks first.");
+    assert.doesNotMatch(b.choiceText, /Warm up shaders/, "the notice never offers the warm-up alone");
+    assert.equal(b.canWarm, true, "the Warm shaders and run button is offered");
   }
   assert.match(L.cacheBanner(ok, g, { state: "stale", message: "m" }, "ask").message, /rebuilt by this build/);
   assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask", true).message, "Shaders warmed up", "green after a warm-up");
   assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask", true).ok, true);
   const pb = L.cacheBanner(ok, g, { state: "partial", message: "Shaders partly warmed (about 40 %). The last warm-up was cancelled." }, "ask");
-  assert.equal(pb.forced, true, "a partly warmed cache gets the warm-up pass first");
+  assert.equal(pb.forced, false, "a partly warmed cache: Run asks, it never warms by itself");
   assert.equal(pb.canWarm, true);
   assert.match(pb.message, /partly warmed \(about 40 %\)\. The last warm-up was cancelled\./);
   assert.ok(!/Run would warm|Warm up shaders/.test(pb.message), "the main line does not repeat the grey line");
   assert.doesNotMatch(pb.choiceText, /partly|long time/);
   const u = L.cacheBanner(ok, g, { state: "unknown", message: "m" }, "ask");
   assert.equal(u.forced, false);
-  assert.match(u.choiceText, /asked/);
+  assert.equal(u.choice, "ask");
   assert.ok(L.cacheBanner(L.layerView("x", det("partial"), null), g, { state: "cold", message: "" }, "warm"));
 });
 
@@ -95,7 +96,7 @@ test("game folder message only after it is set", () => {
     { state: "error", message: "No game_scarlett_master.exe in this folder." });
 });
 
-test("Run explains what is missing, asks about warm-up, then starts", () => {
+test("Run explains what is missing, never warms by itself: a cache that is not warm asks first", () => {
   const s = base();
   s.layerPath = "C:\v\victory.exe"; s.det = det("unsupported");
   assert.deepEqual(L.runDecision(s), { action: "blocked", reason: "Can't run: reason one" }, "unsupported: Run is greyed out");
@@ -107,14 +108,19 @@ test("Run explains what is missing, asks about warm-up, then starts", () => {
   assert.deepEqual(L.runDecision(s).items, ["The shader cache is still being checked."]);
   s.cache = { state: "warm", message: "" };
   assert.deepEqual(L.runDecision(s), { action: "start", warmup: "proceed" });
-  s.cache = { state: "cold", message: "" };
-  assert.deepEqual(L.runDecision(s), { action: "start", warmup: "warm" }, "cold: warm-up first, no question");
-  assert.deepEqual(L.runDecision(s, "proceed"), { action: "start", warmup: "warm" }, "Run anyway does not skip a cold cache's warm-up");
-  s.cache = { state: "unknown", message: "" };
-  assert.equal(L.runDecision(s).action, "ask");
-  assert.deepEqual(L.runDecision(s, "warm"), { action: "start", warmup: "warm" });
-  s.warmup = "proceed";
-  assert.deepEqual(L.runDecision(s), { action: "start", warmup: "proceed" });
+  assert.deepEqual(L.runDecision(s, "warm-then-measure"), { action: "start", warmup: "warm-then-measure" }, "a warm cache can still be warmed and run");
+  for (const state of ["cold", "stale", "partial", "unknown"]) {
+    s.cache = { state, message: "" };
+    const d = L.runDecision(s);
+    assert.equal(d.action, "ask", `${state}: Run asks, it never starts a warm-up`);
+    assert.equal(d.title, "Shaders aren't warmed for this layer");
+    assert.equal(d.message, L.WARM_DIALOG.text);
+    assert.deepEqual(d.buttons.map((b) => [b.label, b.value]), [["Warm shaders and run", "warm-then-measure"], ["Run anyway", "anyway"], ["Cancel", null]]);
+    assert.deepEqual(L.runDecision(s, "warm-then-measure"), { action: "start", warmup: "warm-then-measure" });
+    assert.deepEqual(L.runDecision(s, "anyway"), { action: "start", warmup: "anyway" }, "Run anyway measures with no warm-up");
+    // the saved setting no longer decides: no auto or forced warm-up
+    for (const saved of ["warm", "proceed", "ask"]) assert.equal(L.runDecision(Object.assign({}, s, { warmup: saved })).action, "ask");
+  }
   s.effErr = { code: "bad-setting", message: "Frame cap must be a whole number." };
   assert.deepEqual(L.runDecision(s).items, ["Frame cap must be a whole number."]);
 });
@@ -273,7 +279,7 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
   assert.equal(L.runState(s).reason, "Can't run: reason one");
 });
 
-test("Warm up shaders button: with a not-warm notice, usable only when Run would be", () => {
+test("the notice's Warm shaders and run button: with a not-warm notice, usable only when Run would be", () => {
   const s = base();
   s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
   const lv = L.layerView(s.layerPath, s.det, null), gv = L.gameView(s.gamePath, s.game, null);
@@ -324,6 +330,30 @@ test("the shot card's end line: the test's, or the warm-up's own, never 'Test en
   assert.equal(L.endsLine({ endsInS: 0, warmupFraction: 0.99 }, true), "");
   assert.equal(L.endsLine({ endsInS: null, warmupFraction: null }, true), "");
   assert.equal(L.endsLine({ endsInS: 98, warmupFraction: null }, false), "");
+  // Warm shaders and run: one overall test, warm-up included
+  assert.equal(L.endsLine({ endsInS: 760, warmupFraction: null, overallFraction: 0.3 }, true), "Test ends in about 12:40");
+  assert.equal(L.endsLine({ endsInS: 0, warmupFraction: null, overallFraction: 0.99 }, true), "");
+});
+
+test("Warm shaders and run: the footer button, the dialog's order, one overall bar that never jumps back", () => {
+  const s = base();
+  s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  s.cache = { state: "warm", message: "" };
+  assert.deepEqual(L.warmRunButton(s), { shown: true, enabled: true });
+  s.running = true;
+  assert.deepEqual(L.warmRunButton(s), { shown: true, enabled: false }, "not while a run goes");
+  s.running = false; s.det = det("unsupported");
+  assert.equal(L.warmRunButton(s).enabled, false);
+  assert.equal(L.warmRunButton(Object.assign(base(), { layerPath: "" })).shown, false, "no layer: hidden like Run's notice");
+  // the dialog: Warm shaders and run first and primary, then Run anyway, then Cancel
+  assert.deepEqual(L.WARM_DIALOG.buttons.map((b) => b.label), ["Warm shaders and run", "Run anyway", "Cancel"]);
+  assert.equal(L.WARM_DIALOG.buttons[0].primary, true);
+  assert.match(L.WARM_DIALOG.text, /^Shaders aren't warmed for this layer\. The run will stutter while shaders compile, and the frame times and score will be wrong\./);
+  // the bar: overall fraction wins over the warm-up's and the timeline's
+  assert.deepEqual(L.runBar({ overallFraction: 0.5, warmupFraction: 0.9, phase: "warmup", progress: 0.1 }), { width: "50.0%", indeterminate: false });
+  assert.deepEqual(L.runBar({ overallFraction: null, warmupFraction: 0.42, phase: "warmup" }), { width: "42.0%", indeterminate: false });
+  assert.deepEqual(L.runBar({ phase: "measuring", progress: 0.25 }), { width: "25.0%", indeterminate: false });
+  assert.deepEqual(L.runBar({ phase: "loading" }), { width: "", indeterminate: true });
 });
 
 // ---------------------------------------------------------------- presethang: bounded checks
@@ -411,10 +441,11 @@ test("play cache: a not-warm notice offers the copy (short words), Run copies fi
   assert.equal(b.message, "Shaders not warmed for GTAVI-Bench yet \u2014 copy them from your play cache (1480 MB, a few seconds)?");
   assert.equal(b.choiceText, "Run copies them first.");
   assert.equal(b.canSeed, true);
-  assert.equal(b.canWarm, true, "the warm-up stays available");
+  assert.equal(b.canWarm, true, "Warm shaders and run stays available");
   assert.deepEqual(L.seedButton(s, b), { shown: true, enabled: true });
   assert.deepEqual(L.runDecision(s), { action: "seed" }, "Run copies before deciding on a warm-up");
-  assert.deepEqual(L.runDecision(Object.assign({}, s, { seedTried: true })), { action: "start", warmup: "warm" }, "after the copy: the usual decision");
+  assert.equal(L.runDecision(Object.assign({}, s, { seedTried: true })).action, "ask", "after the copy: the usual decision (Run asks)");
+  assert.deepEqual(L.runDecision(s, "anyway"), { action: "start", warmup: "anyway" }, "Run anyway measures the cache as it is, no copy");
   // another layer build: said so
   const other = L.cacheBanner(lv, gv, { state: "stale", message: "m", play: Object.assign({}, play, { sameBuild: false, bytes: 12e6 }) }, "ask");
   assert.equal(other.message, "Shaders not warmed for this build in GTAVI-Bench \u2014 copy them from your play cache (12 MB, a few seconds)? Another layer build made them, so this one recompiles them.");
@@ -439,7 +470,7 @@ test("play cache: a not-warm notice offers the copy (short words), Run copies fi
   const none = L.cacheBanner(lv, gv, { state: "cold", message: "m" }, "ask");
   assert.equal(none.canSeed, false);
   assert.equal(none.message, "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.");
-  assert.deepEqual(L.runDecision(Object.assign({}, s, { cache: { state: "cold", message: "m" } })), { action: "start", warmup: "warm" });
+  assert.equal(L.runDecision(Object.assign({}, s, { cache: { state: "cold", message: "m" } })).action, "ask");
   s.running = true;
   assert.equal(L.seedButton(s, b).enabled, false, "not while a run goes");
 });
@@ -495,4 +526,23 @@ test("shot bars: done full with final fps, current partial and live, upcoming em
   assert.deepEqual(L.shotBars(4, { phase: "closing", shotIndex: null, shotFps: [] }, [], b2, null).map((x) => x.state), ["done", "done", "done", "done"]);
   assert.deepEqual(L.shotBars(4, null, [], b2, "ok").map((x) => x.label), ["96.2", "70.0", "50.0", "–"]);
   assert.deepEqual(L.shotBars(2, { phase: "warmup", shotIndex: null, shotFps: [] }, [], null, null).map((x) => x.label), ["–", "–"]);
+});
+
+test("shot bars: a grid of 5 per row (5 / 5 / 1 for 11 shots), full names kept", () => {
+  assert.equal(L.SHOTS_PER_ROW, 5);
+  assert.deepEqual(L.shotRows(11), [5, 5, 1]);
+  assert.deepEqual(L.shotRows(10), [5, 5]);
+  assert.deepEqual(L.shotRows(3), [3]);
+  assert.deepEqual(L.shotRows(0), []);
+  assert.deepEqual(L.shotCell(0), { row: 0, col: 0 });
+  assert.deepEqual(L.shotCell(4), { row: 0, col: 4 });
+  assert.deepEqual(L.shotCell(5), { row: 1, col: 0 });
+  assert.deepEqual(L.shotCell(10), { row: 2, col: 0 });
+  const names = ["Outdoor static downtown at noon", "Outdoor moving beach", "Indoor static", "D", "E", "F", "G", "H", "I", "J", "K"];
+  const b = L.shotBars(11, { phase: "measuring", shotIndex: 0, shotFps: [], shotLenS: [], shotProgress: 0.1 }, names, null, null);
+  assert.deepEqual(b.map((x) => [x.row, x.col]), names.map((_, i) => [Math.floor(i / 5), i % 5]));
+  const perRow = [0, 1, 2].map((r) => b.filter((x) => x.row === r).length);
+  assert.deepEqual(perRow, [5, 5, 1]);
+  assert.equal(b[0].name, "Outdoor static downtown at noon", "the full name, never cut");
+  assert.ok(b.every((x) => !/\u2026/.test(x.name)));
 });

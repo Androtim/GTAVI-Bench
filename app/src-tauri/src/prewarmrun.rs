@@ -29,7 +29,9 @@ pub(crate) struct Plan {
     pub spec: prewarm::Spec,
     /// `requires_exe_string` found in the layer executable (or none asked)
     pub gate_ok: bool,
-    /// B: why the warm-up pass can be skipped (None: it cannot)
+    /// B: why the warm-up pass can be skipped (None: it cannot). Recorded in the plan record only:
+    /// Run never schedules a warm-up pass by itself any more (owner, 2026-12-04)
+    #[allow(dead_code)]
     pub skip_warmup_why: Option<String>,
     /// the plan record (event `prewarm-plan`, run.json `prewarm.plan`)
     pub record: Value,

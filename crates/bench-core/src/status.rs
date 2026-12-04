@@ -130,7 +130,8 @@ pub fn ram_line(r: &LiveRam) -> Option<String> {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub stage: Stage,
-    /// The unmeasured warm-up pass (a second, measured launch follows).
+    /// The unmeasured warm-up pass (a second, measured launch follows), or the warm-up part of
+    /// "Warm shaders and run" (the measured pass follows in the same game process).
     pub warmup_pass: bool,
     /// Seconds until the game closes on its own.
     pub total_left_s: Option<f64>,
@@ -248,31 +249,107 @@ pub struct PreloadProgress {
     pub starting: bool,
 }
 
-/// The warm-up's one overall progress when it has a precompile step before the game route.
+/// The warm-up's one overall progress when it has a precompile step before the game route; and
+/// the one overall progress of "Warm shaders and run" (owner, 2026-12-04): the warm-up and the
+/// measured pass in the same game process, one bar from start to end ([`Overall::warm_then_measure`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Overall {
-    /// 0..1 over both steps: the precompile is the first half, the game route the second.
+    /// 0..1 over all steps: for a warm-up alone the precompile is the first half, the game route
+    /// the second; for "Warm shaders and run" see [`wtm_range`].
     pub fraction: f64,
-    /// 1 (precompiling) or 2 (in game)
+    /// 1 (precompiling) or 2 (in game); "Warm shaders and run": the step of `of`
     pub step: u8,
     /// "precompiling, 23,000 of about 25,985 shaders" / "in game"
     pub what: String,
+    /// How many steps in all (0: 2, records from before "Warm shaders and run").
+    #[serde(default)]
+    pub of: u8,
+    /// "Warm shaders and run": the warm-up and the measured pass in one game process.
+    #[serde(default)]
+    pub wtm: bool,
+    /// This step is the measured pass (of "Warm shaders and run").
+    #[serde(default)]
+    pub measured: bool,
+}
+
+/// The parts of "Warm shaders and run" (owner, 2026-12-04): the layer's precompile before the game
+/// starts (when there is one), the warm-up route (not measured) and the measured pass, all in one
+/// game process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WtmPart {
+    Precompile,
+    Warmup,
+    Measured,
+}
+
+/// The share of the one overall bar each part of "Warm shaders and run" takes (owner, 2026-12-04):
+/// with a precompile step, precompile 0-33 %, warm-up route 33-66 %, measured 66-100 %; without
+/// one, warm-up 0-50 %, measured 50-100 %. (lo, hi) of the overall fraction; a precompile that
+/// does not happen takes nothing.
+pub fn wtm_range(part: WtmPart, precompile: bool) -> (f64, f64) {
+    match (part, precompile) {
+        (WtmPart::Precompile, true) => (0.0, 1.0 / 3.0),
+        (WtmPart::Warmup, true) => (1.0 / 3.0, 2.0 / 3.0),
+        (WtmPart::Measured, true) => (2.0 / 3.0, 1.0),
+        (WtmPart::Precompile, false) => (0.0, 0.0),
+        (WtmPart::Warmup, false) => (0.0, 0.5),
+        (WtmPart::Measured, false) => (0.5, 1.0),
+    }
 }
 
 impl Overall {
     /// Overall fraction from the precompile's own (0..1): the first half.
     pub fn precompile(pre: f64, what: &str) -> Overall {
-        Overall { fraction: (pre.clamp(0.0, 1.0) * 0.5).min(0.499_999), step: 1, what: what.to_string() }
+        Overall { fraction: (pre.clamp(0.0, 1.0) * 0.5).min(0.499_999), step: 1, what: what.to_string(), ..Default::default() }
     }
 
     /// Overall fraction from the game route's own (0..1): the second half.
     pub fn in_game(game: f64) -> Overall {
-        Overall { fraction: 0.5 + game.clamp(0.0, 1.0) * 0.5, step: 2, what: "in game".into() }
+        Overall { fraction: 0.5 + game.clamp(0.0, 1.0) * 0.5, step: 2, what: "in game".into(), ..Default::default() }
+    }
+
+    /// "Warm shaders and run": the overall fraction from a part's own (0..1), by [`wtm_range`]. A
+    /// part before the measured one never shows its end (the next part starts there).
+    pub fn warm_then_measure(part: WtmPart, own: f64, precompile: bool, what: &str) -> Overall {
+        let (lo, hi) = wtm_range(part, precompile);
+        let mut fraction = lo + own.clamp(0.0, 1.0) * (hi - lo);
+        if part != WtmPart::Measured {
+            fraction = fraction.min(hi - 1e-6).max(lo);
+        }
+        let of = if precompile { 3 } else { 2 };
+        let step = match (part, precompile) {
+            (WtmPart::Precompile, _) => 1,
+            (WtmPart::Warmup, true) => 2,
+            (WtmPart::Warmup, false) => 1,
+            (WtmPart::Measured, _) => of,
+        };
+        Overall { fraction, step, what: what.to_string(), of, wtm: true, measured: part == WtmPart::Measured }
     }
 
     fn pct(&self) -> f64 {
         if self.fraction >= 1.0 { 100.0 } else { (self.fraction.clamp(0.0, 1.0) * 100.0 + 1e-9).floor().min(99.0) }
+    }
+
+    fn of(&self) -> u8 {
+        if self.of == 0 { 2 } else { self.of }
+    }
+
+    fn bar(&self) -> String {
+        let filled = ((self.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
+        "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled)
+    }
+
+    /// "Warm shaders and run": what the part is, in the words the owner asked for.
+    fn wtm_note(&self) -> &'static str {
+        if self.measured { "measured, don't touch the game" } else { "warm-up, not measured" }
+    }
+
+    /// "Warm shaders and run": the bar line on its own (the steps whose lines it does not replace:
+    /// the loading waits and the measured pass).
+    pub fn progress_line(&self) -> Line {
+        let pct = self.pct();
+        Line::new(Style::Normal, format!("Progress: {} {pct:.0} % (step {} of {}: {})", self.bar(), self.step, self.of(), self.wtm_note()))
     }
 
     /// The headline and the bar line replacing a step's own two; the step's own headline stays as a small line.
@@ -281,12 +358,14 @@ impl Overall {
             return;
         }
         let pct = self.pct();
-        let filled = ((self.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
-        let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
-        let detail = Line::new(Style::Normal, format!("Step {} of 2: {}", self.step, lines[0].text));
-        let head = Line::new(Style::Big, format!("Warming up shaders: {pct:.0} % (step {} of 2: {})", self.step, self.what));
+        let detail = Line::new(Style::Normal, format!("Step {} of {}: {}", self.step, self.of(), lines[0].text));
+        let head = if self.wtm {
+            Line::new(Style::Big, format!("Warming up shaders ({}): {pct:.0} % of the test (step {} of {}: {})", self.wtm_note(), self.step, self.of(), self.what))
+        } else {
+            Line::new(Style::Big, format!("Warming up shaders: {pct:.0} % (step {} of 2: {})", self.step, self.what))
+        };
         lines[0] = head;
-        lines[1] = Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %"));
+        lines[1] = Line::new(Style::Normal, format!("Progress: {} {pct:.0} %", self.bar()));
         lines.insert(2, detail);
     }
 }
@@ -553,6 +632,8 @@ fn first_upper(s: &str) -> String {
 /// The status as labelled lines, header first. At most two warnings are spelled out.
 pub fn overlay_lines(s: &Status) -> Vec<Line> {
     let mut out = vec![Line::new(Style::Header, format!("GTAVI-Bench  {}", stage_title(s)))];
+    // "Warm shaders and run": its one bar is on screen throughout (owner, 2026-12-04)
+    let mut overall_shown = false;
     match (s.stage, &s.result) {
         (Stage::Done, r) => out.push(Line::new(Style::Big, format!("DONE: {}", r.as_deref().unwrap_or("the test is finished. The game will close now.")))),
         (Stage::Failed, r) => out.push(Line::new(Style::Big, format!("FAILED: {}", r.as_deref().unwrap_or("the test stopped.")))),
@@ -575,6 +656,7 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
                 let mut l = preload_lines(p);
                 if let Some(o) = s.overall.as_ref().filter(|_| !p.indeterminate) {
                     o.apply(&mut l);
+                    overall_shown = true;
                 }
                 out.extend(l)
             }
@@ -646,8 +728,12 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         let mut l = warm_lines(w);
         if let Some(o) = &s.overall {
             o.apply(&mut l);
+            overall_shown = true;
         }
         out.extend(l);
+    }
+    if let Some(o) = s.overall.as_ref().filter(|o| o.wtm && !overall_shown && !matches!(s.stage, Stage::Done | Stage::Failed)) {
+        out.push(o.progress_line());
     }
     // live status
     let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::CameraSetup | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain);
@@ -1306,5 +1392,62 @@ mod overall_tests {
         let w = WarmProgress { fraction: 0.28, left_s: Some(120.0), ..Default::default() };
         let t = texts(&Status { stage: Stage::Measuring, warm: Some(w), ..Default::default() });
         assert!(t.iter().any(|l| l.starts_with("Warming shaders: 28 %")), "{t:?}");
+    }
+
+    #[test]
+    fn warm_then_measure_splits_one_bar_by_part() {
+        // with a precompile: thirds; without: halves (owner, 2026-12-04)
+        assert_eq!(wtm_range(WtmPart::Precompile, true), (0.0, 1.0 / 3.0));
+        assert_eq!(wtm_range(WtmPart::Warmup, true), (1.0 / 3.0, 2.0 / 3.0));
+        assert_eq!(wtm_range(WtmPart::Measured, true), (2.0 / 3.0, 1.0));
+        assert_eq!(wtm_range(WtmPart::Warmup, false), (0.0, 0.5));
+        assert_eq!(wtm_range(WtmPart::Measured, false), (0.5, 1.0));
+        let o = |p, f, pre| Overall::warm_then_measure(p, f, pre, "x");
+        // a part before the measured one never reaches its end; the measured part reaches 100 %
+        assert!(o(WtmPart::Precompile, 1.0, true).fraction < 1.0 / 3.0);
+        assert!(o(WtmPart::Warmup, 1.0, false).fraction < 0.5);
+        assert_eq!(o(WtmPart::Measured, 1.0, false).fraction, 1.0);
+        assert_eq!(o(WtmPart::Warmup, 0.5, false).fraction, 0.25);
+        assert!((o(WtmPart::Warmup, 0.5, true).fraction - 0.5).abs() < 1e-9);
+        // never back: every part's fractions in order, across the parts
+        for pre in [true, false] {
+            let mut last = -1.0;
+            let parts: &[WtmPart] = if pre { &[WtmPart::Precompile, WtmPart::Warmup, WtmPart::Measured] } else { &[WtmPart::Warmup, WtmPart::Measured] };
+            for &p in parts {
+                for i in 0..=10 {
+                    let f = o(p, i as f64 / 10.0, pre).fraction;
+                    assert!(f >= last, "{p:?} {i}: {f} < {last}");
+                    last = f;
+                }
+            }
+        }
+        // steps: 1-2-3 with a precompile, 1-2 without
+        assert_eq!((o(WtmPart::Precompile, 0.0, true).step, o(WtmPart::Warmup, 0.0, true).step, o(WtmPart::Measured, 0.0, true).step), (1, 2, 3));
+        assert_eq!((o(WtmPart::Warmup, 0.0, false).step, o(WtmPart::Measured, 0.0, false).step, o(WtmPart::Measured, 0.0, false).of), (1, 2, 2));
+        assert!(o(WtmPart::Measured, 0.0, true).measured && !o(WtmPart::Warmup, 0.0, true).measured);
+        // the old two-step warm-up bar is unchanged
+        assert_eq!(Overall::in_game(0.5).of(), 2);
+    }
+
+    #[test]
+    fn warm_then_measure_says_not_measured_until_the_measured_pass() {
+        // the warm-up route: its lines replaced by the overall headline, "(warm-up, not measured)"
+        let w = WarmProgress { fraction: 0.5, left_s: Some(120.0), ..Default::default() };
+        let warm = Overall::warm_then_measure(WtmPart::Warmup, 0.5, false, "warm-up route");
+        let t = texts(&Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(w), overall: Some(warm.clone()), ..Default::default() });
+        assert!(t.iter().any(|l| l.starts_with("Warming up shaders (warm-up, not measured): 25 % of the test (step 1 of 2: warm-up route)")), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 25 %")), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains("measured, don't touch")), "{t:?}");
+        // a loading wait in the warm-up: the bar stays on screen
+        let t = texts(&Status { stage: Stage::WaitingWorld, warmup_pass: true, overall: Some(Overall::warm_then_measure(WtmPart::Warmup, 0.0, false, "loading the game")), ..Default::default() });
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.contains("warm-up, not measured")), "{t:?}");
+        // the measured pass: its own lines, plus the bar saying measured
+        let m = Overall::warm_then_measure(WtmPart::Measured, 0.5, false, "measured pass");
+        let t = texts(&Status { stage: Stage::Measuring, overall: Some(m), ..Default::default() });
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.contains("75 %") && l.contains("(step 2 of 2: measured, don't touch the game)")), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains("not measured")), "{t:?}");
+        // done: no bar line
+        let t = texts(&Status { stage: Stage::Done, overall: Some(Overall::warm_then_measure(WtmPart::Measured, 1.0, false, "")), ..Default::default() });
+        assert!(!t.iter().any(|l| l.starts_with("Progress: ")), "{t:?}");
     }
 }

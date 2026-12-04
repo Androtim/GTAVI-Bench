@@ -1830,6 +1830,10 @@
         "this_run_is_warmup": {
           "type": "boolean"
         },
+        "warm_then_measure": {
+          "type": ["object", "null"],
+          "description": "\"Warm shaders and run\" (optional): the measured pass followed a shader warm-up in the same game process (same_process: true), with the warm-up's duration (warmup_s) and the shaders it compiled (shaders_compiled, or null where the layer gives no running total). The measured pass's commit and working set include the warm-up's residue. Present only for such a run."
+        },
         "prewarm": {
           "type": ["object", "null"],
           "description": "Shader pre-warm before the launch (optional): the seed copied into a cold cache and where from, the warm-up pass decision, launch changes, the layer's own preload (outcome, seconds, translation and pipeline counts) or the pre-launch commands. Present only when the run made one."
@@ -2578,6 +2582,7 @@
                 "TITLE_PRESS_RETRIED",
                 "LOAD_CACHE_NOT_WARM",
                 "SHADER_CACHE_PRELOADED",
+                "WARM_THEN_MEASURE",
                 "TITLE_GATE_MANUAL",
                 "USER_INPUT_DURING_SHOT",
                 "WINDOW_FOCUSED_DURING_SHOT",

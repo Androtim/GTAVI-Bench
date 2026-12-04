@@ -51,9 +51,15 @@ fn start_run_end_to_end_against_the_fake_game() {
     let mut req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: true, video: true, warmup: WarmupMode::Ask, advanced: AdvancedSettings::default() };
+    // Run never warms shaders by itself (owner, 2026-12-04): with a cold cache and nothing chosen,
+    // Run is refused before anything starts (the launcher shows its dialog instead)
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
-    // a cold cache is not asked about (coordinator, 2026-12-04): the warm-up pass runs first
+    let e = svc.start_run(req.clone(), sink.clone()).unwrap_err();
+    assert_eq!(e.code, "cache-not-warm", "{e:?}");
+    assert!(std::fs::read_dir(d.join("out")).map(|r| r.count() == 0).unwrap_or(true), "nothing started");
+    // Warm shaders and run: the warm-up, then the measured pass in the same game process
+    req.warmup = WarmupMode::WarmThenMeasure;
     let req2 = req.clone();
     let h = svc.start_run(req.clone(), sink.clone()).unwrap();
     let r = rx.recv_timeout(Duration::from_secs(240)).expect("run finished");
@@ -64,36 +70,53 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(rep["schema"], "gtavi-bench/report/1.6.0");
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");
-    // the shader warm-up's progress (owner, 2026-12-04): labelled lines with a percentage and the
-    // time left (or "estimating"), the run screen's bar, and the record in both reports' loading
+    assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 0, "no separate warm-up run: {runs:?}");
+    // one overall bar (owner, 2026-12-04): never back, 0..1, the warm-up part labelled "not measured"
+    // and only the measured part "measured, don't touch the game"
     {
         let progress = sink.progress.lock().unwrap();
-        let warm: Vec<&RunProgress> = progress.iter().filter(|p| p.warmup_fraction.is_some()).collect();
-        assert!(!warm.is_empty(), "no warm-up progress");
-        assert!(warm.iter().all(|p| (0.0..=1.0).contains(&p.warmup_fraction.unwrap())));
-        let texts: Vec<String> = warm.iter().flat_map(|p| p.lines.iter().map(|l| l.text.clone())).collect();
-        assert!(texts.iter().any(|t| t.starts_with("Warming shaders: ") && (t.contains(" left") || t.contains("estimating"))), "{texts:?}");
+        let overall: Vec<f64> = progress.iter().filter_map(|p| p.overall_fraction).collect();
+        assert!(!overall.is_empty(), "no overall progress");
+        assert!(overall.iter().all(|f| (0.0..=1.0).contains(f)), "{overall:?}");
+        assert!(overall.windows(2).all(|w| w[1] >= w[0] - 1e-9), "the bar went back: {overall:?}");
+        assert!(overall.iter().any(|f| *f < 0.5) && overall.iter().any(|f| *f >= 0.5), "both parts shown: {overall:?}");
+        assert!(progress.iter().all(|p| p.warmup_fraction.is_none()), "one bar: no separate warm-up fraction");
+        let texts: Vec<String> = progress.iter().flat_map(|p| p.lines.iter().map(|l| l.text.clone())).collect();
+        assert!(texts.iter().any(|t| t.contains("warm-up, not measured")), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains("measured, don't touch the game")), "{texts:?}");
         assert!(texts.iter().any(|t| t.starts_with("Progress: ")), "{texts:?}");
         assert!(!texts.iter().any(|t| t.contains("NaN") || t.contains("inf")), "{texts:?}");
-        assert!(progress.iter().filter(|p| p.phase == RunPhase::Measuring && p.lines.first().is_some_and(|l| !l.text.contains("WARMING UP")))
-            .all(|p| p.warmup_fraction.is_none()), "the measured pass shows no warm-up progress");
+        // while the warm-up runs, the lines never say measured
+        for p in progress.iter().filter(|p| p.overall_fraction.is_some_and(|f| f < 0.5)) {
+            assert!(!p.lines.iter().any(|l| l.text.contains("measured, don't touch")), "{:?}", p.lines);
+        }
     }
-    let wdir = d.join("out").join(runs.iter().find(|n| n.ends_with("-warmup")).unwrap());
-    let wev = std::fs::read_to_string(wdir.join("events.jsonl")).unwrap();
-    assert!(wev.contains("\"event\":\"warmup-drain\""), "{wev}");
-    assert_eq!(warmup_decision(&wev), (Some("cold".into()), Some("ask".into()), Some(true), Some(false)), "{wev}");
-    assert!(wev.contains("\"event\":\"warmup-summary\""), "{wev}");
-    let wrep: Value = serde_json::from_str(&std::fs::read_to_string(wdir.join("report.json")).unwrap()).unwrap();
-    let ww = &wrep["run"]["loading"]["warmup"];
-    assert_eq!(ww["status"], "measured", "{ww}");
-    assert_eq!(ww["pass"], "this run (the warm-up pass)");
-    assert!(ww["duration_s"].as_f64().unwrap() >= ww["route_s"].as_f64().unwrap(), "{ww}");
-    assert_eq!(ww["compiles"]["status"], "measured", "the fake's stats line has the being-made count: {ww}");
+    let mdir = report_path.parent().unwrap().to_path_buf();
+    let mev = std::fs::read_to_string(mdir.join("events.jsonl")).unwrap();
+    assert_eq!(warmup_decision(&mev), (Some("cold".into()), Some("warm-then-measure".into()), Some(false), Some(false)), "{mev}");
+    // one game process: one launch, the warm-up route, back to the start, then the measured pass
+    let evs: Vec<Value> = mev.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect();
+    assert_eq!(evs.iter().filter(|e| e["event"] == "launch").count(), 1, "one launch: {mev}");
+    let phases: Vec<&str> = evs.iter().filter(|e| e["event"] == "warm-then-measure").filter_map(|e| e["phase"].as_str()).collect();
+    assert_eq!(phases, ["warm-up route start", "warm-up done", "measured pass start"], "{mev}");
+    assert!(mev.contains("\"event\":\"warmup-drain\""), "{mev}");
+    let rj: Value = serde_json::from_str(&std::fs::read_to_string(mdir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj["warm_then_measure"], true, "{rj}");
+    let w = &rj["warm_then_measure_warmup"];
+    assert_eq!(w["same_process"], true, "{w}");
+    assert!(w["warmup_s"].as_f64().unwrap() > 0.0, "{w}");
+    // only the measured pass is in the markers: t0 once, every shot once
+    let mk0 = std::fs::read_to_string(mdir.join("markers.jsonl")).unwrap();
+    assert_eq!(mk0.lines().filter(|l| l.contains("\"event\":\"t0\"")).count(), 1, "{mk0}");
+    // the report says so
+    let flags = rep["validity"]["flags"].to_string();
+    assert!(flags.contains("WARM_THEN_MEASURE"), "{flags}");
+    assert_eq!(rep["shader_cache"]["warm_then_measure"]["same_process"], true, "{}", rep["shader_cache"]);
+    assert!(rep["shader_cache"]["warm_then_measure"]["note"].as_str().unwrap().contains("measured after a warm-up in the same process"));
     let mw = &rep["run"]["loading"]["warmup"];
-    assert_eq!(mw["pass"], "the warm-up pass before this run", "{mw}");
-    assert_eq!(mw["duration_s"], ww["duration_s"]);
-    assert_eq!(rep["shader_cache"]["before_run"]["state"], "warm", "{}", rep["shader_cache"]);
+    assert_eq!(mw["pass"], "a warm-up in the same game process, just before this measured pass", "{mw}");
+    let summary = bench_core::summarize::summarize(&rep);
+    assert!(summary.contains("Measured after a warm-up in the same process"), "{summary}");
     // the shot counter counts the path's shots (the scouting survey is not a shot)
     let path_shots = path["shots"].as_array().unwrap();
     assert_eq!(rep["run_summary"]["shots_total"].as_u64(), Some(path_shots.len() as u64));
@@ -256,6 +279,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     drop(progress);
 
     // --no-overlay (the CLI's flag is RunRequest.overlay = false): the cache is warm now, one run
+    req.warmup = WarmupMode::Ask;
     req.overlay = false;
     req.video = false;
     let (tx2, rx2) = mpsc::channel();
@@ -298,15 +322,18 @@ fn start_run_end_to_end_against_the_fake_game() {
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
     let mut creq = req2.clone();
     creq.preset_id = "fg-borderless".into();
-    creq.warmup = WarmupMode::Proceed;
+    // the cache was warmed with the base preset's settings, so it is stale for the custom preset:
+    // Run asks (refused without a choice), and Run anyway measures with no warm-up pass at all
+    creq.warmup = WarmupMode::Ask;
+    assert_eq!(svc.start_run(creq.clone(), sink.clone()).unwrap_err().code, "cache-not-warm");
+    creq.warmup = WarmupMode::Anyway;
     svc.start_run(creq, sink).unwrap();
     let r2 = rx.recv_timeout(Duration::from_secs(400)).expect("custom run finished");
-    // the cache was warmed with the base preset's settings, so it is stale for the custom preset:
-    // the warm-up pass runs first even though Run anyway (--no-warmup) was asked
     let cdir = PathBuf::from(r2.run_folder.clone().unwrap());
     let cev = std::fs::read_to_string(cdir.join("events.jsonl")).unwrap();
-    assert_eq!(warmup_decision(&cev), (Some("stale".into()), Some("proceed".into()), Some(true), Some(true)), "{cev}");
-    assert!(PathBuf::from(format!("{}-warmup", cdir.display())).is_dir(), "the forced warm-up pass ran first");
+    assert_eq!(warmup_decision(&cev), (Some("stale".into()), Some("anyway".into()), Some(false), Some(false)), "{cev}");
+    assert!(!PathBuf::from(format!("{}-warmup", cdir.display())).exists(), "Run never warms by itself");
+    assert!(!cev.contains("\"event\":\"warm-then-measure\""), "{cev}");
     let rep2: Value = serde_json::from_str(&std::fs::read_to_string(r2.report_path.clone().unwrap()).unwrap()).unwrap();
     assert_eq!(bench_core::report::validate(&rep2), Vec::<String>::new());
     let p = &rep2["run"]["preset"];

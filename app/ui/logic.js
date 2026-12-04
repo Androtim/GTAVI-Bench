@@ -70,19 +70,24 @@
     stale: "The shaders were warmed up by a different build or with other settings, so they must be rebuilt by this build.",
     unknown: "This layer's shader cache can't be checked.",
   };
-  // owner, 2026-12-04: say that clicking Run warms the shaders and that it can take a long time
-  const WARM_FIRST_TEXT = "Run warms them first (not measured, can take 10+ minutes).";
-  const CHOICE_TEXT = {
-    ask: "You'll be asked whether to warm up first when you click Run.",
-    warm: WARM_FIRST_TEXT,
-    proceed: "Run will go ahead anyway; the report is flagged.",
-  };
+  // owner, 2026-12-04: Run never warms shaders by itself. A cache that is not warm is warmed only
+  // by "Warm shaders and run" (the warm-up, then the measured pass in the same game, not closed);
+  // Run asks first (WARM_DIALOG). The notice's action is Warm shaders and run.
+  const NOT_WARM_CHOICE = "Use Warm shaders and run (not measured warm-up first, can take 10+ minutes). Run asks first.";
 
-  /** A cold or stale cache always gets the warm-up pass first, whatever was chosen (the runner
-   *  forces it too: runner::warmup_decision); the choice applies only to an unknown cache state. */
-  function warmupForced(cache) {
-    return !!cache && (cache.state === "cold" || cache.state === "stale" || cache.state === "partial");
-  }
+  /** The warning when Run is clicked and the shaders aren't warmed (owner, 2026-12-04): a very clear
+   *  warning and three answers, Warm shaders and run first (the default). value: the run request's
+   *  warmup ("warm-then-measure" | "anyway") or null for Cancel. */
+  const WARM_DIALOG = {
+    title: "Shaders aren't warmed for this layer",
+    text: "Shaders aren't warmed for this layer. The run will stutter while shaders compile, and the frame times and score will be wrong. " +
+      "Warm shaders and run warms them first (not measured), then measures in the same game without closing it.",
+    buttons: [
+      { label: "Warm shaders and run", value: "warm-then-measure", primary: true },
+      { label: "Run anyway", value: "anyway" },
+      { label: "Cancel", value: null },
+    ],
+  };
 
   /** Bytes as whole megabytes (at least 1 MB). */
   function mb(bytes) {
@@ -129,16 +134,14 @@
       return cache.fromPlay ? { state: "copied", ok: true, message: "Shaders copied from your play cache", detail: cache.message, forced: false,
         choice: null, choiceText: "The next run measures without compiling shaders first.", canWarm: false, canSeed: false } : null;
     }
-    const forced = warmupForced(cache);
+    // nothing is forced and nothing is chosen ahead (warmupChoice is ignored): Run asks
     if (cache.play) {
-      return { state: cache.state, ok: false, message: playOfferText(cache), detail: cache.message, forced,
-        choice: forced ? "warm" : warmupChoice || "ask", choiceText: PLAY_FIRST_TEXT, canWarm: true, canSeed: true };
+      return { state: cache.state, ok: false, message: playOfferText(cache), detail: cache.message, forced: false,
+        choice: "ask", choiceText: PLAY_FIRST_TEXT, canWarm: true, canSeed: true };
     }
     return {
-      state: cache.state, ok: false, message: cache.state === "partial" ? cache.message : CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
-      choice: forced ? "warm" : warmupChoice || "ask",
-      choiceText: forced ? WARM_FIRST_TEXT : CHOICE_TEXT[warmupChoice || "ask"] || "",
-      canWarm: true, canSeed: false,
+      state: cache.state, ok: false, message: cache.state === "partial" ? cache.message : CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced: false,
+      choice: "ask", choiceText: NOT_WARM_CHOICE, canWarm: true, canSeed: false,
     };
   }
 
@@ -150,8 +153,9 @@
     return { shown: true, enabled: !rs.loading && !st.running && !st.seeding };
   }
 
-  /** The "Warm up shaders" button: shown with a not-warm notice; usable when Run would be (no
-   *  check running, no blocker, game folder ok) and nothing is running. */
+  /** The notice's "Warm shaders and run" button (owner, 2026-12-04: no standalone "Warm up shaders"
+   *  in the launcher): shown with a not-warm notice; usable when Run would be (no check running, no
+   *  blocker, game folder ok) and nothing is running. */
   function warmButton(st, banner) {
     if (!banner || !banner.canWarm) return { shown: false, enabled: false };
     const rs = runState(st);
@@ -355,7 +359,18 @@
     return keptLayer && !cfg.layerPath ? Object.assign({}, cfg, { layerPath: keptLayer }) : cfg;
   }
 
-  /** Run clicked: list what is missing, ask about warm-up, or start with a warm-up decision. */
+  /** "Warm shaders and run" button (footer): shown with a usable layer; usable when Run would be
+   *  and nothing is running. Clicking it is runDecision(st, "warm-then-measure"). */
+  function warmRunButton(st) {
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    const rs = runState(st);
+    return { shown: usableLayer(lv) || lv.state === "checking", enabled: rs.enabled && !st.running };
+  }
+
+  /** Run (choice null), Warm shaders and run (choice "warm-then-measure") or the warning's Run
+   *  anyway ("anyway") clicked: list what is missing, ask, or start. Run never warms shaders by
+   *  itself (owner, 2026-12-04): with a cache that is not warm, Run asks (WARM_DIALOG); only Warm
+   *  shaders and run warms, in the same game process as the measured pass. */
   function runDecision(st, choice) {
     const rs = runState(st);
     if (!rs.enabled) return { action: "blocked", reason: rs.reason };
@@ -364,12 +379,14 @@
     const lv = layerView(st.layerPath, st.det, st.detErr);
     const gv = gameView(st.gamePath, st.game, st.gameErr);
     if (shouldCheckCache(lv, gv) && !st.cache) return { action: "missing", items: ["The shader cache is still being checked."] };
-    const notWarm = st.cache && st.cache.state !== "warm";
-    // the play cache first (once per click: a failed copy falls through to the warm-up decision)
-    if (notWarm && st.cache.play && !st.seedTried) return { action: "seed" };
-    const c = warmupForced(st.cache) ? "warm" : choice || st.warmup || "ask";
-    if (notWarm && c === "ask") return { action: "ask", message: CACHE_TEXT[st.cache.state] || st.cache.message };
-    return { action: "start", warmup: notWarm ? c : "proceed" };
+    const notWarm = !!st.cache && st.cache.state !== "warm";
+    // the play cache first (once per click: a failed copy falls through); copying is not warming,
+    // and Run anyway measures the cache as it is
+    if (notWarm && st.cache.play && !st.seedTried && choice !== "anyway") return { action: "seed" };
+    if (choice === "warm-then-measure") return { action: "start", warmup: "warm-then-measure" };
+    if (!notWarm) return { action: "start", warmup: "proceed" };
+    if (choice === "anyway") return { action: "start", warmup: "anyway" };
+    return { action: "ask", title: WARM_DIALOG.title, message: WARM_DIALOG.text, buttons: WARM_DIALOG.buttons };
   }
 
   const fmt = {
@@ -435,9 +452,26 @@
       const fill = state === "done" ? 1 : state === "now" ? Math.max(0, Math.min(1, (p && p.shotProgress) || 0)) : 0;
       const len = lens[i] > 0 ? lens[i] : 1;
       const name = (names && names[i]) || `Shot ${i + 1}`;
-      out.push({ state, fill, len, fps: v, label: v === null ? "–" : v.toFixed(1), title: `${name}: ${v === null ? "no average fps yet" : v.toFixed(1) + " fps"} (avg fps)` });
+      const at = shotCell(i);
+      out.push({ state, fill, len, fps: v, label: v === null ? "–" : v.toFixed(1), title: `${name}: ${v === null ? "no average fps yet" : v.toFixed(1) + " fps"} (avg fps)`,
+        name, row: at.row, col: at.col });
     }
     return out;
+  }
+
+  // The run screen's shot bars as a grid (owner, 2026-12-04: on one line, 11 shots cut their names
+  // to "Outdo…"): SHOTS_PER_ROW cells per row, each the same width, the full name (wrapping to two
+  // lines when needed, never cut), the average fps under each bar.
+  const SHOTS_PER_ROW = 5;
+  /** Shot i's place in the grid, 0-based: { row, col }. */
+  function shotCell(i) {
+    return { row: Math.floor(i / SHOTS_PER_ROW), col: i % SHOTS_PER_ROW };
+  }
+  /** How many shots each row holds: 11 -> [5, 5, 1]. */
+  function shotRows(count) {
+    const rows = [];
+    for (let left = Math.max(0, count); left > 0; left -= SHOTS_PER_ROW) rows.push(Math.min(SHOTS_PER_ROW, left));
+    return rows;
   }
 
   /** Result summary lines for the finished run. */
@@ -505,11 +539,23 @@
   // the warm-up's own time left, and nothing once that is 0, instead of "Test ends in 0:00".
   function endsLine(s, measuring) {
     if (!measuring || s.endsInS === null || s.endsInS === undefined) return "";
+    if (s.overallFraction !== null && s.overallFraction !== undefined) return s.endsInS > 0 ? `Test ends in about ${fmt.clock(s.endsInS)}` : "";
     if (s.warmupFraction !== null && s.warmupFraction !== undefined) return s.endsInS > 0 ? `Warm-up ends in about ${fmt.clock(s.endsInS)}` : "";
     return `Test ends in ${fmt.clock(s.endsInS)}`;
   }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
+  /** The run screen's bar: "Warm shaders and run" has one overall bar (overallFraction, 0..1) from
+   *  the start to the end; a warm-up its warm-up fraction; a measured run its timeline progress
+   *  while measuring. {width: "37.0%" | "", indeterminate}. */
+  function runBar(s) {
+    const has = (v) => v !== null && v !== undefined;
+    if (has(s.overallFraction)) return { width: `${(s.overallFraction * 100).toFixed(1)}%`, indeterminate: false };
+    if (has(s.warmupFraction)) return { width: `${(s.warmupFraction * 100).toFixed(1)}%`, indeterminate: false };
+    const measuring = s.phase === "measuring";
+    return { width: measuring && has(s.progress) ? `${(s.progress * 100).toFixed(1)}%` : "", indeterminate: !measuring };
+  }
+  Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
   Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

@@ -213,13 +213,16 @@
       $("cache-banner").classList.toggle("ok", !!b.ok);
       $("cache-dot").className = `dot ${b.ok ? "green" : "amber"}`;
       $("cache-text").textContent = b.message;
-      if (b.forced || b.ok) $("cache-choice").replaceChildren(b.choiceText);
-      else $("cache-choice").replaceChildren(b.choiceText + " ",
-        el("button", { class: "link", onclick: () => run("proceed") }, "Run anyway"));
+      // no "Run anyway" here: Run itself asks (owner, 2026-12-04)
+      $("cache-choice").replaceChildren(b.choiceText);
     }
     const wb = L.warmButton(st, b);
+    // the notice's action is Warm shaders and run (owner, 2026-12-04: no standalone Warm up shaders)
     $("warm-up").hidden = !wb.shown;
     $("warm-up").disabled = !wb.enabled || !!st.seeding;
+    const wr = L.warmRunButton(st);
+    $("warm-run").hidden = !wr.shown;
+    $("warm-run").disabled = !wr.enabled;
     const sb = L.seedButton(st, b);
     $("play-seed").hidden = !sb.shown;
     $("play-seed").disabled = !sb.enabled;
@@ -438,7 +441,6 @@
 
   function openSettings() {
     const a = cfg.advanced;
-    $("adv-warmup").value = a.warmup;
     $("adv-ready").value = a.readinessTimeoutS;
     $("adv-overlay-hide").checked = !!a.overlayHideDuringMeasurement;
     $("adv-sound").checked = !!a.soundAtEnd;
@@ -513,30 +515,13 @@
       return;
     }
     if (d.action === "ask") {
-      const c = await ask("Shaders aren't warmed up", d.message + " Warm-up runs the test once without measuring, so the measured run doesn't compile shaders.",
-        [{ label: "Cancel", value: null }, { label: "Run anyway", value: "proceed" }, { label: "Warm up first", value: "warm", primary: true }]);
+      // Run never warms by itself (owner, 2026-12-04): a very clear warning, Warm shaders and run first
+      const c = await ask(d.title, d.message, d.buttons);
       if (c) run(c);
       return;
     }
     $("missing").hidden = true;
     startRun(d.warmup, false);
-  }
-
-  // Warm up shaders: only the warm-up pass (launch, title, world, route, shader drain), then the
-  // game closes and the cache is checked again. Nothing is measured and no report is written.
-  async function warmUp() {
-    // the play cache first when it can be copied: the warm-up then only tops it up
-    if (st.cache && st.cache.state !== "warm" && st.cache.play && !st.seeding) {
-      await seedPlay();
-      if (st.cache && st.cache.state === "warm") return;
-    }
-    const d = L.runDecision(Object.assign({}, st, { seedTried: true }), "warm");
-    if (d.action === "blocked") { render(); return; }
-    if (d.action === "missing") { showMissing(d.items); return; }
-    if (!L.warmButton(st, L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr),
-      st.cache, cfg.advanced.warmup)).enabled) return;
-    $("missing").hidden = true;
-    startRun("only", true);
   }
 
   async function startRun(warmup, only) {
@@ -581,7 +566,9 @@
   function drawShotBars(bars) {
     shotBarsPrev = bars;
     const titles = shotTitles();
-    $("run-shots").replaceChildren(...bars.map((b, i) => el("div", { class: `shot ${b.state}`, "data-i": i, style: `flex-grow:${b.len}`, title: b.title },
+    // 5 per row, equal cells (L.shotCell): the full name wraps instead of being cut
+    $("run-shots").replaceChildren(...bars.map((b, i) => el("div", { class: `shot ${b.state}`, "data-i": i,
+      style: `grid-row:${b.row + 1};grid-column:${b.col + 1}`, title: b.title },
       el("div", { class: "sbar" }, el("div", { class: "sfill", style: `width:${(b.fill * 100).toFixed(1)}%` })),
       el("div", { class: "sname" }, titles[i]), el("div", { class: "sfps" }, b.label))));
   }
@@ -606,13 +593,12 @@
     const line = L.fmt.shot(s.shotIndex, s.shotCount, shots[s.shotIndex]);
     $("run-shot").textContent = line || (measuring ? "Measuring" : s.phaseLabel);
     $("run-ends").textContent = measuring && s.endsInS !== null ? L.endsLine(s, measuring)
-      : s.waitLeftS !== null && !warmOnly && s.warmupFraction === null && !/warm/i.test(s.phaseLabel || "") ? `gives up in ${L.fmt.clock(s.waitLeftS)}` : "";
+      : s.waitLeftS !== null && !warmOnly && s.warmupFraction === null && s.overallFraction == null && !/warm/i.test(s.phaseLabel || "") ? `gives up in ${L.fmt.clock(s.waitLeftS)}` : "";
     const bar = $("run-bar").parentElement;
-    // a warm-up pass: the bar is the shader warm-up's progress (its percentage and time left are in the lines)
-    const warm = s.warmupFraction !== null && s.warmupFraction !== undefined;
-    bar.classList.toggle("indeterminate", !measuring && !warm);
-    $("run-bar").style.width = warm ? `${(s.warmupFraction * 100).toFixed(1)}%`
-      : measuring && s.progress !== null ? `${(s.progress * 100).toFixed(1)}%` : "";
+    // Warm shaders and run: one bar from start to end; a warm-up: its progress; a run: the timeline
+    const rb = L.runBar(s);
+    bar.classList.toggle("indeterminate", rb.indeterminate);
+    $("run-bar").style.width = rb.width;
     drawShotBars(L.shotBars(shots.length, s, shotTitles(), shotBarsPrev, null));
     $("m-frame").textContent = L.fmt.ms(s.frameTimeMs);
     $("m-commit").textContent = L.fmt.gib(s.privateCommitGib);
@@ -787,7 +773,6 @@
     $("close-settings").addEventListener("click", () => { $("sheet-settings").hidden = true; });
     document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => selectTab(t.dataset.tab)));
     $("close-details").addEventListener("click", () => { $("sheet-details").hidden = true; });
-    bindAdvanced("adv-warmup", "warmup", (e) => e.value);
     bindAdvanced("adv-ready", "readinessTimeoutS", (e) => Math.max(30, parseInt(e.value, 10) || 360));
     bindAdvanced("adv-overlay-hide", "overlayHideDuringMeasurement", (e) => e.checked);
     bindAdvanced("adv-sound", "soundAtEnd", (e) => e.checked);
@@ -804,7 +789,9 @@
     bindAdvanced("adv-channel", "updateChannel", (e) => e.value);
     bindAdvanced("adv-repo", "updateRepo", (e) => e.value.trim());
     $("run").addEventListener("click", () => run());
-    $("warm-up").addEventListener("click", warmUp);
+    // both are "Warm shaders and run": the notice's button and the footer's (owner, 2026-12-04)
+    $("warm-up").addEventListener("click", () => run("warm-then-measure"));
+    $("warm-run").addEventListener("click", () => run("warm-then-measure"));
     $("play-seed").addEventListener("click", () => { seedPlay(); });
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
