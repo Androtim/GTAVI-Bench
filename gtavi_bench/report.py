@@ -490,18 +490,17 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("LAYER_MEMORY_PRESSURE", "warn", "the layer reported host memory pressure (it limits prefetch)",
                           seg["id"])
                 sflags.append("LAYER_MEMORY_PRESSURE")
-            # picture checks (the tool's image-check event per measured segment): the idle camera's
-            # letterbox makes the shot invalid, a softened picture is a warning (held shots only: a
-            # moving shot's view changes between its stills)
-            ic = next((e for e in run.events if e.get("event") == "image-check" and e.get("segment") == seg["id"]), None)
-            if ic:
-                detail = ic.get("detail") or ""
-                if ic.get("letterbox") is True:
-                    flags.add("IDLE_CAMERA_ACTIVE", "invalid", f"letterbox bars on the picture: the title's idle camera was running ({detail})", seg["id"])
-                    sflags.append("IDLE_CAMERA_ACTIVE")
-                if ic.get("softened") is True and seg["kind"] == "hold":
-                    flags.add("IMAGE_SOFTENED", "warn", f"the picture lost most of its sharpness after the segment's first second ({detail})", seg["id"])
-                    sflags.append("IMAGE_SOFTENED")
+            # what the stills checker saw in the shot's pictures (`image-check` events written by the tool after each
+            # measured segment), as report.rs: the HUD and the idle camera's letterbox invalidate the shot; a softened
+            # picture is a warning, judged on held shots only (a moving shot's view changes between its stills)
+            for ic in (e for e in run.events if e.get("event") == "image-check" and e.get("segment") == seg["id"]):
+                why = f" ({ic['detail']})" if isinstance(ic.get("detail"), str) else ""
+                for key, code, sev, what in (("hud_visible", "HUD_VISIBLE", "invalid", "the HUD shows in the shot's picture"),
+                                             ("letterbox", "IDLE_CAMERA_ACTIVE", "invalid", "letterbox bars in the shot's picture: the title's idle camera"),
+                                             ("softened", "IMAGE_SOFTENED", "warn", "the shot's picture is softened (depth of field or blur)")):
+                    if ic.get(key) is True and (code != "IMAGE_SOFTENED" or seg["kind"] == "hold"):
+                        flags.add(code, sev, f"{what}{why}", seg["id"])
+                        sflags.append(code)
             # 0.6.0: the shot's time of day (its own, else the path's): requested, set, read at the start and the end
             # of the window; a time that was set and then drifted is CLOCK_NOT_HELD (a time that could not be set is
             # recorded, not flagged)
