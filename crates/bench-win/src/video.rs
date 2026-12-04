@@ -1240,6 +1240,81 @@ pub fn probe_mp4(path: &Path) -> Result<Probe> {
     }
 }
 
+/// The video's picture at `at_s` seconds (the first frame at or after it, else the last one): a
+/// shot's still when the game window gave none (stillstall, 2026-12-04). Media Foundation's own
+/// H.264 decoder, as [`probe_mp4`]; `want` crops to the encoder's output size (the decoder may
+/// pad the height to 16 rows). Top-down BGR, with its width and height.
+pub fn frame_from_mp4(path: &Path, at_s: f64, want: Option<(u32, u32)>) -> Result<(u32, u32, Vec<u8>)> {
+    let _com = ComGuard::init();
+    let _mf = MfGuard::start()?;
+    unsafe {
+        let w = wide(&path.to_string_lossy());
+        let reader = MFCreateSourceReaderFromURL(PCWSTR(w.as_ptr()), None)?;
+        let first = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
+        reader.SetStreamSelection(first, true)?;
+        let t = MFCreateMediaType()?;
+        t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_NV12)?;
+        reader.SetCurrentMediaType(first, None, &t)?;
+        let cur = reader.GetCurrentMediaType(first)?;
+        let fs = cur.GetUINT64(&MF_MT_FRAME_SIZE)?;
+        let (fw, fh) = ((fs >> 32) as usize, (fs as u32) as usize);
+        if fw == 0 || fh == 0 {
+            return Err("the video has no picture size".into());
+        }
+        let target = (at_s.max(0.0) * 1e7) as i64;
+        // seek near it (the reader goes to the key frame before), then decode up to it
+        let pos = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(target);
+        reader.SetCurrentPosition(&windows::core::GUID::zeroed(), &pos)?;
+        let mut last: Option<IMFSample> = None;
+        for _ in 0..100_000 {
+            let mut flags = 0u32;
+            let mut ts = 0i64;
+            let mut sample = None;
+            reader.ReadSample(first, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
+            if let Some(smp) = sample {
+                last = Some(smp);
+                if ts >= target {
+                    break;
+                }
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                break;
+            }
+        }
+        let smp = last.ok_or_else(|| crate::Error(format!("no video frame at {at_s:.1} s")))?;
+        let buf = smp.ConvertToContiguousBuffer()?;
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0u32;
+        buf.Lock(&mut ptr, None, Some(&mut len))?;
+        let data = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+        let _ = buf.Unlock();
+        // the rows: the stride the media type gives, else the width; the planes' height from the length
+        let stride = cur.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|v| v as i32).unwrap_or(fw as i32).unsigned_abs() as usize;
+        let stride = stride.max(fw);
+        let rows = data.len() / stride;
+        let plane_h = (rows * 2 / 3).max(fh);
+        let (ow, oh) = match want {
+            Some((a, b)) if a > 0 && b > 0 => ((a as usize).min(fw) & !1, (b as usize).min(fh) & !1),
+            _ => (fw & !1, fh & !1),
+        };
+        if data.len() < stride * plane_h + stride * oh / 2 {
+            return Err(format!("the decoded frame is {} bytes, short of {fw}x{fh} NV12", data.len()).into());
+        }
+        let mut nv12 = vec![0u8; ow * oh * 3 / 2];
+        for y in 0..oh {
+            nv12[y * ow..(y + 1) * ow].copy_from_slice(&data[y * stride..y * stride + ow]);
+        }
+        let uv0 = stride * plane_h;
+        for y in 0..oh / 2 {
+            let o = ow * oh + y * ow;
+            nv12[o..o + ow].copy_from_slice(&data[uv0 + y * stride..uv0 + y * stride + ow]);
+        }
+        Ok((ow as u32, oh as u32, nv12_to_bgr(&nv12, ow, oh)))
+    }
+}
+
 /// `video-markers.json`: the run's markers (markers.jsonl records with a harness time `t` or
 /// `planned`) with their time in the video, and per measured shot its start, middle and end.
 pub fn video_markers(markers: &[Value], start_epoch: f64, duration_s: f64, shots: &[(String, String)]) -> Value {
