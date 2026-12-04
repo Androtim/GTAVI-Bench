@@ -100,12 +100,11 @@ def test_standard_is_many_unique_shots():
         "city-centre-intersection", "city-night-aerial"]
     assert [s["id"] for s in shots if s["area"] == "indoor"] == ["kitchen-dolly"]
     assert all(s["description"].startswith("Tests ") for s in shots)   # what each shot tests, first
-    # lighting (owner 2026-12-04): day, dusk, night, dawn, 2 shots or more each; the clock runs forward once; the swamp (dawn) last
-    rank = {None: 0, "19:45": 1, "23:00": 2, "06:15": 3}
-    outdoor = [rank[s.get("time_of_day")] for s in shots if s["area"] == "outdoor"]
-    assert outdoor == sorted(outdoor) and outdoor[-1] == 3
-    assert all(sum(rank[s.get("time_of_day")] == r for s in shots) >= 2 for r in range(4))
-    assert p["version"] == "2.0.0"
+    # lighting (owner 2026-12-04; path 3.0.0: busy road and swamp by day): midday (run clock), the night block, midday again for the swamp
+    rank = {None: 0, "12:00": 0, "23:00": 2}
+    order = [rank[s.get("time_of_day")] for s in shots]
+    assert order == [0, 0, 0, 0, 2, 2, 2, 2, 0, 0]
+    assert p["version"] == "3.0.0"
     assert [s["id"] for s in shots] == ["kitchen-dolly", "house-yard-wide", "busy-road-overhead", "busy-road-streaming",
         "flyover-m1-m10", "city-road-streaming", "city-centre-intersection", "city-night-aerial", "swamp-aerial", "swamp-village-wide"]
     assert [s["id"] for s in shots if s.get("hero")] == ["city-night-aerial"]

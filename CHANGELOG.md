@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [1.0.3] - Unreleased
 
+### Changed
+
+- Standard path 3.0.0 (owner 2026-12-04: "busy road 22m up & fast run down busy road should be daytime", "both swamp should be daytime"): `busy-road-overhead` and `busy-road-streaming` no longer set dusk 19:45 and run at midday on the run clock (12:00); `swamp-aerial` and `swamp-village-wide` set 12:00 instead of dawn 06:15. Same 10 shots and 253 s. Results from path 2.x and 3.0.0 are not comparable (the major version moved, so the report's comparison says so); the other six shots keep their lighting.
+
 ### Fixed
 
 - "Warm shaders and run": step 2 (the warm-up route) sat at 0 % (the test at 33 %) with about 16 min left while the route was at shot 5 of 10 and moving fast (owner, 2026-12-04: "why have it stuck at 33% when we're going through shots rapidly because theres no shaders to build or barely any"). Its bar was the shaders made over the earlier warm-ups' count (7 of about 2827) and its time left the earlier cold warm-ups' length. Now the bar follows the route's position (the shot and the share of it played, by planned time) and the shaders made against the earlier count push it further only while shaders are being made. The time left is the route still to play at the warm-up's quiet pace (moves at 2x, holds and still shots shortened: `warmskip::quiet_len_s`), plus the shader backlog at the compile rate only while compiles run, recomputed every tick; a drop of more than 15 s (shots skipped) shows at once. "Shaders made so far: N (about M in earlier warm-ups)" stays as information. The warm-up pass alone ("Warm up shaders") gets the same.
