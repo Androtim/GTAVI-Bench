@@ -96,60 +96,16 @@
    "ref": {
     "id": "standard",
     "version": "0.6.0",
-    "sha256": "afb547c976d33b92c727287c1b8b168fc158e483dd7b4e574f2d7ace3bafb3a5",
+    "sha256": "1f314abfc2b8052c2a97cdd4b3f8000cace853b37167eaede68524f68c0aeb37",
     "status": "scouted"
    },
    "plan": [
     {
-     "id": "bedroom-doorway-settle",
+     "id": "kitchen-dolly-settle",
      "kind": "hold",
      "measured": false,
      "start": 0.0,
      "end": 2.0,
-     "pose": "bedroom-doorway",
-     "keyframes": null,
-     "shot": "bedroom-doorway",
-     "role": "settle"
-    },
-    {
-     "id": "bedroom-doorway",
-     "kind": "hold",
-     "measured": true,
-     "start": 2.0,
-     "end": 14.0,
-     "pose": "bedroom-doorway",
-     "keyframes": null,
-     "shot": "bedroom-doorway",
-     "role": "measure"
-    },
-    {
-     "id": "kitchen-terrarium-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 14.0,
-     "end": 16.0,
-     "pose": "kitchen-terrarium",
-     "keyframes": null,
-     "shot": "kitchen-terrarium",
-     "role": "settle"
-    },
-    {
-     "id": "kitchen-terrarium",
-     "kind": "hold",
-     "measured": true,
-     "start": 16.0,
-     "end": 28.0,
-     "pose": "kitchen-terrarium",
-     "keyframes": null,
-     "shot": "kitchen-terrarium",
-     "role": "measure"
-    },
-    {
-     "id": "kitchen-dolly-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 28.0,
-     "end": 30.0,
      "pose": "kitchen-dolly-k0",
      "keyframes": null,
      "shot": "kitchen-dolly",
@@ -159,8 +115,8 @@
      "id": "kitchen-dolly",
      "kind": "move",
      "measured": true,
-     "start": 30.0,
-     "end": 42.0,
+     "start": 2.0,
+     "end": 18.0,
      "pose": "kitchen-dolly-k0",
      "keyframes": [
       {
@@ -168,11 +124,11 @@
        "pose": "kitchen-dolly-k0"
       },
       {
-       "t_s": 6.0,
+       "t_s": 8.0,
        "pose": "kitchen-dolly-k1"
       },
       {
-       "t_s": 12.0,
+       "t_s": 16.0,
        "pose": "kitchen-dolly-k2"
       }
      ],
@@ -183,216 +139,19 @@
      "id": "transition-outdoor",
      "kind": "hold",
      "measured": false,
-     "start": 42.0,
-     "end": 48.0,
-     "pose": "house-ladder",
+     "start": 18.0,
+     "end": 30.0,
+     "pose": "swamp-aerial",
      "keyframes": null,
      "shot": null,
      "role": "transition"
     },
     {
-     "id": "house-ladder",
-     "kind": "hold",
-     "measured": true,
-     "start": 48.0,
-     "end": 60.0,
-     "pose": "house-ladder",
-     "keyframes": null,
-     "shot": "house-ladder",
-     "role": "measure"
-    },
-    {
-     "id": "house-yard-wide-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 60.0,
-     "end": 62.0,
-     "pose": "house-yard-wide",
-     "keyframes": null,
-     "shot": "house-yard-wide",
-     "role": "settle"
-    },
-    {
-     "id": "house-yard-wide",
-     "kind": "hold",
-     "measured": true,
-     "start": 62.0,
-     "end": 74.0,
-     "pose": "house-yard-wide",
-     "keyframes": null,
-     "shot": "house-yard-wide",
-     "role": "measure"
-    },
-    {
-     "id": "neighbour-canal-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 74.0,
-     "end": 80.0,
-     "pose": "neighbour-canal",
-     "keyframes": null,
-     "shot": "neighbour-canal",
-     "role": "settle"
-    },
-    {
-     "id": "neighbour-canal",
-     "kind": "hold",
-     "measured": true,
-     "start": 80.0,
-     "end": 92.0,
-     "pose": "neighbour-canal",
-     "keyframes": null,
-     "shot": "neighbour-canal",
-     "role": "measure"
-    },
-    {
-     "id": "bungalow-street-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 92.0,
-     "end": 94.0,
-     "pose": "bungalow-street",
-     "keyframes": null,
-     "shot": "bungalow-street",
-     "role": "settle"
-    },
-    {
-     "id": "bungalow-street",
-     "kind": "hold",
-     "measured": true,
-     "start": 94.0,
-     "end": 106.0,
-     "pose": "bungalow-street",
-     "keyframes": null,
-     "shot": "bungalow-street",
-     "role": "measure"
-    },
-    {
-     "id": "house-orbit-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 106.0,
-     "end": 108.0,
-     "pose": "house-orbit-k0",
-     "keyframes": null,
-     "shot": "house-orbit",
-     "role": "settle"
-    },
-    {
-     "id": "house-orbit",
-     "kind": "move",
-     "measured": true,
-     "start": 108.0,
-     "end": 120.0,
-     "pose": "house-orbit-k0",
-     "keyframes": [
-      {
-       "t_s": 0.0,
-       "pose": "house-orbit-k0"
-      },
-      {
-       "t_s": 3.0,
-       "pose": "house-orbit-k1"
-      },
-      {
-       "t_s": 6.0,
-       "pose": "house-orbit-k2"
-      },
-      {
-       "t_s": 9.0,
-       "pose": "house-orbit-k3"
-      },
-      {
-       "t_s": 12.0,
-       "pose": "house-orbit-k4"
-      }
-     ],
-     "shot": "house-orbit",
-     "role": "measure"
-    },
-    {
-     "id": "bay-pan-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 120.0,
-     "end": 122.0,
-     "pose": "bay-pan-k0",
-     "keyframes": null,
-     "shot": "bay-pan",
-     "role": "settle"
-    },
-    {
-     "id": "bay-pan",
-     "kind": "move",
-     "measured": true,
-     "start": 122.0,
-     "end": 134.0,
-     "pose": "bay-pan-k0",
-     "keyframes": [
-      {
-       "t_s": 0.0,
-       "pose": "bay-pan-k0"
-      },
-      {
-       "t_s": 6.0,
-       "pose": "bay-pan-k1"
-      },
-      {
-       "t_s": 12.0,
-       "pose": "bay-pan-k2"
-      }
-     ],
-     "shot": "bay-pan",
-     "role": "measure"
-    },
-    {
-     "id": "flame-tree-crane-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 134.0,
-     "end": 136.0,
-     "pose": "flame-tree-crane-k0",
-     "keyframes": null,
-     "shot": "flame-tree-crane",
-     "role": "settle"
-    },
-    {
-     "id": "flame-tree-crane",
-     "kind": "move",
-     "measured": true,
-     "start": 136.0,
-     "end": 148.0,
-     "pose": "flame-tree-crane-k0",
-     "keyframes": [
-      {
-       "t_s": 0.0,
-       "pose": "flame-tree-crane-k0"
-      },
-      {
-       "t_s": 12.0,
-       "pose": "flame-tree-crane-k1"
-      }
-     ],
-     "shot": "flame-tree-crane",
-     "role": "measure"
-    },
-    {
-     "id": "swamp-aerial-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 148.0,
-     "end": 161.0,
-     "pose": "swamp-aerial",
-     "keyframes": null,
-     "shot": "swamp-aerial",
-     "role": "settle"
-    },
-    {
      "id": "swamp-aerial",
      "kind": "hold",
      "measured": true,
-     "start": 161.0,
-     "end": 173.0,
+     "start": 30.0,
+     "end": 46.0,
      "pose": "swamp-aerial",
      "keyframes": null,
      "shot": "swamp-aerial",
@@ -402,8 +161,8 @@
      "id": "swamp-village-wide-settle",
      "kind": "hold",
      "measured": false,
-     "start": 173.0,
-     "end": 177.0,
+     "start": 46.0,
+     "end": 50.0,
      "pose": "swamp-village-wide",
      "keyframes": null,
      "shot": "swamp-village-wide",
@@ -413,63 +172,275 @@
      "id": "swamp-village-wide",
      "kind": "hold",
      "measured": true,
-     "start": 177.0,
-     "end": 189.0,
+     "start": 50.0,
+     "end": 66.0,
      "pose": "swamp-village-wide",
      "keyframes": null,
      "shot": "swamp-village-wide",
      "role": "measure"
     },
     {
-     "id": "dock-islands-settle",
+     "id": "house-yard-wide-settle",
      "kind": "hold",
      "measured": false,
-     "start": 189.0,
-     "end": 199.0,
-     "pose": "dock-islands",
+     "start": 66.0,
+     "end": 76.0,
+     "pose": "house-yard-wide",
      "keyframes": null,
-     "shot": "dock-islands",
+     "shot": "house-yard-wide",
      "role": "settle"
     },
     {
-     "id": "dock-islands",
+     "id": "house-yard-wide",
      "kind": "hold",
      "measured": true,
-     "start": 199.0,
-     "end": 211.0,
-     "pose": "dock-islands",
+     "start": 76.0,
+     "end": 92.0,
+     "pose": "house-yard-wide",
      "keyframes": null,
-     "shot": "dock-islands",
+     "shot": "house-yard-wide",
      "role": "measure"
     },
     {
-     "id": "busy-road-junction-settle",
+     "id": "busy-road-drift-settle",
      "kind": "hold",
      "measured": false,
-     "start": 211.0,
-     "end": 217.0,
-     "pose": "busy-road-junction",
+     "start": 92.0,
+     "end": 96.0,
+     "pose": "busy-road-drift-k0",
      "keyframes": null,
-     "shot": "busy-road-junction",
+     "shot": "busy-road-drift",
      "role": "settle"
     },
     {
-     "id": "busy-road-junction",
+     "id": "busy-road-drift",
+     "kind": "move",
+     "measured": true,
+     "start": 96.0,
+     "end": 112.0,
+     "pose": "busy-road-drift-k0",
+     "keyframes": [
+      {
+       "t_s": 0.0,
+       "pose": "busy-road-drift-k0"
+      },
+      {
+       "t_s": 16.0,
+       "pose": "busy-road-drift-k1"
+      }
+     ],
+     "shot": "busy-road-drift",
+     "role": "measure"
+    },
+    {
+     "id": "busy-road-overhead-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 112.0,
+     "end": 118.0,
+     "pose": "busy-road-overhead",
+     "keyframes": null,
+     "shot": "busy-road-overhead",
+     "role": "settle"
+    },
+    {
+     "id": "busy-road-overhead",
      "kind": "hold",
      "measured": true,
-     "start": 217.0,
-     "end": 229.0,
-     "pose": "busy-road-junction",
+     "start": 118.0,
+     "end": 134.0,
+     "pose": "busy-road-overhead",
      "keyframes": null,
-     "shot": "busy-road-junction",
+     "shot": "busy-road-overhead",
+     "role": "measure"
+    },
+    {
+     "id": "busy-road-streaming-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 134.0,
+     "end": 136.0,
+     "pose": "busy-road-streaming-k0",
+     "keyframes": null,
+     "shot": "busy-road-streaming",
+     "role": "settle"
+    },
+    {
+     "id": "busy-road-streaming",
+     "kind": "move",
+     "measured": true,
+     "start": 136.0,
+     "end": 146.0,
+     "pose": "busy-road-streaming-k0",
+     "keyframes": [
+      {
+       "t_s": 0.0,
+       "pose": "busy-road-streaming-k0"
+      },
+      {
+       "t_s": 0.25,
+       "pose": "busy-road-streaming-k1"
+      },
+      {
+       "t_s": 0.5,
+       "pose": "busy-road-streaming-k2"
+      },
+      {
+       "t_s": 0.75,
+       "pose": "busy-road-streaming-k3"
+      },
+      {
+       "t_s": 1.0,
+       "pose": "busy-road-streaming-k4"
+      },
+      {
+       "t_s": 1.25,
+       "pose": "busy-road-streaming-k5"
+      },
+      {
+       "t_s": 1.5,
+       "pose": "busy-road-streaming-k6"
+      },
+      {
+       "t_s": 1.75,
+       "pose": "busy-road-streaming-k7"
+      },
+      {
+       "t_s": 2.0,
+       "pose": "busy-road-streaming-k8"
+      },
+      {
+       "t_s": 2.25,
+       "pose": "busy-road-streaming-k9"
+      },
+      {
+       "t_s": 2.5,
+       "pose": "busy-road-streaming-k10"
+      },
+      {
+       "t_s": 2.75,
+       "pose": "busy-road-streaming-k11"
+      },
+      {
+       "t_s": 3.0,
+       "pose": "busy-road-streaming-k12"
+      },
+      {
+       "t_s": 3.25,
+       "pose": "busy-road-streaming-k13"
+      },
+      {
+       "t_s": 3.5,
+       "pose": "busy-road-streaming-k14"
+      },
+      {
+       "t_s": 3.75,
+       "pose": "busy-road-streaming-k15"
+      },
+      {
+       "t_s": 4.0,
+       "pose": "busy-road-streaming-k16"
+      },
+      {
+       "t_s": 4.25,
+       "pose": "busy-road-streaming-k17"
+      },
+      {
+       "t_s": 4.5,
+       "pose": "busy-road-streaming-k18"
+      },
+      {
+       "t_s": 4.75,
+       "pose": "busy-road-streaming-k19"
+      },
+      {
+       "t_s": 5.0,
+       "pose": "busy-road-streaming-k20"
+      },
+      {
+       "t_s": 5.25,
+       "pose": "busy-road-streaming-k21"
+      },
+      {
+       "t_s": 5.5,
+       "pose": "busy-road-streaming-k22"
+      },
+      {
+       "t_s": 5.75,
+       "pose": "busy-road-streaming-k23"
+      },
+      {
+       "t_s": 6.0,
+       "pose": "busy-road-streaming-k24"
+      },
+      {
+       "t_s": 6.25,
+       "pose": "busy-road-streaming-k25"
+      },
+      {
+       "t_s": 6.5,
+       "pose": "busy-road-streaming-k26"
+      },
+      {
+       "t_s": 6.75,
+       "pose": "busy-road-streaming-k27"
+      },
+      {
+       "t_s": 7.0,
+       "pose": "busy-road-streaming-k28"
+      },
+      {
+       "t_s": 7.25,
+       "pose": "busy-road-streaming-k29"
+      },
+      {
+       "t_s": 7.5,
+       "pose": "busy-road-streaming-k30"
+      },
+      {
+       "t_s": 7.75,
+       "pose": "busy-road-streaming-k31"
+      },
+      {
+       "t_s": 8.0,
+       "pose": "busy-road-streaming-k32"
+      },
+      {
+       "t_s": 10.0,
+       "pose": "busy-road-streaming-k32"
+      }
+     ],
+     "shot": "busy-road-streaming",
+     "role": "measure"
+    },
+    {
+     "id": "bridge-aerial-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 146.0,
+     "end": 157.0,
+     "pose": "bridge-aerial",
+     "keyframes": null,
+     "shot": "bridge-aerial",
+     "role": "settle"
+    },
+    {
+     "id": "bridge-aerial",
+     "kind": "hold",
+     "measured": true,
+     "start": 157.0,
+     "end": 173.0,
+     "pose": "bridge-aerial",
+     "keyframes": null,
+     "shot": "bridge-aerial",
      "role": "measure"
     },
     {
      "id": "flyover-m1-m10-settle",
      "kind": "hold",
      "measured": false,
-     "start": 229.0,
-     "end": 243.0,
+     "start": 173.0,
+     "end": 187.0,
      "pose": "flyover-m1-m10-k0",
      "keyframes": null,
      "shot": "flyover-m1-m10",
@@ -479,8 +450,8 @@
      "id": "flyover-m1-m10",
      "kind": "move",
      "measured": true,
-     "start": 243.0,
-     "end": 284.0,
+     "start": 187.0,
+     "end": 228.0,
      "pose": "flyover-m1-m10-k0",
      "keyframes": [
       {
@@ -1104,11 +1075,208 @@
      "role": "measure"
     },
     {
+     "id": "city-road-streaming-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 228.0,
+     "end": 243.0,
+     "pose": "city-road-streaming-k0",
+     "keyframes": null,
+     "shot": "city-road-streaming",
+     "role": "settle"
+    },
+    {
+     "id": "city-road-streaming",
+     "kind": "move",
+     "measured": true,
+     "start": 243.0,
+     "end": 254.0,
+     "pose": "city-road-streaming-k0",
+     "keyframes": [
+      {
+       "t_s": 0.0,
+       "pose": "city-road-streaming-k0"
+      },
+      {
+       "t_s": 0.25,
+       "pose": "city-road-streaming-k1"
+      },
+      {
+       "t_s": 0.5,
+       "pose": "city-road-streaming-k2"
+      },
+      {
+       "t_s": 0.75,
+       "pose": "city-road-streaming-k3"
+      },
+      {
+       "t_s": 1.0,
+       "pose": "city-road-streaming-k4"
+      },
+      {
+       "t_s": 1.25,
+       "pose": "city-road-streaming-k5"
+      },
+      {
+       "t_s": 1.5,
+       "pose": "city-road-streaming-k6"
+      },
+      {
+       "t_s": 1.75,
+       "pose": "city-road-streaming-k7"
+      },
+      {
+       "t_s": 2.0,
+       "pose": "city-road-streaming-k8"
+      },
+      {
+       "t_s": 2.25,
+       "pose": "city-road-streaming-k9"
+      },
+      {
+       "t_s": 2.5,
+       "pose": "city-road-streaming-k10"
+      },
+      {
+       "t_s": 2.75,
+       "pose": "city-road-streaming-k11"
+      },
+      {
+       "t_s": 3.0,
+       "pose": "city-road-streaming-k12"
+      },
+      {
+       "t_s": 3.25,
+       "pose": "city-road-streaming-k13"
+      },
+      {
+       "t_s": 3.5,
+       "pose": "city-road-streaming-k14"
+      },
+      {
+       "t_s": 3.75,
+       "pose": "city-road-streaming-k15"
+      },
+      {
+       "t_s": 4.0,
+       "pose": "city-road-streaming-k16"
+      },
+      {
+       "t_s": 4.25,
+       "pose": "city-road-streaming-k17"
+      },
+      {
+       "t_s": 4.5,
+       "pose": "city-road-streaming-k18"
+      },
+      {
+       "t_s": 4.75,
+       "pose": "city-road-streaming-k19"
+      },
+      {
+       "t_s": 5.0,
+       "pose": "city-road-streaming-k20"
+      },
+      {
+       "t_s": 5.25,
+       "pose": "city-road-streaming-k21"
+      },
+      {
+       "t_s": 5.5,
+       "pose": "city-road-streaming-k22"
+      },
+      {
+       "t_s": 5.75,
+       "pose": "city-road-streaming-k23"
+      },
+      {
+       "t_s": 6.0,
+       "pose": "city-road-streaming-k24"
+      },
+      {
+       "t_s": 6.25,
+       "pose": "city-road-streaming-k25"
+      },
+      {
+       "t_s": 6.5,
+       "pose": "city-road-streaming-k26"
+      },
+      {
+       "t_s": 6.75,
+       "pose": "city-road-streaming-k27"
+      },
+      {
+       "t_s": 7.0,
+       "pose": "city-road-streaming-k28"
+      },
+      {
+       "t_s": 7.25,
+       "pose": "city-road-streaming-k29"
+      },
+      {
+       "t_s": 7.5,
+       "pose": "city-road-streaming-k30"
+      },
+      {
+       "t_s": 7.75,
+       "pose": "city-road-streaming-k31"
+      },
+      {
+       "t_s": 8.0,
+       "pose": "city-road-streaming-k32"
+      },
+      {
+       "t_s": 8.25,
+       "pose": "city-road-streaming-k33"
+      },
+      {
+       "t_s": 8.5,
+       "pose": "city-road-streaming-k34"
+      },
+      {
+       "t_s": 8.75,
+       "pose": "city-road-streaming-k35"
+      },
+      {
+       "t_s": 9.0,
+       "pose": "city-road-streaming-k36"
+      },
+      {
+       "t_s": 11.0,
+       "pose": "city-road-streaming-k36"
+      }
+     ],
+     "shot": "city-road-streaming",
+     "role": "measure"
+    },
+    {
+     "id": "city-centre-intersection-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 254.0,
+     "end": 264.0,
+     "pose": "city-centre-intersection",
+     "keyframes": null,
+     "shot": "city-centre-intersection",
+     "role": "settle"
+    },
+    {
+     "id": "city-centre-intersection",
+     "kind": "hold",
+     "measured": true,
+     "start": 264.0,
+     "end": 280.0,
+     "pose": "city-centre-intersection",
+     "keyframes": null,
+     "shot": "city-centre-intersection",
+     "role": "measure"
+    },
+    {
      "id": "city-night-aerial-settle",
      "kind": "hold",
      "measured": false,
-     "start": 284.0,
-     "end": 288.0,
+     "start": 280.0,
+     "end": 284.0,
      "pose": "city-night-aerial",
      "keyframes": null,
      "shot": "city-night-aerial",
@@ -1118,7 +1286,7 @@
      "id": "city-night-aerial",
      "kind": "hold",
      "measured": true,
-     "start": 288.0,
+     "start": 284.0,
      "end": 300.0,
      "pose": "city-night-aerial",
      "keyframes": null,
@@ -1128,107 +1296,14 @@
    ],
    "shots": [
     {
-     "id": "bedroom-doorway",
-     "title": "Bedroom through the hall doorway",
-     "area": "indoor",
-     "camera": "static",
-     "category": "indoor-static",
-     "status": "scouted",
-     "description": "From the kitchen, turned 60 degrees right: the bedroom (bed, window, fan) seen past the hall's wooden posts.",
-     "scouting": "val5 2026-12-03: first keyframe of scout-move-indoor-pan-wide (kitchen yaw -60)."
-    },
-    {
-     "id": "kitchen-terrarium",
-     "title": "Kitchen corner with the terrarium",
-     "area": "indoor",
-     "camera": "static",
-     "category": "indoor-static",
-     "status": "scouted",
-     "description": "From the kitchen, turned 45 degrees left: the snake terrarium, the window over the sink, the counters and the fridge.",
-     "scouting": "val5 2026-12-03: scout-move-indoor-pan-wide passes this view (kitchen yaw +40 to +50)."
-    },
-    {
      "id": "kitchen-dolly",
      "title": "Kitchen, slow dolly toward the fridge",
      "area": "indoor",
      "camera": "moving",
      "category": "indoor-moving",
      "status": "scouted",
-     "description": "The classic kitchen view (window, fridge, pantry door) pushed 2 m forward over 12 s, the camera staying inside the room.",
+     "description": "Tests indoor rendering: interior lighting, shadows and parallax in a small room (the one indoor shot). The classic kitchen view (window, fridge, pantry door) pushed 2 m forward over 12 s, the camera staying inside the room.",
      "scouting": "val5 2026-12-03: scout-move-indoor-dolly (the same 2 m in 8 s) stayed inside the kitchen."
-    },
-    {
-     "id": "house-ladder",
-     "title": "House: back deck with the ladder, bay behind",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "15 m out, looking back at the house: the deck with the ladder and the door, the bay and the far bridge behind. First view after the single indoor-to-outdoor cut.",
-     "scouting": "val5 2026-12-03: scout-d15-az270-back.",
-     "time_of_day": "06:15"
-    },
-    {
-     "id": "house-yard-wide",
-     "title": "House, yard and drive from across the lot",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "35 m out: the whole house on stilts with its deck and umbrella, the yard, the drive with a parked car and the canal.",
-     "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view).",
-     "time_of_day": "06:15"
-    },
-    {
-     "id": "neighbour-canal",
-     "title": "Neighbour's house and the canal wall",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "35 m out, looking away from the house: the neighbour's blue house, a backyard and the canal's seawall.",
-     "scouting": "val5 2026-12-03: scout-d35-az045-out."
-    },
-    {
-     "id": "bungalow-street",
-     "title": "Street of bungalows over a white roof",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "35 m out, looking over a flat white roof at a street of bungalows with parked cars and a flame tree.",
-     "scouting": "val5 2026-12-03: scout-d35-az000-out."
-    },
-    {
-     "id": "house-orbit",
-     "title": "House, slow orbit round the stilts deck",
-     "area": "outdoor",
-     "camera": "moving",
-     "category": "outdoor-moving",
-     "status": "scouted",
-     "description": "A 90 degree orbit at 15 m round the house, looking at it: from the deck corner with the dish, along the long deck on stilts, to the stairs side.",
-     "scouting": "val5 2026-12-03: holds scout-d15-az135/180/225-back all clear; scout-move-outdoor-orbit-a/b proved arcs at this ring clear of trees."
-    },
-    {
-     "id": "bay-pan",
-     "title": "Bay and the bridge, slow pan",
-     "area": "outdoor",
-     "camera": "moving",
-     "category": "outdoor-moving",
-     "status": "scouted",
-     "description": "35 m out over the bay, a 40 degree pan from left to right across the water, the islands and the long bridge.",
-     "scouting": "val5 2026-12-03: scout-d35-az090-out; the whole pan (headings 70 to 110) lies inside that still's field of view."
-    },
-    {
-     "id": "flame-tree-crane",
-     "title": "Blue house and flame tree, crane up (traffic)",
-     "area": "outdoor",
-     "camera": "moving",
-     "category": "outdoor-moving",
-     "status": "scouted",
-     "description": "35 m out toward the road: the camera rises 8 m and tilts down 10 degrees over the blue house, the flame tree, the power pole and the road, where traffic passes (a pickup drove through during scouting).",
-     "scouting": "val5 2026-12-03: start frame scout-d35-az315-out; the rise goes up into open sky past the power lines (not scouted as a move: confirm in the next launch's video).",
-     "dynamic_content": "traffic"
     },
     {
      "id": "swamp-aerial",
@@ -1237,8 +1312,9 @@
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+     "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
      "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
+     "time_of_day": "06:15",
      "requires": [
       "focus"
      ]
@@ -1250,45 +1326,113 @@
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+     "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
      "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
      "fov_deg": 67,
+     "time_of_day": "06:15",
      "requires": [
       "focus"
      ]
     },
     {
-     "id": "dock-islands",
-     "title": "Islands past the dock",
+     "id": "house-yard-wide",
+     "title": "House, yard and drive from across the lot",
      "area": "outdoor",
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
-     "scouting": "val5 2026-12-03: scout-d15-az180-out.",
-     "time_of_day": "19:45"
+     "description": "Tests a suburban view at midday at mid distance: the house on stilts, yard, car and canal (the one house exterior). 35 m out: the whole house on stilts with its deck and umbrella, the yard, the drive with a parked car and the canal.",
+     "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view)."
     },
     {
-     "id": "busy-road-junction",
-     "title": "Quiet junction facing the busy road (traffic)",
+     "id": "busy-road-drift",
+     "title": "Junction facing the busy road, slow drift (traffic)",
+     "area": "outdoor",
+     "camera": "moving",
+     "category": "outdoor-moving",
+     "status": "scouted",
+     "description": "Tests traffic at street level: a slow drift facing a busy multi-lane road (CPU: vehicle simulation). About 130 m from the house: a quiet side road with a stop marking, looking down it at the busy multi-lane road where traffic passes; the camera drifts 11 m from the owner's first view (mark 1) to the second (mark 2) over the shot.",
+     "scouting": "owner-play 2026-12-04 06:43:32 (mark 1) and 06:44:11 (mark 2, 'save again'): the rendered camera read from memory",
+     "dynamic_content": "traffic"
+    },
+    {
+     "id": "busy-road-overhead",
+     "title": "Busy road from 22 m up, looking down (traffic)",
      "area": "outdoor",
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "About 140 m from the house: a quiet side road with a stop marking and a speed sign, looking down it at the busy multi-lane road where traffic passes (owner's pick: on a road, not busy, but near a busy road and facing it).",
-     "scouting": "owner-play 2026-12-04 06:44:11 (owner mark 'save again', same spot as 06:43:32 about 11 m away): the rendered camera read from memory; derived from kitchen with the 32 m cell words resolved.",
+     "description": "Tests a busy road from above at dusk: traffic, headlights, road surface detail. About 200 m from the house: the owner's view of the busy multi-lane road (gantry signs, shops), raised 24 m and aimed down at the road.",
+     "scouting": "owner-play 2026-12-04 06:45:06 (mark 3; owner: 'the camera is gonna need to be higher in the sky and aimed downwards')",
      "dynamic_content": "traffic",
      "time_of_day": "19:45"
     },
     {
-     "id": "flyover-m1-m10",
-     "title": "Flight from the house area to the city centre at night (streaming test)",
+     "id": "busy-road-streaming",
+     "title": "Fast run down the busy road (streaming test)",
      "area": "outdoor",
      "camera": "moving",
      "category": "streaming",
      "status": "scouted",
-     "description": "A flight of 5297 m in 38.0 s (139.4 m/s, constant ground speed) from 200 m above mark 1 toward the city centre (mark 10), descending to 150 m, with a gentle S and a few degrees of yaw and pitch sway, then a 3 s hold, at night. Measured as a streaming test. Needs the streaming focus to follow the camera.",
-     "scouting": "owner 2026-12-04 ~07:20: 'add a shot where we're way above mark 1 and we go towards mark 10 / to simulate flying kinda / you can move the cam around a bit while doing it'; flown live 07:40 (flyover v2, 200-150 m); owner ~08:30: the city shots at night",
+     "description": "Tests texture and world streaming at dusk: a fast 427 m run along the busy road. A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
+     "scouting": "owner-play 2026-12-04 06:45:55 (mark 4) and 06:48:16 (mark 5), owner: 'quickly animating between this one and the prev mark would be a good idea to test texture streaming & world streaming'; track = the owner's own drive (poses.csv), turn-around skipped, smoothed, resampled to uniform arc length",
+     "dynamic_content": "traffic",
+     "time_of_day": "19:45"
+    },
+    {
+     "id": "bridge-aerial",
+     "title": "Aerial over the long bridge, towards the horizon",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "Tests view distance and LOD at dusk: the far bridge with traffic, the horizon. 20 m above the deck and 40 m back along the owner's heading on the far bridge (mark 6), pitched -15 deg towards the horizon with the deck in the lower part of the frame; traffic on the bridge.",
+     "scouting": "owner-play 2026-12-04 06:50:41 (mark 6); first render 08:03:09 at 30 m / -38 deg; owner 08:08 'angle is too tight for the aerial bridge shot it should look towards the horizon more and be down by 10m'",
+     "dynamic_content": "traffic",
+     "time_of_day": "19:45",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "flyover-m1-m10",
+     "title": "Night flight from the house area to the city centre (streaming test)",
+     "area": "outdoor",
+     "camera": "moving",
+     "category": "streaming",
+     "status": "scouted",
+     "description": "Tests streaming at flight speed at night: 5.3 km from the suburbs to the city centre. A flight of 5297 m in 38.0 s (139.4 m/s, constant ground speed) from 200 m above mark 1 toward the city centre (mark 10), descending to 150 m, with a gentle S and a few degrees of yaw and pitch sway, then a 3 s hold. Measured as a streaming test.",
+     "scouting": "owner 2026-12-04 ~07:20: 'add a shot where we're way above mark 1 and we go towards mark 10 / to simulate flying kinda / you can move the cam around a bit while doing it'; flown live 07:40 (flyover v2, 200-150 m)",
+     "dynamic_content": "traffic",
+     "time_of_day": "23:00",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "city-road-streaming",
+     "title": "Fast run down the long city road (streaming test)",
+     "area": "outdoor",
+     "camera": "moving",
+     "category": "streaming",
+     "status": "scouted",
+     "description": "Tests streaming between tall buildings at night: a fast 527 m run down a long city road. A fast camera run of 527 m in 9 s (59 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the long city road between tall buildings, from mark 8 to its end (mark 9), then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
+     "scouting": "owner-play 2026-12-04 06:55:22 (mark 8, 'current cam is on a looong road in the city') and 06:56:23 (mark 9, 'end of the road'); track = the owner's own drive (poses.csv), smoothed, resampled to uniform arc length",
+     "dynamic_content": "traffic",
+     "time_of_day": "23:00",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "city-centre-intersection",
+     "title": "City-centre intersection (traffic and pedestrians)",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "Tests the CPU- and draw-call-heavy city centre at night: traffic, pedestrians and lit buildings at street level. Street level in the middle of the city centre, looking across a busy intersection between tall buildings: the CPU- and draw-call-heavy scene (traffic, pedestrians).",
+     "scouting": "owner-play 2026-12-04 06:58:10 (mark 10, owner: 'current cam is in an intersection in the middle of the city center'): the owner's camera as-is",
      "dynamic_content": "traffic",
      "time_of_day": "23:00",
      "requires": [
@@ -1302,7 +1446,7 @@
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "150 m above the city-centre intersection (mark 10), looking 108 deg west of north-ish towards the tall buildings around mark 7, pitch -15 deg: lit towers, freeway interchange with traffic lights to the horizon.",
+     "description": "Tests night lighting at distance: lit towers and a freeway interchange to the horizon from 150 m. 150 m above the city-centre intersection (mark 10), looking 108 deg west of north-ish towards the tall buildings around mark 7, pitch -15 deg: lit towers, freeway interchange with traffic lights to the horizon.",
      "scouting": "owner-play 2026-12-04 08:30:31 (owner: 'aerial now please', then 'oh that current shot is great'); rendered live with the full bench state at 23:00",
      "dynamic_content": "traffic",
      "hero": true,
@@ -20257,7 +20401,7 @@
   "ref": {
    "id": "standard",
    "version": "0.3.0",
-   "sha256": "c05c9d31aac2e79dc58c83ea6186781f89ba90e9197eda54785e28bc9469adda",
+   "sha256": "ab0f52994b0d1e65f7695ef7ea15848cde23a397e7ca81ced01e82985658c1c4",
    "status": "ready"
   },
   "path": "standard",
