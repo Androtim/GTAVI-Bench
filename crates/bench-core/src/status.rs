@@ -137,7 +137,7 @@ pub struct Status {
     pub total_left_s: Option<f64>,
     /// `total_left_s` is an estimate (it holds waits of unknown length): shown with "about".
     pub total_estimated: bool,
-    /// No total can be told (a precompile whose layer gives no total): the line says so.
+    /// No total can be told (a precompile whose port gives no total): the line says so.
     #[serde(default)]
     pub total_unknown: bool,
     /// The wait going on now (the settle, a streaming gate, ...): its reason is shown after TOTAL
@@ -149,7 +149,7 @@ pub struct Status {
     pub wait_so_far_s: Option<f64>,
     /// When the wait gives up (seconds since it started).
     pub wait_limit_s: Option<f64>,
-    /// The layer precompiling the title's shaders before its window (docs/DESIGN.md, "Shader
+    /// The port precompiling the title's shaders before its window (docs/DESIGN.md, "Shader
     /// pre-warm"): shown instead of the window wait while it runs.
     #[serde(default)]
     pub preload: Option<PreloadProgress>,
@@ -185,7 +185,7 @@ pub struct Status {
 /// The shader warm-up's progress (owner, 2026-12-04: "when the tool warms shaders i want a progress
 /// % (or progress bar) and a time estimate on how much it's remaining"), from
 /// [`crate::warmprog::WarmEstimator`]: a stable time left (learned from earlier warm-ups, smoothed
-/// and clamped), shown rounded and labelled on a layer's first warm-up.
+/// and clamped), shown rounded and labelled on a port's first warm-up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WarmProgress {
@@ -195,7 +195,7 @@ pub struct WarmProgress {
     /// of the warm-up, the route still to play and the backlog at a robust compile rate. None
     /// before the first world frame.
     pub left_s: Option<f64>,
-    /// The layer logs no compile counts: the estimate is the learned length and the route's.
+    /// The port logs no compile counts: the estimate is the learned length and the route's.
     pub route_only: bool,
     /// Pipelines being made (the newest stats line or frame row).
     pub queue: Option<f64>,
@@ -203,11 +203,11 @@ pub struct WarmProgress {
     pub rate_per_s: Option<f64>,
     /// After the route: waiting for the queue to drain.
     pub draining: bool,
-    /// What the estimate starts from: this layer's earlier warm-ups, other layers', or the shipped
+    /// What the estimate starts from: this port's earlier warm-ups, other ports', or the shipped
     /// default (then the time left is shown rounded, with a note that it improves as it goes).
     #[serde(default)]
     pub basis: crate::warmstats::Basis,
-    /// Pipelines made since the first world frame, where the layer counts them.
+    /// Pipelines made since the first world frame, where the port counts them.
     #[serde(default)]
     pub made: Option<f64>,
     /// Pipelines made over earlier warm-ups (learned), where known.
@@ -222,7 +222,7 @@ pub struct WarmProgress {
     pub route_left_s: Option<f64>,
 }
 
-/// The layer's own shader preload before the game window, from its console lines
+/// The port's own shader preload before the game window, from its console lines
 /// ([`crate::prewarm::PreloadWatch`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -234,16 +234,16 @@ pub struct PreloadProgress {
     /// What it does now ("Compiling 6000 pipelines").
     pub step: String,
     pub elapsed_s: f64,
-    /// The layer prints a count but no total: no percentage, bar or time left is shown.
+    /// The port prints a count but no total: no percentage, bar or time left is shown.
     #[serde(default)]
     pub indeterminate: bool,
-    /// Shaders counted so far (the layer's own count), where it gives one.
+    /// Shaders counted so far (the port's own count), where it gives one.
     #[serde(default)]
     pub count: Option<u64>,
-    /// `left_s` is a rough estimate (no earlier run of this layer to go by).
+    /// `left_s` is a rough estimate (no earlier run of this port to go by).
     #[serde(default)]
     pub eta_rough: bool,
-    /// Counting against a known total and nothing is in the cache yet (the layer is still reading
+    /// Counting against a known total and nothing is in the cache yet (the port is still reading
     /// the game): "starting, 0:07" instead of a percentage.
     #[serde(default)]
     pub starting: bool,
@@ -287,7 +287,7 @@ pub struct Overall {
     pub measured: bool,
 }
 
-/// The parts of "Warm shaders and run" (owner, 2026-12-04): the layer's precompile before the game
+/// The parts of "Warm shaders and run" (owner, 2026-12-04): the port's precompile before the game
 /// starts (when there is one), the warm-up route (not measured) and the measured pass, all in one
 /// game process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -403,12 +403,12 @@ pub fn preload_lines(p: &PreloadProgress) -> Vec<Line> {
     if p.indeterminate {
         // a count with no total (owner, 2026-12-04): never a percentage, a bar or a time left
         let head = match p.count {
-            Some(n) => format!("Precompiling shaders: {} so far \u{b7} {} elapsed (this layer doesn't say how many in total)", thousands(n), clock(p.elapsed_s)),
-            None => format!("Precompiling shaders: started, waiting for the layer's first count \u{b7} {} elapsed", clock(p.elapsed_s)),
+            Some(n) => format!("Precompiling shaders: {} so far \u{b7} {} elapsed (this port doesn't say how many in total)", thousands(n), clock(p.elapsed_s)),
+            None => format!("Precompiling shaders: started, waiting for the port's first count \u{b7} {} elapsed", clock(p.elapsed_s)),
         };
         return vec![Line::new(Style::Big, head), Line::new(Style::Normal, "The game window opens after it.".to_string())];
     }
-    // never 100 % before the layer's own final line
+    // never 100 % before the port's own final line
     let pct = (p.fraction.clamp(0.0, 1.0) * 100.0).floor();
     let pct = if p.fraction < 1.0 { pct.min(99.0) } else { pct };
     let left = match p.left_s {
@@ -454,14 +454,14 @@ fn upper_first(s: &str) -> String {
 }
 
 /// The "Now" value of the status line, fed while the game runs: the median frame time of the last
-/// second of per-frame rows (layer clock), or the layer's own average line when it has no per-frame
+/// second of per-frame rows (layer clock), or the port's own average line when it has no per-frame
 /// log. It never reads or changes what the report reads: the runner feeds it from its own tail of
 /// the logs. When nothing new has arrived for a while it reports the gap instead of a stale value.
 #[derive(Debug, Clone, Default)]
 pub struct NowFrames {
     /// (layer clock ms, frame ms) of the last [`NowFrames::WINDOW_MS`] of frames.
     recent: std::collections::VecDeque<(f64, f64)>,
-    /// The layer's average line (no per-frame log): its frame time.
+    /// The port's average line (no per-frame log): its frame time.
     average: Option<f64>,
     /// Host time (s) new frames (or a new average line) last arrived.
     last_new_s: Option<f64>,
@@ -520,7 +520,7 @@ impl NowFrames {
             let ms = if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 };
             NowValue::Frames { ms, basis: "last second" }
         } else {
-            NowValue::Frames { ms: self.average.unwrap_or(0.0), basis: "layer's recent average" }
+            NowValue::Frames { ms: self.average.unwrap_or(0.0), basis: "port's recent average" }
         }
     }
 
@@ -557,7 +557,7 @@ pub fn min_s(s: f64) -> String {
     }
 }
 
-/// A time left without false precision, for a first warm-up of a layer: "about 15 min" in 5-minute
+/// A time left without false precision, for a first warm-up of a port: "about 15 min" in 5-minute
 /// steps from 10 min, whole minutes from 2 min, then "about 1 to 2 min" and "under a minute".
 pub fn about_coarse(s: f64) -> String {
     let s = if s.is_finite() { s.max(0.0) } else { 0.0 };
@@ -573,7 +573,7 @@ pub fn about_coarse(s: f64) -> String {
 }
 
 /// The warm-up's lines: "Warming shaders: 42 % · about 3 min 10 s left", a bar, what the compile
-/// count says (or that the layer has none), the pipelines made, and on a layer's first warm-up a
+/// count says (or that the port has none), the pipelines made, and on a port's first warm-up a
 /// note that the (rounded) estimate improves as it goes.
 pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
     use crate::warmstats::Basis;
@@ -591,10 +591,10 @@ pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
     let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
     let about = if w.guess && w.fraction < 1.0 { "about " } else { "" };
     let compiles = if w.route_only {
-        "Compiles: count not available for this layer (the estimate is the route and earlier warm-ups)".to_string()
+        "Compiles: count not available for this port (the estimate is the route and earlier warm-ups)".to_string()
     } else {
         match (w.queue, w.rate_per_s) {
-            (None, _) => "Compiles: no recent count from the layer yet".into(),
+            (None, _) => "Compiles: no recent count from the port yet".into(),
             (Some(q), _) if q <= 0.0 => "Compiles: no shaders being made now".into(),
             (Some(q), Some(r)) => format!("Compiles: {q:.0} shaders being made, about {r:.1} made per second"),
             (Some(q), None) => format!("Compiles: {q:.0} shaders being made, compile rate not known yet"),
@@ -610,8 +610,8 @@ pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
     }
     match w.basis {
         Basis::ThisLayer => {}
-        Basis::OtherLayers => out.push(Line::new(Style::Normal, "First warm-up for this layer: estimate from other layers, improves as it goes")),
-        Basis::Default => out.push(Line::new(Style::Normal, "First warm-up for this layer: estimate improves as it goes")),
+        Basis::OtherLayers => out.push(Line::new(Style::Normal, "First warm-up for this port: estimate from other ports, improves as it goes")),
+        Basis::Default => out.push(Line::new(Style::Normal, "First warm-up for this port: estimate improves as it goes")),
     }
     out
 }
@@ -995,7 +995,7 @@ mod tests {
     #[test]
     fn warm_up_lines_are_labelled_and_never_made_up() {
         use crate::warmstats::Basis;
-        // this layer warmed up before: the time left to the second, no note
+        // this port warmed up before: the time left to the second, no note
         let w = WarmProgress { fraction: 0.42, left_s: Some(190.0), queue: Some(120.0), rate_per_s: Some(4.2), basis: Basis::ThisLayer, ..Default::default() };
         let s = Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(w), ..Default::default() };
         let t = texts(&s);
@@ -1003,23 +1003,23 @@ mod tests {
         assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 42 %")), "{t:?}");
         assert!(t.contains(&"Compiles: 120 shaders being made, about 4.2 made per second".to_string()), "{t:?}");
         assert!(!t.iter().any(|l| l.starts_with("First warm-up")), "{t:?}");
-        // a layer's first warm-up: rounded, and said so
+        // a port's first warm-up: rounded, and said so
         let first = WarmProgress { fraction: 0.1, left_s: Some(13.0 * 60.0), queue: Some(800.0), made: Some(2890.0), ..Default::default() };
         let t = texts(&Status { stage: Stage::Settling, warmup_pass: true, warm: Some(first), ..Default::default() });
         assert!(t.contains(&"Warming shaders: 10 % \u{b7} about 15 min left".to_string()), "{t:?}");
         assert!(t.contains(&"Compiles: 800 shaders being made, compile rate not known yet".to_string()), "{t:?}");
         assert!(t.contains(&"Shaders made so far: 2890".to_string()), "{t:?}");
-        assert!(t.contains(&"First warm-up for this layer: estimate improves as it goes".to_string()), "{t:?}");
+        assert!(t.contains(&"First warm-up for this port: estimate improves as it goes".to_string()), "{t:?}");
         // before the first world frame: no number
         let est = WarmProgress { fraction: 0.0, left_s: None, ..Default::default() };
         let t = texts(&Status { stage: Stage::Settling, warmup_pass: true, warm: Some(est), ..Default::default() });
         assert!(t.contains(&"Warming shaders: 0 % \u{b7} time left: estimating\u{2026}".to_string()), "{t:?}");
-        // no compile counts, other layers' warm-ups
+        // no compile counts, other ports' warm-ups
         let ro = WarmProgress { fraction: 0.5, left_s: Some(45.0), route_only: true, basis: Basis::OtherLayers, ..Default::default() };
         let t = texts(&Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(ro), ..Default::default() });
         assert!(t.contains(&"Warming shaders: 50 % \u{b7} under a minute left".to_string()), "{t:?}");
-        assert!(t.iter().any(|l| l.starts_with("Compiles: count not available for this layer")), "{t:?}");
-        assert!(t.contains(&"First warm-up for this layer: estimate from other layers, improves as it goes".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Compiles: count not available for this port")), "{t:?}");
+        assert!(t.contains(&"First warm-up for this port: estimate from other ports, improves as it goes".to_string()), "{t:?}");
         // a guess is "about N %", never 100 % while running, and a route still ahead is a plain time
         let g = WarmProgress { fraction: 1.0 - 1e-12, left_s: Some(40.0), guess: true, route_left_s: Some(30.0), basis: Basis::Default, ..Default::default() };
         let t = texts(&Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(g), ..Default::default() });
@@ -1079,12 +1079,12 @@ mod tests {
         let p = PreloadProgress { count: Some(12000), elapsed_s: 190.0, indeterminate: true, ..Default::default() };
         let s = Status { stage: Stage::Launching, preload: Some(p), total_unknown: true, wait: Some(crate::countdown::WaitKind::Precompile), ..Default::default() };
         let t = texts(&s);
-        assert!(t.contains(&"Precompiling shaders: 12,000 so far \u{b7} 3:10 elapsed (this layer doesn't say how many in total)".to_string()), "{t:?}");
+        assert!(t.contains(&"Precompiling shaders: 12,000 so far \u{b7} 3:10 elapsed (this port doesn't say how many in total)".to_string()), "{t:?}");
         assert!(t.contains(&"TOTAL TIME LEFT: unknown (the precompile has no known length)".to_string()), "{t:?}");
         assert!(!t.iter().any(|l| l.contains('%') || l.contains("left:") || l.contains("estimating") || l.contains("about")), "{t:?}");
         let p = PreloadProgress { elapsed_s: 5.0, indeterminate: true, ..Default::default() };
         let t = texts(&Status { stage: Stage::Launching, preload: Some(p), total_unknown: true, ..Default::default() });
-        assert!(t.contains(&"Precompiling shaders: started, waiting for the layer's first count \u{b7} 0:05 elapsed".to_string()), "{t:?}");
+        assert!(t.contains(&"Precompiling shaders: started, waiting for the port's first count \u{b7} 0:05 elapsed".to_string()), "{t:?}");
         assert_eq!(thousands(0), "0");
         assert_eq!(thousands(999), "999");
         assert_eq!(thousands(1234567), "1,234,567");
@@ -1213,7 +1213,7 @@ mod tests {
     fn now_from_the_layers_average_line() {
         let mut nf = NowFrames::default();
         nf.push_average(20.0, 50.0);
-        assert_eq!(nf.value(55.0), NowValue::Frames { ms: 20.0, basis: "layer's recent average" });
+        assert_eq!(nf.value(55.0), NowValue::Frames { ms: 20.0, basis: "port's recent average" });
         assert_eq!(nf.value(63.0), NowValue::Stale { for_s: 13.0 });
     }
 

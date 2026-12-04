@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What the launcher's slow checks are reading right now (the layer folder, an exe, the shader
+//! What the launcher's slow checks are reading right now (the port folder, an exe, the shader
 //! cache), so the page can say "Still loading the preset… (reading victory.exe, 21 MB)" instead of
 //! an endless spinner (owner, 2026-12-04: "never completes the preset thing").
 //!
@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn the_newest_step_is_reported_and_a_dropped_one_is_gone() {
         // other tests may hold steps too: only check our own texts
-        let a = doing("presethang-test: listing the layer folder");
+        let a = doing("presethang-test: listing the port folder");
         let b = doing("presethang-test: reading victory.exe (21 MB)");
         assert!(current().is_some());
         b.now("presethang-test: hashing victory.exe");

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Preflight gates that need Windows: memory headroom, "no other layer process", and the
+//! Preflight gates that need Windows: memory headroom, "no other port process", and the
 //! disk/CPU quiet window. Gate values come from bench-core (scenario [gates] merged with config).
 
 use std::path::Path;
@@ -104,7 +104,7 @@ pub fn describe(p: &Proc) -> String {
     format!("{} ({})", p.name, parts.join(", "))
 }
 
-/// The gate from a process list: the layer's images, minus the ones this program started.
+/// The gate from a process list: the port's images, minus the ones this program started.
 pub fn process_check(g: &Gates, image_names: &[String], procs: &[Proc]) -> Check {
     if !g.no_other_layer_process || image_names.is_empty() {
         return Check { gate: "no_other_layer_process".into(), ok: true, checked: false, ..Default::default() };
@@ -123,7 +123,7 @@ pub fn process_check(g: &Gates, image_names: &[String], procs: &[Proc]) -> Check
         ok: others.is_empty(),
         checked: true,
         values: v,
-        note: (!others.is_empty()).then(|| format!("another layer is running: {}. The harness never touches it and does not start a second one", details.join("; "))),
+        note: (!others.is_empty()).then(|| format!("another port is running: {}. The harness never touches it and does not start a second one", details.join("; "))),
     }
 }
 
@@ -307,7 +307,7 @@ mod tests {
         let g = Gates::default();
         let c = process_check(&g, &["victory.exe".to_string()], &[proc(1234, "victory.exe", false)]);
         let note = c.note.unwrap();
-        assert!(note.contains(r"another layer is running: victory.exe (PID 1234, C:\layers\victory.exe, started 14:01)"), "{note}");
+        assert!(note.contains(r"another port is running: victory.exe (PID 1234, C:\layers\victory.exe, started 14:01)"), "{note}");
     }
 
     #[test]

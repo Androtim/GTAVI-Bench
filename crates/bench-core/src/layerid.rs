@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The layer's identity for the result image and the run's HTML (docs/DESIGN.md, "Layer
+//! The port's identity for the result image and the run's HTML (docs/DESIGN.md, "Layer
 //! identity"): a name people recognise, chosen from the first source that has one (the user's
 //! label, the exe's version resource, the game window's title, a README next to the exe, the
 //! folder, the exe name), plus the detected family, versions, the PE link date, the exe hash and
@@ -8,7 +8,7 @@
 
 use serde_json::{json, Value};
 
-/// Folder names that say nothing about the layer (compared case-insensitively).
+/// Folder names that say nothing about the port (compared case-insensitively).
 pub const GENERIC_FOLDERS: &[&str] = &[
     "release", "debug", "target", "bin", "build", "builds", "x64", "x86", "win64", "win32", "dist", "out", "output",
     "publish", "binaries", "release-lto", "profiling", "x86_64-pc-windows-msvc", "deps", "app", "apps",
@@ -17,10 +17,10 @@ pub const GENERIC_FOLDERS: &[&str] = &[
     "program files (x86)", "temp", "tmp", "onedrive", "games", "jeux", "steamlibrary", "steamapps", "common",
 ];
 
-/// Window titles that are the game's own, not a layer's name.
+/// Window titles that are the game's own, not a port's name.
 const GENERIC_TITLES: &[&str] = &["gta vi", "gta 6", "gtavi", "grand theft auto vi", "grand theft auto 6", "game"];
 
-/// What bench-win found about a layer executable.
+/// What bench-win found about a port executable.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inputs {
     /// The user's own name for this exe (launcher field / `[layer_names]`, by exe sha-256).
@@ -29,7 +29,7 @@ pub struct Inputs {
     pub file_description: Option<String>,
     pub file_version: Option<String>,
     pub product_version: Option<String>,
-    /// The game window's title as the layer set it.
+    /// The game window's title as the port set it.
     pub window_title: Option<String>,
     /// A name from a README next to the exe (its first heading).
     pub readme_name: Option<String>,
@@ -210,13 +210,13 @@ pub fn sidecar(files: &[(String, String)]) -> Sidecar {
     out
 }
 
-/// Words in a release folder or archive name that are not the layer's name or version.
+/// Words in a release folder or archive name that are not the port's name or version.
 const PLATFORM_WORDS: &[&str] = &["windows", "win64", "win32", "win", "x64", "x86", "amd64", "generic", "znver2", "znver3", "znver4",
     "portable", "runtime", "setup"];
 /// Words that start a version when a number follows: "test-14", "beta-3".
 const QUALIFIERS: &[&str] = &["test", "beta", "alpha", "rc", "preview", "stage", "build", "dev", "pre", "nightly", "hotfix", "patch"];
 
-/// A release folder or archive name split into the layer's name and its version:
+/// A release folder or archive name split into the port's name and its version:
 /// "jaxe-amd-v2026.12.03.1" gives ("jaxe-amd", "v2026.12.03.1"), "Broadside-RT-test-14" gives
 /// ("Broadside-RT", "test-14"), "OceanDrive-0.1.23-by-SpaYco-windows-x64" gives ("OceanDrive",
 /// "0.1.23"), "v1.1" gives (None, "v1.1"), "cool_fox-windows-x64" gives ("cool_fox", None).
@@ -468,7 +468,7 @@ pub fn slugify(s: &str, max: usize) -> String {
     cut.trim_matches('-').to_string()
 }
 
-/// The layer part of a run's folder and file names: the identity's name and release (a tag or a
+/// The port part of a run's folder and file names: the identity's name and release (a tag or a
 /// "landingNN:" subject, never a commit), slugified, at most 32 characters: "kilo-nvidia-landing13".
 /// Any word equal to the user's name in `exe_path` (its `Users\<name>` part) is dropped; a user
 /// path never reaches the identity's name. None when nothing is left.
@@ -490,7 +490,7 @@ pub fn run_slug(identity: &Value, exe_path: Option<&str>) -> Option<String> {
 pub fn card_lines(rep: &Value) -> (String, String) {
     let id = &rep["provenance"]["layer"]["identity"];
     let layer = &rep["provenance"]["layer"];
-    let name = st(id, "name").or(st(layer, "name")).or(layer["profile"]["id"].as_str()).unwrap_or("unknown layer").to_string();
+    let name = st(id, "name").or(st(layer, "name")).or(layer["profile"]["id"].as_str()).unwrap_or("unknown port").to_string();
     // a downloaded release (no git): "jaxe-amd · v2026.12.03.1 (release)", never a commit
     let tag = if id["kind"] == "release" { " (release)" } else { "" };
     let head = match release(id) {
@@ -568,7 +568,7 @@ mod tests {
         i.readme_name = Some("Readme Layer".into());
         assert_eq!(name_of(&i).1, "README next to the exe");
         i.window_title = Some("GTA VI".into());
-        assert_eq!(name_of(&i).1, "README next to the exe", "the game's own title is not a layer name");
+        assert_eq!(name_of(&i).1, "README next to the exe", "the game's own title is not a port name");
         i.window_title = Some("Mandy 0.3".into());
         assert_eq!(name_of(&i), ("Mandy 0.3".into(), "game window title"));
         i.file_description = Some("Leonida runtime".into());
@@ -584,9 +584,9 @@ mod tests {
     #[test]
     fn generic_and_user_folders_are_skipped() {
         assert_eq!(folder_name(r"C:\Users\Someone\Downloads\Darner\bin\Release\darner.exe").as_deref(), Some("Darner"));
-        assert_eq!(folder_name(r"C:\Users\Someone\Desktop\victory.exe"), None, "the user's name is never a layer name");
+        assert_eq!(folder_name(r"C:\Users\Someone\Desktop\victory.exe"), None, "the user's name is never a port name");
         assert_eq!(folder_name(r"C:\Users\Someone\AppData\Local\GTAVI-owner-layers\VIctory-xmem\target\release\victory.exe").as_deref(), Some("VIctory-xmem"));
-        assert_eq!(folder_name("D:/GTAVI/compat-layer/kilo-nvidia/target/release/victory.exe").as_deref(), Some("kilo-nvidia"));
+        assert_eq!(folder_name("D:/GTAVI/port/kilo-nvidia/target/release/victory.exe").as_deref(), Some("kilo-nvidia"));
     }
 
     #[test]
@@ -601,7 +601,7 @@ mod tests {
     #[test]
     fn card_lines_and_release() {
         let i = Inputs {
-            exe_path: r"D:\GTAVI\compat-layer\kilo-nvidia\target\release\victory.exe".into(),
+            exe_path: r"D:\GTAVI\port\kilo-nvidia\target\release\victory.exe".into(),
             family: Some("VIctory".into()),
             sha256: Some("2899fece2b797dfb".into()),
             link_time_utc: Some(utc_of_epoch(1_764_800_000)),
@@ -659,8 +659,8 @@ mod tests {
         assert_eq!(fr(r"\eikkapine\v2026.12.03.1\x\jaxe-nvidia-v2026.12.03.1\target\diag\jaxe.exe"), nv("jaxe-nvidia", "v2026.12.03.1"));
         assert_eq!(fr(r"\LinkoArts-build\v0.20\x\LinkoArts-build\LinkoArts-build\runner\LinkoArts-VI.exe"), nv("LinkoArts-build", "v0.20"));
         // a checkout: no version from unrelated folders far above
-        assert_eq!(folder_release(r"D:\GTAVI\compat-layer\kilo-nvidia\target\release\victory.exe"), (Some("kilo-nvidia".into()), None));
-        assert_eq!(folder_release(r"C:\Users\Someone\Desktop\victory.exe"), (None, None), "the user's name is never a layer name");
+        assert_eq!(folder_release(r"D:\GTAVI\port\kilo-nvidia\target\release\victory.exe"), (Some("kilo-nvidia".into()), None));
+        assert_eq!(folder_release(r"C:\Users\Someone\Desktop\victory.exe"), (None, None), "the user's name is never a port name");
     }
 
     #[test]

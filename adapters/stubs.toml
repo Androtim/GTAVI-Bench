@@ -1,4 +1,4 @@
-# Layers recognised but not driven yet (survey families F2b, F4, F5). Detection only, so the
+# Ports recognised but not driven yet (survey families F2b, F4, F5). Detection only, so the
 # launcher can name them; launching is refused until each is checked. Interfaces only.
 schema = "gtavi-bench/layer-profile/1.0.0"
 version = "0.1.0"
@@ -36,7 +36,7 @@ files = ["apps/vesper/src/bench_runner.rs"]
 [variant.upscaling]
 vendors = ["amd"]
 upscalers = { dlss = [], fsr = ["native", "quality", "balanced", "performance"], xess = [] }
-note = "VESPER_FSR_4K picks AMD's FSR at a 3840x2160 output (native, quality, balanced, performance); no DLSS; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+note = "VESPER_FSR_4K picks AMD's FSR at a 3840x2160 output (native, quality, balanced, performance); no DLSS; recorded from the static survey of 2026-12-04; the tool cannot start this port yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/monte-alt/vesper"
 commit = "eeb066dd04b85bb51dc13c72c6cc7d1a5f17c86b"
@@ -52,7 +52,7 @@ files = ["engine/BASE", "engine/build.ps1", "launcher/src-tauri/Cargo.toml"]   #
 [variant.upscaling]
 vendors = ["nvidia"]
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
-note = "DLSS on NVIDIA cards only; no FSR or XeSS upscaler; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+note = "DLSS on NVIDIA cards only; no FSR or XeSS upscaler; recorded from the static survey of 2026-12-04; the tool cannot start this port yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/tshadofr/Leila"
 commit = "9f22c1ab143fc49abb7dbb12741015423403ca4c"
@@ -72,7 +72,7 @@ text_markers = { "README.md" = "VICTORY_RENDERER" }
 [variant.upscaling]
 vendors = []
 upscalers = { dlss = [], fsr = [], xess = [] }
-note = "no upscaler switch found (README only); recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+note = "no upscaler switch found (README only); recorded from the static survey of 2026-12-04; the tool cannot start this port yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/ImperialSpy/Nova"
 commit = "61a5e0b5d3e053500832ba396ce75688d1919f10"
@@ -81,7 +81,7 @@ note = "interface survey 2026-12-03 (README only)"
 [[variant]]
 id = "percyscarlett"
 title = "PercyScarlett (Scarlett translation layer; its GTA VI runtime is the VIctory tree runtime/victory): pick runtime/victory"
-todo = "the repository root is not the layer: the GTA VI runtime is runtime/victory, a base-like VIctory tree (run <game> --execute --console, the timed VICTORY_KEYS list; no DLSS, output or key-file switch; scripts/play-prologue.ps1 builds it with cargo and runs target/release/victory.exe). Pick runtime/victory or that exe: it is detected as victory-base"
+todo = "the repository root is not the port: the GTA VI runtime is runtime/victory, a base-like VIctory tree (run <game> --execute --console, the timed VICTORY_KEYS list; no DLSS, output or key-file switch; scripts/play-prologue.ps1 builds it with cargo and runs target/release/victory.exe). Pick runtime/victory or that exe: it is detected as victory-base"
 [variant.detect]
 files = ["scripts/play-prologue.ps1", "PercyPort/Cargo.toml", "runtime/victory/Cargo.toml"]   # depth 4 at most: the Rust walk stops there
 [variant.upscaling]

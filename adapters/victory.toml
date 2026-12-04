@@ -31,22 +31,22 @@ text_markers = { "README.md" = "VICTORY_" }                        # +1 when the
 key_file_input = "{P}_KEYS_FILE"
 real_input_ignored = "{P}_SCRIPTED_INPUT_ONLY"
 
-[save]                          # how the benchmark save reaches the layer (a private copy per run)
-data_env = "{P}_DATA_DIR"       # the layer reads its save folder from this variable
+[save]                          # how the benchmark save reaches the port (a private copy per run)
+data_env = "{P}_DATA_DIR"       # the port reads its save folder from this variable
 layout = "victory-data"         # <data>/<user id>/<title storage>/... (see docs/DESIGN.md, "Bundled save")
 
 [launch]
 supported = true
 argv = ["{layer_exe}", "play", "{game_exe}"]
 set_flag = "--set"              # every [launch.set] and mapped "set" entry becomes: --set NAME=VALUE
-settings_file = "{home}/{p}-settings.txt"    # mapped "menu" entries, rewritten before every run; the layer applies them over its command line
+settings_file = "{home}/{p}-settings.txt"    # mapped "menu" entries, rewritten before every run; the port applies them over its command line
 settings_file_format = "name=value"
 play_log_stdout = "Log: "      # `play` prints its play log's path first thing on stdout
 [launch.env]                    # `play` keeps these three from the parent environment
-"{P}_HOME" = "{home}"           # the harness's own home (never the user's): keeps the layer's warm-up marks between runs
+"{P}_HOME" = "{home}"           # the harness's own home (never the user's): keeps the port's warm-up marks between runs
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
-[launch.runtime]                # NVIDIA's DLSS runtime (Streamline): the layer looks in {P}_HOME/nvidia-sdk, and the
+[launch.runtime]                # NVIDIA's DLSS runtime (Streamline): the port looks in {P}_HOME/nvidia-sdk, and the
                                 # harness's home has none, so the harness finds the user's copy and names it
 env = "{P}_STREAMLINE_DIR"
 file = "sl.interposer.dll"
@@ -68,7 +68,7 @@ settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode",
             "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed"
 live_settings = "{P}_LIVE_FILE: NAME=value lines re-read every 100 ms"
-# the layer leaves real input out (pads, mouse, keys); window-message keys (F1 menu, F2/F3/F7/F8
+# the port leaves real input out (pads, mouse, keys); window-message keys (F1 menu, F2/F3/F7/F8
 # panels, menu mouse wheel) are not gated. Its value goes into the report as the switch used.
 real_input_ignored = "{P}_SCRIPTED_INPUT_ONLY=1"
 camera_pin = ""
@@ -83,15 +83,15 @@ graceful_close = "sc-close"     # WM_SYSCOMMAND SC_CLOSE first: every VIctory-fa
 effective_settings_readback = "victory-play-log"
 shader_compile_log = "stats-line-being-made"  # the 5 s line's '(<n> being made)': pipelines compiling at that moment
 
-[shader_cache]                  # the layer's cache files (read-only checks; see gtavi_bench/shadercache.py)
+[shader_cache]                  # the port's cache files (read-only checks; see gtavi_bench/shadercache.py)
 kind = "victory-pipelines"
 pipelines_dir = "pipelines"
 book = "known-pipelines.bin"    # the title's pipeline book (what a preload compiles from)
 compiled_prefix = "host-pipelines.bin"   # compiled host pipelines (also under pipelines/adapters/<gpu>/)
 min_bytes = 1048576
-warm_marks = "{home}/warmed"    # one file per layer executable whose first-start preload finished (keyed by a BLAKE3 prefix)
+warm_marks = "{home}/warmed"    # one file per port executable whose first-start preload finished (keyed by a BLAKE3 prefix)
 user_warm_marks = "{localappdata}/{p}/warmed"   # the user's own layer home, read only: a preload finished there counts too
-[shader_cache.play_cache]       # the owner's own play cache for this layer, read only: a Bench cache that is not warm is seeded from it (docs/DESIGN.md, "Seed from the play cache")
+[shader_cache.play_cache]       # the owner's own play cache for this port, read only: a Bench cache that is not warm is seeded from it (docs/DESIGN.md, "Seed from the play cache")
 # kilo-nvidia b52df86 crates/victory-core/src/config.rs:107-109,192-201: {P}_CACHE_DIR, else {P}_HOME/cache, else %LOCALAPPDATA%\{p}\cache
 # ({env:NAME}: the tool's own environment, skipped when unset); the first holding a pipeline book or compiled pipelines is taken
 candidates = ["{env:{P}_CACHE_DIR}", "{env:{P}_HOME}/cache", "{localappdata}/{p}/cache"]
@@ -100,13 +100,13 @@ candidates = ["{env:{P}_CACHE_DIR}", "{env:{P}_HOME}/cache", "{localappdata}/{p}
 copy = ["pipelines", "shaders", "translator.txt"]
 
 # What a preset's per-vendor rows (PortWatch: DLSS Quality on NVIDIA, FSR Quality on AMD, XeSS Ultra
-# Quality on Intel) can ask of the layer: the graphics card makers its source/README names
+# Quality on Intel) can ask of the port: the graphics card makers its source/README names
 # (empty: not stated), per upscaler the quality modes the tool can set (an empty list: not offered).
 # From the static survey of 2026-12-04 (D:\GTAVI\analysis\gtavi-bench-layers-20261204.md).
 [upscaling]
 vendors = ["nvidia"]            # its README asks for an NVIDIA RTX card
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
-note = "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the layer's get-fsr, and it shares the frame-generation-type key)"
+note = "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the port's get-fsr, and it shares the frame-generation-type key)"
 
 # Mapping rules: abstract setting -> layer key. A rule applies when every `when` entry matches the
 # resolved settings (a list means any of). `values` maps abstract values to layer values; a value
@@ -129,7 +129,7 @@ setting = "output_resolution"
 when = { console_profile = "series-s" }
 channel = "menu"
 key = "{P}_MENU_RES"
-values = { "1920x1080" = "1440" }     # ignored by the layer on Series S; its picture is 1920x1080
+values = { "1920x1080" = "1440" }     # ignored by the port on Series S; its picture is 1920x1080
 
 [[map]]
 setting = "upscaler_mode"

@@ -46,20 +46,21 @@ pub enum Cmd {
     ReportFromRun(ReportFromRunArgs),
     /// A run's score; --image writes its result image, --html its one file, --from re-reads a run's HTML
     Report(ReportArgs),
-    /// Identify a compatibility layer folder or executable and show its capabilities
+    /// Identify a port folder or executable and show its capabilities
     Detect {
         path: PathBuf,
         /// Also print the full detection record as JSON
         #[arg(long)]
         json: bool,
     },
-    /// Plan a run from layer, game, preset and settings; --run starts it
+    /// Plan a run from port, game, preset and settings; --run starts it
     Launch(LaunchArgs),
     /// System specs as a report records them (JSON)
     Sysinfo,
-    /// The compatibility-layer profiles and their capabilities
+    /// The port profiles and their capabilities
+    #[command(alias = "ports")]
     Layers,
-    /// The settings a preset maps to on a layer profile
+    /// The settings a preset maps to on a port profile
     Settings {
         #[arg(long, default_value = crate::real::DEFAULT_PRESET)]
         preset: String,
@@ -130,7 +131,7 @@ pub struct ReportFromRunArgs {
     pub definitions: Option<PathBuf>,
     #[arg(long = "set", value_name = "KEY=VALUE")]
     pub set: Option<Vec<String>>,
-    #[arg(long)]
+    #[arg(long, alias = "port")]
     pub layer: Option<String>,
     #[arg(long)]
     pub t0: Option<f64>,
@@ -158,8 +159,8 @@ pub struct ReportArgs {
 
 #[derive(Args, Debug)]
 pub struct LaunchArgs {
-    /// Compatibility layer folder or executable
-    #[arg(long)]
+    /// Port folder or executable
+    #[arg(long, alias = "port")]
     pub layer: Option<String>,
     /// Game folder or executable
     #[arg(long)]
@@ -194,7 +195,7 @@ pub struct LaunchArgs {
     /// the game. Nothing is measured and no report is written (not in the launcher, which only offers Run and Warm shaders and run)
     #[arg(long, conflicts_with_all = ["warmup", "no_warmup"])]
     pub warmup_only: bool,
-    /// Warm shaders and run (the launcher's button): the warm-up (precompile when the layer has
+    /// Warm shaders and run (the launcher's button): the warm-up (precompile when the port has
     /// one, then the route, not measured), then back to the route's start and the measured pass in
     /// the same game process, without closing it. Whatever the shader cache's state
     #[arg(long, conflicts_with_all = ["warmup", "no_warmup", "warmup_only"])]
@@ -205,7 +206,7 @@ pub struct LaunchArgs {
     /// Also write `<run>-mosaic.jpg`: every shot's still, labelled with its name and fps
     #[arg(long)]
     pub stills_mosaic: bool,
-    /// Precompile every shader of the game first (the layer's full preload: slow, minutes; only
+    /// Precompile every shader of the game first (the port's full preload: slow, minutes; only
     /// needed for free play). Off by default ([prewarm] full_preload)
     #[arg(long)]
     pub full_preload: bool,
@@ -482,11 +483,11 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     writeln!(out, "preset {} {} ({}): {}", eff.preset_id, eff.preset_version, eff.kind, eff.summary)?;
     for s in &eff.settings {
         writeln!(out, "  {:24} {}{}{}", s.key, s.value, if s.overridden { format!(" (base {})", s.preset_value) } else { String::new() },
-            if s.supported_by_layer { "" } else { "  [not applied by this layer]" })?;
+            if s.supported_by_layer { "" } else { "  [not applied by this port]" })?;
     }
     let mut blockers = vec![];
     if det.support.level == SupportLevel::Unsupported {
-        blockers.push(format!("compat layer: {}", det.support.reasons.first().cloned().unwrap_or_default()));
+        blockers.push(format!("port: {}", det.support.reasons.first().cloned().unwrap_or_default()));
     }
     if !g.ok {
         blockers.push(format!("game folder: {}", g.message));
@@ -507,7 +508,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
                     warmup = WarmupMode::Proceed;
                 }
             }
-            None => blockers.push("the shaders aren't warmed for this layer: pass --warm-then-run (warm up, then measure in the same game) or --no-warmup (run anyway: the frame times and score will be wrong, the report is flagged)".into()),
+            None => blockers.push("the shaders aren't warmed for this port: pass --warm-then-run (warm up, then measure in the same game) or --no-warmup (run anyway: the frame times and score will be wrong, the report is flagged)".into()),
         }
     }
     if det.support.level != SupportLevel::Unsupported {

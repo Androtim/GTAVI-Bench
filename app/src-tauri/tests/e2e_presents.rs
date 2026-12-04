@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The tool's own present capture end to end, against bench-win's test-only `fake_game` (hidden
-//! window, never the real game or a real layer, no desktop input). The fake game draws nothing,
+//! window, never the real game or a real port, no desktop input). The fake game draws nothing,
 //! so the ETW session is replaced by its synthetic source (`present_etw = "synthetic"`): made-up
 //! DXGI, DxgKrnl and Win32k events of a composed flip at 120 fps with every tenth present
 //! discarded, fed through the same tracker, files and report as a real capture. PresentMon is

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Read-only facts about a layer's shader/pipeline cache folder, for bench-core's warm/cold/stale
+//! Read-only facts about a port's shader/pipeline cache folder, for bench-core's warm/cold/stale
 //! decision: file census, the harness's own stamp, the VIctory family's pipeline files and its
 //! warm-up mark (`<home>/warmed/<first 16 hex of BLAKE3(exe bytes)>`).
 
@@ -87,7 +87,7 @@ pub fn victory_mark(marks_dir: &Path, layer_exe: &Path) -> &'static str {
 }
 
 /// The BLAKE3 hex digest of a file, remembered by path, size and modification time (the launcher
-/// checks the warm-up mark on every layer or preset change).
+/// checks the warm-up mark on every port or preset change).
 fn blake3_file_cached(path: &Path) -> Option<String> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -352,7 +352,7 @@ pub fn copy_play_seed(src: &Path, files: &[(String, u64, u64)], target: &Path, s
             }
         }
         let copied = copy_shared(&from, &to, &mut buf, &mut |n| progress((done + n).min(total), total));
-        // a file the layer rewrote while it was read is not trusted: left out
+        // a file the port rewrote while it was read is not trusted: left out
         let after = std::fs::metadata(&from).ok().map(|m| (m.len(), mtime_s(&m)));
         match copied {
             Ok(n) if after == Some((*bytes, *mtime)) && n == *bytes => {

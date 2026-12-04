@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Learned shader warm-up lengths (owner, 2026-12-04: the "warming shaders" estimate swung from
 //! 9 min to 15, 30, 1 h, 17, 25 and 5 min: "you need to work on a good estimation"). Every warm-up
-//! pass records how long it took, per game build and path, with the layer's name, in
-//! `<tool home>\cache\warmup-stats.json`. The next warm-up's estimate starts from this layer's own
-//! record (the median of its last [`KEEP`]), or from other layers' records for the same game build
+//! pass records how long it took, per game build and path, with the port's name, in
+//! `<tool home>\cache\warmup-stats.json`. The next warm-up's estimate starts from this port's own
+//! record (the median of its last [`KEEP`]), or from other ports' records for the same game build
 //! and path, or from the shipped default ([`DEFAULT_SETTLE_S`], [`DEFAULT_AFTER_EXTRA_S`]).
 //!
 //! A warm-up is split where its length varies for different reasons: the settle (first world frame
@@ -18,9 +18,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCHEMA: &str = "gtavi-bench/warmup-stats/1";
-/// Records kept per game build and path (all layers together; newest last).
+/// Records kept per game build and path (all ports together; newest last).
 pub const KEEP: usize = 24;
-/// Of one layer, at most this many of its newest records make its median.
+/// Of one port, at most this many of its newest records make its median.
 pub const LAYER_RUNS: usize = 5;
 /// The shipped settle (first world frame to ready) for a warm-up never seen: the median of the
 /// 2026-12-04 measured warm-ups of game build 1.0.2.1 on the standard path (longroad 18 s,
@@ -35,7 +35,7 @@ pub const DEFAULT_AFTER_EXTRA_S: f64 = 60.0;
 pub struct WarmRecord {
     /// Host epoch of its end.
     pub at: f64,
-    /// The layer's profile id ("darner", "victory", ...).
+    /// The port's profile id ("darner", "victory", ...).
     pub layer: String,
     /// First world frame to ready.
     pub settle_s: f64,
@@ -50,7 +50,7 @@ pub struct WarmRecord {
     pub drain_s: Option<f64>,
     #[serde(default)]
     pub drained: Option<bool>,
-    /// Pipelines made from the first world frame to the end, where the layer counts them.
+    /// Pipelines made from the first world frame to the end, where the port counts them.
     #[serde(default)]
     pub made: Option<f64>,
     /// The most pipelines being made at once.
@@ -73,9 +73,9 @@ pub enum Basis {
     /// No warm-up of this game build and path recorded: the shipped default.
     #[default]
     Default,
-    /// Other layers' warm-ups of this game build and path.
+    /// Other ports' warm-ups of this game build and path.
     OtherLayers,
-    /// This layer's own earlier warm-ups.
+    /// This port's own earlier warm-ups.
     ThisLayer,
 }
 
@@ -172,8 +172,8 @@ impl WarmStats {
         }
     }
 
-    /// What a warm-up of `layer` on this game build and path is expected to take: this layer's
-    /// newest records, else every layer's, else the shipped default.
+    /// What a warm-up of `layer` on this game build and path is expected to take: this port's
+    /// newest records, else every port's, else the shipped default.
     pub fn expect(&self, game_build: &str, path_id: &str, layer: &str) -> Expectation {
         // This path's records; else, for a path changed in order or version (the same shots in
         // another order), those of other paths of the same game build: a guess, but a better one
@@ -239,14 +239,14 @@ mod tests {
         let back = WarmStats::load(&path);
         assert_eq!(back.schema, SCHEMA);
         assert_eq!(back.warmups, s.warmups);
-        // another layer's first warm-up: the other layers' median
+        // another port's first warm-up: the other ports' median
         let e = back.expect("1.0.2.1", "standard", "darner");
         assert_eq!(e.basis, Basis::OtherLayers);
         assert_eq!(e.runs, 2);
         assert_eq!(e.settle_s, 150.0);
         assert_eq!(e.after_extra_s, 32.0);
         assert_eq!(e.after_ready_s(300.0), 332.0, "what came on top of the route, on this path's route");
-        // this layer's own record wins
+        // this port's own record wins
         let mut s = back;
         s.add("1.0.2.1", "standard", rec("darner", 368.0, 350.0, 303.0));
         let e = s.expect("1.0.2.1", "standard", "darner");
@@ -256,7 +256,7 @@ mod tests {
         let other = s.expect("1.0.2.1", "other", "darner");
         assert_eq!((other.basis, other.runs, other.made), (Basis::ThisLayer, 1, Some(2000.0)));
         assert_eq!(s.expect("1.0.2.1", "other", "revictory").basis, Basis::ThisLayer);
-        // at most KEEP records; a layer's median is over its newest LAYER_RUNS
+        // at most KEEP records; a port's median is over its newest LAYER_RUNS
         for i in 0..40 {
             s.add("1.0.2.1", "standard", rec("darner", 100.0 + i as f64, 340.0, 303.0));
         }

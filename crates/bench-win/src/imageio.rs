@@ -167,7 +167,7 @@ mod sample {
             }
             Err(_) => backdrop(&rep, &raw),
         };
-        // GTAVI_SAMPLE_LAYER_EXE=<exe>: the layer identity from that exe (older reports have none)
+        // GTAVI_SAMPLE_LAYER_EXE=<exe>: the port identity from that exe (older reports have none)
         let mut rep = rep;
         if let Ok(exe) = std::env::var("GTAVI_SAMPLE_LAYER_EXE") {
             let fam = std::env::var("GTAVI_SAMPLE_LAYER_FAMILY").ok();

@@ -8,8 +8,8 @@
 //! - each unmeasured hold of the path (settle, transition) is shortened to a share of its planned
 //!   length with a floor ([`SkipCfg::settle_factor`], [`SkipCfg::settle_min_s`]: the 14 s swamp
 //!   settle becomes 7 s, a 4 s one 2 s);
-//! - a still shot (a hold, the camera not moving) ends as soon as the layer has made no pipeline
-//!   for [`SkipCfg::still_quiet_s`] (2 s) and none is being made ([`still_quiet`]). A layer with no
+//! - a still shot (a hold, the camera not moving) ends as soon as the port has made no pipeline
+//!   for [`SkipCfg::still_quiet_s`] (2 s) and none is being made ([`still_quiet`]). A port with no
 //!   compile signal keeps the shot's full length; a moving shot always does.
 //!
 //! A measured pass never takes any of it ([`SkipCfg::for_pass`]): its timing is the path's fixed
@@ -97,8 +97,8 @@ pub fn settle_saving_s(segments: &[Value], cfg: &SkipCfg) -> f64 {
         }).sum()
 }
 
-/// What the layer's compile signal has shown, in host seconds: the newest observation and the newest
-/// one that saw pipelines being made or newly made. None: the layer gives no signal (yet).
+/// What the port's compile signal has shown, in host seconds: the newest observation and the newest
+/// one that saw pipelines being made or newly made. None: the port gives no signal (yet).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Activity {
     pub last_seen_s: Option<f64>,

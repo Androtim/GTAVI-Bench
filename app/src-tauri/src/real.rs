@@ -22,10 +22,10 @@ pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub const SCENARIO: &str = "standard";
 
 /// Test seams (never set by the app or the CLI): the end-to-end tests run bench-win's `fake_game`
-/// in place of the layer executable, with test definitions and gates.
+/// in place of the port executable, with test definitions and gates.
 #[derive(Clone, Debug, Default)]
 pub struct TestOptions {
-    /// Replaces the layer executable (argv[0]) in the launch command.
+    /// Replaces the port executable (argv[0]) in the launch command.
     pub spawn_prefix: Option<Vec<String>>,
     /// The fake's window is never shown.
     pub allow_hidden_window: bool,
@@ -239,7 +239,7 @@ impl RealService {
 
     /// The PortWatch output check, before a run: Ok(a note about how the output gets to 3840x2160)
     /// or Err(why the run must not start and what to do).
-    /// First the upscaler: the layer must apply the exact upscaler and mode the card maker's row
+    /// First the upscaler: the port must apply the exact upscaler and mode the card maker's row
     /// asks for (never another mode instead), then the output.
     pub(crate) fn portwatch_gate(&self, profile: &layers::Profile, resolved: &layers::Resolved) -> Result<String, String> {
         let facts = self.vendor_facts();
@@ -318,9 +318,9 @@ impl RealService {
         DEFAULT_PRESET.into()
     }
 
-    /// Before Run, for the launcher: why a run with this preset on this layer would be refused by
+    /// Before Run, for the launcher: why a run with this preset on this port would be refused by
     /// the PortWatch checks, or None. The same checks as [`Self::portwatch_gate`]; a desktop that
-    /// is not 3840x2160 (and a layer that cannot set the resolution) gets the before-Run wording
+    /// is not 3840x2160 (and a port that cannot set the resolution) gets the before-Run wording
     /// ("PortWatch needs a 3840x2160 desktop: ... steps").
     pub(crate) fn portwatch_blocker(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved) -> Option<String> {
         if !portwatch::is_portwatch(preset) {
@@ -345,16 +345,16 @@ impl RealService {
         layers::parse_overrides(&items).map_err(|e| err("bad-setting", e))
     }
 
-    /// Detection of a layer path: bench-core's verdict and support indicator.
+    /// Detection of a port path: bench-core's verdict and support indicator.
     pub(crate) fn detection(&self, path: &Path) -> ServiceResult<(detect::Detection, detect::Support, detect::Clues)> {
-        // remembered for a while (the layer check, the preset's settings and the shader cache ask in a row)
+        // remembered for a while (the port check, the preset's settings and the shader cache ask in a row)
         let (det, clues) = crate::clues::detect_cached(path, &self.src).map_err(|e| err("io", format!("detection failed: {e}")))?;
         let folder = if path.is_file() { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
         let sup = detect::support(&det, &host(), &folder.to_string_lossy().replace('\\', "/"), None);
         Ok((det, sup, clues))
     }
 
-    /// The layer executable: the picked file, or the detected one under the picked folder.
+    /// The port executable: the picked file, or the detected one under the picked folder.
     pub(crate) fn layer_exe(path: &Path, det: &detect::Detection) -> Option<PathBuf> {
         if path.is_file() {
             return Some(path.to_path_buf());
@@ -388,7 +388,7 @@ impl RealService {
         }
     }
 
-    /// The shader-cache verdict for a layer build, settings and cache folder (bench-core classify).
+    /// The shader-cache verdict for a port build, settings and cache folder (bench-core classify).
     /// Why the scenario's path cannot pin the camera with this profile and config (no camera_pin
     /// capability, no camera map, an unusable map), or None. The runner refuses such a run at its
     /// start (CAMERA_NOT_PINNED); plan and detect say so first.
@@ -445,8 +445,8 @@ impl RealService {
     }
 }
 
-/// The shader-cache folder of a layer profile under the cache root: `<scenario>` for the reference
-/// profile (`victory`, as before), `<scenario>-<profile>` for every other layer, so two layers
+/// The shader-cache folder of a port profile under the cache root: `<scenario>` for the reference
+/// profile (`victory`, as before), `<scenario>-<profile>` for every other port, so two layers
 /// never share (or delete, as HITMAN-V7's own launcher does) one another's pipelines.
 pub(crate) fn cache_dir_for(croot: &Path, scenario: &str, profile: &layers::Profile) -> PathBuf {
     if profile.id == "victory" {
@@ -456,7 +456,7 @@ pub(crate) fn cache_dir_for(croot: &Path, scenario: &str, profile: &layers::Prof
     }
 }
 
-/// run.json's `layer.version`: the commit of the layer executable, by its SHA-256 in the profile's
+/// run.json's `layer.version`: the commit of the port executable, by its SHA-256 in the profile's
 /// `[[known_build]]` table or a build-manifest folder (`[layer] build_manifests`, `<dir>/*/MANIFEST.md`,
 /// read only when the profile table does not know the hash), else the source tree's HEAD when the
 /// exe was built after HEAD last moved, else unknown with the reason.
@@ -651,18 +651,18 @@ fn elevate_offer(p: &layers::Profile, level: SupportLevel) -> Option<String> {
     crate::elevate::offer(host().present_capture, has_log, level != SupportLevel::Unsupported).then(|| crate::elevate::NOTE.to_string())
 }
 
-/// The "Frame log" row of a layer without a per-frame log: Bench measures every frame from the
-/// game's present events when this account may capture them; else the layer's 5 s averages.
+/// The "Frame log" row of a port without a per-frame log: Bench measures every frame from the
+/// game's present events when this account may capture them; else the port's 5 s averages.
 fn frame_log_row(mut fl: Capability, has_summary: bool, present_capture: bool) -> Capability {
     if fl.state != CapabilityState::Missing {
         return fl;
     }
     if present_capture {
         fl.state = CapabilityState::Works;
-        fl.note = "the layer logs no frames: Bench measures every frame from the game's present events".into();
+        fl.note = "the port logs no frames: Bench measures every frame from the game's present events".into();
     } else {
         fl.state = if has_summary { CapabilityState::Degraded } else { CapabilityState::Missing };
-        fl.note = format!("{} (frame times will be the layer's 5 s averages)", bench_core::presents::NO_CAPTURE_RIGHTS);
+        fl.note = format!("{} (frame times will be the port's 5 s averages)", bench_core::presents::NO_CAPTURE_RIGHTS);
     }
     fl
 }
@@ -685,7 +685,7 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
     }];
     let self_press = p.data.pointer("/launch/self_title_press").map(vstr).filter(|s| !s.is_empty());
     out.push(row("Key-file input (no focus)", "key_file_input", &match &self_press {
-        Some(how) => format!("no key file: the layer presses A on the title screen itself ({how})"),
+        Some(how) => format!("no key file: the port presses A on the title screen itself ({how})"),
         None => "no key file: press A on the title screen yourself or use Start test now".into(),
     }));
     out.push(frame_log_row(row("Frame log", "frame_log", ""), caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false), host().present_capture));
@@ -713,10 +713,10 @@ impl Service for RealService {
         if shown.trim().is_empty() || !path.exists() {
             return Ok(LayerDetection {
                 path: shown.clone(), kind: LayerKind::Missing, exe: None, profile_id: "unknown".into(),
-                profile_title: "Not a known compat layer".into(), family: "Unknown".into(), confidence: Confidence::Low, score: 0,
+                profile_title: "Not a known port".into(), family: "Unknown".into(), confidence: Confidence::Low, score: 0,
                 profile_status: "unsupported".into(),
                 support: Support { level: SupportLevel::Unsupported,
-                    reasons: vec![if shown.trim().is_empty() { "No compat layer picked.".into() } else { "The path does not exist.".into() }],
+                    reasons: vec![if shown.trim().is_empty() { "No port picked.".into() } else { "The path does not exist.".into() }],
                     suggestion: None, elevate: None },
                 capabilities: vec![], facts: vec![], evidence: vec![],
             });
@@ -735,7 +735,7 @@ impl Service for RealService {
             _ => SupportLevel::Unsupported,
         };
         let mut reasons = sup.reasons.clone();
-        // a run with this layer is refused at its start when the camera cannot be pinned (no
+        // a run with this port is refused at its start when the camera cannot be pinned (no
         // capability, no camera map, an unusable map): red here already (defect 27)
         if level != SupportLevel::Unsupported && det.profile.launchable() {
             let cfg = self.tool_config();
@@ -903,7 +903,7 @@ impl Service for RealService {
         } else {
             changed.join("; ")
         };
-        // the PortWatch refusal, known before Run (only with a layer: the checks depend on it)
+        // the PortWatch refusal, known before Run (only with a port: the checks depend on it)
         let run_blocker = profile.as_ref().and_then(|p| self.portwatch_blocker(&preset, p, &resolved));
         Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: kind != "base", settings, summary,
             kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker })
@@ -911,7 +911,7 @@ impl Service for RealService {
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
         if !layer.exists() {
-            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the compat layer first.".into(), notes: vec![], play: None, from_play: false });
+            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the port first.".into(), notes: vec![], play: None, from_play: false });
         }
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
@@ -937,7 +937,7 @@ impl Service for RealService {
             return Err(err("busy", "A run is going: the shader cache is in use."));
         }
         if !layer.exists() {
-            return Err(err("unsupported-layer", "Pick the compat layer first."));
+            return Err(err("unsupported-layer", "Pick the port first."));
         }
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
@@ -947,7 +947,7 @@ impl Service for RealService {
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
-        let exe = Self::layer_exe(layer, &det).ok_or_else(|| err("unsupported-layer", "No layer executable found: point the layer field at the executable."))?;
+        let exe = Self::layer_exe(layer, &det).ok_or_else(|| err("unsupported-layer", "No port executable found: point the port field at the executable."))?;
         let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
         let home = croot.join(format!("home-{}", det.profile.id));
         let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
@@ -1041,12 +1041,12 @@ impl Service for RealService {
         if let Some(l) = rt_line {
             out.lines.push(l);
         }
-        out.lines.push(format!("play log: {}", if extras.play_log_is_stdout { "<run folder>\\stdout.txt (the layer's stderr)".to_string() }
+        out.lines.push(format!("play log: {}", if extras.play_log_is_stdout { "<run folder>\\stdout.txt (the port's stderr)".to_string() }
             else if let Some(p) = prof.data["launch"]["play_log_stdout"].as_str() { format!("the path after {p:?} on its stdout") } else { "none".into() }));
         out.lines.push(format!("title press: {}", match lp.files.keys().find(|k| k.ends_with("_keys_file")) {
             Some(k) if prof.has("key_file_input") => format!("key file ({k})"),
             _ if prof.data.pointer("/launch/self_title_press").map(|v| !vstr(v).is_empty()).unwrap_or(false) =>
-                format!("the layer's own automation: {}", vstr(&prof.data["launch"]["self_title_press"])),
+                format!("the port's own automation: {}", vstr(&prof.data["launch"]["self_title_press"])),
             _ => "none".into(),
         }));
         out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),
@@ -1085,7 +1085,7 @@ impl Service for RealService {
                 out.lines.push(format!("camera: NOT PINNABLE: {p}"));
                 out.blockers.push(p);
             }
-            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any layer), checked against the layer's log line when it has one".into()),
+            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any port), checked against the port's log line when it has one".into()),
         }
         Ok(out)
     }
@@ -1234,7 +1234,7 @@ impl Service for RealService {
                 out.push_str(&format!("  not supported: {}\n", m.unsupported.join(", ")));
             }
             if !m.uncontrolled.is_empty() {
-                out.push_str(&format!("  left at the layer's defaults: {}\n", m.uncontrolled.join(", ")));
+                out.push_str(&format!("  left at the port's defaults: {}\n", m.uncontrolled.join(", ")));
             }
             out.push_str(&format!("  {}\n", portwatch::upscaling_line(&prof)));
             // a preset whose upscaler follows the graphics card maker (PortWatch): the run's own check
@@ -1286,8 +1286,8 @@ impl Service for RealService {
             line(format!("path {id}"), r);
         }
         match layers::distinct_profiles(&self.src) {
-            Ok(ps) => line(format!("{} layer profiles", ps.len()), vec![]),
-            Err(e) => line("layer profiles".into(), vec![e.to_string()]),
+            Ok(ps) => line(format!("{} port profiles", ps.len()), vec![]),
+            Err(e) => line("port profiles".into(), vec![e.to_string()]),
         }
         Ok((ok, out))
     }
@@ -1333,10 +1333,10 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
     let from_play = state["evidence"]["from_play"] == true;
     let (s, message) = match st {
         "warm" if from_play => (CacheState::Warm, bench_core::playseed::WARM_MESSAGE),
-        "warm" => (CacheState::Warm, "The shader cache is warm for this layer build and these settings."),
+        "warm" => (CacheState::Warm, "The shader cache is warm for this port build and these settings."),
         "cold" => (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made."),
         "stale" if notes.iter().any(|n| n.starts_with("warm mark missing")) => (CacheState::Stale,
-            "The shader cache's warm mark is missing: no finished first-start preload is recorded for this layer executable."),
+            "The shader cache's warm mark is missing: no finished first-start preload is recorded for this port executable."),
         "stale" => {
             // the notice names what differs ("warmed with upscaler fsr, this run uses dlss")
             let what: Vec<String> = state["evidence"]["mismatch"].as_array().into_iter().flatten().map(vstr).collect();
@@ -1345,7 +1345,7 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
                 m[..1].make_ascii_uppercase();
                 return ShaderCacheCheck { state: CacheState::Stale, notes, message: format!("{m}: the shaders must be rebuilt by this build."), play: None, from_play: false };
             }
-            (CacheState::Stale, "The shader cache was made by another layer build or with other settings.")
+            (CacheState::Stale, "The shader cache was made by another port build or with other settings.")
         }
         "partial" => {
             let w = &state["evidence"]["partial"];
@@ -1472,14 +1472,14 @@ mod portwatch_tests {
 
     #[test]
     fn the_portwatch_refusal_is_known_before_run() {
-        // a 2560x1440 desktop and a layer that cannot set the resolution: the before-Run line with the steps
+        // a 2560x1440 desktop and a port that cannot set the resolution: the before-Run line with the steps
         let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 2560, 1440);
         let p = svc.load_preset("portwatch").unwrap();
         let r = svc.resolve(&p);
         let why = svc.portwatch_blocker(&p, &generic(), &r).expect("blocked");
         assert!(why.starts_with("PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440"), "{why}");
         assert!(why.contains("DSR") && why.contains("3. Click Run.") && !why.contains("was not started"), "{why}");
-        // a layer that sets the resolution, or a 4K desktop: nothing to say
+        // a port that sets the resolution, or a 4K desktop: nothing to say
         assert_eq!(svc.portwatch_blocker(&p, &victory(), &r), None);
         let k4 = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
         assert_eq!(k4.portwatch_blocker(&p, &generic(), &k4.resolve(&p)), None);
@@ -1530,7 +1530,7 @@ mod portwatch_tests {
         let r = svc.resolve(&p);
         let why = svc.portwatch_gate(&generic(), &r).unwrap_err();
         assert!(why.contains("2560x1440") && why.contains("DSR") && why.contains("never changes Windows"), "{why}");
-        // a layer whose menu file sets the resolution goes on, the frame is checked afterwards
+        // a port whose menu file sets the resolution goes on, the frame is checked afterwards
         let note = svc.portwatch_gate(&victory(), &r).unwrap();
         assert!(note.contains("PORTWATCH_OUTPUT_NOT_4K"), "{note}");
         // AMD gets the VSR steps
@@ -1570,7 +1570,7 @@ mod portwatch_tests {
         let r = svc.resolve(&svc.load_preset("portwatch").unwrap());
         // our layer: refused with the reason, before anything starts
         let why = svc.portwatch_gate(&victory(), &r).unwrap_err();
-        assert!(why.starts_with("This layer (victory profile): DLSS only, needs an NVIDIA GPU."), "{why}");
+        assert!(why.starts_with("This port (victory profile): DLSS only, needs an NVIDIA GPU."), "{why}");
         // ReVIctory, the AMD FSR 4K forks: FSR Quality
         for id in ["revictory", "victory-fsr4k"] {
             let note = svc.portwatch_gate(&profile(id), &r).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -1582,7 +1582,7 @@ mod portwatch_tests {
         let text = svc.settings_text("portwatch", Some("revictory"), &Overrides::new()).unwrap();
         assert!(text.contains("TEST OVERRIDE: the graphics card maker is taken as AMD") && text.contains("AMD card: upscaler: FSR Quality"), "{text}");
         let text = svc.settings_text("portwatch", Some("victory"), &Overrides::new()).unwrap();
-        assert!(text.contains("AMD card: REFUSED: This layer (victory profile): DLSS only, needs an NVIDIA GPU."), "{text}");
+        assert!(text.contains("AMD card: REFUSED: This port (victory profile): DLSS only, needs an NVIDIA GPU."), "{text}");
     }
 
     #[test]
@@ -1626,7 +1626,7 @@ mod stale_notice_tests {
         let c = cache_check(&st);
         assert_eq!(c.state, CacheState::Stale);
         assert_eq!(c.message, "Warmed with upscaler fsr, this run uses dlss: the shaders must be rebuilt by this build.");
-        let plain = json!({"state": "stale", "evidence": {"notes": ["made by another layer executable"]}});
-        assert_eq!(cache_check(&plain).message, "The shader cache was made by another layer build or with other settings.");
+        let plain = json!({"state": "stale", "evidence": {"notes": ["made by another port executable"]}});
+        assert_eq!(cache_check(&plain).message, "The shader cache was made by another port build or with other settings.");
     }
 }

@@ -219,7 +219,7 @@ fn val2_boot_title_owner_press_loading_world_ready() {
 
 #[test]
 fn stats_line_only_separates_the_phases_too() {
-    // a layer without per-frame draws: the title gate reads the 5 s stats line (mean draws/frame:
+    // a port without per-frame draws: the title gate reads the 5 s stats line (mean draws/frame:
     // boot 1, title 11.0, loading 4, artwork 9-12), coarser but on the same thresholds
     let c = NavCriteria::from_navigation(&navigation());
     let o3 = replay(&load("val3"), &c, false);

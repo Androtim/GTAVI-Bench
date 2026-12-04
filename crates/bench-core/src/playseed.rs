@@ -7,9 +7,9 @@
 //! - **Where.** The profile names the candidates as data (`[shader_cache.play_cache] candidates`):
 //!   `{env:NAME}` (the tool's own environment, skipped when unset), `{localappdata}`, `{layer}`.
 //!   The first that holds a pipeline book or compiled pipelines is taken.
-//! - **What.** With the same shader translator as the layer executable (`translator.txt`), the
+//! - **What.** With the same shader translator as the port executable (`translator.txt`), the
 //!   whole warm state (`copy`: pipelines/, shaders/, translator.txt); otherwise only the
-//!   translator-independent pipeline list (`book_only`), which the layer recompiles from.
+//!   translator-independent pipeline list (`book_only`), which the port recompiles from.
 //! - **When.** Only a cold, stale or partial Bench cache, never a warm one, and never again from
 //!   a play cache that has not changed since it was copied.
 //! - **Classification.** A cache only seeded so far (`seeded_only` in its stamp) reads warm when
@@ -62,7 +62,7 @@ impl Spec {
 }
 
 /// One candidate template as a folder: `{env:NAME}` from `getenv` (None when unset or empty),
-/// `{localappdata}` (None when unknown), `{layer}` (the layer executable's folder). A template
+/// `{localappdata}` (None when unknown), `{layer}` (the port executable's folder). A template
 /// with any other placeholder left is None.
 pub fn resolve(template: &str, getenv: &dyn Fn(&str) -> Option<String>, layer_dir: &str) -> Option<String> {
     let re = regex::Regex::new(r"\{env:([A-Za-z0-9_]+)\}").unwrap();
@@ -154,7 +154,7 @@ pub fn choose(sources: &[Source]) -> (Option<usize>, Value) {
     (chosen, json!(seen))
 }
 
-/// What is copied: ("all", the `copy` entries) when the source's translator matches this layer
+/// What is copied: ("all", the `copy` entries) when the source's translator matches this port
 /// executable, else ("book", the translator-independent list): translated shaders and compiled
 /// pipelines of another translator are of no use to this build, which recompiles from the list.
 pub fn what_to_copy<'a>(spec: &'a Spec, translator_match: &str) -> (&'static str, &'a [String]) {
@@ -242,7 +242,7 @@ pub fn record(source: &Source, what: &str, translator_match: &str, layer_exe_sha
            "settings": "the play cache's own (unknown to the tool)"})
 }
 
-/// The stamp a play seed writes: the Bench cache stamp for this layer build and these settings,
+/// The stamp a play seed writes: the Bench cache stamp for this port build and these settings,
 /// with `seeded_from` and `seeded_only` (cleared by the first run that writes its own stamp).
 pub fn stamp(layer_exe_sha256: &str, settings: &Value, profile_id: &str, when_utc: &str, record: &Value) -> Value {
     let mut st = crate::shadercache::stamp(layer_exe_sha256, settings, profile_id, when_utc);
@@ -267,13 +267,13 @@ pub fn partial_block(seed: &Value) -> Value {
     let other = seed["what"] != "all";
     let pct = seed["route"]["coverage"].as_f64().filter(|_| !other).map(|f| f * 100.0);
     json!({"complete": false, "play": true, "other_build": other, "percent": pct,
-           "why": if other { "copied from the play cache of another layer build" } else { "copied from the play cache" }})
+           "why": if other { "copied from the play cache of another port build" } else { "copied from the play cache" }})
 }
 
 /// The short notice for a play-seeded cache that is not warm.
 pub fn partial_message(w: &Value) -> String {
     if w["other_build"] == true {
-        return "Shaders copied from your play cache (another layer build: this one recompiles them).".into();
+        return "Shaders copied from your play cache (another port build: this one recompiles them).".into();
     }
     match crate::shadercache::partial_percent(w) {
         Some(p) => format!("Shaders copied from your play cache (about {p:.0} % of the route). Run warms the rest first."),
@@ -409,7 +409,7 @@ mod tests {
         let mut book = r.clone();
         book["what"] = json!("book");
         assert!(!warm_from_play(&book));
-        assert_eq!(partial_message(&partial_block(&book)), "Shaders copied from your play cache (another layer build: this one recompiles them).");
+        assert_eq!(partial_message(&partial_block(&book)), "Shaders copied from your play cache (another port build: this one recompiles them).");
         let mut short = r.clone();
         short["route"] = json!({"covered": false, "coverage": 0.85});
         assert_eq!(partial_message(&partial_block(&short)), "Shaders copied from your play cache (about 85 % of the route). Run warms the rest first.");

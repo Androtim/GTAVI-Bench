@@ -22,7 +22,7 @@ pub trait Service: Send + Sync + 'static {
     /// Version, default output folder, config location.
     fn app_info(&self) -> AppInfo;
 
-    /// Identify a compat layer from a folder or an executable (read-only file checks; never runs it).
+    /// Identify a port from a folder or an executable (read-only file checks; never runs it).
     /// An empty or non-existent path is not an error: it returns `kind: Missing`, `Unsupported`.
     fn detect_layer(&self, path: &Path) -> ServiceResult<LayerDetection>;
 
@@ -52,11 +52,11 @@ pub trait Service: Send + Sync + 'static {
 
     /// The preset's settings in force. Presets are not changed per run: non-empty `overrides` are
     /// refused (`code: "preset-locked"`); change a custom preset instead.
-    /// `layer` (optional) marks settings the detected layer cannot apply.
+    /// `layer` (optional) marks settings the detected port cannot apply.
     fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>)
         -> ServiceResult<EffectiveSettings>;
 
-    /// Is the layer's shader/pipeline cache warm for this layer build and these settings?
+    /// Is the port's shader/pipeline cache warm for this port build and these settings?
     /// Never guessed upward: no evidence is `Unknown`.
     fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides)
         -> ServiceResult<ShaderCacheCheck>;
@@ -126,9 +126,9 @@ pub trait Service: Send + Sync + 'static {
     fn sysinfo(&self) -> ServiceResult<String> {
         Err(ServiceError::new("not-implemented", "sysinfo needs the real service."))
     }
-    /// The layer profiles and their capabilities (text).
+    /// The port profiles and their capabilities (text).
     fn layers_text(&self) -> ServiceResult<String> {
-        Err(ServiceError::new("not-implemented", "layers needs the real service."))
+        Err(ServiceError::new("not-implemented", "ports needs the real service."))
     }
     /// The settings a preset maps to on a profile (text).
     fn settings_text(&self, _preset: &str, _profile: Option<&str>, _overrides: &Overrides) -> ServiceResult<String> {

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const DATA: &str = "data";
-/// The layer's own data folder (VICTORY_DATA_DIR = `<run>/data`), moved aside as this inside `data/`.
+/// The port's own data folder (VICTORY_DATA_DIR = `<run>/data`), moved aside as this inside `data/`.
 pub const LAYER_DATA: &str = "layer-data";
 const THUMB_W: u32 = 240;
 
@@ -68,7 +68,7 @@ fn is_ours(name: &str) -> bool {
     name.starts_with("GTAVI-Bench ") && (name.ends_with(".html") || name.ends_with(".png") || name.ends_with("-mosaic.jpg"))
 }
 
-/// Move every top-level entry of the run folder into data/ (the layer's own `data` folder as
+/// Move every top-level entry of the run folder into data/ (the port's own `data` folder as
 /// data/layer-data). All or nothing: on any failure what moved goes back. Returns the names moved.
 fn move_raw(run_dir: &Path) -> Result<Vec<String>, String> {
     let data = run_dir.join(DATA);
@@ -78,10 +78,10 @@ fn move_raw(run_dir: &Path) -> Result<Vec<String>, String> {
             let _ = std::fs::rename(to, from);
         }
     };
-    // the layer's data folder sits where data/ goes: move it aside first
+    // the port's data folder sits where data/ goes: move it aside first
     if data.is_dir() && !data.join("run.json").is_file() && !data.join(".gtavi-bench-raw").is_file() {
         let aside = run_dir.join(".layer-data-moving");
-        std::fs::rename(&data, &aside).map_err(|e| format!("the layer's data folder could not be moved aside: {e}"))?;
+        std::fs::rename(&data, &aside).map_err(|e| format!("the port's data folder could not be moved aside: {e}"))?;
         moved.push((data.clone(), aside.clone()));
     }
     if let Err(e) = std::fs::create_dir_all(&data) {
@@ -453,7 +453,7 @@ mod tests {
             "validity": {"valid": valid, "flags": []}, "notes": []})
     }
 
-    /// A fake finished run folder: raw files, a still, the layer's own data folder, a video.
+    /// A fake finished run folder: raw files, a still, the port's own data folder, a video.
     fn run_folder(name: &str, valid: bool) -> PathBuf {
         let d = tmp(name).join("20261204-044214-standard-series-x-default");
         std::fs::create_dir_all(d.join("stills")).unwrap();

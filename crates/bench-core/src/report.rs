@@ -48,10 +48,10 @@ pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 10] = [
     ("host_state", "implemented", "GlobalMemoryStatusEx + PDH counters", Some(1.0), None),
     ("process_memory", "implemented", "GetProcessMemoryInfo + system process list + GetProcessIoCounters", Some(1.0), None),
     ("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None),
-    ("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None, None),
+    ("layer_frame_log", "implemented", "port per-frame CSV (adapter profile frame_log)", None, None),
     ("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi")),
     ("presentmon", "implemented", "PresentMon CSV (displayed presents, for framegen)", None, Some("PresentMon")),
-    ("shader_compiles", "stub", "layer log pattern", None, None),
+    ("shader_compiles", "stub", "port log pattern", None, None),
     ("video", "implemented", "Windows Graphics Capture of the game window, Media Foundation H.264", None, None),
     // 1.6.0
     ("gpu_engine", "implemented", "PDH GPU Engine utilisation of the game PID", Some(1.0), None),
@@ -195,7 +195,7 @@ fn gpu_block(run: &RunData, a: f64, b: f64) -> Value {
 /// 1.6.0: where displayed frames came from: the user's PresentMon, else the tool's own ETW capture
 /// (`[collectors] present_etw`), with each one's status and reason as the runner recorded them.
 /// The input guard's record (events `{"event": "input-guard"}`, see bench-win's `inputguard`):
-/// whether it ran, what the layer did about real input, the input events and the periods the game
+/// whether it ran, what the port did about real input, the input events and the periods the game
 /// window was in front. None for runs made without it.
 struct InputGuard {
     start: Value,
@@ -307,9 +307,9 @@ fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
 }
 
 /// `frame_time_source.label`: where the report's frame times come from, in words.
-pub const FRAMES_LABEL_LAYER: &str = "from the layer's log";
-pub const FRAMES_LABEL_LAYER_AVERAGES: &str = "from the layer's log (its 5 s averages: approximate)";
-pub const FRAMES_LABEL_LAYER_SUMMARY: &str = "from the layer's log (per-second summaries: approximate)";
+pub const FRAMES_LABEL_LAYER: &str = "from the port's log";
+pub const FRAMES_LABEL_LAYER_AVERAGES: &str = "from the port's log (its 5 s averages: approximate)";
+pub const FRAMES_LABEL_LAYER_SUMMARY: &str = "from the port's log (per-second summaries: approximate)";
 pub const FRAMES_LABEL_BENCH: &str = "measured by Bench from present events";
 pub const FRAMES_LABEL_PRESENTMON: &str = "measured by Bench from present events (PresentMon's displayed frames)";
 
@@ -327,7 +327,7 @@ pub fn present_capture_state(external_tools: &Value) -> &'static str {
 
 /// The one readable line about where the frame times came from and whether Bench ran elevated,
 /// from a built report's `frame_time_source` (None when the report predates it):
-/// "Frame times: measured by Bench (elevated)", "Frame times: from the layer's log" or
+/// "Frame times: measured by Bench (elevated)", "Frame times: from the port's log" or
 /// "Frame times: 5 s averages only (Bench not elevated)".
 pub fn frame_time_line(rep: &Value) -> Option<String> {
     let src = rep.get("frame_time_source").filter(|v| v.is_object())?;
@@ -335,7 +335,7 @@ pub fn frame_time_line(rep: &Value) -> Option<String> {
     let body = if src["by"] == "bench" {
         format!("measured by Bench{}", if elevated == Some(true) { " (elevated)" } else { "" })
     } else if src["exact"] == true {
-        "from the layer's log".to_string()
+        "from the port's log".to_string()
     } else {
         let why = match (elevated, src["present_capture"].as_str()) {
             (Some(false), _) => " (Bench not elevated)".to_string(),
@@ -363,7 +363,7 @@ fn present_capture_note(meta: &Value) -> String {
 
 pub const FRAME_GEN_SOURCE: &str = "present trace (displayed) + layer per-frame log (rendered)";
 
-/// Rendered frames (the layer's per-frame log) against displayed frames (its present trace,
+/// Rendered frames (the port's per-frame log) against displayed frames (its present trace,
 /// generated frames included) with their present time in any of `windows`.
 fn framegen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
     let inside = |t: f64| windows.iter().any(|(a, b)| *a <= t && t < *b);
@@ -375,7 +375,7 @@ fn framegen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
             None
         }
         Some(_) if run.frames_by.is_some() => {
-            reasons.push("the layer logs no frames: the frame times are its presents, so rendered frames are not counted separately".into());
+            reasons.push("the port logs no frames: the frame times are its presents, so rendered frames are not counted separately".into());
             None
         }
         Some(_) if frame_log_is_trace => {
@@ -510,8 +510,8 @@ impl LoadMarks {
         match name {
             "launch" => "no launch event in the run",
             "window" => "no window event (the game window was not found)",
-            "title" => "no title_detected event (no title gate: the layer has no draw counts, or the world came first)",
-            "press" => "no tool press on the title (the title gate never pressed, or the layer pressed by itself)",
+            "title" => "no title_detected event (no title gate: the port has no draw counts, or the world came first)",
+            "press" => "no tool press on the title (the title gate never pressed, or the port pressed by itself)",
             "world" => "no first world frame (the run never reached the world)",
             "ready" => "no ready event (the run stopped before the scene settled)",
             _ => "not recorded",
@@ -550,11 +550,11 @@ fn med_peak(v: &[f64], nd: usize, reason: &str) -> Value {
 /// with the reason, never 0.
 fn load_phase_stats(run: &RunData, profile: &Profile, a: f64, b: f64) -> Value {
     let frame_time = match &run.frames {
-        None => nm(if run.summary_lines.is_some() { "the layer logs no per-frame times (only interval averages)" } else { "no per-frame log from this layer" }),
+        None => nm(if run.summary_lines.is_some() { "the port logs no per-frame times (only interval averages)" } else { "no per-frame log from this port" }),
         Some(fr) => {
             let ms: Vec<f64> = fr.iter().filter(|f| a <= f.0 && f.0 < b).map(|f| f.1).collect();
             if ms.is_empty() {
-                nm("no frame in this phase (the layer logs from its first presented frame)")
+                nm("no frame in this phase (the port logs from its first presented frame)")
             } else {
                 let st = frame_stats(&ms);
                 let ge = |lim: f64| ms.iter().filter(|m| **m >= lim).count();
@@ -586,7 +586,7 @@ fn load_phase_stats(run: &RunData, profile: &Profile, a: f64, b: f64) -> Value {
         json!({"status": "measured", "mib_per_s_median": st.median, "mib_per_s_peak": st.peak, "total_mib": num(round((io[io.len() - 1].1 - io[0].1) / mib, 1)),
                "note": "all reads of the game process (files and paging), between the first and last sample of the phase"})
     };
-    let compiles = if !profile.has("shader_compile_log") { nm("the layer profile has no pipeline count in its stats line") } else {
+    let compiles = if !profile.has("shader_compile_log") { nm("the port profile has no pipeline count in its stats line") } else {
         let c = compiles_in(&run.compile_lines(), a, b);
         if c["status"] == "measured" {
             json!({"status": "measured", "lines": c["lines"], "lines_with_compiles": c["lines_with_compiles"], "max_being_made": c["max_being_made"],
@@ -703,7 +703,7 @@ fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Valu
         "warmup_pass_before": meta.get("warmup_before").cloned().unwrap_or(Value::Null),
         "this_run_is_warmup": meta.get("warmup_pass").map(truthy).unwrap_or(false),
         "compiles": {"source": src, "per_segment": rows,
-                     "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"},
+                     "definition": "lines of the port's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"},
     });
     // the shader pre-warm before the launch (docs/DESIGN.md, "Shader pre-warm"): only when recorded
     if let Some(p) = meta.get("prewarm").filter(|v| truthy(v)) {
@@ -718,7 +718,7 @@ fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Valu
     b
 }
 
-/// The layer precompiled its shaders before the game started (its own preload finished, or every
+/// The port precompiled its shaders before the game started (its own preload finished, or every
 /// pre-launch command did): the pre-warm record's outcome.
 fn prewarm_preloaded(meta: &Value) -> bool {
     let Some(p) = meta.get("prewarm") else { return false };
@@ -811,18 +811,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             .map(|o| format!("{} {} -> {}", o.key, py_str(&o.preset_value), py_str(&o.value))).collect::<Vec<_>>().join(", ")), None);
     }
     if profile.status == "fallback" {
-        flags.add("LAYER_UNKNOWN", "warn", "no adapter profile recognised the layer: settings and camera were not controlled", None);
+        flags.add("LAYER_UNKNOWN", "warn", "no adapter profile recognised the port: settings and camera were not controlled", None);
     }
     let unc: Vec<&String> = resolved.settings.keys().filter(|k| !profile.supports_setting(k)).collect();
     if !unc.is_empty() {
-        flags.add("SETTINGS_UNCONTROLLED", "warn", format!("the layer cannot set these, so they ran at its own defaults: {}",
+        flags.add("SETTINGS_UNCONTROLLED", "warn", format!("the port cannot set these, so they ran at its own defaults: {}",
             unc.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")), None);
     }
     let sc_before = meta.pointer("/shader_cache/state").and_then(|v| v.as_str());
     if matches!(sc_before, Some("cold" | "stale" | "partial" | "unknown")) && !meta.get("warmup_before").map(truthy).unwrap_or(false) {
         if prewarm_preloaded(meta) {
-            // the layer precompiled before its window: pipelines outside its list may still compile in the world (see compiles)
-            flags.add("SHADER_CACHE_PRELOADED", "info", format!("the shader cache was {} before the run; no warm-up pass ran, the layer precompiled its shaders and listed pipelines before the game started (shader_cache.prewarm); pipelines outside its list may still compile in the world", sc_before.unwrap()), None);
+            // the port precompiled before its window: pipelines outside its list may still compile in the world (see compiles)
+            flags.add("SHADER_CACHE_PRELOADED", "info", format!("the shader cache was {} before the run; no warm-up pass ran, the port precompiled its shaders and listed pipelines before the game started (shader_cache.prewarm); pipelines outside its list may still compile in the world", sc_before.unwrap()), None);
         } else {
             flags.add("SHADER_CACHE_NOT_WARM", "warn", format!("the shader cache was {} before the run and no warm-up pass ran", sc_before.unwrap()), None);
         }
@@ -837,7 +837,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let tool_player = profile.has("camera_pin")
         || run.events.iter().any(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path") && e["played"] == json!(true));
     for req in &requires {
-        // the tool's own path player plays the moves through the camera pin: no layer player needed
+        // the tool's own path player plays the moves through the camera pin: no port player needed
         if req == "camera_path_player" && tool_player {
             continue;
         }
@@ -870,16 +870,16 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         json!({"kind": "present_events", "clock": clock, "boundary_rule": "a frame belongs to the segment containing its present's call time",
                "exact": true, "by": "bench", "label": label})
     } else if run.frames.is_some() {
-        json!({"kind": "per_frame_csv", "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
+        json!({"kind": "per_frame_csv", "clock": "port present timestamps, aligned to the harness clock by the run's recorded origin",
                "boundary_rule": "a frame belongs to the segment containing its present time", "exact": true, "by": "layer", "label": FRAMES_LABEL_LAYER})
     } else if run.summary_from_stats {
-        flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from the layer's stats lines (one average every few seconds; it logs no per-frame or per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the longest frame and hitch counts are estimates{no_capture}"), None);
-        json!({"kind": "stats_line_average", "clock": "layer stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
+        flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from the port's stats lines (one average every few seconds; it logs no per-frame or per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the longest frame and hitch counts are estimates{no_capture}"), None);
+        json!({"kind": "stats_line_average", "clock": "port stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
                "boundary_rule": "a stats line counts when the interval it averages lies wholly inside the segment", "exact": false,
                "by": "layer", "label": FRAMES_LABEL_LAYER_AVERAGES})
     } else {
         flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds{no_capture}"), None);
-        json!({"kind": "per_second_log_summary", "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
+        json!({"kind": "per_second_log_summary", "clock": "port log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
                "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment", "exact": false,
                "by": "layer", "label": FRAMES_LABEL_LAYER_SUMMARY})
     };
@@ -912,7 +912,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
         }
     }
-    // A runtime the layer loads from its home (DLSS) was not found for the harness's layer home:
+    // A runtime the port loads from its home (DLSS) was not found for the harness's layer home:
     // a warning when the settings ask for it, else information.
     for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("layer-runtime") && e["found"] == json!(false)) {
         let wanted = e["wanted"] == json!(true);
@@ -1076,13 +1076,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 }
             }
             // the tool's own path player (a pinned camera) records a played camera-path event;
-            // without one, only a layer's own path player moves the camera
+            // without one, only a port's own path player moves the camera
             let played = run.events.iter().any(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path")
                 && e["segment"] == json!(id) && e["played"] == json!(true));
             if seg.kind == "move" && !played && !profile.has("camera_path_player") {
                 let why = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path") && e["segment"] == json!(id))
                     .and_then(|e| e["reason"].as_str()).map(|r| format!("the path player could not play it ({r}): the camera held still"))
-                    .unwrap_or_else(|| "no path player in the layer: the moving shot held its first keyframe instead of moving".into());
+                    .unwrap_or_else(|| "no path player in the port: the moving shot held its first keyframe instead of moving".into());
                 flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", why, Some(id));
                 sf.push("CAMERA_PATH_UNAVAILABLE");
             }
@@ -1094,7 +1094,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 }
             }
             // int1 (2026-12-04, coordinator decision): a multi-second frame in the window is a real
-            // stall of the layer or game under test, a performance result. It stays in the shot's
+            // stall of the port or game under test, a performance result. It stays in the shot's
             // statistics and is flagged LONG_STALL (warn). Only a streaming shot, which measures the
             // world arriving, still reads it as the world not being ready. The shot is not ready only
             // by the draws check above or the runner's `shot-check` as it started below.
@@ -1115,7 +1115,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("SHOT_NOT_READY");
             }
             if let Some(ms) = long_stall.filter(|_| !streaming) {
-                flags.add("LONG_STALL", "warn", format!("a frame of {:.1} s fell in the measured window{}: a stall of the layer or game, counted in this shot's frame-time, smoothness and stutter statistics (the shot's readiness held at its start)",
+                flags.add("LONG_STALL", "warn", format!("a frame of {:.1} s fell in the measured window{}: a stall of the port or game, counted in this shot's frame-time, smoothness and stutter statistics (the shot's readiness held at its start)",
                     ms / 1000.0, if run.frames.is_some() { "" } else { " (an interval average)" }), Some(id));
                 sf.push("LONG_STALL");
             }
@@ -1188,7 +1188,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             if let Some(g) = guard.as_ref() {
                 let src = g.inputs_in(a, b);
                 if !src.is_empty() {
-                    let ignored = g.start["real_input_ignored"].as_str().map(|s| format!(" (the layer was told to ignore real input: {s}; its menu and panel keys still work)")).unwrap_or_default();
+                    let ignored = g.start["real_input_ignored"].as_str().map(|s| format!(" (the port was told to ignore real input: {s}; its menu and panel keys still work)")).unwrap_or_default();
                     // a warning, not an invalid shot (owner, 2026-12-04): the shot card shows an INPUT badge
                     flags.add("USER_INPUT_DURING_SHOT", "warn", format!("input from the PC's own keyboard, mouse or controller during a measured shot ({}){ignored}: the player or menus may have moved", src.join(", ")), Some(id));
                     sf.push("USER_INPUT_DURING_SHOT");
@@ -1202,7 +1202,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 }
             }
             if live_sets.iter().any(|t| a <= *t && *t < b) {
-                flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a layer switch was changed live inside a measured segment", Some(id));
+                flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a port switch was changed live inside a measured segment", Some(id));
                 sf.push("SETTING_CHANGED_IN_SEGMENT");
             }
             // records missing: a gap the next record's own frame time does not explain (a long frame
@@ -1212,7 +1212,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 None => run.log_times.windows(2).filter(|w| a <= w[0] && w[0] < b && w[1] - w[0] > LOG_GAP_S).map(|w| w[1] - w[0]).collect(),
             };
             if !gaps.is_empty() {
-                flags.add("FRAMES_MISSING", "warn", format!("layer records stop for up to {:.1} s", gaps.iter().copied().fold(f64::MIN, f64::max)), Some(id));
+                flags.add("FRAMES_MISSING", "warn", format!("port records stop for up to {:.1} s", gaps.iter().copied().fold(f64::MIN, f64::max)), Some(id));
                 sf.push("FRAMES_MISSING");
             }
             let cpu_host: Vec<f64> = run.host_cpu.iter().filter(|x| a <= x.0 && x.0 < b).map(|x| x.1).collect();
@@ -1227,7 +1227,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 }
             }
             if run.pressure_times.iter().any(|t| a <= *t && *t < b) {
-                flags.add("LAYER_MEMORY_PRESSURE", "warn", "the layer reported host memory pressure (it limits prefetch)", Some(id));
+                flags.add("LAYER_MEMORY_PRESSURE", "warn", "the port reported host memory pressure (it limits prefetch)", Some(id));
                 sf.push("LAYER_MEMORY_PRESSURE");
             }
             // 0.6.0: the shot's time of day (its own, else the path's): requested, set, read at the start and the end
@@ -1378,7 +1378,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let commit = run.provenance.get("layer_commit").filter(|v| truthy(v)).cloned()
         .or_else(|| meta.pointer("/layer/version/commit").filter(|v| truthy(v)).cloned());
     if commit.is_none() {
-        flags.add("LAYER_COMMIT_UNKNOWN", "info", "the run folder does not record the layer's source commit", None);
+        flags.add("LAYER_COMMIT_UNKNOWN", "info", "the run folder does not record the port's source commit", None);
     }
 
     // --- launch/exit timeline and window state
@@ -1392,7 +1392,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let det_rec = meta.pointer("/layer/detection").filter(|v| truthy(v)).cloned().unwrap_or(json!({}));
     if det_rec.get("chosen_by_hand").map(truthy).unwrap_or(false) {
         let det = det_rec.get("detected_profile").filter(|v| truthy(v)).map(py_str).unwrap_or_else(|| "unknown".into());
-        flags.add("PROFILE_FORCED", "warn", format!("the layer profile was forced with --force-profile (detected: {det})"), None);
+        flags.add("PROFILE_FORCED", "warn", format!("the port profile was forced with --force-profile (detected: {det})"), None);
     }
     let ov = meta.get("overlay").filter(|v| truthy(v)).cloned().unwrap_or(json!({}));
     if ov.get("enabled").map(truthy).unwrap_or(false) && ov.get("visible_during_measurement").map(truthy).unwrap_or(false) {
@@ -1421,7 +1421,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     match ready_ev.and_then(|e| e.get("method")).and_then(|v| v.as_str()) {
         Some("manual") => flags.add("MANUAL_START", "warn", "the timeline was started by hand (start.now), not by the ready detector", None),
-        Some("fixed-wait") => flags.add("READY_NOT_DETECTED", "warn", "the layer gives no ready signal: the timeline started after a fixed wait", None),
+        Some("fixed-wait") => flags.add("READY_NOT_DETECTED", "warn", "the port gives no ready signal: the timeline started after a fixed wait", None),
         _ => {}
     }
     let info = win.and_then(|w| w.get("info")).cloned().unwrap_or(json!({}));
@@ -1566,7 +1566,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "collectors": collectors,
         "shader_cache": shader_cache_block(meta, &profile, compile_rows),
         "frame_time_source": source,
-        "process_scope": {"pid": run.pid, "process_name": run.process_name, "label": "combined game+layer (the title runs inside the layer's process)",
+        "process_scope": {"pid": run.pid, "process_name": run.process_name, "label": "combined game+port (the title runs inside the port's process)",
                           "auxiliary_processes": []},
         "segments": segments,
         "shots": shot_rows,

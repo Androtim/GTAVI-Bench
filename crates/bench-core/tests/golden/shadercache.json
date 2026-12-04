@@ -52,7 +52,7 @@
      "build_match": "unknown",
      "settings_match": "unknown",
      "notes": [
-      "the profile does not say where this layer keeps its shader cache"
+      "the profile does not say where this port keeps its shader cache"
      ]
     }
    }
@@ -131,7 +131,7 @@
      "build_match": "unknown",
      "settings_match": "unknown",
      "notes": [
-      "pipeline book present but no compiled pipelines (the layer's own sign of a cache made for another version)"
+      "pipeline book present but no compiled pipelines (the port's own sign of a cache made for another version)"
      ]
     }
    }
@@ -332,7 +332,7 @@
      "build_match": "mismatch",
      "settings_match": "match",
      "notes": [
-      "made by another layer executable"
+      "made by another port executable"
      ]
     }
    }
@@ -431,7 +431,7 @@
      "build_match": "unknown",
      "settings_match": "unknown",
      "notes": [
-      "the profile does not describe this layer's cache files: contents not checked"
+      "the profile does not describe this port's cache files: contents not checked"
      ]
     }
    }

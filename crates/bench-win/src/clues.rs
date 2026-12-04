@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Static clues about a compatibility-layer executable or folder, for bench-core's detection
+//! Static clues about a port executable or folder, for bench-core's detection
 //! scoring. Nothing here runs the file: the executable's bytes are read (strings in ASCII and
 //! UTF-16LE, the debug directory's PDB name), its version resource is read through the Windows
 //! version API (a resource read), and the folder's files and `.git` metadata are listed.
@@ -101,7 +101,7 @@ pub struct Clues {
 }
 
 /// Collect the clues for an executable or a folder. `exe_names`: names (lower-case compare) that
-/// identify a layer executable when the input is a folder.
+/// identify a port executable when the input is a folder.
 pub fn extract(path: &Path, req: &ClueRequest, exe_names: &[String]) -> Clues {
     let mut c = Clues::default();
     if !path.exists() {
@@ -243,8 +243,8 @@ pub fn sha256_file(path: &Path) -> Option<String> {
     Some(hex::encode(h.finalize()))
 }
 
-/// [`sha256_file`], remembered by path, size and modification time: the launcher hashes the layer
-/// exe on every layer or preset change (a rebuild changes the size or the time).
+/// [`sha256_file`], remembered by path, size and modification time: the launcher hashes the port
+/// exe on every port or preset change (a rebuild changes the size or the time).
 pub fn sha256_file_cached(path: &Path) -> Option<String> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};

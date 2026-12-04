@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Gathers what bench_core::layerid names a layer from: the exe's version resource, its PE link
+//! Gathers what bench_core::layerid names a port from: the exe's version resource, its PE link
 //! time and hash, a README next to it, a release's own version files (version.txt, SOURCE.txt,
 //! a JSON build file), and the git checkout it sits in (branch, commit, tags at
 //! HEAD, `git describe`, HEAD's subject, dirty). Reads files only; `git` (when installed) is run
@@ -113,7 +113,7 @@ fn git_of(folder: &Path, exe_mtime_s: Option<i64>) -> Option<Git> {
     Some(g)
 }
 
-/// Everything known about the layer exe at `exe`. `family`: the detected profile;
+/// Everything known about the port exe at `exe`. `family`: the detected profile;
 /// `user_label`: the user's own name for this exe (by its hash), when set.
 pub fn gather(exe: &Path, family: Option<&str>, user_label: Option<String>) -> Inputs {
     let folder = exe.parent().unwrap_or(Path::new("."));

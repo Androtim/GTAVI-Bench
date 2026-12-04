@@ -86,7 +86,7 @@ pub fn summarize(r: &Value) -> String {
         py_str(&eff["upscaler"]), py_str(&eff["upscaler_mode"]), py_str(eff.get("framegen").or_else(|| eff.get("frame_generation")).unwrap_or(&Value::Null)), cap, py_str(&eff["window_mode"]), req, custom));
     let l = &prov["layer"];
     let gpu = prov["machine"].get("gpu").filter(|g| truthy(g)).map(py_str).unwrap_or_else(|| "n/a".into());
-    out.push(format!("- Layer profile {} ({}), exe {}, commit {}; game build {} exe {}; GPU {}", py_str(&l["profile"]["id"]), py_str(&l["profile"]["status"]),
+    out.push(format!("- Port profile {} ({}), exe {}, commit {}; game build {} exe {}; GPU {}", py_str(&l["profile"]["id"]), py_str(&l["profile"]["status"]),
         sh12(&l["exe_sha256"]), if truthy(&l["commit"]) { py_str(&l["commit"]) } else { "unknown".into() }, py_str(&prov["game"]["build"]),
         sh12(&prov["game"]["exe_sha256"]), gpu));
     let sysd = r.get("system").cloned().unwrap_or(Value::Null);
@@ -105,7 +105,7 @@ pub fn summarize(r: &Value) -> String {
     let src = &r["frame_time_source"];
     let exact = if truthy(&src["exact"]) { "exact" } else { "approximate" };
     match src["label"].as_str() {
-        // 1.6.x: who measured them (the layer's log, or Bench from the game's present events)
+        // 1.6.x: who measured them (the port's log, or Bench from the game's present events)
         Some(l) => out.push(format!("- Frame times: {l} ({}, {exact})", py_str(&src["kind"]))),
         None => out.push(format!("- Frame times: {} ({exact})", py_str(&src["kind"]))),
     }
@@ -197,7 +197,7 @@ pub fn summarize(r: &Value) -> String {
     for (k, s) in hc.get("disk_busy_pct").and_then(|v| v.as_object()).into_iter().flatten() {
         out.push(format!("- {k}: {}", stat(s, 1)));
     }
-    out.push(format!("- Layer memory-pressure events: {}", py_str(hc.get("layer_memory_pressure_events").unwrap_or(&Value::Null))));
+    out.push(format!("- Port memory-pressure events: {}", py_str(hc.get("layer_memory_pressure_events").unwrap_or(&Value::Null))));
     let bt = hc.get("before_test").cloned().unwrap_or(Value::Null);
     if bt.get("samples").map(truthy).unwrap_or(false) {
         out.push(format!("- Before the test ({} s): available RAM MiB median {}, lowest {}; CPU {} %; GPU memory in use MiB {}", py_str(&bt["window_s"]),

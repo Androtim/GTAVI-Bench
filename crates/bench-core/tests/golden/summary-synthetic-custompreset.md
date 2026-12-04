@@ -5,10 +5,10 @@
 - Report `synthetic-native/indoor/4aba862b77a4` (gtavi-bench/report/1.6.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
 - Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset fg-test v2 (custom from series-x-default 1.1.0, settings 53dc42f10f9a)
 - Settings used: series-x, 2560x1440, dlss quality, framegen off, cap none, windowed (DIFFERS: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless')
-- Layer profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
+- Port profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
 - System specs: not recorded for this run
 - Launch to first 3D frame 97.0 s; exit graceful (1.5 s)
-- Frame times: from the layer's log (per_frame_csv, exact)
+- Frame times: from the port's log (per_frame_csv, exact)
 - Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
 - Validity: **INVALID**
   - invalid PRESET_MISMATCH: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'
@@ -25,7 +25,7 @@
 
 Totals: launch to title screen shown not measured; launch to first world frame 97.0 s; launch to ready not measured; launch to the path's start (t0) 100.0 s.
 Shader cache at launch: unknown (load times compare only between equal cache states); title presses: not recorded. n/m = not measured.
-Not measured: Game window to title screen shown: no title_detected event (no title gate: the layer has no draw counts, or the world came first); Title press to first world frame (the world load): no tool press on the title (the title gate never pressed, or the layer pressed by itself); First world frame to ready (the scene settling): no ready event (the run stopped before the scene settled).
+Not measured: Game window to title screen shown: no title_detected event (no title gate: the port has no draw counts, or the world came first); Title press to first world frame (the world load): no tool press on the title (the title gate never pressed, or the port pressed by itself); First world frame to ready (the scene settling): no ready event (the run stopped before the scene settled).
 
 ## Frame times (measured segments)
 
@@ -52,7 +52,7 @@ Not measured: Game window to title screen shown: no title_detected event (no tit
 | 1 | kitchen-hold-a (`kitchen-hold-a`) | indoor static | NO | 16.00 | 16.00 | 16.00 | 60.40 | 14.26 | - |  |
 | 2 | kitchen-hold-b (`kitchen-hold-b`) | indoor static | NO | 16.00 | 16.00 | 16.00 | 62.50 | 62.50 | - |  |
 
-## Process memory: pid 4242 victory.exe, combined game+layer (the title runs inside the layer's process)
+## Process memory: pid 4242 victory.exe, combined game+port (the title runs inside the port's process)
 
 median / peak over each window, GiB
 
@@ -70,7 +70,7 @@ Process CPU (% of all logical processors, median / peak): 20.0 / 20.0
 - Available physical memory, MiB (median / highest): 16000 / 16000
 - Whole-machine CPU %: 40.0 / 40.0
 - disk_busy_pct: 1.0 / 1.0
-- Layer memory-pressure events: 0
+- Port memory-pressure events: 0
 - Before the test: not measured
 
 ## Collectors
@@ -78,10 +78,10 @@ Process CPU (% of all logical processors, median / peak): 20.0 / 20.0
 - host_state: measured (implemented; GlobalMemoryStatusEx + PDH counters)
 - process_memory: measured (implemented; GetProcessMemoryInfo + system process list + GetProcessIoCounters)
 - gpu_process_memory: measured (implemented; PDH GPU Process Memory)
-- layer_frame_log: measured (implemented; layer per-frame CSV (adapter profile frame_log))
+- layer_frame_log: measured (implemented; port per-frame CSV (adapter profile frame_log))
 - nvidia_smi: not_measured (implemented; nvidia-smi --query-gpu)
 - presentmon: not_measured (implemented; PresentMon CSV (displayed presents, for framegen))
-- shader_compiles: not_measured (stub; layer log pattern)
+- shader_compiles: not_measured (stub; port log pattern)
 - video: measured (implemented; Windows Graphics Capture of the game window, Media Foundation H.264)
 - gpu_engine: not_measured (implemented; PDH GPU Engine utilisation of the game PID)
 - present_etw: not_measured (implemented; ETW real-time session: DXGI, DxgKrnl and Win32k present events of the game PID)

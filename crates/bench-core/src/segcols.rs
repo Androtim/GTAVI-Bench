@@ -141,7 +141,7 @@ pub fn targets(meta: &Value) -> Vec<(String, RowTime)> {
     v
 }
 
-/// Append the columns to every target CSV present in `folder`. `frames_ok` false (the layer may
+/// Append the columns to every target CSV present in `folder`. `frames_ok` false (the port may
 /// still be writing its per-frame file) leaves the per-frame CSV alone. One record per file:
 /// `{"file", "rows_in_segments"}` or `{"file", "skipped": why}`.
 pub fn annotate_folder(folder: &Path, meta: &Value, windows: &[SegWindow], phases: &[(String, f64, f64)], frames_ok: bool) -> Vec<Value> {

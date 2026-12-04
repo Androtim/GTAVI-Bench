@@ -324,12 +324,12 @@ fn memory_part(rep: &Value) -> Value {
     if let Some(sh) = shared {
         comps.push(Comp::new("gpu_shared_peak", "Game process shared GPU memory, peak (spill into system RAM)", "GiB", 2.0, Form::Lower, Ok(sh)));
     }
-    let mut notes = vec!["the game process's own memory (combined game+layer when they share a process), never the machine's".to_string()];
+    let mut notes = vec!["the game process's own memory (combined game+port when they share a process), never the machine's".to_string()];
     match f(rep, "/system/ram/total_gib") {
-        Some(g) => notes.push(format!("hard faults depend on the machine's RAM as well as the layer: this machine has {g:.1} GiB; compare with care across machines")),
-        None => notes.push("hard faults depend on the machine's RAM as well as the layer (the machine's RAM is not recorded)".to_string()),
+        Some(g) => notes.push(format!("hard faults depend on the machine's RAM as well as the port: this machine has {g:.1} GiB; compare with care across machines")),
+        None => notes.push("hard faults depend on the machine's RAM as well as the port (the machine's RAM is not recorded)".to_string()),
     }
-    notes.push("VRAM use partly depends on the card's size: a bigger card may let a layer keep more resident".to_string());
+    notes.push("VRAM use partly depends on the card's size: a bigger card may let a port keep more resident".to_string());
     part(pid, label, w, &comps, "no game-process memory measurement in the report", notes)
 }
 
@@ -796,10 +796,10 @@ pub fn display(rep: &Value) -> Display {
     }
 
     let mut about = vec![];
-    let layer = s(rep, "/provenance/layer/name").or(s(rep, "/provenance/layer/profile/id")).unwrap_or("unknown layer");
+    let layer = s(rep, "/provenance/layer/name").or(s(rep, "/provenance/layer/profile/id")).unwrap_or("unknown port");
     let build = s(rep, "/provenance/layer/exe_sha256").map(|h| h.chars().take(8).collect::<String>());
     let (lh, ld) = crate::layerid::card_lines(rep);
-    about.push(("Layer".into(), if rep.pointer("/provenance/layer/identity").is_some() {
+    about.push(("Port".into(), if rep.pointer("/provenance/layer/identity").is_some() {
         if ld.is_empty() { lh } else { format!("{lh} ({ld})") }
     } else {
         match (build, s(rep, "/provenance/layer/commit")) {

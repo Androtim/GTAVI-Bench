@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The PortWatch preset end to end against bench-win's test-only `fake_game` (never the real game
-//! or a real layer, no desktop input). The machine's graphics card and desktop mode are injected
+//! or a real port, no desktop input). The machine's graphics card and desktop mode are injected
 //! (the desktop is "3840x2160", so the output check passes). Two runs:
 //!
 //! - the fake's window is shown on a private desktop that is never switched to (nothing appears on

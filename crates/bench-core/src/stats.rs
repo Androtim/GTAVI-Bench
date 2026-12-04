@@ -164,7 +164,7 @@ pub fn empty_stats(method: &str) -> FrameStats {
     }
 }
 
-/// One per-second summary line of the layer's log, plus the span it covers.
+/// One per-second summary line of the port's log, plus the span it covers.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SummaryLine {
     pub t_end: f64,
@@ -251,7 +251,7 @@ pub fn summary_stats(lines: &[SummaryLine]) -> FrameStats {
     }
 }
 
-/// Defect 31: a layer that logs no per-second `frame times:` lines (HITMAN-V7, ReVIctory, Leonida)
+/// Defect 31: a port that logs no per-second `frame times:` lines (HITMAN-V7, ReVIctory, Leonida)
 /// still logs its stats line every few seconds (`<fps> fps, <ms> ms/frame`), the line readiness
 /// reads. Each stats line `(t, fps, ms)` becomes a summary line over the span since the previous
 /// one, with every frame at the interval's mean: percentiles collapse to the mean, the longest

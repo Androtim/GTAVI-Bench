@@ -36,7 +36,7 @@ text_markers = { "README.md" = "OPENSCARLETT_" }
 [variant.upscaling]
 vendors = []
 upscalers = { dlss = [], fsr = [], xess = [] }
-note = "its FSR 1 pass follows the title's own upscaling request and cannot be chosen; the layer is not supported by the tool"
+note = "its FSR 1 pass follows the title's own upscaling request and cannot be chosen; the port is not supported by the tool"
 [[variant.evidence]]
 repo = "github.com/californiaAlmonds/OpenScarlett"
 commit = "4029856eb4e0321d9b6bd82bf81eeb7afde43c8f"
@@ -53,7 +53,7 @@ text_markers = { "README.md" = "D3D12XS_" }
 [variant.upscaling]
 vendors = []
 upscalers = { dlss = [], fsr = [], xess = [] }
-note = "no upscaler; the layer is not supported by the tool"
+note = "no upscaler; the port is not supported by the tool"
 [[variant.evidence]]
 repo = "github.com/fitgirlrecomp/FitGirl"
 commit = "5721ed1c9d133c606b4b09dad8ffb067dff07e64"
@@ -61,15 +61,15 @@ note = "interface survey 2026-12-03"
 
 [[variant]]
 id = "midrange-lab"
-title = "VIctory mid-range lab: measurements and patches for VI-BR-PORT, not a layer"
+title = "VIctory mid-range lab: measurements and patches for VI-BR-PORT, not a port"
 licence_of_layer = "GPL-3.0"
-reason = "no layer in it: patches against edsuuu/VI-BR-PORT c606b5b and an A/B script; build VI-BR-PORT with them and pick that build"
+reason = "no port in it: patches against edsuuu/VI-BR-PORT c606b5b and an A/B script; build VI-BR-PORT with them and pick that build"
 [variant.detect]
 files = ["patches/card-admission.diff", "tools/ab-run.ps1", "tools/fps.py"]
 [variant.upscaling]
 vendors = []
 upscalers = { dlss = [], fsr = [], xess = [] }
-note = "not a layer"
+note = "not a port"
 [[variant.evidence]]
 repo = "github.com/novaprod/VIctory-midrange-lab"
 commit = "10941a28cf025e2cd0edd53879aea8d0486bda67"
@@ -77,15 +77,15 @@ note = "static read 2026-12-04: README, patches/, tools/"
 
 [[variant]]
 id = "arc-b580-notes"
-title = "victory-arc-b580: Intel Arc recipe and patches for fxceless/victory-fork, not a layer"
+title = "victory-arc-b580: Intel Arc recipe and patches for fxceless/victory-fork, not a port"
 licence_of_layer = "GPL-3.0"
-reason = "no layer in it: deployment scripts, patches and evidence for fxceless/victory-fork (VIctory-NVIDIA based); build that fork with its patches and pick the build (a VIctory play build)"
+reason = "no port in it: deployment scripts, patches and evidence for fxceless/victory-fork (VIctory-NVIDIA based); build that fork with its patches and pick the build (a VIctory play build)"
 [variant.detect]
 files = ["scripts/launch-victory-play.ps1", "scripts/launch-victory.ps1", "docs/DIAGNOSTICS.md"]
 [variant.upscaling]
 vendors = []
 upscalers = { dlss = [], fsr = [], xess = [] }
-note = "not a layer"
+note = "not a port"
 [[variant.evidence]]
 repo = "github.com/cbw2580147369-commits/victory-arc-b580"
 commit = "e7632e61abf0a4cdc6beaf03aea448fb22176100"

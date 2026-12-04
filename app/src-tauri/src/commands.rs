@@ -436,7 +436,7 @@ pub async fn open_report(path: String) -> Result<(), String> {
     .await
 }
 
-/// The layer exe's identity for the launcher's "Layer name" field: its sha-256 (the key the
+/// The port exe's identity for the launcher's "Port name" field: its sha-256 (the key the
 /// user's name is stored under) and the name the tool would use without one, with its source.
 #[tauri::command]
 pub async fn layer_identity(exe: String, family: Option<String>) -> Result<serde_json::Value, String> {

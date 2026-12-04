@@ -1456,7 +1456,7 @@
   "generic": {
    "version": "1.0.0",
    "status": "generic",
-   "title": "Generic: any layer executable, settings uncontrolled",
+   "title": "Generic: any port executable, settings uncontrolled",
    "file": "generic.toml",
    "capabilities": {
     "settings": [],
@@ -1492,7 +1492,7 @@
     "id": "generic",
     "version": "1.0.0",
     "status": "generic",
-    "title": "Generic: any layer executable, settings uncontrolled",
+    "title": "Generic: any port executable, settings uncontrolled",
     "detect": {
      "exe_names": []
     },
@@ -2661,7 +2661,7 @@
      "launcher": "the release's `jaxe Launcher.cmd` starts jaxe.ps1 (PowerShell launcher, jaxe.ini beside it, an AMD-card check); the tool runs jaxe.exe itself: run --console <c> <game exe> --execute",
      "d3d12": "the release ships its own D3D12 runtime (D3D12/D3D12Core.dll; the exe names ./D3D12/ as its D3D12SDKPath, which Windows resolves beside the exe, not the working folder)",
      "frame_log": "JAXE_FRAME_TIMES_FILE: a CSV with the header elapsed_s,dt_ms,draws (layer clock in seconds, frame time in ms); the csv-header reader takes a column whose name ends in _s as seconds; placed on the harness clock by alignment (no epoch column), as Darner without unix_us",
-     "input": "no JAXE_KEYS_FILE in this build, so the tool cannot press A on the title screen when it sees it (its title gate needs the key file). Instead the layer's own timed JAXE_KEYS list presses Enter (pad A) on a fixed schedule, as for HITMAN-V7: the title is passed if one of those presses lands while the title screen is up (statically: the exe holds the JAXE_KEYS parser's Enter/Esc/Tab/Back/Up/Down/Left/Right key names; unverified in game). Past the title the tool needs no keys: world entry is detected from the draws, and the camera and clock pins are external memory patches; but in-world navigation by keys is unavailable (no key file for the path player, no JAXE_TELEPORT), so only fixed-camera shots run. If no press lands, the world-entry timeout ends the run unless the user starts the test by hand (Start test now). Presses that land after world entry are pad A in the world, before the camera pin. Support level: partial (amber)."
+     "input": "no JAXE_KEYS_FILE in this build, so the tool cannot press A on the title screen when it sees it (its title gate needs the key file). Instead the port's own timed JAXE_KEYS list presses Enter (pad A) on a fixed schedule, as for HITMAN-V7: the title is passed if one of those presses lands while the title screen is up (statically: the exe holds the JAXE_KEYS parser's Enter/Esc/Tab/Back/Up/Down/Left/Right key names; unverified in game). Past the title the tool needs no keys: world entry is detected from the draws, and the camera and clock pins are external memory patches; but in-world navigation by keys is unavailable (no key file for the path player, no JAXE_TELEPORT), so only fixed-camera shots run. If no press lands, the world-entry timeout ends the run unless the user starts the test by hand (Start test now). Presses that land after world entry are pad A in the world, before the camera pin. Support level: partial (amber)."
     },
     "evidence": [
      {
@@ -2762,7 +2762,7 @@
       ],
       "xess": []
      },
-     "note": "VESPER_FSR_4K picks AMD's FSR at a 3840x2160 output (native, quality, balanced, performance); no DLSS; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+     "note": "VESPER_FSR_4K picks AMD's FSR at a 3840x2160 output (native, quality, balanced, performance); no DLSS; recorded from the static survey of 2026-12-04; the tool cannot start this port yet (stub), so nothing here is set by it"
     },
     "evidence": [
      {
@@ -2860,7 +2860,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "DLSS on NVIDIA cards only; no FSR or XeSS upscaler; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+     "note": "DLSS on NVIDIA cards only; no FSR or XeSS upscaler; recorded from the static survey of 2026-12-04; the tool cannot start this port yet (stub), so nothing here is set by it"
     },
     "evidence": [
      {
@@ -2952,7 +2952,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "no upscaler switch found (README only); recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+     "note": "no upscaler switch found (README only); recorded from the static survey of 2026-12-04; the tool cannot start this port yet (stub), so nothing here is set by it"
     },
     "evidence": [
      {
@@ -3024,7 +3024,7 @@
     },
     "id": "percyscarlett",
     "title": "PercyScarlett (Scarlett translation layer; its GTA VI runtime is the VIctory tree runtime/victory): pick runtime/victory",
-    "todo": "the repository root is not the layer: the GTA VI runtime is runtime/victory, a base-like VIctory tree (run <game> --execute --console, the timed VICTORY_KEYS list; no DLSS, output or key-file switch; scripts/play-prologue.ps1 builds it with cargo and runs target/release/victory.exe). Pick runtime/victory or that exe: it is detected as victory-base",
+    "todo": "the repository root is not the port: the GTA VI runtime is runtime/victory, a base-like VIctory tree (run <game> --execute --console, the timed VICTORY_KEYS list; no DLSS, output or key-file switch; scripts/play-prologue.ps1 builds it with cargo and runs target/release/victory.exe). Pick runtime/victory or that exe: it is detected as victory-base",
     "detect": {
      "files": [
       "scripts/play-prologue.ps1",
@@ -3053,7 +3053,7 @@
   "unknown": {
    "version": "1.0.0",
    "status": "fallback",
-   "title": "Unknown layer (no profile matched)",
+   "title": "Unknown port (no profile matched)",
    "file": "unknown.toml",
    "capabilities": {
     "settings": [],
@@ -3089,7 +3089,7 @@
     "id": "unknown",
     "version": "1.0.0",
     "status": "fallback",
-    "title": "Unknown layer (no profile matched)",
+    "title": "Unknown port (no profile matched)",
     "aliases": [],
     "detect": {
      "exe_names": []
@@ -3196,7 +3196,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "its FSR 1 pass follows the title's own upscaling request and cannot be chosen; the layer is not supported by the tool"
+     "note": "its FSR 1 pass follows the title's own upscaling request and cannot be chosen; the port is not supported by the tool"
     },
     "evidence": [
      {
@@ -3286,7 +3286,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "no upscaler; the layer is not supported by the tool"
+     "note": "no upscaler; the port is not supported by the tool"
     },
     "evidence": [
      {
@@ -3300,7 +3300,7 @@
   "midrange-lab": {
    "version": "0.1.0",
    "status": "unsupported",
-   "title": "VIctory mid-range lab: measurements and patches for VI-BR-PORT, not a layer",
+   "title": "VIctory mid-range lab: measurements and patches for VI-BR-PORT, not a port",
    "file": "unsupported.toml",
    "capabilities": {
     "settings": [],
@@ -3356,9 +3356,9 @@
      "shader_compile_log": ""
     },
     "id": "midrange-lab",
-    "title": "VIctory mid-range lab: measurements and patches for VI-BR-PORT, not a layer",
+    "title": "VIctory mid-range lab: measurements and patches for VI-BR-PORT, not a port",
     "licence_of_layer": "GPL-3.0",
-    "reason": "no layer in it: patches against edsuuu/VI-BR-PORT c606b5b and an A/B script; build VI-BR-PORT with them and pick that build",
+    "reason": "no port in it: patches against edsuuu/VI-BR-PORT c606b5b and an A/B script; build VI-BR-PORT with them and pick that build",
     "detect": {
      "files": [
       "patches/card-admission.diff",
@@ -3373,7 +3373,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "not a layer"
+     "note": "not a port"
     },
     "evidence": [
      {
@@ -3387,7 +3387,7 @@
   "arc-b580-notes": {
    "version": "0.1.0",
    "status": "unsupported",
-   "title": "victory-arc-b580: Intel Arc recipe and patches for fxceless/victory-fork, not a layer",
+   "title": "victory-arc-b580: Intel Arc recipe and patches for fxceless/victory-fork, not a port",
    "file": "unsupported.toml",
    "capabilities": {
     "settings": [],
@@ -3443,9 +3443,9 @@
      "shader_compile_log": ""
     },
     "id": "arc-b580-notes",
-    "title": "victory-arc-b580: Intel Arc recipe and patches for fxceless/victory-fork, not a layer",
+    "title": "victory-arc-b580: Intel Arc recipe and patches for fxceless/victory-fork, not a port",
     "licence_of_layer": "GPL-3.0",
-    "reason": "no layer in it: deployment scripts, patches and evidence for fxceless/victory-fork (VIctory-NVIDIA based); build that fork with its patches and pick the build (a VIctory play build)",
+    "reason": "no port in it: deployment scripts, patches and evidence for fxceless/victory-fork (VIctory-NVIDIA based); build that fork with its patches and pick the build (a VIctory play build)",
     "detect": {
      "files": [
       "scripts/launch-victory-play.ps1",
@@ -3460,7 +3460,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "not a layer"
+     "note": "not a port"
     },
     "evidence": [
      {
@@ -4730,7 +4730,7 @@
      "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made",
-     "title_press": "the layer's own VICTORY_BENCH wait_world step"
+     "title_press": "the port's own VICTORY_BENCH wait_world step"
     },
     "shader_cache": {
      "kind": "victory-pipelines",
@@ -4879,7 +4879,7 @@
     "notes": {
      "title_press": "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)",
      "log": "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local",
-     "upscaler": "FSR mapped (VICTORY_FSR_4K=<quality|balanced|performance>, VICTORY_DLSS=0, AMD's DLLs named through VICTORY_FIDELITYFX_DIR); DLSS is left to the layer (its 4K DLSS shares the FSR 4K profile and falls back to FSR 3.1 when DLSS fails to start, which the tool could not tell apart): flagged SETTINGS_UNCONTROLLED"
+     "upscaler": "FSR mapped (VICTORY_FSR_4K=<quality|balanced|performance>, VICTORY_DLSS=0, AMD's DLLs named through VICTORY_FIDELITYFX_DIR); DLSS is left to the port (its 4K DLSS shares the FSR 4K profile and falls back to FSR 3.1 when DLSS fails to start, which the tool could not tell apart): flagged SETTINGS_UNCONTROLLED"
     },
     "evidence": [
      {
@@ -5936,7 +5936,7 @@
       ],
       "xess": []
      },
-     "note": "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool does not map FSR for this layer yet, so its upscaler stays at the layer default"
+     "note": "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool does not map FSR for this port yet, so its upscaler stays at the port default"
     },
     "map": [
      {
@@ -5989,7 +5989,7 @@
     "title": "victory-bogdy (VIctory env-only fork for AMD, victory-amd.exe): run + environment, 5 s averages only",
     "notes": {
      "launcher": "the release's PLAY_AMD*.cmd need PowerShell 7, ask for the game folder and keep their own home; the tool runs victory-amd.exe itself (run <game> --execute --console)",
-     "settings": "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture 'best' sets, FSR upscaling and frame generation are not (left at the layer's defaults)"
+     "settings": "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture 'best' sets, FSR upscaling and frame generation are not (left at the port's defaults)"
     },
     "evidence": [
      {
@@ -6205,7 +6205,7 @@
     "status": "unverified",
     "title": "RAZDA4A XEN (VIctory env-only fork for AMD, release RAZDA4A_XEN.exe): run + environment, 5 s averages only",
     "notes": {
-     "launcher": "the release's 'RAZDA4A XEN.bat' clears every VICTORY_* switch, sets its own large set (FidelityFX folder, VICTORY_FSR_PC=1, pacing, streaming, pipeline waits) and starts RAZDA4A_XEN.exe run --console series-s <game> --execute; the tool runs the exe itself with the lineage's switches only, so those tunings are left at the layer's defaults",
+     "launcher": "the release's 'RAZDA4A XEN.bat' clears every VICTORY_* switch, sets its own large set (FidelityFX folder, VICTORY_FSR_PC=1, pacing, streaming, pipeline waits) and starts RAZDA4A_XEN.exe run --console series-s <game> --execute; the tool runs the exe itself with the lineage's switches only, so those tunings are left at the port's defaults",
      "settings": "frame generation off is driven by VICTORY_FIDELITYFX_FRAMEGEN=0 (the .bat's own switch, 0 or 1); its FSR (VICTORY_FSR_PC) is not driven: what the value selects is not readable without the source"
     },
     "evidence": [
@@ -7971,7 +7971,7 @@
       "fsr": [],
       "xess": []
      },
-     "note": "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the layer's get-fsr, and it shares the frame-generation-type key)"
+     "note": "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the port's get-fsr, and it shares the frame-generation-type key)"
     },
     "map": [
      {

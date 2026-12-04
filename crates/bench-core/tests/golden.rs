@@ -541,7 +541,7 @@ fn layer_runtime_found_where_the_user_keeps_it() {
     assert_eq!(rt.env, "VICTORY_STREAMLINE_DIR");
     assert_eq!(rt.dir.as_deref(), Some(r"C:\LA\victory\nvidia-sdk\Streamline\bin\x64"));
     assert!(rt.wanted && rt.reason.is_none());
-    // beside the layer exe
+    // beside the port exe
     let beside = |f: &std::path::Path| f.to_string_lossy().replace('/', "\\") == r"D:\layer\sl.interposer.dll";
     assert_eq!(layers::find_runtime(p, &settings, r"D:\layer\victory.exe", &env, &beside).unwrap().dir.as_deref(), Some(r"D:\layer"));
     // a folder the user already named wins
@@ -579,7 +579,7 @@ fn fidelityfx_found_in_a_release_ffx_or_fidelityfx_folder_beside_the_layer() {
     }
     // jaxe-amd looks in its own fidelityfx\ first, like its launcher (JAXE_FIDELITYFX_DIR=<root>\fidelityfx)
     let p = layers::get_profile("jaxe-amd", &src).unwrap();
-    // its per-frame CSV has an elapsed_s column (seconds); no key file, so the layer's timed Enter list passes the title
+    // its per-frame CSV has an elapsed_s column (seconds); no key file, so the port's timed Enter list passes the title
     assert_eq!(p.data.pointer("/frame_log/columns/elapsed_ms"), Some(&json!("elapsed_s")));
     assert_eq!(p.data.pointer("/launch/env/JAXE_KEYS_FILE"), Some(&json!("")));
     assert!(p.data.pointer("/launch/self_title_press").and_then(|v| v.as_str()).is_some_and(|v| !v.is_empty()));
@@ -956,7 +956,7 @@ fn a_frame_straddling_a_shot_end_is_its_hitch_not_missing_data() {
 }
 
 /// int1 re-report (2026-12-04, coordinator decision): a 14.9 s frame inside a shot that was ready at
-/// its start (a paging stall of the layer under test) keeps the shot valid, counts in its frame-time
+/// its start (a paging stall of the port under test) keeps the shot valid, counts in its frame-time
 /// statistics and is flagged LONG_STALL (warn), with its length. The card shows a STALL chip.
 #[test]
 fn a_long_frame_inside_a_ready_shot_is_a_stall_result_not_an_invalid_shot() {

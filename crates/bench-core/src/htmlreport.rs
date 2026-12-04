@@ -87,7 +87,7 @@ pub struct Assets {
 /// The run's file name without extension (the HTML, the result PNG, `-mosaic.jpg`):
 /// "GTAVI-Bench <layer>", no date (owner, 2026-12-04: the run folder's name carries it). The
 /// layer is the identity's slug as in the run folder's name; without an identity, the exe's stem,
-/// else the detected layer name or profile id.
+/// else the detected port name or profile id.
 pub fn file_base(rep: &Value) -> String {
     format!("GTAVI-Bench {}", layer_slug(rep))
 }
@@ -364,13 +364,13 @@ fn memory_html(rep: &Value) -> String {
         + &pc_ram_html(rep)
 }
 
-/// Every field of the layer's identity, with where each came from.
+/// Every field of the port's identity, with where each came from.
 fn layer_html(rep: &Value) -> String {
     let (head, detail) = crate::layerid::card_lines(rep);
     let id = &rep["provenance"]["layer"]["identity"];
     let mut h = format!("<p><b>{}</b></p><p class=muted>{}</p>", esc(&head), esc(&detail));
     if !id.is_object() {
-        return h + "<p class=dim>This report has no layer identity record (older GTAVI-Bench): the detected name and exe hash are shown.</p>";
+        return h + "<p class=dim>This report has no port identity record (older GTAVI-Bench): the detected name and exe hash are shown.</p>";
     }
     let v = |x: &Value| match x {
         Value::Null => "<span class=dim>not found</span>".to_string(),
@@ -471,7 +471,7 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         h += &format!("<h3>Every frame of the measured shots</h3>{}", frames_svg(fr));
     }
     h += "</section>";
-    h += &format!("<section class=card><h2>Layer</h2>{}</section>", layer_html(&rep));
+    h += &format!("<section class=card><h2>Port</h2>{}</section>", layer_html(&rep));
     h += &format!("<section class=card><h2>Loading</h2>{}</section>", loading_html(&rep));
     h += &format!("<section class=card><h2>Memory</h2>{}</section>", memory_html(&rep));
     h += "<section class=card><h2>Validity</h2>";

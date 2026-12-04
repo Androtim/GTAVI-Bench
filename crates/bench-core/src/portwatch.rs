@@ -152,13 +152,13 @@ pub fn mode_name(m: &str) -> String {
     }.to_string()
 }
 
-/// What a layer profile's `[upscaling]` table says: the graphics card makers its source names as
+/// What a port profile's `[upscaling]` table says: the graphics card makers its source names as
 /// supported, and per upscaler (dlss, fsr, xess) the quality modes the tool can ask it for.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Upscaling {
-    /// The profile has an `[upscaling]` table (generic and unknown layers have none).
+    /// The profile has an `[upscaling]` table (generic and unknown ports have none).
     pub known: bool,
-    /// nvidia / amd / intel; empty: not stated by the layer.
+    /// nvidia / amd / intel; empty: not stated by the port.
     pub vendors: Vec<String>,
     /// Upscaler -> modes, only upscalers with at least one mode (an empty list means "not offered").
     pub upscalers: IndexMap<String, Vec<String>>,
@@ -192,13 +192,13 @@ fn words(items: &[String]) -> String {
 pub fn upscaling_line(p: &Profile) -> String {
     let u = upscaling(p);
     if !u.known {
-        return "upscalers: not known for this layer (the tool does not check them)".into();
+        return "upscalers: not known for this port (the tool does not check them)".into();
     }
     let ups: Vec<String> = u.upscalers.iter().map(|(k, m)| format!("{} ({})", upscaler_name(k), m.iter().map(|x| mode_name(x)).collect::<Vec<_>>().join(", "))).collect();
     let vend: Vec<String> = u.vendors.iter().map(|v| Vendor::from_key(v).map(|x| x.name().to_string()).unwrap_or(v.clone())).collect();
     format!("upscalers the tool can set: {}; graphics cards: {}{}",
         if ups.is_empty() { "none (the game's own upscaling only)".into() } else { ups.join("; ") },
-        if vend.is_empty() { "not stated by the layer".into() } else { vend.join(", ") },
+        if vend.is_empty() { "not stated by the port".into() } else { vend.join(", ") },
         if u.note.is_empty() { String::new() } else { format!(" ({})", u.note.trim_end_matches('.')) })
 }
 
@@ -207,7 +207,7 @@ pub fn upscaling_line(p: &Profile) -> String {
 /// Ok(a note) or Err(why not, in plain words). The tool never substitutes another mode.
 ///
 /// `mapping`: [`crate::layers::map_settings`] of the same settings (the upscaler must be set by a
-/// switch, not left to the layer). A profile without an `[upscaling]` table (generic, unknown) is
+/// switch, not left to the port). A profile without an `[upscaling]` table (generic, unknown) is
 /// not checked: its settings are flagged SETTINGS_UNCONTROLLED as before.
 pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String, Value>, vendor: Vendor) -> Result<String, String> {
     let up = s(settings.get("upscaler")).to_string();
@@ -218,10 +218,10 @@ pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String
     let want = format!("{} {}", upscaler_name(&up), mode_name(&mode));
     let u = upscaling(p);
     if !u.known {
-        return Ok(format!("upscaler: {want} asked for; the tool does not know this layer's upscalers, so it cannot check that the layer applies it \
+        return Ok(format!("upscaler: {want} asked for; the tool does not know this port's upscalers, so it cannot check that the port applies it \
                            (settings it cannot set are flagged SETTINGS_UNCONTROLLED)"));
     }
-    let layer = format!("This layer ({} profile)", p.id);
+    let layer = format!("This port ({} profile)", p.id);
     let card = format!("this computer's main graphics card is {}", vendor.name());
     let vendors_named: Vec<String> = u.vendors.iter().filter_map(|v| Vendor::from_key(v).map(|x| x.name().to_string())).collect();
     let Some(modes) = u.upscalers.get(&up) else {
@@ -248,7 +248,7 @@ pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String
     if up == "dlss" && vendor != Vendor::Nvidia {
         return Err(format!("DLSS needs an NVIDIA graphics card, and {card}. The run was not started."));
     }
-    // the profile says the layer has it: the settings must also reach the layer through a switch
+    // the profile says the port has it: the settings must also reach the port through a switch
     let refused: Vec<&String> = mapping.unsupported.iter().filter(|x| x.starts_with("upscaler")).collect();
     if !refused.is_empty() {
         return Err(format!("{layer} cannot apply {want} with these settings: {}. The run was not started.",
@@ -257,7 +257,7 @@ pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String
     // a switch must carry it: on the upscaler itself or on its mode (FSR 4K forks pick FSR by the mode's switch)
     let how: Vec<String> = ["upscaler", "upscaler_mode"].iter().filter_map(|k| mapping.applied.get(*k)).filter(|a| a.as_str() != "none").cloned().collect();
     if how.is_empty() || mapping.uncontrolled.iter().any(|k| k == "upscaler" || k == "upscaler_mode") {
-        return Err(format!("{layer} has {want} in its source, but the tool has no switch to set it for this layer yet. The run was not started."));
+        return Err(format!("{layer} has {want} in its source, but the tool has no switch to set it for this port yet. The run was not started."));
     }
     Ok(format!("upscaler: {want} on the {} card, set by {}", vendor.name(), how.join("; ")))
 }
@@ -296,8 +296,8 @@ pub fn is_portwatch(preset: &Loaded) -> bool {
     preset.id == PRESET_ID && preset.data.get("based_on").is_none()
 }
 
-/// Whether the layer is told the output resolution by a channel it applies (menu, set, env or
-/// cli): the setting is mapped, not left at the layer's own default and not unsupported.
+/// Whether the port is told the output resolution by a channel it applies (menu, set, env or
+/// cli): the setting is mapped, not left at the port's own default and not unsupported.
 pub fn layer_sets_resolution(mapping: &Mapping) -> bool {
     let applied = mapping.applied.get("output_resolution").map(|a| a != "none").unwrap_or(false);
     let refused = mapping.unsupported.iter().any(|u| u.starts_with("output_resolution="));
@@ -309,7 +309,7 @@ pub fn layer_sets_resolution(mapping: &Mapping) -> bool {
 pub enum OutputCheck {
     /// The desktop is 3840x2160.
     Desktop4k,
-    /// The desktop is not 3840x2160, but the layer is told to draw 3840x2160: the captured frame
+    /// The desktop is not 3840x2160, but the port is told to draw 3840x2160: the captured frame
     /// decides after the run. The text is a note for the run.
     LayerSets(String),
     /// The run must not start: the text says why and what to do.
@@ -329,7 +329,7 @@ pub fn output_check(desktop: (Option<u32>, Option<u32>), layer_sets: bool, vendo
     };
     if layer_sets {
         return OutputCheck::LayerSets(format!(
-            "the Windows desktop is {have}; the layer is told to draw {}x{} and the captured frame is checked after the run ({FLAG_NOT_4K})",
+            "the Windows desktop is {have}; the port is told to draw {}x{} and the captured frame is checked after the run ({FLAG_NOT_4K})",
             REQUIRED.0, REQUIRED.1));
     }
     OutputCheck::Block(block_message(&have, desktop, vendor))
@@ -337,7 +337,7 @@ pub fn output_check(desktop: (Option<u32>, Option<u32>), layer_sets: bool, vendo
 
 fn block_message(have: &str, desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>) -> String {
     let mut m = format!(
-        "PortWatch needs the game to draw a {}x{} output, and it cannot here: the Windows desktop is {have}, and this layer draws at the \
+        "PortWatch needs the game to draw a {}x{} output, and it cannot here: the Windows desktop is {have}, and this port draws at the \
          desktop's size (its settings cannot set the resolution). The run was not started. GTAVI-Bench never changes Windows' display \
          settings, so please do this yourself:\n", REQUIRED.0, REQUIRED.1);
     m.push_str(&desktop_steps(desktop, vendor, "Start the PortWatch run again"));
@@ -345,14 +345,14 @@ fn block_message(have: &str, desktop: (Option<u32>, Option<u32>), vendor: Option
 }
 
 /// Before Run (the launcher's line under the preset, Run greyed out): the desktop is not 3840x2160
-/// and the layer cannot set the resolution, with the same steps as the refusal.
+/// and the port cannot set the resolution, with the same steps as the refusal.
 pub fn desktop_needed_message(desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>) -> String {
     let have = match desktop {
         (Some(w), Some(h)) => format!("{w}x{h}"),
         _ => "an unknown size".to_string(),
     };
     format!(
-        "PortWatch needs a {}x{} desktop: the Windows desktop is {have}, and this layer draws at the desktop's size (its settings \
+        "PortWatch needs a {}x{} desktop: the Windows desktop is {have}, and this port draws at the desktop's size (its settings \
          cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n{}",
         REQUIRED.0, REQUIRED.1, desktop_steps(desktop, vendor, "Click Run"))
 }
@@ -561,7 +561,7 @@ mod tests {
         assert!(!layer_sets_resolution(&m));
         m.applied.insert("output_resolution".into(), "menu:VICTORY_MENU_RES=4k".into());
         assert!(layer_sets_resolution(&m));
-        m.unsupported.push("output_resolution=3840x2160: not offered by the x layer".into());
+        m.unsupported.push("output_resolution=3840x2160: not offered by the x port".into());
         assert!(!layer_sets_resolution(&m));
         let mut m = Mapping::default();
         m.applied.insert("output_resolution".into(), "none".into());
@@ -629,7 +629,7 @@ mod tests {
             ok(id, Vendor::Nvidia);
             for v in [Vendor::Amd, Vendor::Intel] {
                 let e = refused(id, v);
-                assert!(e.starts_with(&format!("This layer ({id} profile): DLSS only, needs an NVIDIA GPU.")), "{e}");
+                assert!(e.starts_with(&format!("This port ({id} profile): DLSS only, needs an NVIDIA GPU.")), "{e}");
                 assert!(e.contains(&format!("because this computer's main graphics card is {}", v.name())), "{e}");
             }
         }
@@ -644,7 +644,7 @@ mod tests {
         for id in ["longroad", "leonida"] {
             ok(id, Vendor::Nvidia);
             let e = refused(id, Vendor::Amd);
-            assert!(e.starts_with(&format!("This layer ({id} profile) has no FSR upscaler (it has DLSS)")), "{e}");
+            assert!(e.starts_with(&format!("This port ({id} profile) has no FSR upscaler (it has DLSS)")), "{e}");
             assert!(refused(id, Vendor::Intel).contains("has no XeSS upscaler (it has DLSS)"));
         }
     }
@@ -689,7 +689,7 @@ mod tests {
         // no DLSS and no XeSS in this build; the NVIDIA build stays DLSS only
         assert!(refused("jaxe-amd", Vendor::Nvidia).contains("has no DLSS upscaler"));
         assert!(refused("jaxe-amd", Vendor::Intel).contains("has no XeSS upscaler (it has FSR)"));
-        assert!(refused("jaxe", Vendor::Amd).starts_with("This layer (jaxe profile): DLSS only, needs an NVIDIA GPU."));
+        assert!(refused("jaxe", Vendor::Amd).starts_with("This port (jaxe profile): DLSS only, needs an NVIDIA GPU."));
     }
 
     #[test]
@@ -730,13 +730,13 @@ mod tests {
         let m = layers::map_settings(&p, &s);
         let e = upscaler_check(&p, &m, &s, Vendor::Amd).unwrap_err();
         assert!(e.contains("cannot apply FSR Quality") && e.contains("upscaler=fsr: no mapping rule matched"), "{e}");
-        // the profile says it has it, nothing refuses it, but no switch reaches the layer
+        // the profile says it has it, nothing refuses it, but no switch reaches the port
         let mut m = m.clone();
         m.unsupported.retain(|x| !x.starts_with("upscaler"));
         m.applied.shift_remove("upscaler");
         m.applied.shift_remove("upscaler_mode");
         let e = upscaler_check(&p, &m, &s, Vendor::Amd).unwrap_err();
-        assert!(e.contains("the tool has no switch to set it for this layer yet"), "{e}");
+        assert!(e.contains("the tool has no switch to set it for this port yet"), "{e}");
     }
 
     #[test]
@@ -746,7 +746,7 @@ mod tests {
         for id in ["generic", "unknown"] {
             let p = layers::get_profile(id, &src).unwrap();
             let note = upscaler_check(&p, &layers::map_settings(&p, &s), &s, Vendor::Amd).unwrap();
-            assert!(note.contains("does not know this layer's upscalers"), "{id}: {note}");
+            assert!(note.contains("does not know this port's upscalers"), "{id}: {note}");
             assert!(upscaling_line(&p).contains("not known"), "{id}");
         }
         // a preset row without dlss/fsr/xess (the game's own upscaling) has nothing to check

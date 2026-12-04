@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! "Run with elevated privileges": for a layer that logs no frames on an account that may not read
+//! "Run with elevated privileges": for a port that logs no frames on an account that may not read
 //! present events (not elevated, not in Performance Log Users), the launcher offers to start
 //! GTAVI-Bench again elevated, so the tool can measure every frame itself (owner, 2026-12-04: no
 //! group change; a button instead).
 //!
 //! Windows shows its own UAC prompt (ShellExecuteW "runas"); the person clicks it, never the tool.
-//! The settings travel through `app-config.json` (saved before the relaunch); the layer, preset and
+//! The settings travel through `app-config.json` (saved before the relaunch); the port, preset and
 //! game also travel on the command line (`--layer`, `--preset`, `--game`), because the launcher
-//! starts with an empty layer field and would not restore the saved one (the elevated window
+//! starts with an empty port field and would not restore the saved one (the elevated window
 //! fills them in from `app_info.elevatedStart`). The command line also carries where this
 //! instance's files and environment are
 //! (`%LOCALAPPDATA%`, `GTAVI_BENCH_HOME`, the working folder), so the elevated instance uses the
@@ -20,14 +20,14 @@ use std::ffi::OsString;
 /// The first argument of an elevated relaunch (any other first argument is the command line).
 pub const ARG: &str = "--elevated-gui";
 /// The line beside the button.
-pub const NOTE: &str = "needed to measure frame times for this layer";
+pub const NOTE: &str = "needed to measure frame times for this port";
 /// What the launcher says when the UAC prompt is declined.
 pub const CANCELLED: &str = "Not elevated: frame times will be 5 s averages";
 /// The window title's suffix in an elevated instance.
 pub const TITLE_SUFFIX: &str = " (elevated)";
 
 /// Whether the launcher shows the button: the tool may not capture present events here, the
-/// chosen layer writes no per-frame log, and the layer can run at all (an unsupported one gains
+/// chosen port writes no per-frame log, and the port can run at all (an unsupported one gains
 /// nothing). An elevated instance always may capture, so it never shows it.
 pub fn offer(present_capture: bool, layer_has_frame_log: bool, layer_runnable: bool) -> bool {
     !present_capture && !layer_has_frame_log && layer_runnable
@@ -40,7 +40,7 @@ pub struct Handoff {
     pub bench_home: Option<String>,
     pub cwd: Option<String>,
     /// The launcher's choices, so the elevated window fills them in itself instead of relying on
-    /// the saved config (the launcher starts with an empty layer field): `--layer`, `--preset`, `--game`.
+    /// the saved config (the launcher starts with an empty port field): `--layer`, `--preset`, `--game`.
     pub layer: Option<String>,
     pub preset: Option<String>,
     pub game: Option<String>,
@@ -229,10 +229,10 @@ mod tests {
 
     #[test]
     fn the_button_shows_only_without_capture_rights_for_a_layer_without_a_frame_log() {
-        assert!(offer(false, false, true), "no rights, no frame log, a runnable layer: offered");
+        assert!(offer(false, false, true), "no rights, no frame log, a runnable port: offered");
         assert!(!offer(true, false, true), "rights (elevated or Performance Log Users): not needed");
-        assert!(!offer(false, true, true), "the layer logs its frames: not needed");
-        assert!(!offer(false, false, false), "an unsupported layer gains nothing from it");
+        assert!(!offer(false, true, true), "the port logs its frames: not needed");
+        assert!(!offer(false, false, false), "an unsupported port gains nothing from it");
     }
 
     /// Split a command line the way CommandLineToArgvW does (arguments after the program).

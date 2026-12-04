@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Is the layer's shader/pipeline cache warm? Classifies a directory *listing* (bench-win lists the
+//! Is the port's shader/pipeline cache warm? Classifies a directory *listing* (bench-win lists the
 //! folder and reads the harness stamp; nothing here touches the disk). States: warm, cold, stale,
 //! unknown (never guessed upward). Also counts compiles from 5 s stats lines.
 
@@ -29,7 +29,7 @@ pub struct CacheListing {
     pub stamp: Option<Value>,
     /// the stamp file exists but could not be read
     pub stamp_unreadable: bool,
-    /// the layer's warm-up marks: number of files and whether this executable's mark exists
+    /// the port's warm-up marks: number of files and whether this executable's mark exists
     /// ("match" | "mismatch" | "unknown"); None when the profile names no marks folder
     pub warm_marks: Option<(u64, String)>,
 }
@@ -77,7 +77,7 @@ fn py_json_str(s: &str) -> String {
     o
 }
 
-/// Is `name` (a file name, no folder) one of the layer's compiled pipeline files for `prefix`
+/// Is `name` (a file name, no folder) one of the port's compiled pipeline files for `prefix`
 /// ("host-pipelines.bin")? The prefix itself and its numbered parts ("host-pipelines.bin.1"), and the
 /// per-card names some forks write ("host-pipelines-10de-2c05.bin": ReVIctory keys the file by the
 /// GPU's vendor and device ids). Lock files and the other "*-pipelines-*" lists never count.
@@ -113,7 +113,7 @@ fn short_sha(s: &str) -> String {
 }
 
 /// What made a cache stale, one item per cause, for the launcher's notice and the evidence:
-/// "warmed by layer build 824832b6, this run uses 1a2b3c4d", "warmed with upscaler fsr, this run uses
+/// "warmed by port build 824832b6, this run uses 1a2b3c4d", "warmed with upscaler fsr, this run uses
 /// dlss", "the pipeline list is there but no compiled pipelines". Empty for a cache that is not stale.
 pub fn mismatch_detail(state: &Value, stamp: Option<&Value>, settings: Option<&Value>, layer_exe_sha256: Option<&str>) -> Vec<String> {
     if state["state"] != "stale" {
@@ -124,10 +124,10 @@ pub fn mismatch_detail(state: &Value, stamp: Option<&Value>, settings: Option<&V
     if ev["build_match"] == "mismatch" {
         let notes = ev["notes"].to_string();
         if notes.contains("warm mark missing") && stamp.is_none() {
-            out.push("no finished first-start preload is recorded for this layer executable".to_string());
+            out.push("no finished first-start preload is recorded for this port executable".to_string());
         } else {
             let was = stamp.and_then(|s| s["layer_exe_sha256"].as_str()).map(short_sha).unwrap_or_else(|| "unknown".into());
-            out.push(format!("warmed by layer build {was}, this run uses {}", layer_exe_sha256.map(short_sha).unwrap_or_else(|| "unknown".into())));
+            out.push(format!("warmed by port build {was}, this run uses {}", layer_exe_sha256.map(short_sha).unwrap_or_else(|| "unknown".into())));
         }
     }
     if ev["settings_match"] == "mismatch" {
@@ -168,7 +168,7 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
     let kind = spec.get("kind").and_then(|v| v.as_str()).unwrap_or("");
     if !l.exists {
         if kind.is_empty() {
-            notes.push("the profile does not say where this layer keeps its shader cache".into());
+            notes.push("the profile does not say where this port keeps its shader cache".into());
             return finish("unknown", ev, notes);
         }
         notes.push("the cache folder does not exist yet".into());
@@ -219,34 +219,34 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
             lf["warm_mark_for_this_exe"] = json!(mark);
             if mark == "mismatch" && ev["build_match"] == "unknown" {
                 ev["build_match"] = json!("mismatch");
-                notes.push("warm mark missing: no finished first-start preload is recorded for this layer executable".into());
+                notes.push("warm mark missing: no finished first-start preload is recorded for this port executable".into());
             }
         }
         ev["layer_files"] = lf;
         if compiled.is_empty() {
             if let Some(p) = play.as_ref().filter(|_| book_present && ev["build_match"] != "mismatch") {
-                // only the pipeline list was copied (another layer build): the layer recompiles from it
+                // only the pipeline list was copied (another port build): the port recompiles from it
                 let w = crate::playseed::partial_block(p);
                 notes.push(partial_note(&w));
                 ev["partial"] = w;
                 return finish("partial", ev, notes);
             }
             notes.push(if book_present {
-                "pipeline book present but no compiled pipelines (the layer's own sign of a cache made for another version)".into()
+                "pipeline book present but no compiled pipelines (the port's own sign of a cache made for another version)".into()
             } else {
                 "no compiled pipelines".into()
             });
             return finish(if book_present { "stale" } else { "cold" }, ev, notes);
         }
     } else if kind.is_empty() {
-        notes.push("the profile does not describe this layer's cache files: contents not checked".into());
+        notes.push("the profile does not describe this port's cache files: contents not checked".into());
         if stamp.is_none() {
             return finish("unknown", ev, notes);
         }
     }
     let state = if ev["build_match"] == "mismatch" {
         if !notes.iter().any(|n| n.starts_with("warm mark missing")) {
-            notes.push("made by another layer executable".into());
+            notes.push("made by another port executable".into());
         }
         "stale"
     } else if ev["settings_match"] == "mismatch" {
@@ -270,7 +270,7 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         notes.push(partial_note(w));
         "partial"
     } else if stamp.is_none() && !l.warm_marks.as_ref().is_some_and(|(_, m)| m == "match") {
-        // content without a completed-warm-up stamp (and no finished preload of the layer's own) is
+        // content without a completed-warm-up stamp (and no finished preload of the port's own) is
         // never "warm": nothing says how far it got
         ev["partial"] = json!({"complete": false, "percent": null, "why": "no completed warm-up is recorded for this cache"});
         notes.push("shaders partly warmed: no completed warm-up is recorded for this cache".into());
@@ -383,7 +383,7 @@ mod tests {
         let v = classify(&listing("mismatch"), &spec, None, None, "<cache>");
         assert_eq!(v["state"], "stale");
         let notes = v["evidence"]["notes"].to_string();
-        assert!(notes.contains("warm mark missing") && !notes.contains("made by another layer executable"), "{notes}");
+        assert!(notes.contains("warm mark missing") && !notes.contains("made by another port executable"), "{notes}");
         let v = classify(&listing("match"), &spec, None, None, "<cache>");
         assert_eq!(v["state"], "warm", "{v}");
     }
@@ -452,11 +452,11 @@ mod tests {
         let v = classify(&play_seeded("all", false, Some(0.6), true), &spec, Some(&s), Some("x"), "<cache>");
         assert_eq!(v["state"], "partial", "{v}");
         assert_eq!(partial_message(&v["evidence"]["partial"]), "Shaders copied from your play cache (about 60 % of the route). Run warms the rest first.");
-        // another layer build: only the list was copied, no compiled pipelines
+        // another port build: only the list was copied, no compiled pipelines
         let v = classify(&play_seeded("book", false, None, false), &spec, Some(&s), Some("x"), "<cache>");
         assert_eq!(v["state"], "partial", "{v}");
-        assert!(v["evidence"]["notes"].to_string().contains("another layer build"), "{v}");
-        // the layer executable changed since the seed: stale as any cache of another build
+        assert!(v["evidence"]["notes"].to_string().contains("another port build"), "{v}");
+        // the port executable changed since the seed: stale as any cache of another build
         let v = classify(&play_seeded("all", true, Some(1.0), true), &spec, Some(&s), Some("y"), "<cache>");
         assert_eq!(v["state"], "stale", "{v}");
         let tr = crate::prewarm::apply_translator_rule(&v, "match");
@@ -550,11 +550,11 @@ mod tests {
         assert_eq!(v["state"], "stale", "{v}");
         assert_eq!(mismatch_detail(&v, Some(&st), Some(&now), Some(sha)),
                    vec!["warmed with upscaler fsr, this run uses dlss", "warmed with upscaler mode quality, this run uses dlaa"]);
-        // another layer build
+        // another port build
         let v = classify(&revictory_listing(), &spec, Some(&now), Some("abcdef0123456789"), "<cache>");
         assert_eq!(v["state"], "stale");
         assert_eq!(mismatch_detail(&v, Some(&revictory_stamp()), Some(&now), Some("abcdef0123456789")),
-                   vec!["warmed by layer build 824832b6, this run uses abcdef01"]);
+                   vec!["warmed by port build 824832b6, this run uses abcdef01"]);
         // only the pipeline list, no compiled pipelines
         let mut l = revictory_listing();
         l.entries.retain(|e| !e.path.contains("host-pipelines"));

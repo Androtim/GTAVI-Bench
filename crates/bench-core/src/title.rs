@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The title gate: after its boot screens the game waits on the title screen for one A (Enter).
 //! A press sent before the title is up is lost (run 2: the press went 6 s before the title first
-//! drew, under load). The gate reads the layer's draw counts over a rolling `window_s`, by their
+//! drew, under load). The gate reads the port's draw counts over a rolling `window_s`, by their
 //! median and maximum. Recorded on landing11 (runs val2 and val3, replayed in `tests/replay.rs`):
 //! the boot screens draw 0-2 a frame; the title cycles 11, 22, 0 (about 2/3 at 11: 1 s median 11,
 //! max 22; the stats line's 5 s mean 11.0); the loading screen after the press draws 4 or 8 (median
@@ -42,7 +42,7 @@ pub struct TitleCriteria {
     /// Press again when the title has not been left this long after a press.
     pub retry_s: f64,
     pub max_presses: u32,
-    /// From the layer's first frame: no title within this long ends the run (TITLE_NOT_REACHED).
+    /// From the port's first frame: no title within this long ends the run (TITLE_NOT_REACHED).
     pub timeout_s: f64,
     /// A world-level draw count before the title settles: no title gate on this boot.
     pub world_draws_min: f64,
@@ -163,7 +163,7 @@ impl TitleGate {
         }
     }
 
-    /// What to do at `now`, given the layer's first frame and the presses sent so far.
+    /// What to do at `now`, given the port's first frame and the presses sent so far.
     pub fn next(&self, now: f64, first_frame: f64, presses: &[f64]) -> Action {
         if self.left_t.is_some() {
             return Action::Passed;
@@ -193,7 +193,7 @@ impl TitleGate {
         Some(if near { "tool press" } else { "not after a tool press" })
     }
 
-    /// The run.json record; times are seconds from the layer's first frame.
+    /// The run.json record; times are seconds from the port's first frame.
     pub fn record(&self, first_frame: Option<f64>, presses: &[f64]) -> Value {
         let rel = |t: Option<f64>| match (t, first_frame) {
             (Some(t), Some(f)) => json!(((t - f) * 1000.0).round() / 1000.0),

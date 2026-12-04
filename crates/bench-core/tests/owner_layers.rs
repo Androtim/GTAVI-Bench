@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The launch plans of the layers the owner builds (Darner, longroad, ReVIctory, HITMAN-V7,
+//! The launch plans of the ports the owner builds (Darner, longroad, ReVIctory, HITMAN-V7,
 //! Leonida/mandy): isolated from the user's own data, a play log the tool can read, a title press,
 //! and a camera the tool can pin. From the profiles alone (nothing is started).
 
@@ -27,7 +27,7 @@ fn common(id: &str, prefix: &str) -> (layers::Profile, layers::LaunchPlan, layer
     let (p, lp, ex) = plan(id);
     assert!(lp.supported, "{id}");
     // isolation: LOCALAPPDATA in the tool's home, which is made before the start; the user's own
-    // switches scrubbed; the layer starts in the run folder
+    // switches scrubbed; the port starts in the run folder
     assert_eq!(lp.env.get("LOCALAPPDATA").map(String::as_str), Some(r"C:\cache\home-x/localappdata"), "{id}");
     assert!(ex.make_dirs.iter().any(|d| d == r"C:\cache\home-x/localappdata"), "{id}");
     assert!(ex.scrub_env.iter().any(|s| s == &format!("{prefix}_")), "{id}: {:?}", ex.scrub_env);
@@ -88,7 +88,7 @@ fn revictory_plan() {
     assert_eq!(path, r"C:\out\run1/layer-bench.toml");
     assert!(text.contains("auto_exit = false") && text.contains("type = \"wait_world\"") && text.contains("press_a = true"), "{text}");
     assert!(!p.has("key_file_input"));
-    assert!(p.data["launch"]["self_title_press"].as_str().is_some_and(|s| !s.is_empty()), "the layer presses A itself");
+    assert!(p.data["launch"]["self_title_press"].as_str().is_some_and(|s| !s.is_empty()), "the port presses A itself");
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn hitman_plan() {
     assert!(!lp.env.contains_key("VICTORY_KEYS_FILE"));
     assert!(lp.mapping.unsupported.is_empty(), "{:?}", lp.mapping.unsupported);
     assert!(!p.has("key_file_input"));
-    assert!(p.data["launch"]["self_title_press"].as_str().is_some_and(|s| !s.is_empty()), "the layer presses A itself");
+    assert!(p.data["launch"]["self_title_press"].as_str().is_some_and(|s| !s.is_empty()), "the port presses A itself");
 }
 
 #[test]

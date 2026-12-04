@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The title gate end to end against bench-win's test-only `fake_game` (hidden window, never the
-//! real game or a real layer, no desktop input): a late title gets one press after it is detected,
+//! real game or a real port, no desktop input): a late title gets one press after it is detected,
 //! an ignored press is retried, and no title ends the run cleanly (TITLE_NOT_REACHED, the game
 //! closed on request). The late-title run's world also interleaves low-draw frames (run 2: 10-15 %
 //! of world frames under 1000 draws), which must not keep the world from being detected.
@@ -116,7 +116,7 @@ fn the_title_gate_against_the_fake_game() {
     assert_eq!(kill[0]["graceful"], true, "{}", kill[0]);
 }
 
-/// Defect 30 (Run 12, longroad): behind its loading screen the layer drew thousands a frame while it
+/// Defect 30 (Run 12, longroad): behind its loading screen the port drew thousands a frame while it
 /// made pipelines in bursts, with a 0 count between bursts, in longroad's stats-line wording. Ready
 /// must wait for the counts to stay at 0 (ready_compile_quiet_s), so it comes after the loading
 /// screen; each measured shot starts with a check (`shot-check`) that passes in the world.

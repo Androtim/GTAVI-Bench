@@ -27,9 +27,9 @@ fn build_with(meta_patch: impl FnOnce(&mut Value), drop_frames: bool) -> Value {
 
 #[test]
 fn the_line_for_each_of_the_three_cases() {
-    // the layer's own per-frame log (the synthetic run's), Bench elevated or not: not Bench's measurement
+    // the port's own per-frame log (the synthetic run's), Bench elevated or not: not Bench's measurement
     let layer = build_with(|m| m["bench_elevated"] = json!(true), false);
-    assert_eq!(report::frame_time_line(&layer).as_deref(), Some("Frame times: from the layer's log"));
+    assert_eq!(report::frame_time_line(&layer).as_deref(), Some("Frame times: from the port's log"));
     // measured by Bench from present events, elevated
     let mut bench = layer.clone();
     bench["frame_time_source"] = json!({"kind": "present_events", "exact": true, "by": "bench", "bench_elevated": true, "present_capture": "measured"});
@@ -71,9 +71,9 @@ fn the_report_records_elevation_and_the_capture_state() {
 fn summary_html_and_card_carry_the_line() {
     let r = build_with(|m| m["bench_elevated"] = json!(true), false);
     let s = summarize::summarize(&r);
-    assert!(s.contains("- Frame times: from the layer's log; Bench elevated: yes; own present capture: off"), "{s}");
+    assert!(s.contains("- Frame times: from the port's log; Bench elevated: yes; own present capture: off"), "{s}");
     let html = htmlreport::render(&r, &htmlreport::Assets::default());
-    assert!(html.contains("Frame times: <b>from the layer&#39;s log</b>") || html.contains("Frame times: <b>from the layer's log</b>"), "html lacks the line");
+    assert!(html.contains("Frame times: <b>from the port&#39;s log</b>") || html.contains("Frame times: <b>from the port's log</b>"), "html lacks the line");
     let png = card::render(&r, None, &[], "GTAVI-Bench test").unwrap();
     assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
 }

@@ -3,12 +3,12 @@
 //! from preflight to report.
 //!
 //!   preflight  refuse a cold cache without a decision; gates (RAM
-//!              and commit headroom, no other layer process); host state before
+//!              and commit headroom, no other port process); host state before
 //!              the test; system specs
-//!   start      the layer with the profile's command line, environment and settings file, in the
+//!   start      the port with the profile's command line, environment and settings file, in the
 //!              background (no console, first window not activated, a kill-on-close Job), muted;
 //!              the bundled save copied into the run folder
-//!   world      exactly one A press on the title screen through the layer's key file (no focus, no
+//!   world      exactly one A press on the title screen through the port's key file (no focus, no
 //!              desktop input); world entry and readiness from the per-frame log or the 5 s stats
 //!              line (>= 1000 draws/frame for 15 s, then quiet); Start now / `start.now` fallback
 //!   path       camera pinned through the local camera map (4 Hz hold read-back), then the fixed
@@ -56,13 +56,13 @@ const PIN_SETTLE: Duration = Duration::from_millis(300);
 /// A warm-up pass has no time limit (owner, 2026-12-04: "manual cancellation only"): its waits use this
 /// stand-in, 30 days, which no pass reaches; only the game exiting or Cancel ends the pass early.
 const WARMUP_NO_LIMIT_S: f64 = 30.0 * 86400.0;
-/// What the whole-run watchdog allows a layer's own shader preload (it has no limit of its own).
+/// What the whole-run watchdog allows a port's own shader preload (it has no limit of its own).
 const PRELOAD_WATCHDOG_S: f64 = 6.0 * 3600.0;
 /// Wait lengths seen in this session's passes (streaming gates, the camera setup): the next pass's
 /// TOTAL TIME LEFT starts from them (bench_core::countdown).
 static LEARNED: Mutex<countdown::Learned> = Mutex::new(countdown::Learned::new());
 
-/// Why a run cannot pin the camera, known before launch: the layer's profile has no camera pin,
+/// Why a run cannot pin the camera, known before launch: the port's profile has no camera pin,
 /// or no camera map is set. `None`: the pin is attempted (and verified) in the run.
 fn pin_impossible(profile: &layers::Profile, map: Option<&Path>) -> Option<String> {
     if !profile.has("camera_pin") {
@@ -171,7 +171,7 @@ pub(crate) struct Ctx {
     gpu_vendor: Value,
     /// The plain-words test-override line, shown as a warning for the whole run (None: no override).
     gpu_vendor_line: Option<String>,
-    /// The layer's name and identity (report `provenance.layer.identity`, bench_core::layerid).
+    /// The port's name and identity (report `provenance.layer.identity`, bench_core::layerid).
     layer_identity: Value,
     /// Why a warm-up pass runs or not (event `warmup-decision`, [`warmup_decision`]).
     warmup_decision: Value,
@@ -199,7 +199,7 @@ pub(crate) fn warmup_decision(cache: &str, asked: WarmupMode) -> Option<(bool, V
         // "Warm shaders and run": no separate warm-up pass; the warm-up runs in the measured run's
         // own game process, before its measured pass (Ctx::warm_then_measure)
         (_, WarmupMode::WarmThenMeasure) => (false, rec(false, true,
-            "Warm shaders and run was asked: the warm-up (precompile when the layer has one, then the route, not measured) runs first, then the measured pass in the same game process")),
+            "Warm shaders and run was asked: the warm-up (precompile when the port has one, then the route, not measured) runs first, then the measured pass in the same game process")),
         ("warm", _) => (false, rec(false, false, "the shader cache is warm: no warm-up is needed")),
         (_, WarmupMode::Anyway | WarmupMode::Proceed) => (false, rec(false, false,
             "the shader cache is not warm and Run anyway was chosen: no warm-up (Run never warms shaders by itself); shaders compile during the measured route and the report flags the cache")),
@@ -223,15 +223,15 @@ fn warm_key(path: &Value) -> (String, String) {
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
     let layer = PathBuf::from(&req.layer_path);
     if !layer.exists() {
-        return Err(err("unsupported-layer", "No compat layer picked (or the path does not exist)."));
+        return Err(err("unsupported-layer", "No port picked (or the path does not exist)."));
     }
     let (det, sup, _) = svc.detection(&layer)?;
     if sup.level == "unsupported" {
-        return Err(err("unsupported-layer", sup.reasons.first().cloned().unwrap_or_else(|| "This compat layer is not supported.".into())));
+        return Err(err("unsupported-layer", sup.reasons.first().cloned().unwrap_or_else(|| "This port is not supported.".into())));
     }
     let profile = det.profile.clone();
     let ctx_profile_family = family_of(&profile.title, &profile.id);
-    let layer_exe = RealService::layer_exe(&layer, &det).ok_or_else(|| err("unsupported-layer", "No layer executable found: point the layer field at the executable."))?;
+    let layer_exe = RealService::layer_exe(&layer, &det).ok_or_else(|| err("unsupported-layer", "No port executable found: point the port field at the executable."))?;
     if !profile.launchable() {
         return Err(err("unsupported-layer", format!("The {} profile cannot launch yet.", profile.id)));
     }
@@ -252,7 +252,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let cache_dir = crate::real::cache_dir_for(&croot, &sid, &profile);
     let home = croot.join(format!("home-{}", profile.id));
     let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
-    // a cache that is not warm is first seeded from the owner's play cache for this layer, when there
+    // a cache that is not warm is first seeded from the owner's play cache for this port, when there
     // is one (docs/DESIGN.md, "Seed from the play cache"): the warm-up decision below sees the result.
     // The launcher normally did this already (with progress); this covers the CLI.
     if svc.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
@@ -278,10 +278,10 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let mut warmup_decision = match warmup_decision(&cache_word, req.warmup) {
         Some((_, d)) => d,
         None => return Err(err("cache-not-warm",
-            "The shaders aren't warmed for this layer: choose Warm shaders and run, or Run anyway (the frame times and score will be wrong).")),
+            "The shaders aren't warmed for this port: choose Warm shaders and run, or Run anyway (the frame times and score will be wrong).")),
     };
     warmup_decision["play_seed"] = play_seed;
-    // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed and the layer's precompile for a
+    // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed and the port's precompile for a
     // cache that is not warm, only when warming was asked; a Run anyway on a cold cache measures it
     // as it is (owner, 2026-12-04: Run never warms shaders by itself)
     let prewarm = if cold && !run_may_warm(req.warmup) {
@@ -292,7 +292,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
                                 crate::prewarmrun::full_preload_asked(&cfg, req.advanced.full_preload)).map(Arc::new)
     };
     // PortWatch first: the exact upscaler and mode for this graphics card maker (with the reason in
-    // words when the layer has not got them), then an output that can be 3840x2160 (the tool never
+    // words when the port has not got them), then an output that can be 3840x2160 (the tool never
     // changes Windows' display settings)
     let portwatch_run = portwatch::is_portwatch(&preset);
     let portwatch_note = if portwatch_run {
@@ -302,10 +302,10 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     };
     let mapping = layers::map_settings(&profile, &resolved.settings);
     if !mapping.unsupported.is_empty() {
-        return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
+        return Err(err("bad-setting", format!("This port cannot apply: {}.", mapping.unsupported.join(", "))));
     }
     let vendor_facts = svc.vendor_facts();
-    // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a layer
+    // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a port
     // that cannot pin, or no camera map, is refused before anything is launched.
     // The map: [camera] map when set, else the one shipped for this game build (RealService::camera_map_for,
     // the same choice detection and the launch plan make).
@@ -319,7 +319,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
     }
-    // the layer's identity hashes its exe: done before the run slot is taken, so Cancel and
+    // the port's identity hashes its exe: done before the run slot is taken, so Cancel and
     // "Start test now" (which look the run up in the slot) never wait behind it
     let custom = resolved.custom();
     let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
@@ -448,7 +448,7 @@ fn family_of(title: &str, id: &str) -> String {
     if t.is_empty() { id.to_string() } else { t.to_string() }
 }
 
-/// The layer's identity: its name from the first source that has one (the user's label by exe
+/// The port's identity: its name from the first source that has one (the user's label by exe
 /// hash, the version resource, a README, the folder, the exe name) and its build details.
 fn layer_identity(exe: &Path, family: &str, labels: &std::collections::BTreeMap<String, String>, cfg: &Value) -> Value {
     let mut i = bench_win::layerid::gather(exe, Some(family), None);
@@ -767,7 +767,7 @@ fn warmup_line(w: &Value) -> Option<LoadingPhase> {
             d.push(format!("{m:.0} made"));
         }
     } else {
-        d.push("compile count not available for this layer".into());
+        d.push("compile count not available for this port".into());
     }
     Some(LoadingPhase { label, seconds: w["duration_s"].as_f64(), detail: d.join("; ") })
 }
@@ -871,7 +871,7 @@ struct ExtTools {
 }
 
 impl ExtTools {
-    /// `frames_from_presents`: the layer logs no frames, so the tool's own present capture runs even
+    /// `frames_from_presents`: the port logs no frames, so the tool's own present capture runs even
     /// beside PresentMon (its every-present times are the report's frame times).
     fn start(coll: &Value, presentmon_path: &str, pid: u32, run_dir: &Path, frames_from_presents: bool) -> ExtTools {
         let on = |k: &str| coll[k].as_bool() != Some(false);
@@ -1013,10 +1013,10 @@ fn etw_setting(v: &Value) -> EtwSetting {
 }
 
 /// What to do about missing rights, in the report's words.
-const ETW_HOW_TO: &str = "to measure every frame of a layer that logs none, and displayed and generated frames, run GTAVI-Bench as administrator or add this account to the \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
+const ETW_HOW_TO: &str = "to measure every frame of a port that logs none, and displayed and generated frames, run GTAVI-Bench as administrator or add this account to the \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
 
 /// The tool's own present capture (`[collectors] present_etw`): an ETW real-time session on the
-/// game PID, started when PresentMon is not measuring, and always for a layer without a per-frame
+/// game PID, started when PresentMon is not measuring, and always for a port without a per-frame
 /// log (`presentmon_running` is then passed as false): its presents are that run's frame times. Automatic by default: tried on every run,
 /// and when Windows refuses (only administrators and Performance Log Users may start one) the run
 /// goes on without it and says why (an info flag, never an error, never an elevation prompt).
@@ -1243,7 +1243,7 @@ impl Drop for Sampler {
     }
 }
 
-/// World entry and readiness from the layer's per-frame log (layer clock) or its 5 s stats line
+/// World entry and readiness from the port's per-frame log (layer clock) or its 5 s stats line
 /// (UTC-stamped play log), and the title gate: the tails here, the detectors in bench-core's
 /// [`bench_core::nav::NavDetectors`] (replayed against recorded runs in its tests).
 struct Watch {
@@ -1650,7 +1650,7 @@ impl Progress<'_> {
         }
         {
             let mut clock = self.clock.borrow_mut();
-            // a precompile whose layer gives no total: no time left is invented (the owner, 2026-12-04)
+            // a precompile whose port gives no total: no time left is invented (the owner, 2026-12-04)
             let unknown_precompile = s.stage == st::Stage::Launching && s.wait == Some(countdown::WaitKind::Precompile)
                 && s.preload.as_ref().is_some_and(|p| p.indeterminate || (p.starting && p.left_s.is_none()));
             let raw = if unknown_precompile { None } else { match warm_left {
@@ -1883,8 +1883,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         pr.warnings.push(l.clone());
         ev.ev(json!({"event": "gpu-vendor-override", "gpu_vendor": ctx.gpu_vendor, "line": l}));
     }
-    // A runtime the layer loads from its home (DLSS for VIctory): the harness's home has none, so
-    // the user's own copy is named through the layer's switch; none found -> a warning and a flag.
+    // A runtime the port loads from its home (DLSS for VIctory): the harness's home has none, so
+    // the user's own copy is named through the port's switch; none found -> a warning and a flag.
     if let Some(rt) = layers::find_runtime(prof, &ctx.settings, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
         match &rt.dir {
             Some(dir) => {
@@ -1918,7 +1918,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // ---- shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): the plan, the seed copied before the
     // first pass, the launch of a cache that is not warm
     let cache_warm_now = svc_state["state"] == "warm";
-    // "Warm shaders and run": a precompile step before the game (the layer's preload or its pre-launch
+    // "Warm shaders and run": a precompile step before the game (the port's preload or its pre-launch
     // commands) gives the bar three parts, else two (owner, 2026-12-04)
     pr.wtm_pre.set(wtm && ctx.prewarm.as_deref().is_some_and(|p| p.preload_expected(cache_warm_now)
         || (p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now && ctx.spawn_prefix.is_none())));
@@ -1934,7 +1934,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         *pw_rec.borrow_mut() = json!({"plan": p.record, "seed": seed, "launch": adj, "preload": null, "commands": []});
     }
 
-    // ---- files the layer reads
+    // ---- files the port reads
     for fl in launch_spec["clear_files"].as_array().into_iter().flatten() {
         let p = PathBuf::from(layers::expand(&vstr(fl), &vals));
         if p.is_file() && std::fs::remove_file(&p).is_ok() {
@@ -2052,7 +2052,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // layer's own `shaders` and `warm --used` with the launch's environment, for a cache that is not warm
     if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now) {
         if ctx.spawn_prefix.is_some() {
-            ev.ev(json!({"event": "prewarm-commands", "skipped": "a test launch prefix replaces the layer"}));
+            ev.ev(json!({"event": "prewarm-commands", "skipped": "a test launch prefix replaces the port"}));
         } else {
             let parent_env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
             let (env, env_clear) = match layers::scrubbed_env(parent_env, &extras.scrub_env, &lp.env) {
@@ -2071,7 +2071,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let stop = || ctl.cancel.load(Ordering::SeqCst);
             let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
                 pr.clock.borrow_mut().preload_left_s = prog.left_s;
-                pr.send(RunPhase::Preflight, &format!("Precompiling shaders{warm_label}"), Some(format!("the layer's {name} command, before the game starts")),
+                pr.send(RunPhase::Preflight, &format!("Precompiling shaders{warm_label}"), Some(format!("the port's {name} command, before the game starts")),
                     None, None, None, None,
                     st::Status { stage: st::Stage::Launching, wait: Some(countdown::WaitKind::Precompile), wait_so_far_s: Some(prog.elapsed_s),
                                  preload: Some(prog.clone()), ..Default::default() });
@@ -2095,11 +2095,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
 
     // ---- preflight: gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking memory and other layers".into()), None, None, None, None,
-        prep("checking memory and other layers"));
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking memory and other ports".into()), None, None, None, None,
+        prep("checking memory and other ports"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let mut image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
-    // the layer's own file name too: a renamed release exe (MiniVI.exe) is a layer process as well
+    // the port's own file name too: a renamed release exe (MiniVI.exe) is a port process as well
     let own = ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !own.is_empty() && !image_names.iter().any(|n| n.eq_ignore_ascii_case(&own)) {
         image_names.push(own);
@@ -2165,7 +2165,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     if let Some(prefix) = &ctx.spawn_prefix {
         argv = prefix.iter().cloned().chain(argv.into_iter().skip(1)).collect();
     }
-    // the user's own layer variables never reach a test run of a layer that scrubs them
+    // the user's own layer variables never reach a test run of a port that scrubs them
     let parent_env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
     let (env, env_clear) = match layers::scrubbed_env(parent_env, &extras.scrub_env, &lp.env) {
         Some(full) => (full.into_iter().collect(), true),
@@ -2179,14 +2179,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let proc = match winproc::launch(&spec) {
         Ok(p) => p,
         Err(e) => {
-            out.reason = Some(format!("the layer could not be started: {e}"));
+            out.reason = Some(format!("the port could not be started: {e}"));
             ev.ev(json!({"event": "failed", "reason": out.reason}));
             return out;
         }
     };
     let pid = proc.pid;
     let t_launch = now();
-    // for layers whose log stamps are local times of day (ReVIctory): the offset and the launch moment
+    // for ports whose log stamps are local times of day (ReVIctory): the offset and the launch moment
     let log_local = bench_core::framelogs::LocalClock { utc_offset_s: f64::from(chrono::Local::now().offset().local_minus_utc()), near_s: t_launch };
     let settings_entries = lp.settings_file.get("entries").cloned().unwrap_or(json!({}));
     ev.ev(json!({"event": "launch", "t": t_launch, "pid": pid, "argv": lp.argv.iter().map(|a| rel.apply(a)).collect::<Vec<_>>(),
@@ -2304,7 +2304,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
             + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
             + if warmup_pass { f(&tmo, "warmup_drain_s") } else { 0.0 }
-            // the layer's own preload before its window has no limit (the watchdog still ends a call that never returns)
+            // the port's own preload before its window has no limit (the watchdog still ends a call that never returns)
             + ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now)).map(|_| PRELOAD_WATCHDOG_S).unwrap_or(0.0)
             + gates_cap;
         let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
@@ -2395,7 +2395,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // window
         let mut deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
-        // the layer's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
+        // the port's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
         // wait goes on while it does (no limit: it ends when the preload is done), with its own reason
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
         let mut pw_tail = pw_expect.map(|p| {
@@ -2430,7 +2430,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         pw_shown = true;
                         let prog = t.progress(now());
                         pr.clock.borrow_mut().preload_left_s = prog.left_s;
-                        pr.send(RunPhase::Launching, &format!("Precompiling shaders{warm_label}"), Some("the layer's own preload, before the game window".into()),
+                        pr.send(RunPhase::Launching, &format!("Precompiling shaders{warm_label}"), Some("the port's own preload, before the game window".into()),
                             None, None, None, None,
                             st::Status { stage: st::Stage::Launching, wait: Some(countdown::WaitKind::Precompile), wait_so_far_s: Some(prog.elapsed_s),
                                          preload: Some(prog), ..Default::default() });
@@ -2533,7 +2533,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         if play_log.is_none() && extras.play_log_is_stdout {
             play_log = Some(run_dir.join("stdout.txt"));
-            ev.ev(json!({"event": "play-log", "found": true, "source": "stdout.txt (the layer logs to stderr)"}));
+            ev.ev(json!({"event": "play-log", "found": true, "source": "stdout.txt (the port logs to stderr)"}));
         }
         let fl_spec = prof.data.get("frame_log").cloned().unwrap_or(json!({}));
         let nav_crit = bench_core::nav::NavCriteria::from_navigation(&nav);
@@ -2567,8 +2567,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         probe = ShotProbe::new(w.play.clone(), Some(log_local), crit.draws_min);
         if warm_phase {
             let declared = vstr(&caps["shader_compile_log"]) == "stats-line-being-made" && w.play.is_some();
-            // what this warm-up is expected to take: this layer's earlier warm-ups of this game
-            // build and path, else other layers', else the shipped default (bench_core::warmstats)
+            // what this warm-up is expected to take: this port's earlier warm-ups of this game
+            // build and path, else other ports', else the shipped default (bench_core::warmstats)
             let (build, path_id) = warm_key(&ctx.path.data);
             let expect = bench_core::warmstats::WarmStats::load(&ctx.warm_stats).expect(&build, &path_id, &ctx.profile.id);
             // a pass with shortened waits: the world settle ends within its cap, and the route's
@@ -2598,7 +2598,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
         // ---- the title gate, through the key file: wait for the title screen (draws held at its level
         // for title_settle_s), press A, press again when the draws have not left the title's level
-        // title_retry_s later (at most title_max_presses). A layer with no draw counts: one press a
+        // title_retry_s later (at most title_max_presses). A port with no draw counts: one press a
         // fixed boot_press_after_s after its first frame.
         let keys = match (&keys_path, caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false)) {
             (Some(p), true) => keyfile::KeyFile::with_format(p, keyfile::KeyFormat::from_profile(launch_spec["keys_file_format"].as_str().unwrap_or(""))).ok(),
@@ -2614,7 +2614,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     break;
                 }
                 if !proc.running() || cancelled() || Instant::now() > deadline {
-                    return Err("no frame from the layer before the world-entry timeout".into());
+                    return Err("no frame from the port before the world-entry timeout".into());
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
@@ -2637,7 +2637,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let draws_known = w.nav.frames_has_draws || w.play.is_some();
             if !draws_known {
                 std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
-                press("boot press (no draw counts from this layer: one A a fixed time after the first frame)".into(), &mut title_presses, None);
+                press("boot press (no draw counts from this port: one A a fixed time after the first frame)".into(), &mut title_presses, None);
             } else {
                 use bench_core::title::Action;
                 let mut detected_logged = false;
@@ -2671,7 +2671,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                             break;
                         }
                         Action::NotReached => {
-                            return Err(format!("TITLE_NOT_REACHED: no title screen within {} s of the layer's first frame (draws never held at a 1 s median of {} or more, or a maximum of {} with a median of {}, for {} s)",
+                            return Err(format!("TITLE_NOT_REACHED: no title screen within {} s of the port's first frame (draws never held at a 1 s median of {} or more, or a maximum of {} with a median of {}, for {} s)",
                                 w.nav.title.crit.timeout_s, w.nav.title.crit.draws_min, w.nav.title.crit.peak_min, w.nav.title.crit.peak_median_min,
                                 w.nav.title.crit.settle_s));
                         }
@@ -2799,7 +2799,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         } else {
             let wait = f(&nav, "no_detection_wait_s");
-            ev.ev(json!({"event": "waiting", "note": format!("no ready signal from this layer: fixed wait of {wait} s or {START_NOW}")}));
+            ev.ev(json!({"event": "waiting", "note": format!("no ready signal from this port: fixed wait of {wait} s or {START_NOW}")}));
             let deadline = Instant::now() + Duration::from_secs_f64(wait);
             while Instant::now() < deadline && !manual() && proc.running() && !cancelled() {
                 std::thread::sleep(Duration::from_millis(200));
@@ -2877,7 +2877,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     had_cache = true;
                 }
                 let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
-                // the title image, found in the process by the map's own bytes (any layer); the
+                // the title image, found in the process by the map's own bytes (any port); the
                 // layer's log line is a cross-check
                 let base = image_base(m, pid, play_log.as_deref(), &regex, &ev)?;
                 title_base = Some(base);
@@ -3030,7 +3030,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // shaders and run": at its measured part's start)
         if !wtm {
             pr.send(cam_phase, cam_label, Some("starting the frame-time tools".into()), None, None, None, None, camera_setup_status(t_cam));
-            // a layer that logs no frames gets its frame times from the game's presents (the tool's own capture)
+            // a port that logs no frames gets its frame times from the game's presents (the tool's own capture)
             let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
             ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
         }
@@ -3487,7 +3487,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         if pass_warm {
             // the warm-up's last part (owner, 2026-12-04): the pipelines still being made when the
             // route ends finish before the close, with no time limit (owner, 2026-12-04: manual
-            // cancellation only); a layer without compile counts, or an empty queue, closes after
+            // cancellation only); a port without compile counts, or an empty queue, closes after
             // the route
             let t_route_end = now();
             let q_end = pr.warm.borrow().as_ref().and_then(|w| w.est.queue_at(t_route_end));
@@ -3662,7 +3662,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let fl = frames_watch.map(|_| json!({"kind": "csv-header", "file": frames_file.clone().unwrap_or_else(|| "frames.csv".into()),
                                               "columns": prof.data["frame_log"]["columns"].clone()}))
             // a per-frame file with host epoch stamps (Leonida's FRAME_TIMES): not watched live (the play
-            // log's stats line drives navigation), read by the report when the layer wrote it in the run folder
+            // log's stats line drives navigation), read by the report when the port wrote it in the run folder
             .or_else(|| (caps["frame_log"] == "frame-epoch-us").then(|| prof.data["frame_log"]["switch"].as_str()).flatten()
                 .and_then(|sw| lp.files.get(&sw.to_lowercase())).map(PathBuf::from)
                 .filter(|p| p.is_file() && p.parent() == Some(run_dir.as_path()))
@@ -4129,7 +4129,7 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
 
 /// The input guard for the timed part (see `bench_win::inputguard`): its events go to
 /// events.jsonl, and input or focus inside a measured shot becomes the live warning. Real input is
-/// never blocked; when the layer leaves physical devices out (`real_input_ignored`, e.g.
+/// never blocked; when the port leaves physical devices out (`real_input_ignored`, e.g.
 /// `VICTORY_SCRIPTED_INPUT_ONLY=1`), pads are not watched, since the game cannot read them.
 #[allow(clippy::too_many_arguments)]
 fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>, tz: f64, timeline: &[defs::TimelineEntry],
@@ -4205,7 +4205,7 @@ struct SegCut {
 }
 
 /// [`wait_with_progress`] to a segment's end with the warm-up's shortcuts (bench_core::warmskip):
-/// an unmeasured hold ends after `settle_kept` seconds; a still shot ends when the layer has made no
+/// an unmeasured hold ends after `settle_kept` seconds; a still shot ends when the port has made no
 /// shader for `still_quiet` seconds (no signal: its full length). The timeline then jumps to the
 /// segment's end so the next segment starts at once. `Ok(None)`: the full wait ran.
 #[allow(clippy::too_many_arguments)]
@@ -4318,7 +4318,7 @@ fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -
 
 /// The title image's base in the started process, for the camera map's address sites. First the
 /// layer-independent way (the loaded image whose bytes match the map's originals, found among the
-/// process's modules and PE headers), then the layer's own log line (`[camera] base_log_regex`).
+/// process's modules and PE headers), then the port's own log line (`[camera] base_log_regex`).
 /// Retried for up to 10 s (the title may still be mapping).
 fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path>, regex: &str, ev: &EventLog) -> Result<u64, String> {
     let mut last = String::new();
@@ -4333,7 +4333,7 @@ fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path
             Err(e) => last = e.to_string(),
         }
         if let Some(b) = play_log.and_then(|p| base_from_log(p, regex)) {
-            ev.ev(json!({"event": "title-image", "base": format!("{b:#x}"), "how": "layer log", "locate_error": last}));
+            ev.ev(json!({"event": "title-image", "base": format!("{b:#x}"), "how": "port log", "locate_error": last}));
             return Ok(b);
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -4486,7 +4486,7 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
 
 /// Whether a pass measures the PC and reads the system specs before the launch: measured passes only.
 /// The end of a warm-up pass in a few words: "Shaders warmed · 563 shaders · 9 min 24 s" (the
-/// shader count only when the layer logs a running total). Said when the pass ends, in the app and
+/// shader count only when the port logs a running total). Said when the pass ends, in the app and
 /// the overlay, so a good end is never mistaken for an error.
 pub(crate) fn warm_done_line(summary: Option<&Value>) -> String {
     let mut parts = vec!["Shaders warmed".to_string()];
@@ -4824,7 +4824,7 @@ mod sampler_tests {
 mod now_tests {
     use super::*;
 
-    /// The layer's per-frame log, written as the game would (layer clock origin at host `origin`).
+    /// The port's per-frame log, written as the game would (layer clock origin at host `origin`).
     struct Log {
         path: PathBuf,
         el: f64,

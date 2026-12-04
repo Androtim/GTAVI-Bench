@@ -8,14 +8,14 @@
   const q = new URLSearchParams(location.search);
   const mode = q.get("preview");
   if (!mode) return;
-  // loading: the layer check never answers (field locked, Run greyed out); source/unsupported: an
-  // unsupported layer (Run greyed out with "Can't run: ...")
+  // loading: the port check never answers (field locked, Run greyed out); source/unsupported: an
+  // unsupported port (Run greyed out with "Can't run: ...")
   const layer = { empty: "", source: "C:\\layers\\my-layer\\src", unsupported: "C:\\layers\\my-layer\\src", cold: "C:\\layers\\victory\\victory.exe", partial: "C:\\layers\\victory-xmem\\victory.exe" }[mode]
     ?? "C:\\layers\\victory\\victory.exe";
   const game = mode === "empty" ? "" : "D:\\Games\\GTAVI";
   const det = (p) => {
     if (p.endsWith("src")) return { path: p, kind: "source", exe: null, profileId: "victory", profileTitle: "VIctory (play front-end, F1 settings menu)", family: "VIctory", confidence: "medium", score: 5, profileStatus: "ready",
-      support: { level: "unsupported", reasons: ["This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."], suggestion: null }, capabilities: [], facts: [], evidence: [] };
+      support: { level: "unsupported", reasons: ["This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the port's README."], suggestion: null }, capabilities: [], facts: [], evidence: [] };
     const partial = p.includes("xmem");
     return { path: p, kind: "build", exe: p, profileId: partial ? "victory-xmem" : "victory", profileTitle: partial ? "VIctory-xmem (unified-memory build)" : "VIctory (play front-end, F1 settings menu)",
       family: "VIctory", confidence: partial ? "medium" : "high", score: 9, profileStatus: partial ? "partial" : "ready",
@@ -36,7 +36,7 @@
       basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "" } }];
   const customValues = { framegen: "2x", window_mode: "borderless" };
   const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : mode === "portwatch" ? "portwatch" : "series-x-default";
-  const portwatchBlocker = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this layer draws at the desktop's size (its settings cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n"
+  const portwatchBlocker = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this port draws at the desktop's size (its settings cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n"
     + "1. In the NVIDIA Control Panel, Manage 3D settings, turn on DSR - Factors (2.25x DL on a 2560x1440 screen), then Apply.\n"
     + "2. In Windows Settings, System, Display, set the display resolution to 3840x2160.\n3. Click Run.\n4. When it has finished, set Windows' display resolution back.";
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
@@ -81,7 +81,7 @@
   // Drive the views the screenshot wants once the page is up.
   const until = () => new Promise((r) => { const t = setInterval(() => { if (window.__ready) { clearInterval(t); r(); } }, 20); });
   until().then(async () => {
-    // The launcher starts with an empty layer field (a saved layer is not filled in): pick it the
+    // The launcher starts with an empty port field (a saved port is not filled in): pick it the
     // way a user would, then wait for its check (and the preset's) unless it never answers.
     if (layer) {
       const input = document.getElementById("layer");
