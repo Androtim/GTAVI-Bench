@@ -392,6 +392,18 @@
     return lines;
   }
 
+  /**
+   * The card a warm-up-only job (Warm up shaders) ends on, on the run screen: success is one good line
+   * ("Shaders warmed · 563 shaders · 9 min 24 s", the runner's message) with Run now; a failure or a
+   * cancel is the reason in one line. The page stays until the user leaves.
+   */
+  function warmCard(r, ok) {
+    const msg = String((r && r.message) || "").split(/\r?\n/)[0].trim();
+    if (ok) return { title: msg || "Shaders warmed", phase: "Shaders warmed", runNow: true };
+    const cancelled = r && r.status === "cancelled";
+    return { title: msg || (cancelled ? "The warm-up was cancelled" : "The warm-up did not complete"), phase: cancelled ? "Cancelled" : "Stopped", runNow: false };
+  }
+
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
     presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt, streamShotAt, shotBadgesAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -408,6 +420,6 @@
   }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine,
+  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

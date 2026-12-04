@@ -11,6 +11,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 - Layer coverage map `docs/LAYERS.md`: every public layer family and the six owner-built layers, with status, how each is detected and driven (settings, cache, preload, frame times, title press) and what is missing.
 - Profiles can gate a setting on a switch string in the layer's executable (`[setting_evidence]`): a build without the switch reports the setting as left to the layer (`SETTINGS_UNCONTROLLED`) instead of setting a variable it never reads.
 
+### Fixed
+
+- A good end of a pass no longer looks like an error: PresentMon / nvidia-smi that are not installed, switched off or not allowed are no longer repeated as a warning while the game closes (the report flags them); only a tool that started and failed warns. The warm-up pass ends with "Shaders warmed · N shaders · M min S s" (app and overlay), and the "Warm up shaders" button now stays on the run screen with that line, "Run now" and "Back" (a failure or cancel shows its reason) instead of jumping back to the launcher.
+
 ### Changed
 
 - Picking a layer's source folder (`<layer>\src`, or the folder above it) now uses the build kept beside it in `<layer>\target\<profile>\` (Darner, longroad, ReVIctory, VIctory-xmem as the owner builds them): build, high confidence, with the source commit. Only that one executable is read.
