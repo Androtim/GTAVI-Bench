@@ -385,6 +385,17 @@ pub struct RunProgress {
     /// the percentage and time left are in `lines`).
     #[serde(default)]
     pub warmup_fraction: Option<f64>,
+    /// The average fps of each shot so far (measured pass only; empty otherwise): live for the
+    /// shot being measured, final for the finished ones (every event repeats them), None for shots
+    /// not reached. The run screen's bars show them under each shot.
+    #[serde(default)]
+    pub shot_fps: Vec<Option<f64>>,
+    /// Each shot's planned measured length in seconds (the bars' widths); empty when unknown.
+    #[serde(default)]
+    pub shot_len_s: Vec<f64>,
+    /// How far the shot being measured is, 0..1 (None outside a measured shot).
+    #[serde(default)]
+    pub shot_progress: Option<f64>,
 }
 
 /// One shot of the scenario (for the run view's shot list).

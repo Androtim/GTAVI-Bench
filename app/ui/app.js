@@ -570,7 +570,20 @@
     ["m-frame", "m-commit", "m-ws"].forEach((id) => { $(id).textContent = "–"; });
     $("run-warnings").replaceChildren(); $("run-elapsed").textContent = "";
     $("run-shots").hidden = warmOnly;
-    $("run-shots").replaceChildren(...shots.map((s, i) => el("div", { "data-i": i }, L.fmt.shot(i, shots.length, s).replace(/^Shot \d+ of \d+ · /, ""))));
+    shotBarsPrev = null;
+    drawShotBars(L.shotBars(shots.length, null, shotTitles(), null, null));
+  }
+
+  // The per-shot bars (owner, 2026-12-04): a bar and the average fps under each shot; a finished
+  // shot keeps both for the rest of the run and on the closing screen.
+  let shotBarsPrev = null;
+  const shotTitles = () => shots.map((s, i) => L.fmt.shot(i, shots.length, s).replace(/^Shot \d+ of \d+ · /, ""));
+  function drawShotBars(bars) {
+    shotBarsPrev = bars;
+    const titles = shotTitles();
+    $("run-shots").replaceChildren(...bars.map((b, i) => el("div", { class: `shot ${b.state}`, "data-i": i, style: `flex-grow:${b.len}`, title: b.title },
+      el("div", { class: "sbar" }, el("div", { class: "sfill", style: `width:${(b.fill * 100).toFixed(1)}%` })),
+      el("div", { class: "sname" }, titles[i]), el("div", { class: "sfps" }, b.label))));
   }
 
   function leaveRun() {
@@ -600,11 +613,7 @@
     bar.classList.toggle("indeterminate", !measuring && !warm);
     $("run-bar").style.width = warm ? `${(s.warmupFraction * 100).toFixed(1)}%`
       : measuring && s.progress !== null ? `${(s.progress * 100).toFixed(1)}%` : "";
-    document.querySelectorAll("#run-shots div").forEach((d) => {
-      const i = Number(d.dataset.i);
-      d.classList.toggle("now", measuring && i === s.shotIndex);
-      d.classList.toggle("done", (measuring && s.shotIndex !== null && i < s.shotIndex) || ["closing", "reporting"].includes(s.phase));
-    });
+    drawShotBars(L.shotBars(shots.length, s, shotTitles(), shotBarsPrev, null));
     $("m-frame").textContent = L.fmt.ms(s.frameTimeMs);
     $("m-commit").textContent = L.fmt.gib(s.privateCommitGib);
     $("m-ws").textContent = L.fmt.gib(s.workingSetGib);
@@ -638,7 +647,8 @@
     $("run-detail").textContent = "";
     $("run-ends").textContent = "";
     if (ok) $("run-shot").textContent = `All ${shots.length} shots measured`;
-    document.querySelectorAll("#run-shots div").forEach((d) => { d.classList.remove("now"); d.classList.toggle("done", ok); });
+    // the bars stay as they are (done shots keep their final fps); only a good end fills the last ones
+    if (ok) drawShotBars(L.shotBars(shots.length, null, shotTitles(), shotBarsPrev, "ok"));
     const bar = $("run-bar").parentElement;
     bar.classList.remove("indeterminate");
     $("run-bar").style.width = ok ? "100%" : $("run-bar").style.width;

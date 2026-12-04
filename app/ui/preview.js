@@ -114,6 +114,7 @@
       document.getElementById("run").click();
       await new Promise((r) => setTimeout(r, 50));
       listeners["run-progress"]({ payload: { runId: "r1", phase: "measuring", phaseLabel: "Measuring", detail: null, shotIndex: 2, shotCount: 4, progress: 0.58,
+        shotFps: [96.2, 71.4, 58.9, null], shotLenS: [55, 60, 55, 70], shotProgress: 0.31,
         endsInS: 98, waitLeftS: null, elapsedS: 301, frameTimeMs: 13.7, privateCommitGib: 19.42, workingSetGib: 11.86, warnings: [],
         lines: [{ text: "GTAVI-Bench  MEASURING", style: "header" }, { text: "TOTAL TIME LEFT: about 1:38 - Loading area\u2026", style: "big" },
           { text: "Shot 3 of 4: Outdoor, static camera", style: "normal" }, { text: "This shot: 0:38 left of 0:55 (measured: don't touch the game)", style: "normal" },

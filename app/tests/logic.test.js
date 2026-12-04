@@ -465,3 +465,24 @@ test("resultNote: a clean run shows nothing above the result image; a failed run
   assert.deepEqual(L.resultNote({ status: "failed" }), []);
   assert.deepEqual(L.resultNote({ status: "cancelled" }), ["The test was cancelled."]);
 });
+
+test("shot bars: done full with final fps, current partial and live, upcoming empty with a dash; finals survive a missed event", () => {
+  const p = { phase: "measuring", shotIndex: 1, shotFps: [96.24, 71.4, null, null], shotLenS: [55, 60, 55, 70], shotProgress: 0.25 };
+  const b = L.shotBars(4, p, ["A", "B", "C", "D"], null, null);
+  assert.deepEqual(b.map((x) => x.state), ["done", "now", "next", "next"]);
+  assert.deepEqual(b.map((x) => x.fill), [1, 0.25, 0, 0]);
+  assert.deepEqual(b.map((x) => x.label), ["96.2", "71.4", "–", "–"]);
+  assert.deepEqual(b.map((x) => x.len), [55, 60, 55, 70]);
+  assert.match(b[0].title, /A: 96\.2 fps \(avg fps\)/);
+  assert.match(b[2].title, /no average fps yet/);
+  // the next event comes without the finished shot's value (missed): the last shown one is kept
+  const p2 = { phase: "measuring", shotIndex: 2, shotFps: [null, 70.0, 50, null], shotLenS: [], shotProgress: null };
+  const b2 = L.shotBars(4, p2, [], b, null);
+  assert.deepEqual(b2.map((x) => x.label), ["96.2", "70.0", "50.0", "–"]);
+  assert.equal(b2[1].fill, 1); assert.equal(b2[2].fill, 0);
+  assert.equal(b2[0].len, 1, "no planned lengths: equal widths");
+  // closing and a good end: everything full, finals kept; a warm-up pass (no fps) shows dashes
+  assert.deepEqual(L.shotBars(4, { phase: "closing", shotIndex: null, shotFps: [] }, [], b2, null).map((x) => x.state), ["done", "done", "done", "done"]);
+  assert.deepEqual(L.shotBars(4, null, [], b2, "ok").map((x) => x.label), ["96.2", "70.0", "50.0", "–"]);
+  assert.deepEqual(L.shotBars(2, { phase: "warmup", shotIndex: null, shotFps: [] }, [], null, null).map((x) => x.label), ["–", "–"]);
+});
