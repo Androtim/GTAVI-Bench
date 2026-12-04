@@ -8,15 +8,12 @@ house and street every time, and writes a report with frame times, memory use an
 runs of the same preset can then be compared fairly.
 
 The program contains no game files and does not download any. You bring your own copy of the
-game and your own compatibility layer. It has nothing to do with online play.
+game and your own compatibility layer.
 
 ## What you need
 
 - Windows 10 or 11, 64-bit.
-- Microsoft Edge WebView2 Runtime. It is already part of Windows 11 and of current Windows 10.
 - Your own copy of the game and a compatibility layer to test.
-- A GPU that the layer supports. Optional: `nvidia-smi` (it comes with the NVIDIA driver) for GPU
-  counters, and your own PresentMon for frame generation counts.
 
 ## Quick start
 
@@ -37,7 +34,7 @@ game and your own compatibility layer. It has nothing to do with online play.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 
-The benchmark save is built in. The tool copies it into each run. It never touches your own saves.
+The benchmark game save is built in. The tool copies it into each run. It never touches your own saves.
 
 ## What a run does
 
@@ -50,8 +47,6 @@ The benchmark save is built in. The tool copies it into each run. It never touch
    is measured for 12 seconds after a short settling time. Loading takes as long as the game takes
    to load. The benchmark itself takes about 4 minutes.
 4. It closes the game, builds the report and prints where it is.
-
-The player never moves. Only the camera does.
 
 ## Where the results go
 
