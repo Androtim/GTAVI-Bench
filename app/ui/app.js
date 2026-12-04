@@ -885,7 +885,9 @@
     st.layerPath = cfg.layerPath; st.gamePath = cfg.gamePath;
     render();
     call("ui_ready");
-    await Promise.all([checkSettings(), cfg.gamePath ? checkGame() : null]);
+    // a layer filled in at start (elevated relaunch) runs the same detect path as a typed one
+    const sc = L.startupChecks(cfg);
+    await Promise.all([sc.layer ? checkLayer() : null, sc.settings ? checkSettings() : null, sc.game ? checkGame() : null]);
     window.__ready = true;
   }
 

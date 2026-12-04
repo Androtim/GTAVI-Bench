@@ -635,3 +635,20 @@ test("Copy results image is hidden unless the image file was read back", () => {
   assert.equal(L.copyImageVisible({ ok: "" }), false);
   assert.equal(L.copyImageVisible(null), false);
 });
+
+test("a layer prefilled by the elevated relaunch runs detection, and the status leaves checking", () => {
+  const { cfg } = L.startupConfig({ layerPath: "", gamePath: "", presetId: "" }, { layer: "C:/Layers/longroad", preset: "series-x", game: "F:/g" });
+  assert.deepEqual(L.startupChecks(cfg), { layer: true, settings: false, game: true });
+  assert.deepEqual(L.startupChecks({ layerPath: "  ", gamePath: "" }), { layer: false, settings: true, game: false });
+  assert.equal(L.layerView(cfg.layerPath, null, null).state, "checking", "before detection: checking");
+  assert.notEqual(L.layerView(cfg.layerPath, det("supported"), null).state, "checking", "after detection: done");
+});
+
+test("a lost first detect does not block a later one, and a stuck one times out", async () => {
+  const r = L.latest();
+  const first = r.begin(), second = r.begin();
+  assert.equal(r.isLatest(first), false);
+  assert.equal(r.isLatest(second), true);
+  const out = await L.timed(new Promise(() => {}), 10, () => ({ code: "timeout", message: "late" }));
+  assert.equal(out.err.code, "timeout");
+});

@@ -355,6 +355,14 @@
     return { cfg, keptLayer };
   }
 
+  /** Which checks the first screen runs: a filled-in layer (elevated relaunch) goes through the
+   *  same detect path as a typed or pasted one (checkLayer, which also checks the preset); only an
+   *  empty layer field leaves the preset check on its own. */
+  function startupChecks(cfg) {
+    const layer = !!(cfg && cfg.layerPath && String(cfg.layerPath).trim());
+    return { layer, settings: !layer, game: !!(cfg && cfg.gamePath) };
+  }
+
   /** The arguments of the relaunch_elevated command: the launcher's current choices. */
   function elevateArgs(cfg) {
     return { layer: cfg.layerPath || null, preset: cfg.presetId || null, game: cfg.gamePath || null };
@@ -595,6 +603,6 @@
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
-  Object.assign(api, { runState, presetBlocker, playOfferText, seedingText, mb, latest, startupConfig, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
+  Object.assign(api, { runState, presetBlocker, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);
