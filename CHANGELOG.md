@@ -4,6 +4,38 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.1] - Unreleased
+
+### Added
+
+- Frame-time CSVs whose elapsed column is named `*_s` (jaxe-amd's `elapsed_s`) are read as seconds, so `jaxe-amd` gets per-frame times; without a key file its timed `JAXE_KEYS` Enter list passes the title (support: partial).
+- The launcher has a "Warm up shaders" button (CLI `--warmup-only`): the warm-up pass alone, then the
+  game closes; no measured pass, no report. Cancel is red; a "Hands off the game" card shows during a run.
+- The Layer name field shows the detected name and release; an edit is saved as that build's label.
+- The window's main thread stays free during a run: progress events are merged (at most one per
+  250 ms) and sent from their own thread; the result card is decoded before it is shown.
+
+### Changed
+
+- The "Warming shaders" time left is steady: it starts from the warm-ups recorded before (this
+  layer's, else other layers', for the same game build and path, in `cache\warmup-stats.json`;
+  else a default), counts down with the clock, rises at most 1 min per 30 s, and stays between the
+  route still to play and 1.5 times the expected length. A layer's first warm-up shows it rounded
+  ("about 15 min") with "First warm-up for this layer: estimate improves as it goes". Darner's
+  per-frame `pipe_made` counts are summed (they were read as a running total).
+
+### Fixed
+
+- The app closed without a word during a run when Windows' commit limit was reached (defect 33,
+  2026-12-04: a Darner pass holding 28 GB of commit next to compiles; Rust aborts on a failed
+  allocation). A failed allocation now gives back a 64 MiB reserve and is retried for 20 s; if memory
+  does not come back during a run, the run's game is asked to close (which frees its commit), the run
+  fails with "Windows ran out of memory", and a note is written to `crash-<time>.log`.
+- A panic leaves `crash-<time>.log` (message, thread, backtrace) in the tool's home and the run folder.
+  A panic of the run thread ends the run as FAILED with the message in the window, after putting the
+  game's memory back and asking it to close; a panic of a run helper (samplers, camera path player,
+  mute keeper, nvidia-smi) stops the run as FAILED instead of vanishing.
+
 ## [0.5.0] - Unreleased
 
 ### Changed
@@ -17,12 +49,6 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
   measured shot: "streaming had not settled during the move before this shot".
 - TOTAL TIME LEFT counts down through the waits and names the wait. A gated segment's time of day
   is set inside the streaming hold.
-- The "Warming shaders" time left is steady: it starts from the warm-ups recorded before (this
-  layer's, else other layers', for the same game build and path, in `cache\warmup-stats.json`;
-  else a default), counts down with the clock, rises at most 1 min per 30 s, and stays between the
-  route still to play and 1.5 times the expected length. A layer's first warm-up shows it rounded
-  ("about 15 min") with "First warm-up for this layer: estimate improves as it goes". Darner's
-  per-frame `pipe_made` counts are summed (they were read as a running total).
 - Release folders are detected (the layer's own exe, never the release's launchers); victory-bogdy
   runs as an env-only VIctory fork. Layer names for releases without git come from the release
   files, folder and archive names. Result file names carry the layer, not the date.
@@ -38,7 +64,6 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Added
 
-- Frame-time CSVs whose elapsed column is named `*_s` (jaxe-amd's `elapsed_s`) are read as seconds, so `jaxe-amd` gets per-frame times; without a key file its timed `JAXE_KEYS` Enter list passes the title (support: partial).
 - `jaxe-amd` profile for jaxe's AMD release (FSR through `JAXE_FSR_4K`, AMD's files in its `fidelityfx` folder);
   the FidelityFX lookups of `revictory` and `victory-fsr4k` also look in `ffx` beside the layer (victory-amd-xen).
 
@@ -124,15 +149,6 @@ First public release. Set the date when the release is published.
 
 ### Fixed
 
-- The app closed without a word during a run when Windows' commit limit was reached (defect 33,
-  2026-12-04: a Darner pass holding 28 GB of commit next to compiles; Rust aborts on a failed
-  allocation). A failed allocation now gives back a 64 MiB reserve and is retried for 20 s; if memory
-  does not come back during a run, the run's game is asked to close (which frees its commit), the run
-  fails with "Windows ran out of memory", and a note is written to `crash-<time>.log`.
-- A panic leaves `crash-<time>.log` (message, thread, backtrace) in the tool's home and the run folder.
-  A panic of the run thread ends the run as FAILED with the message in the window, after putting the
-  game's memory back and asking it to close; a panic of a run helper (samplers, camera path player,
-  mute keeper, nvidia-smi) stops the run as FAILED instead of vanishing.
 - The status line "Now: N fps, M ms per frame" froze at its value from before the measurement and
   showed a single frame. It now updates during the shots (four times a second) and shows the median
   of the last second of frames, labelled "(last second)". When no new frames arrive for more than
