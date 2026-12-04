@@ -2564,6 +2564,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 let t_move = now();
                 let mut det = bench_core::stream::SettleDetector::new(stream_params, t_move);
+                // with a per-frame log, a window without frames is a stalled game, never "settled"
+                det.expect_frame_log(gate_src.as_ref().is_some_and(|g| g.frames.is_some()));
                 if let Some((moved, w)) = jump {
                     ev.ev(json!({"event": "stream-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "world": w}));
                 }
@@ -2621,7 +2623,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     };
                     ev.ev(json!({"event": "stream-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
                                  "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
-                                 "reason": if settled { Value::Null } else { json!(stream_why) }}));
+                                 "criterion": det.settled_by, "reason": if settled { Value::Null } else { json!(stream_why) }}));
                 }
                 if state_wait {
                     let waits = state_waits();

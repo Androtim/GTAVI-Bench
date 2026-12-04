@@ -8,6 +8,11 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Changed
 
+- The streaming gate settles in seconds, not a minute: draws are averaged over 1 s bins (a layer's
+  per-frame counts alternate between light and heavy frames), within 15 % over 3 s and no longer
+  rising, one isolated hitch allowed, a stalled game never counts as settled; timeout 20 s (was
+  60 s). `STREAM_NOT_SETTLED` is a warning with a STREAMING badge on the shot, no longer invalid.
+  On run int1's data 10 of 11 gates settle in 4.75-10.5 s (all 11 had waited 60 s).
 - The tool's own present capture (`[collectors] present_etw`) is now automatic: tried on every run,
   skipped with the reason and how to enable it (run as administrator, or join "Performance Log
   Users") when Windows refuses. `true` and `false` still override. Nothing extra (PresentMon,

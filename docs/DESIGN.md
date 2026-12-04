@@ -322,16 +322,25 @@ the player.
 
 **The streaming gate.** When a segment's first pose is at least `[stream] min_move_m` (50 m) from
 the focus, the timeline is held at that pose until the world has streamed in. The hold shifts every
-later segment by the time held. The world counts as settled once all of these hold:
+later segment by the time held. The world counts as settled once all of these hold (rule 2,
+2026-12-04):
 
 - at least `min_s` (3 s) have passed;
-- over the last `window_s` (4 s), the draws per frame stayed within `draws_tol` (±5 %);
-- no frame in that window took `hitch_ms` (100 ms) or longer;
+- the draws per frame, averaged over `bin_s` (1 s) bins, stayed within `draws_tol` (±15 %) of the
+  bins' median over the last `window_s` (3 s), and the first and last bins differ by at most
+  `trend_tol` (7.5 %: not still rising or falling). Averages, because a layer's per-frame counts
+  alternate between short frames with few draws and long ones with many (run int1: 10-15 % of
+  world frames under 1000 draws in every scene), so no band on raw counts ever holds;
+- at most `hitches_allowed` (1) frame in the window took `hitch_ms` (100 ms) or `hitch_ratio` (2x)
+  the window's median frame time, whichever is longer; no frame took `stall_ms` (300 ms) or more;
+- the game is drawing: with a per-frame log, at least 4 frames in the window;
 - the layer reports no pipelines being made.
 
-Per-frame draws from the layer's frame log are used when it has them; otherwise its 5 s stats lines.
-The seconds from the move to settled are a loading metric: each shot's `stream_settle_s`. After
-`timeout_s` (60 s) the shot runs anyway and is flagged `STREAM_NOT_SETTLED` (invalid).
+Per-frame draws from the layer's frame log are used when it has them; otherwise its 5 s stats lines
+(those in the window, else the last two; a line older than 12 s waits). The seconds from the move
+to settled are a loading metric: each shot's `stream_settle_s`; the `stream-gate` end event records
+the `criterion` that settled it. After `timeout_s` (20 s) the shot runs anyway and is flagged
+`STREAM_NOT_SETTLED` (a warning: the shot counts, its card shows a STREAMING badge).
 
 Owner-play evidence (2026-12-04, a 4 km jump to the city):
 
@@ -930,7 +939,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
-| `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
+| `STREAM_NOT_SETTLED` | warn (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` (20 s); the shot counts and its card shows a STREAMING badge |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
 | `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE` | invalid (shot) | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
 | `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
