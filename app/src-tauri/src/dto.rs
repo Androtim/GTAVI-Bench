@@ -411,6 +411,10 @@ pub struct RunProgress {
     /// not reached. The run screen's bars show them under each shot.
     #[serde(default)]
     pub shot_fps: Vec<Option<f64>>,
+    /// Per shot, with `shot_fps`: true when its value comes from the layer's 5 s averages only
+    /// (no frame times of the shot's own frames): the run screen shows it with "≈".
+    #[serde(default)]
+    pub shot_fps_approx: Vec<bool>,
     /// Each shot's planned measured length in seconds (the bars' widths); empty when unknown.
     #[serde(default)]
     pub shot_len_s: Vec<f64>,

@@ -9,6 +9,8 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 ### Fixed
 
 - The elevated restart stayed on "checking": a layer prefilled at start (the elevated relaunch) now goes through the normal layer check.
+- The run screen's per-shot bars showed "–" for every finished shot on a layer without a per-frame log (longroad): each finished shot now shows its average fps, from Bench's own present capture when it runs (elevated), else from the layer's 5 s averages over the shot, marked "≈".
+- The input warning named the wrong shot in "Warm shaders and run" (shot 9 while shot 7 ran): it used the planned timeline from the measured pass's start, which the streaming waits push back. It now uses the measured shots as they actually ran; input during the warm-up or between shots is no shot's.
 
 ## [0.5.17] - Unreleased
 

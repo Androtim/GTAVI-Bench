@@ -478,9 +478,11 @@
    *  planned length, with its average fps under it. A done shot is full and keeps its final fps for
    *  the rest of the run, the current one fills as it plays (live fps), upcoming ones are empty with
    *  "–". `prev` (the bars of the last event) keeps a finished shot's value if an event misses it.
-   *  p: {shotIndex, phase, shotFps[], shotLenS[], shotProgress}; finished: the run ended (ok: all full). */
+   *  A value from the layer's 5 s averages only (shotFpsApprox, no per-frame times) reads "≈ 59.3".
+   *  p: {shotIndex, phase, shotFps[], shotFpsApprox[], shotLenS[], shotProgress}; finished: the run ended (ok: all full). */
   function shotBars(count, p, names, prev, finished) {
     const fps = (p && p.shotFps) || [];
+    const approx = (p && p.shotFpsApprox) || [];
     const lens = (p && p.shotLenS) || [];
     const closing = finished === "ok" || (p && ["closing", "reporting"].includes(p.phase));
     const measuring = !!p && p.phase === "measuring" && p.shotIndex !== null && p.shotIndex !== undefined;
@@ -488,13 +490,16 @@
     for (let i = 0; i < count; i++) {
       const state = closing || (measuring && i < p.shotIndex) ? "done" : measuring && i === p.shotIndex ? "now" : "next";
       const live = typeof fps[i] === "number" && fps[i] > 0 ? fps[i] : null;
-      const kept = prev && prev[i] ? prev[i].fps : null;
-      const v = live !== null ? live : state === "next" ? null : kept;
+      const kept = prev && prev[i] && prev[i].fps !== null ? prev[i] : null;
+      const v = live !== null ? live : state === "next" || !kept ? null : kept.fps;
+      const ap = live !== null ? approx[i] === true : !!(kept && v !== null && kept.approx);
       const fill = state === "done" ? 1 : state === "now" ? Math.max(0, Math.min(1, (p && p.shotProgress) || 0)) : 0;
       const len = lens[i] > 0 ? lens[i] : 1;
       const name = (names && names[i]) || `Shot ${i + 1}`;
       const at = shotCell(i);
-      out.push({ state, fill, len, fps: v, label: v === null ? "–" : v.toFixed(1), title: `${name}: ${v === null ? "no average fps yet" : v.toFixed(1) + " fps"} (avg fps)`,
+      const shown = v === null ? "–" : (ap ? "≈ " : "") + v.toFixed(1);
+      const what = v === null ? "no average fps yet" : ap ? `about ${v.toFixed(1)} fps (from the layer's 5 s averages)` : v.toFixed(1) + " fps";
+      out.push({ state, fill, len, fps: v, approx: ap, label: shown, title: `${name}: ${what} (avg fps)`,
         name, row: at.row, col: at.col });
     }
     return out;
