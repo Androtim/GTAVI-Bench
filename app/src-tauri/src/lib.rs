@@ -9,6 +9,7 @@ pub mod dto;
 pub mod mock;
 pub mod platform;
 pub mod real;
+pub mod resultfile;
 pub mod runner;
 pub mod saves;
 pub mod selftest;

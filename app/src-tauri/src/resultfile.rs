@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One file per run (docs/DESIGN.md, "One file per run"): at the end of a run every raw file
+//! moves into `data/`, the tool writes `<base>.html` (self-contained, the report embedded) and
+//! `<base>.png` (the result image) at the top of the run folder, and `<base>-mosaic.jpg` when
+//! the stills mosaic is on; then `data/` is deleted unless raw data is kept (`[output] keep_raw`,
+//! the launcher's checkbox, `--keep-raw`), the run failed or is invalid, or the HTML did not read
+//! back. A video (its own checkbox) is kept in `data/` either way.
+
+use bench_core::{card, htmlreport, mosaic, runfolder, score};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const DATA: &str = "data";
+/// The layer's own data folder (VICTORY_DATA_DIR = `<run>/data`), moved aside as this inside `data/`.
+pub const LAYER_DATA: &str = "layer-data";
+const THUMB_W: u32 = 240;
+
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub keep_raw: bool,
+    pub stills_mosaic: bool,
+    /// the run recorded a video (kept in data/ when raw data is not)
+    pub video: bool,
+    /// the run finished without a failure
+    pub run_ok: bool,
+    pub failure: Option<String>,
+    /// "GTAVI-Bench 0.3.0", for the image's footer
+    pub tool: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Finalized {
+    pub html: Option<PathBuf>,
+    pub image: Option<PathBuf>,
+    pub mosaic: Option<PathBuf>,
+    /// where the raw files are (data/, or the run folder when they could not be moved)
+    pub raw_dir: PathBuf,
+    /// data/report.json while it exists
+    pub report: Option<PathBuf>,
+    pub raw_kept: bool,
+    pub raw_note: String,
+    pub display: Option<score::Display>,
+    pub problems: Vec<String>,
+}
+
+fn done() -> &'static Mutex<HashMap<PathBuf, Finalized>> {
+    static D: std::sync::OnceLock<Mutex<HashMap<PathBuf, Finalized>>> = std::sync::OnceLock::new();
+    D.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The result of [`finalize`] for a run folder, when it ran in this process.
+pub fn get(run_dir: &Path) -> Option<Finalized> {
+    done().lock().unwrap_or_else(|e| e.into_inner()).get(run_dir).cloned()
+}
+
+fn is_ours(name: &str) -> bool {
+    name.starts_with("GTAVI-Bench ") && (name.ends_with(".html") || name.ends_with(".png") || name.ends_with("-mosaic.jpg"))
+}
+
+/// Move every top-level entry of the run folder into data/ (the layer's own `data` folder as
+/// data/layer-data). All or nothing: on any failure what moved goes back. Returns the names moved.
+fn move_raw(run_dir: &Path) -> Result<Vec<String>, String> {
+    let data = run_dir.join(DATA);
+    let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
+    let undo = |moved: &[(PathBuf, PathBuf)]| {
+        for (from, to) in moved.iter().rev() {
+            let _ = std::fs::rename(to, from);
+        }
+    };
+    // the layer's data folder sits where data/ goes: move it aside first
+    if data.is_dir() && !data.join("run.json").is_file() && !data.join(".gtavi-bench-raw").is_file() {
+        let aside = run_dir.join(".layer-data-moving");
+        std::fs::rename(&data, &aside).map_err(|e| format!("the layer's data folder could not be moved aside: {e}"))?;
+        moved.push((data.clone(), aside.clone()));
+    }
+    if let Err(e) = std::fs::create_dir_all(&data) {
+        undo(&moved);
+        return Err(format!("data/ could not be made: {e}"));
+    }
+    let _ = std::fs::write(data.join(".gtavi-bench-raw"), "the run's raw files (GTAVI-Bench); the one file of the run is the HTML beside this folder\n");
+    let mut names = vec![];
+    let entries: Vec<_> = match std::fs::read_dir(run_dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
+        Err(e) => {
+            undo(&moved);
+            return Err(e.to_string());
+        }
+    };
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name == DATA || is_ours(&name) {
+            continue;
+        }
+        let target = if name == ".layer-data-moving" { LAYER_DATA.to_string() } else { name.clone() };
+        let to = data.join(&target);
+        if let Err(err) = std::fs::rename(e.path(), &to) {
+            undo(&moved);
+            return Err(format!("{name} could not be moved into data/: {err}"));
+        }
+        moved.push((e.path(), to));
+        names.push(target);
+    }
+    Ok(names)
+}
+
+/// Delete the moved raw files (only those), keeping the video when one was recorded.
+fn delete_raw(data: &Path, names: &[String], keep_video: bool) -> Result<(), String> {
+    let keep = |n: &str| keep_video && (n == "video.mp4" || n == "video-markers.json");
+    for n in names.iter().filter(|n| !keep(n)) {
+        let p = data.join(n);
+        let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        r.map_err(|e| format!("{n}: {e}"))?;
+    }
+    let _ = std::fs::remove_file(data.join(".gtavi-bench-raw"));
+    let _ = std::fs::remove_dir(data); // only when empty
+    Ok(())
+}
+
+/// The per-frame series for the HTML's graph, from the raw folder.
+fn frames_of(raw: &Path, rep: &Value) -> Option<Value> {
+    let run = runfolder::load(raw, false).ok()?;
+    let frames = run.frames.as_ref()?;
+    let t0 = run.markers.iter().find(|m| m.get("event").and_then(Value::as_str) == Some("t0")).and_then(|m| m.get("t")?.as_f64())?;
+    Some(htmlreport::frame_series(rep, frames, t0, 300))
+}
+
+fn still_path(raw: &Path, rel: &str) -> PathBuf {
+    raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
+}
+
+/// The result image of a report (backdrop: the run's own outdoor still in `raw`, when there).
+pub fn render_card(rep: &Value, raw: Option<&Path>, tool: &str) -> Result<Vec<u8>, String> {
+    let backdrop = raw.and_then(|r| card::backdrop_still(rep).map(|p| still_path(r, &p))).filter(|p| p.is_file())
+        .and_then(|p| bench_win::imageio::decode(&p).ok());
+    card::render(rep, backdrop.as_ref(), tool)
+}
+
+/// The stills mosaic of a report from the stills in `raw`; None when there is no still.
+pub fn render_mosaic(rep: &Value, raw: &Path, out: &Path) -> Result<Option<PathBuf>, String> {
+    let mut imgs = vec![];
+    for (rel, label) in mosaic::tiles(rep) {
+        let p = still_path(raw, &rel);
+        if let Ok(img) = bench_win::imageio::decode(&p) {
+            imgs.push((label, img));
+        }
+    }
+    match mosaic::render(&imgs) {
+        None => Ok(None),
+        Some(img) => {
+            bench_win::imageio::write_jpeg_file(out, &img)?;
+            Ok(Some(out.to_path_buf()))
+        }
+    }
+}
+
+/// Write `html` and check it reads back: the same report, the same image.
+fn write_checked(path: &Path, html: &str, rep: &Value, png: Option<&[u8]>) -> Result<(), String> {
+    std::fs::write(path, html).map_err(|e| format!("{}: {e}", path.display()))?;
+    let back = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let r = htmlreport::extract_report(&back)?;
+    if &r != rep {
+        return Err("the report read back from the HTML differs from report.json".into());
+    }
+    if htmlreport::extract_assets(&back).card_png.as_deref() != png {
+        return Err("the result image read back from the HTML differs".into());
+    }
+    Ok(())
+}
+
+/// Finish a run folder (once per folder and process; later calls return the first result).
+pub fn finalize(run_dir: &Path, opt: &Options) -> Finalized {
+    let mut map = done().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = map.get(run_dir) {
+        return f.clone();
+    }
+    let fin = finalize_inner(run_dir, opt);
+    map.insert(run_dir.to_path_buf(), fin.clone());
+    fin
+}
+
+fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
+    let mut fin = Finalized::default();
+    let (raw, names) = match move_raw(run_dir) {
+        Ok(n) => (run_dir.join(DATA), Some(n)),
+        Err(e) => {
+            fin.problems.push(format!("raw files left in place: {e}"));
+            (run_dir.to_path_buf(), None)
+        }
+    };
+    fin.raw_dir = raw.clone();
+    let rep_path = raw.join("report.json");
+    let rep: Option<Value> = std::fs::read_to_string(&rep_path).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(Value::is_object);
+    let Some(mut rep) = rep else {
+        // no report: a small HTML that says why; every raw file stays
+        let id = run_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let stub = json!({"schema": "gtavi-bench/no-report", "run": {"run_id": id}, "notes": [opt.failure.clone().unwrap_or_else(|| "the run did not produce a report".into())],
+            "validity": {"valid": false, "flags": []}});
+        fin.raw_kept = true;
+        fin.raw_note = format!("This run produced no report ({}). Every raw file is kept in {}.", opt.failure.as_deref().unwrap_or("reason not recorded"),
+            if names.is_some() { "data/" } else { "the run folder" });
+        let p = run_dir.join(format!("{}.html", htmlreport::file_base(&stub)));
+        let html = htmlreport::render(&stub, &htmlreport::Assets { raw_note: fin.raw_note.clone(), ..Default::default() });
+        match std::fs::write(&p, html) {
+            Ok(()) => fin.html = Some(p),
+            Err(e) => fin.problems.push(format!("the HTML could not be written: {e}")),
+        }
+        return fin;
+    };
+    score::attach(&mut rep);
+    let base = htmlreport::file_base(&rep);
+
+    // the stills mosaic (opt-in)
+    if opt.stills_mosaic {
+        let out = run_dir.join(format!("{base}-mosaic.jpg"));
+        match render_mosaic(&rep, &raw, &out) {
+            Ok(Some(p)) => fin.mosaic = Some(p),
+            Ok(None) => push_note(&mut rep, "stills mosaic: asked for, but the run captured no stills"),
+            Err(e) => push_note(&mut rep, &format!("stills mosaic: not written ({e})")),
+        }
+    }
+    let _ = std::fs::write(&rep_path, serde_json::to_string_pretty(&rep).unwrap_or_default());
+
+    // the result image beside the HTML
+    let png = match render_card(&rep, Some(&raw), &opt.tool) {
+        Ok(png) => {
+            let p = run_dir.join(format!("{base}.png"));
+            match std::fs::write(&p, &png) {
+                Ok(()) => fin.image = Some(p),
+                Err(e) => fin.problems.push(format!("the result image could not be written: {e}")),
+            }
+            Some(png)
+        }
+        Err(e) => {
+            fin.problems.push(format!("the result image could not be drawn: {e}"));
+            None
+        }
+    };
+    let thumbs: Vec<(String, Vec<u8>)> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|rel| {
+            let id = rel.rsplit('/').next()?.trim_end_matches(".jpg").to_string();
+            bench_win::imageio::thumbnail(&still_path(&raw, rel), THUMB_W).ok().map(|b| (id, b))
+        }).collect();
+    let frames = frames_of(&raw, &rep);
+
+    // what happens to data/
+    let valid = rep.pointer("/validity/valid").and_then(Value::as_bool) == Some(true);
+    let keep_why = if names.is_none() {
+        Some("the raw files could not be moved into data/, so they stay in the run folder".to_string())
+    } else if opt.keep_raw {
+        Some("\"Keep raw data\" is on".to_string())
+    } else if !opt.run_ok {
+        Some(format!("the run did not complete ({})", opt.failure.as_deref().unwrap_or("reason not recorded")))
+    } else if !valid {
+        Some("the run is not valid".to_string())
+    } else {
+        None
+    };
+    let video_kept = opt.video && raw.join("video.mp4").is_file();
+    let mut assets = htmlreport::Assets { card_png: png.clone(), thumbs, frames, raw_note: String::new() };
+    assets.raw_note = match &keep_why {
+        Some(w) => format!("The raw data (frame logs, samplers, events, stills{}) is kept in data/ because {w}.", if video_kept { ", video" } else { "" }),
+        None if video_kept => "The raw data was deleted after this file was written and read back; the video is kept in data/video.mp4.".into(),
+        None => "The raw data was deleted after this file was written and read back (tick \"Keep raw data\" to keep it).".into(),
+    };
+    let html_path = run_dir.join(format!("{base}.html"));
+    match write_checked(&html_path, &htmlreport::render(&rep, &assets), &rep, png.as_deref()) {
+        Ok(()) => {
+            fin.html = Some(html_path.clone());
+            match (&keep_why, &names) {
+                (None, Some(n)) => match delete_raw(&raw, n, video_kept) {
+                    Ok(()) => fin.raw_kept = video_kept,
+                    Err(e) => {
+                        fin.raw_kept = true;
+                        fin.problems.push(format!("raw data not fully deleted: {e}"));
+                    }
+                },
+                _ => fin.raw_kept = true,
+            }
+        }
+        Err(e) => {
+            fin.problems.push(format!("the HTML did not read back, raw data kept: {e}"));
+            fin.raw_kept = true;
+            assets.raw_note = format!("The raw data is kept in data/ because this file did not read back when it was written ({e}).");
+            if std::fs::write(&html_path, htmlreport::render(&rep, &assets)).is_ok() {
+                fin.html = Some(html_path.clone());
+            }
+        }
+    }
+    fin.raw_note = assets.raw_note.clone();
+    fin.report = rep_path.is_file().then_some(rep_path);
+    fin.display = Some(score::display(&rep));
+    fin
+}
+
+fn push_note(rep: &mut Value, note: &str) {
+    if !rep["notes"].is_array() {
+        rep["notes"] = json!([]);
+    }
+    if let Some(a) = rep["notes"].as_array_mut() {
+        a.push(json!(note));
+    }
+}
+
+/// A report from a run folder (data/report.json or report.json), a report.json, or a run's HTML.
+pub fn read_any(path: &Path) -> Result<(Value, Option<PathBuf>), String> {
+    if path.is_dir() {
+        for p in [path.join(DATA).join("report.json"), path.join("report.json")] {
+            if p.is_file() {
+                return read_any(&p);
+            }
+        }
+        // the HTML of the run
+        let html = std::fs::read_dir(path).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.path())
+            .find(|p| p.file_name().map(|n| { let n = n.to_string_lossy(); n.starts_with("GTAVI-Bench ") && n.ends_with(".html") }).unwrap_or(false));
+        return match html {
+            Some(h) => read_any(&h),
+            None => Err(format!("{}: no report.json, data/report.json or run HTML", path.display())),
+        };
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let is_html = path.extension().map(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm")).unwrap_or(false)
+        || text.trim_start().starts_with("<!DOCTYPE html");
+    let v = if is_html { htmlreport::extract_report(&text)? } else { serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))? };
+    let raw = path.parent().map(|p| if p.join(DATA).is_dir() { p.join(DATA) } else { p.to_path_buf() });
+    Ok((v, raw))
+}
+
+/// The result image (PNG bytes) of a run's HTML or PNG: the embedded image, else drawn again.
+pub fn image_of(path: &Path, tool: &str) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Ok(bytes);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    if let Some(png) = htmlreport::extract_assets(&text).card_png {
+        return Ok(png);
+    }
+    let (rep, raw) = read_any(path)?;
+    render_card(&rep, raw.as_deref(), tool)
+}
+
+/// `report --from <file.html>`: read the run back from its HTML, score it again, and write the
+/// HTML and the result image again (beside it, same base name). Returns (html, png).
+pub fn regenerate(html_path: &Path, tool: &str) -> Result<(PathBuf, PathBuf, Value), String> {
+    let text = std::fs::read_to_string(html_path).map_err(|e| format!("{}: {e}", html_path.display()))?;
+    let mut rep = htmlreport::extract_report(&text)?;
+    let mut assets = htmlreport::extract_assets(&text);
+    score::attach(&mut rep);
+    let dir = html_path.parent().unwrap_or(Path::new("."));
+    let raw = dir.join(DATA);
+    let png = render_card(&rep, raw.is_dir().then_some(raw.as_path()), tool)?;
+    let stem = html_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| htmlreport::file_base(&rep));
+    let png_path = dir.join(format!("{stem}.png"));
+    std::fs::write(&png_path, &png).map_err(|e| format!("{}: {e}", png_path.display()))?;
+    assets.card_png = Some(png.clone());
+    write_checked(html_path, &htmlreport::render(&rep, &assets), &rep, Some(&png))?;
+    Ok((html_path.to_path_buf(), png_path, rep))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("gtavi-bench-resultfile-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn report(valid: bool) -> Value {
+        json!({"schema": "gtavi-bench/report/1.6.0", "run": {"run_id": "20261204-044214-standard-series-x-default", "started_utc": "2026-12-04T03:42:49.404Z"},
+            "provenance": {"layer": {"name": "victory", "exe_sha256": "2899fece2b797dfb"}},
+            "shots": [{"id": "a", "title": "Shot A", "area": "outdoor", "category": "outdoor-static", "valid": true, "flags": [],
+                       "frame_time": {"frames": 600, "duration_s": 20.0, "mean_fps": 30.0, "median_ms": 33.0, "p95_ms": 40.0, "p99_ms": 45.0, "low_1pct_fps": 20.0,
+                                      "stutter": {"count": 1}, "hitches": {"ge_100ms": {"count": 0}, "ge_250ms": {"count": 0}}}}],
+            "recording": {"video": {"stills": ["stills/a.jpg"]}},
+            "validity": {"valid": valid, "flags": []}, "notes": []})
+    }
+
+    /// A fake finished run folder: raw files, a still, the layer's own data folder, a video.
+    fn run_folder(name: &str, valid: bool) -> PathBuf {
+        let d = tmp(name).join("20261204-044214-standard-series-x-default");
+        std::fs::create_dir_all(d.join("stills")).unwrap();
+        std::fs::create_dir_all(d.join("data").join("saves")).unwrap();
+        std::fs::write(d.join("data").join("saves").join("slot.sav"), b"save").unwrap();
+        std::fs::write(d.join("report.json"), serde_json::to_string(&report(valid)).unwrap()).unwrap();
+        std::fs::write(d.join("run.json"), "{}").unwrap();
+        std::fs::write(d.join("frames.csv"), "frame_ms\n33\n").unwrap();
+        std::fs::write(d.join("video.mp4"), b"not really a video").unwrap();
+        let img = bench_core::canvas::Rgb { w: 64, h: 36, px: vec![90; 64 * 36 * 3] };
+        bench_win::imageio::write_jpeg_file(&d.join("stills").join("a.jpg"), &img).unwrap();
+        d
+    }
+
+    fn opts(keep: bool, video: bool, mosaic: bool) -> Options {
+        Options { keep_raw: keep, stills_mosaic: mosaic, video, run_ok: true, failure: None, tool: "GTAVI-Bench test".into() }
+    }
+
+    fn top(d: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn keep_raw_moves_everything_into_data() {
+        let d = run_folder("keep", true);
+        let f = finalize(&d, &opts(true, true, true));
+        assert!(f.problems.is_empty(), "{:?}", f.problems);
+        let base = "GTAVI-Bench victory 2026-12-04 04-42-14";
+        assert_eq!(top(&d), vec![format!("{base}-mosaic.jpg"), format!("{base}.html"), format!("{base}.png"), "data".to_string()]);
+        for n in ["report.json", "run.json", "frames.csv", "video.mp4", "stills", "layer-data"] {
+            assert!(d.join("data").join(n).exists(), "{n}");
+        }
+        assert!(d.join("data").join("layer-data").join("saves").join("slot.sav").is_file());
+        assert!(f.raw_kept);
+        let html = std::fs::read_to_string(f.html.unwrap()).unwrap();
+        let rep = htmlreport::extract_report(&html).unwrap();
+        assert_eq!(rep["score"]["version"], score::VERSION);
+        let a = htmlreport::extract_assets(&html);
+        assert_eq!(a.thumbs.len(), 1);
+        assert_eq!(a.card_png.as_deref(), Some(&std::fs::read(f.image.unwrap()).unwrap()[..]));
+        assert!(a.raw_note.contains("Keep raw data"));
+        // once per folder
+        assert_eq!(finalize(&d, &opts(false, false, false)).html, f.html);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn without_keep_raw_data_goes_but_the_video_stays() {
+        let d = run_folder("nokeep", true);
+        let f = finalize(&d, &opts(false, true, false));
+        assert!(f.problems.is_empty(), "{:?}", f.problems);
+        assert_eq!(top(&d.join("data")), vec!["video.mp4".to_string()]);
+        assert!(f.raw_kept);
+        // re-read from the HTML alone
+        let html = f.html.unwrap();
+        let (rep, _) = read_any(&html).unwrap();
+        assert_eq!(rep["run"]["run_id"], "20261204-044214-standard-series-x-default");
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+
+        let d = run_folder("novideo", true);
+        let f = finalize(&d, &opts(false, false, false));
+        assert!(!d.join("data").exists(), "{:?}", top(&d));
+        assert!(!f.raw_kept);
+        assert_eq!(top(&d).len(), 2, "html + png: {:?}", top(&d));
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn invalid_or_failed_runs_keep_their_data() {
+        let d = run_folder("invalid", false);
+        let f = finalize(&d, &opts(false, false, false));
+        assert!(d.join("data").join("frames.csv").is_file());
+        assert!(f.raw_note.contains("not valid"), "{}", f.raw_note);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+        let d = run_folder("failed", true);
+        let mut o = opts(false, false, false);
+        o.run_ok = false;
+        o.failure = Some("the game closed early".into());
+        let f = finalize(&d, &o);
+        assert!(d.join("data").join("frames.csv").is_file());
+        assert!(f.raw_note.contains("the game closed early"));
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn no_still_means_no_mosaic_and_a_note() {
+        let d = run_folder("nostill", true);
+        std::fs::remove_dir_all(d.join("stills")).unwrap();
+        let f = finalize(&d, &opts(true, false, true));
+        assert!(f.mosaic.is_none());
+        let rep: Value = serde_json::from_str(&std::fs::read_to_string(d.join("data").join("report.json")).unwrap()).unwrap();
+        assert!(rep["notes"].to_string().contains("no stills"), "{}", rep["notes"]);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn regenerate_from_the_html_alone() {
+        let d = run_folder("regen", true);
+        let f = finalize(&d, &opts(false, false, false));
+        let html = f.html.unwrap();
+        std::fs::remove_file(f.image.as_ref().unwrap()).unwrap();
+        let (h, p, rep) = regenerate(&html, "GTAVI-Bench test").unwrap();
+        assert_eq!(h, html);
+        assert!(p.is_file());
+        assert_eq!(rep["score"]["version"], score::VERSION);
+        assert_eq!(image_of(&html, "x").unwrap(), std::fs::read(&p).unwrap());
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn no_report_keeps_everything_and_says_why() {
+        let d = run_folder("noreport", true);
+        std::fs::remove_file(d.join("report.json")).unwrap();
+        let mut o = opts(false, false, false);
+        o.run_ok = false;
+        o.failure = Some("the path did not start".into());
+        let f = finalize(&d, &o);
+        assert!(d.join("data").join("frames.csv").is_file());
+        let html = std::fs::read_to_string(f.html.unwrap()).unwrap();
+        assert!(html.contains("the path did not start"));
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+}

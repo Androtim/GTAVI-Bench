@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The one file of a run (docs/DESIGN.md, "One file per run"): a self-contained HTML report with
+//! the result image, the score and how it is computed, the shots with thumbnails, frame-time
+//! graphs (inline SVG), loading, memory and validity, and the full report.json embedded as
+//! `<script type="application/json" id="gtavi-bench-report">`, so the tool can read the run back
+//! from this file alone ([`extract_report`], `report --from`). No external asset, no network.
+
+use crate::score;
+use serde_json::{json, Value};
+
+pub const REPORT_ID: &str = "gtavi-bench-report";
+pub const FRAMES_ID: &str = "gtavi-bench-frames";
+pub const HTML_SCHEMA: &str = "gtavi-bench/html/1";
+
+// ---------------------------------------------------------------- base64
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn b64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+pub fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
+    let mut val = [255u8; 256];
+    for (i, &c) in B64.iter().enumerate() {
+        val[c as usize] = i as u8;
+    }
+    let bytes: Vec<u8> = s.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if bytes.len() % 4 != 0 {
+        return Err("base64: length not a multiple of 4".into());
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for q in bytes.chunks(4) {
+        let mut n = 0u32;
+        let mut pad = 0;
+        for &c in q {
+            n <<= 6;
+            if c == b'=' {
+                pad += 1;
+            } else {
+                let v = val[c as usize];
+                if v == 255 {
+                    return Err(format!("base64: bad character {:?}", c as char));
+                }
+                n |= v as u32;
+            }
+        }
+        out.push((n >> 16) as u8);
+        if pad < 2 {
+            out.push((n >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(n as u8);
+        }
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- assets
+
+/// What the HTML embeds besides the report.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Assets {
+    /// the result image (PNG)
+    pub card_png: Option<Vec<u8>>,
+    /// one small JPEG per shot still: (shot id, bytes)
+    pub thumbs: Vec<(String, Vec<u8>)>,
+    /// per-frame series of the measured shots ([`frame_series`]); None when the raw frames were not available
+    pub frames: Option<Value>,
+    /// what happened to the raw data (data/): kept or deleted, and why
+    pub raw_note: String,
+}
+
+/// The run's file name without extension: "GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>".
+pub fn file_base(rep: &Value) -> String {
+    let layer = rep.pointer("/provenance/layer/name").or(rep.pointer("/provenance/layer/profile/id")).and_then(Value::as_str).unwrap_or("layer");
+    let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.+".contains(c) { c } else { '-' }).collect::<String>();
+    let id = rep.pointer("/run/run_id").and_then(Value::as_str).unwrap_or("");
+    // run ids start with the local time: 20261204-044214
+    let when = match (id.get(0..8), id.get(9..15)) {
+        (Some(d), Some(t)) if d.chars().chain(t.chars()).all(|c| c.is_ascii_digit()) =>
+            format!("{}-{}-{} {}-{}-{}", &d[0..4], &d[4..6], &d[6..8], &t[0..2], &t[2..4], &t[4..6]),
+        _ => rep.pointer("/run/started_utc").and_then(Value::as_str).map(|s| s.get(..19).unwrap_or(s).replace(['T', ':'], "-")).unwrap_or_else(|| "run".into()),
+    };
+    format!("GTAVI-Bench {} {}", clean(layer), when)
+}
+
+/// A per-frame series for the graphs: each measured segment's frames (seconds from its start,
+/// frame ms), reduced to at most `max_points` per shot by keeping each bucket's longest frame
+/// (hitches stay visible). `frames` are (harness epoch s, ms); `t0` the path's start (epoch s).
+pub fn frame_series(rep: &Value, frames: &[(f64, f64)], t0: f64, max_points: usize) -> Value {
+    let mut shots = vec![];
+    for seg in rep.get("segments").and_then(Value::as_array).into_iter().flatten().filter(|s| s["measured"] == true) {
+        let (Some(a), Some(b)) = (seg["start_s"].as_f64(), seg["end_s"].as_f64()) else { continue };
+        let inside: Vec<(f64, f64)> = frames.iter().filter(|(t, _)| *t >= t0 + a && *t < t0 + b).map(|(t, ms)| (t - t0 - a, *ms)).collect();
+        if inside.is_empty() {
+            continue;
+        }
+        let per = inside.len().div_ceil(max_points.max(1));
+        let (mut ts, mut ms) = (vec![], vec![]);
+        for ch in inside.chunks(per) {
+            let m = ch.iter().copied().fold((ch[0].0, f64::MIN), |acc, x| if x.1 > acc.1 { x } else { acc });
+            ts.push((m.0 * 1000.0).round() / 1000.0);
+            ms.push((m.1 * 100.0).round() / 100.0);
+        }
+        shots.push(json!({"id": seg["shot"].as_str().or(seg["id"].as_str()), "duration_s": ((b - a) * 1000.0).round() / 1000.0, "t": ts, "ms": ms}));
+    }
+    json!({"note": "the longest frame of each bucket (at most a few hundred points a shot), seconds from the shot's start", "shots": shots})
+}
+
+// ---------------------------------------------------------------- rendering
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// JSON for a `<script type="application/json">` block: no `</` can close it early.
+fn script_json(v: &Value) -> String {
+    serde_json::to_string(v).unwrap_or_else(|_| "null".into()).replace("</", "<\\/").replace("<!--", "<\\u0021--")
+}
+
+fn f(v: &Value, p: &str) -> Option<f64> {
+    v.pointer(p).and_then(Value::as_f64).filter(|x| x.is_finite())
+}
+fn n1(v: Option<f64>) -> String {
+    v.map(|x| format!("{x:.1}")).unwrap_or_else(|| "\u{2013}".into())
+}
+fn n2(v: Option<f64>) -> String {
+    v.map(|x| format!("{x:.2}")).unwrap_or_else(|| "\u{2013}".into())
+}
+
+const CSS: &str = r#"
+:root{--bg:#0f1117;--card:#161b26;--line:rgba(255,255,255,.08);--grey:#8b93a7;--dim:#5d6578;--white:#f3f5f9;--teal:#14c8a8;--blue:#3b82f6;--track:#232a3a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:14px/1.5 "Inter","Segoe UI",system-ui,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:28px 20px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:24px 28px;margin:18px 0}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--grey);margin:0 0 10px}
+h1{font-size:64px;line-height:1;margin:6px 0;font-weight:900;letter-spacing:-.03em;background:linear-gradient(90deg,var(--teal),var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent;display:inline-block}
+h1 sup{font-size:.42em}h2{font-size:18px;margin:0 0 12px}h3{font-size:14px;margin:16px 0 6px;color:var(--white)}
+.muted{color:var(--grey)}.dim{color:var(--dim)}.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 10px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--grey);margin-left:8px}
+img.cardimg{width:100%;border-radius:18px;display:block}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--grey);font-weight:600;font-size:12px}
+td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;border-radius:6px;display:block}
+.bar{height:8px;background:var(--track);border-radius:4px;position:relative;min-width:140px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--blue))}.bar b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.5)}
+ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
+"#;
+
+fn part_rows(sc: &Value) -> String {
+    let mut h = String::new();
+    for p in sc["parts"].as_array().into_iter().flatten() {
+        let pts = p["points"].as_f64();
+        let bar = match pts {
+            Some(v) => format!("<div class=bar title=\"0 to 2000 points; the line is the 1000-point reference\"><i style=\"width:{:.1}%\"></i><b></b></div>", (v / 20.0).min(100.0)),
+            None => "<div class=bar><b></b></div>".into(),
+        };
+        h += &format!("<tr><td>{}</td><td class=n>{:.0} %</td><td class=n>{}</td><td>{}</td></tr>",
+            esc(p["label"].as_str().unwrap_or("")), p["weight"].as_f64().unwrap_or(0.0) * 100.0,
+            pts.map(|v| format!("{} points", v.round() as i64)).unwrap_or_else(|| format!("not measured: {}", esc(p["reason"].as_str().unwrap_or("")))), bar);
+    }
+    h
+}
+
+fn how_computed(sc: &Value) -> String {
+    let mut h = String::from("<p class=muted>Every part is <b>1000 &times; the geometric mean of its components' ratios</b>; a ratio is 1.0 at the component's anchor (the reference experience: a console-like 30 fps). \
+        Forms: <code>ratio</code> = x / ref (higher is better) or ref / x (lower is better, x at least ref / 20), unbounded; <code>harmonic</code> = 2 ref / (x + ref) for counts and excesses whose best value is 0 (2.0 at 0, 1.0 at the anchor). \
+        The total is &Sigma;(weight &times; points) / &Sigma;(weight) over the parts that were scored; a part without input is <i>not measured</i> (never 0 points) and makes the total <i>partial</i>. \
+        Playable % = average fps / 30 &times; 100, the average being frames / measured seconds over the valid measured shots outside the streaming category. \
+        Definition: <code>");
+    h += &esc(sc["version"].as_str().unwrap_or(""));
+    h += "</code>, docs/DESIGN.md, \"Score\".</p>";
+    for p in sc["parts"].as_array().into_iter().flatten() {
+        h += &format!("<h3>{} &middot; weight {:.0} % &middot; {}</h3><table><tr><th>Component</th><th>Input</th><th>Anchor (ref)</th><th>Form</th><th>Ratio</th></tr>",
+            esc(p["label"].as_str().unwrap_or("")), p["weight"].as_f64().unwrap_or(0.0) * 100.0,
+            p["points"].as_f64().map(|v| format!("{v:.1} points")).unwrap_or_else(|| "not measured".into()));
+        for c in p["components"].as_array().into_iter().flatten() {
+            let unit = c["unit"].as_str().unwrap_or("");
+            let input = match c["input"].as_f64() {
+                Some(x) => format!("{x:.4} {}", esc(unit)),
+                None => format!("not measured: {}", esc(c["reason"].as_str().unwrap_or(""))),
+            };
+            let detail = c["detail"].as_str().map(|d| format!("<br><span class=dim>{}</span>", esc(d))).unwrap_or_default();
+            h += &format!("<tr><td>{}{detail}</td><td class=n>{input}</td><td class=n>{} {}</td><td>{}</td><td class=n>{}</td></tr>",
+                esc(c["label"].as_str().unwrap_or("")), c["ref"], esc(unit), esc(c["form"].as_str().unwrap_or("")),
+                c["ratio"].as_f64().map(|r| format!("{r:.4}")).unwrap_or_else(|| "\u{2013}".into()));
+        }
+        h += "</table>";
+        for n in p["notes"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            h += &format!("<p class=dim>{}</p>", esc(n));
+        }
+    }
+    h
+}
+
+fn shots_table(rep: &Value, assets: &Assets) -> String {
+    let mut h = String::from("<table><tr><th></th><th>Shot</th><th>Category</th><th>Valid</th><th class=n>Avg fps</th><th class=n>Median ms</th><th class=n>p95 ms</th><th class=n>p99 ms</th><th class=n>1 % low fps</th><th class=n>Stutters</th><th class=n>&ge;100 ms</th><th class=n>&ge;250 ms</th><th>Flags</th></tr>");
+    for s in rep.get("shots").and_then(Value::as_array).into_iter().flatten() {
+        let id = s["id"].as_str().unwrap_or("");
+        let thumb = assets.thumbs.iter().find(|t| t.0 == id)
+            .map(|t| format!("<img class=thumb data-shot=\"{}\" alt=\"{}\" src=\"data:image/jpeg;base64,{}\">", esc(id), esc(id), b64_encode(&t.1))).unwrap_or_default();
+        let ft = &s["frame_time"];
+        let flags: Vec<String> = score::flag_codes(s);
+        h += &format!("<tr><td>{thumb}</td><td><b>{}</b><br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
+            esc(s["title"].as_str().unwrap_or(id)), esc(id), esc(s["category"].as_str().unwrap_or("")),
+            if s["valid"] == true { "yes" } else { "<b>no</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),
+            n1(f(ft, "/p99_ms")), n1(f(ft, "/low_1pct_fps")), f(ft, "/stutter/count").map(|v| format!("{v:.0}")).unwrap_or_default(),
+            f(ft, "/hitches/ge_100ms/count").map(|v| format!("{v:.0}")).unwrap_or_default(),
+            f(ft, "/hitches/ge_250ms/count").map(|v| format!("{v:.0}")).unwrap_or_default(), esc(&flags.join(", ")));
+    }
+    h + "</table>"
+}
+
+/// Per-shot frame times: median bar, p95 and p99 marks (from the report).
+fn shots_svg(rep: &Value) -> String {
+    let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().filter(|s| f(s, "/frame_time/median_ms").is_some()).collect();
+    if shots.is_empty() {
+        return "<p class=muted>No shot has frame times.</p>".into();
+    }
+    let top = shots.iter().filter_map(|s| f(s, "/frame_time/p99_ms")).fold(50.0f64, f64::max).min(1000.0) * 1.08;
+    let (w, h, l, b) = (1060.0, 260.0, 40.0, 70.0);
+    let bw = (w - l) / shots.len() as f64;
+    let y = |ms: f64| (h - b) * (1.0 - (ms / top).min(1.0)) + 6.0;
+    let mut s = format!("<svg viewBox=\"0 0 {w} {h}\" width=\"100%\" role=img aria-label=\"frame time per shot\">");
+    for (ms, lbl) in [(33.333, "33 ms (30 fps)"), (16.667, "17 ms (60 fps)")] {
+        if ms < top {
+            s += &format!("<line x1={l} x2={w} y1={0:.1} y2={0:.1} stroke=\"rgba(255,255,255,.15)\" stroke-dasharray=\"4 4\"/><text x={1} y={2:.1}>{lbl}</text>", y(ms), l + 4.0, y(ms) - 3.0);
+        }
+    }
+    for (i, sh) in shots.iter().enumerate() {
+        let x = l + i as f64 * bw;
+        let med = f(sh, "/frame_time/median_ms").unwrap_or(0.0);
+        let id = esc(sh["id"].as_str().unwrap_or(""));
+        s += &format!("<g><title>{id}: median {med:.1} ms, p95 {} ms, p99 {} ms</title><rect x={:.1} y={:.1} width={:.1} height={:.1} rx=3 fill=\"url(#g)\"/>",
+            n1(f(sh, "/frame_time/p95_ms")), n1(f(sh, "/frame_time/p99_ms")), x + bw * 0.2, y(med), bw * 0.6, (h - b + 6.0 - y(med)).max(0.0));
+        for (p, col) in [("/frame_time/p95_ms", "#f3f5f9"), ("/frame_time/p99_ms", "#f59e0b")] {
+            if let Some(v) = f(sh, p) {
+                s += &format!("<line x1={:.1} x2={:.1} y1={2:.1} y2={2:.1} stroke=\"{col}\" stroke-width=2/>", x + bw * 0.15, x + bw * 0.85, y(v));
+            }
+        }
+        s += &format!("<text x={:.1} y={:.1} transform=\"rotate(40 {0:.1} {1:.1})\">{id}</text></g>", x + bw * 0.3, h - b + 20.0);
+    }
+    s += "<defs><linearGradient id=g x1=0 y1=1 x2=0 y2=0><stop offset=0 stop-color=\"#14c8a8\"/><stop offset=1 stop-color=\"#3b82f6\"/></linearGradient></defs>";
+    s += &format!("<text x=2 y=14>ms</text><text x={} y=14>bar: median &middot; white: p95 &middot; amber: p99</text></svg>", l + 10.0);
+    s
+}
+
+/// The per-frame line over every measured shot, one after another.
+fn frames_svg(series: &Value) -> String {
+    let shots: Vec<&Value> = series["shots"].as_array().into_iter().flatten().collect();
+    if shots.is_empty() {
+        return String::new();
+    }
+    let total: f64 = shots.iter().filter_map(|s| s["duration_s"].as_f64()).sum::<f64>().max(1e-6);
+    let mut all: Vec<f64> = shots.iter().flat_map(|s| s["ms"].as_array().into_iter().flatten().filter_map(Value::as_f64)).collect();
+    all.sort_by(|a, b| a.total_cmp(b));
+    let p99 = all.get(((all.len() as f64) * 0.99) as usize).copied().unwrap_or(50.0);
+    let top = (p99 * 1.3).max(50.0).min(1000.0);
+    let (w, h, l) = (1060.0, 220.0, 40.0);
+    let y = |ms: f64| (h - 20.0) * (1.0 - (ms / top).min(1.0)) + 4.0;
+    let mut s = format!("<svg viewBox=\"0 0 {w} {h}\" width=\"100%\" role=img aria-label=\"frame time over the measured shots\">");
+    for (ms, lbl) in [(33.333, "33 ms"), (16.667, "17 ms"), (100.0, "100 ms")] {
+        if ms < top {
+            s += &format!("<line x1={l} x2={w} y1={0:.1} y2={0:.1} stroke=\"rgba(255,255,255,.15)\" stroke-dasharray=\"4 4\"/><text x=2 y={1:.1}>{lbl}</text>", y(ms), y(ms) + 4.0);
+        }
+    }
+    let mut off = 0.0;
+    for sh in shots {
+        let d = sh["duration_s"].as_f64().unwrap_or(0.0);
+        let x0 = l + (w - l) * off / total;
+        let sx = (w - l) / total;
+        let pts: Vec<String> = sh["t"].as_array().into_iter().flatten().zip(sh["ms"].as_array().into_iter().flatten())
+            .filter_map(|(t, m)| Some(format!("{:.1},{:.1}", x0 + t.as_f64()? * sx, y(m.as_f64()?)))).collect();
+        s += &format!("<g><title>{}</title><line x1={x0:.1} x2={x0:.1} y1=0 y2={} stroke=\"rgba(255,255,255,.08)\"/><polyline fill=none stroke=\"#14c8a8\" stroke-width=1 points=\"{}\"/></g>",
+            esc(sh["id"].as_str().unwrap_or("")), h - 16.0, pts.join(" "));
+        off += d;
+    }
+    s + "</svg>"
+}
+
+fn loading_html(rep: &Value) -> String {
+    let mut h = String::new();
+    if let Some(ld) = rep.pointer("/run/loading").filter(|v| v.is_object()) {
+        h += "<table><tr><th>Phase</th><th class=n>Seconds</th></tr>";
+        for list in ["phases", "totals"] {
+            for p in ld[list].as_array().into_iter().flatten() {
+                let v = match p["s"].as_f64() {
+                    Some(x) => format!("{x:.1} s"),
+                    None => format!("not measured: {}", esc(p["reason"].as_str().unwrap_or(""))),
+                };
+                h += &format!("<tr><td>{}</td><td class=n>{v}</td></tr>", esc(p["label"].as_str().or(p["id"].as_str()).unwrap_or("")));
+            }
+        }
+        h += "</table>";
+        if let Some(c) = ld["shader_cache_at_launch"].as_str() {
+            h += &format!("<p class=muted>Shader cache at launch: {}</p>", esc(c));
+        }
+    } else if let Some(t) = rep.pointer("/run/timeline_s").and_then(Value::as_object) {
+        h += "<table><tr><th>Step</th><th class=n>Seconds</th></tr>";
+        for (k, v) in t {
+            h += &format!("<tr><td>{}</td><td class=n>{}</td></tr>", esc(&k.replace('_', " ").replace(" s", "")), v.as_f64().map(|x| format!("{x:.1} s")).unwrap_or_else(|| "not measured".into()));
+        }
+        h += "</table>";
+    } else {
+        h += "<p class=muted>No loading times in this report.</p>";
+    }
+    h
+}
+
+fn memory_html(rep: &Value) -> String {
+    let m = &rep["run_summary"]["memory"];
+    let row = |label: &str, p: &str, unit: &str| -> String {
+        let v = &m[p];
+        if v["status"] == "measured" {
+            let parts: Vec<String> = [("median", "median"), ("peak", "peak"), ("per_s", "per second"), ("count", "count")].iter()
+                .filter_map(|(k, l)| v[*k].as_f64().map(|x| format!("{l} {} {unit}", if *k == "count" { format!("{x:.0}") } else { n2(Some(x)) }))).collect();
+            format!("<tr><td>{label}</td><td>{}</td></tr>", parts.join(", "))
+        } else {
+            format!("<tr><td>{label}</td><td class=dim>not measured</td></tr>")
+        }
+    };
+    format!("<table><tr><th>Game process (PID scope: {})</th><th></th></tr>{}{}{}{}{}{}</table>",
+        esc(rep.pointer("/process_scope/label").and_then(Value::as_str).unwrap_or("not recorded")),
+        row("Private commit", "private_commit_gib", "GiB"), row("Working set", "working_set_gib", "GiB"),
+        row("Private working set", "private_working_set_gib", "GiB"), row("Hard faults (pages read from disk)", "hard_faults", ""),
+        row("Video memory, dedicated", "gpu_dedicated_gib", "GiB"), row("Video memory, shared", "gpu_shared_gib", "GiB"))
+}
+
+/// The whole HTML document.
+pub fn render(rep: &Value, assets: &Assets) -> String {
+    let sc = score::of(rep);
+    let d = score::display(rep);
+    let mut rep = rep.clone();
+    if rep.get("score").is_none() {
+        rep["score"] = sc.clone();
+    }
+    let title = format!("{} \u{2014} {}", file_base(&rep), d.headline);
+    let mut h = format!("<!DOCTYPE html>\n<html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">\
+        <meta name=generator content=\"{HTML_SCHEMA}\"><title>{}</title><style>{CSS}</style></head><body><main>", esc(&title));
+    if let Some(png) = &assets.card_png {
+        h += &format!("<img class=cardimg id=result-image alt=\"result image\" src=\"data:image/png;base64,{}\">", b64_encode(png));
+    }
+    // score
+    h += "<section class=card><p class=eyebrow>GTAVI-Bench &middot; playable score</p>";
+    match d.playable_pct {
+        Some(p) => h += &format!("<h1>{p:.1}<sup>%</sup></h1>"),
+        None => h += "<h1>&ndash;</h1>",
+    }
+    h += &format!("<p><b>{}</b></p><p><b>{}</b>{}</p>", esc(&d.playable), esc(&d.headline),
+        if d.qualifier.is_empty() { String::new() } else { format!(" <span class=pill>{}</span>", esc(d.qualifier.trim_matches(|c| c == '(' || c == ')'))) });
+    h += &format!("<table><tr><th>Part</th><th class=n>Weight</th><th class=n>Points</th><th></th></tr>{}</table>", part_rows(&sc));
+    h += "<h3>Key numbers</h3><ul>";
+    for k in &d.key_numbers {
+        h += &format!("<li>{}</li>", esc(k));
+    }
+    h += "</ul><h3>Run</h3><ul>";
+    for (k, v) in &d.about {
+        h += &format!("<li>{}: <b>{}</b></li>", esc(k), esc(v));
+    }
+    h += "</ul>";
+    if !d.notes.is_empty() {
+        h += "<h3>Notes</h3><ul>";
+        for n in &d.notes {
+            h += &format!("<li class=muted>{}</li>", esc(n));
+        }
+        h += "</ul>";
+    }
+    h += "</section>";
+    h += &format!("<section class=card><h2>How this score is computed</h2>{}</section>", how_computed(&sc));
+    h += &format!("<section class=card><h2>Shots</h2>{}</section>", shots_table(&rep, assets));
+    h += &format!("<section class=card><h2>Frame time per shot</h2>{}", shots_svg(&rep));
+    if let Some(fr) = &assets.frames {
+        h += &format!("<h3>Every frame of the measured shots</h3>{}", frames_svg(fr));
+    }
+    h += "</section>";
+    h += &format!("<section class=card><h2>Loading</h2>{}</section>", loading_html(&rep));
+    h += &format!("<section class=card><h2>Memory</h2>{}</section>", memory_html(&rep));
+    h += "<section class=card><h2>Validity</h2>";
+    h += &format!("<p>{}</p><ul>", if rep.pointer("/validity/valid") == Some(&json!(true)) { "The run is valid." } else { "<b>The run is not valid.</b>" });
+    for fl in rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten() {
+        h += &format!("<li><b>{}</b> ({}) {}</li>", esc(fl["code"].as_str().unwrap_or("")), esc(fl["severity"].as_str().unwrap_or("")), esc(fl["detail"].as_str().unwrap_or("")));
+    }
+    h += "</ul></section>";
+    h += &format!("<section class=card><h2>Raw data</h2><p class=muted>{}</p><p class=dim>The full report is embedded in this file \
+        (<code>script#{REPORT_ID}</code>); <code>GTAVI-Bench report --from &lt;this file&gt;</code> reads the run back from it.</p></section>",
+        esc(if assets.raw_note.is_empty() { "not recorded" } else { &assets.raw_note }));
+    h += &format!("</main><script type=\"application/json\" id=\"{REPORT_ID}\">{}</script>", script_json(&rep));
+    if let Some(fr) = &assets.frames {
+        h += &format!("<script type=\"application/json\" id=\"{FRAMES_ID}\">{}</script>", script_json(fr));
+    }
+    h += "</body></html>\n";
+    h
+}
+
+// ---------------------------------------------------------------- reading back
+
+fn script_block<'a>(html: &'a str, id: &str) -> Option<&'a str> {
+    let open = format!("<script type=\"application/json\" id=\"{id}\">");
+    let a = html.find(&open)? + open.len();
+    let b = html[a..].find("</script>")? + a;
+    Some(&html[a..b])
+}
+
+/// The report embedded in a run's HTML.
+pub fn extract_report(html: &str) -> Result<Value, String> {
+    let block = script_block(html, REPORT_ID).ok_or_else(|| format!("no embedded report (script#{REPORT_ID}): not a GTAVI-Bench run file"))?;
+    let v: Value = serde_json::from_str(block).map_err(|e| format!("the embedded report is not valid JSON: {e}"))?;
+    if !v.is_object() {
+        return Err("the embedded report is not an object".into());
+    }
+    Ok(v)
+}
+
+/// The assets embedded in a run's HTML (to write it again, e.g. after re-scoring).
+pub fn extract_assets(html: &str) -> Assets {
+    let mut a = Assets::default();
+    let img = "id=result-image alt=\"result image\" src=\"data:image/png;base64,";
+    if let Some(i) = html.find(img) {
+        let s = &html[i + img.len()..];
+        if let Some(e) = s.find('"') {
+            a.card_png = b64_decode(&s[..e]).ok();
+        }
+    }
+    let mut rest = html;
+    let tag = "<img class=thumb data-shot=\"";
+    while let Some(i) = rest.find(tag) {
+        rest = &rest[i + tag.len()..];
+        let Some(q) = rest.find('"') else { break };
+        let id = rest[..q].replace("&quot;", "\"").replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&");
+        let src = "src=\"data:image/jpeg;base64,";
+        if let Some(j) = rest.find(src) {
+            let s = &rest[j + src.len()..];
+            if let Some(e) = s.find('"') {
+                if let Ok(b) = b64_decode(&s[..e]) {
+                    a.thumbs.push((id, b));
+                }
+            }
+        }
+    }
+    a.frames = script_block(html, FRAMES_ID).and_then(|b| serde_json::from_str(b).ok());
+    let raw = "<h2>Raw data</h2><p class=muted>";
+    if let Some(i) = html.find(raw) {
+        let s = &html[i + raw.len()..];
+        if let Some(e) = s.find("</p>") {
+            a.raw_note = s[..e].replace("&quot;", "\"").replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&");
+        }
+    }
+    a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_round_trips() {
+        for n in 0..40 {
+            let d: Vec<u8> = (0..n).map(|i| (i * 37 + 11) as u8).collect();
+            assert_eq!(b64_decode(&b64_encode(&d)).unwrap(), d);
+        }
+        assert_eq!(b64_encode(b"Man"), "TWFu");
+        assert_eq!(b64_encode(b"Ma"), "TWE=");
+        assert!(b64_decode("TW@u").is_err());
+    }
+
+    #[test]
+    fn the_report_survives_the_html() {
+        let rep = json!({"run": {"run_id": "20261204-044214-standard", "notes": "a </script> inside <!-- here"}, "provenance": {"layer": {"name": "victory"}},
+            "shots": [{"id": "a\"b", "title": "A & B", "valid": true, "frame_time": {"frames": 300, "duration_s": 10.0, "mean_fps": 30.0, "median_ms": 33.0, "p95_ms": 40.0, "p99_ms": 50.0}}],
+            "segments": [{"id": "a\"b", "shot": "a\"b", "measured": true, "start_s": 0.0, "end_s": 10.0}],
+            "validity": {"valid": true, "flags": []}});
+        let frames: Vec<(f64, f64)> = (0..300).map(|i| (100.0 + i as f64 / 30.0, if i == 150 { 250.0 } else { 33.3 })).collect();
+        let series = frame_series(&rep, &frames, 100.0, 50);
+        assert_eq!(series["shots"][0]["ms"].as_array().unwrap().len(), 50);
+        assert!(series["shots"][0]["ms"].as_array().unwrap().iter().any(|v| v == &json!(250.0)), "the hitch is kept");
+        let assets = Assets { card_png: Some(vec![137, 80, 78, 71, 1, 2, 3]), thumbs: vec![("a\"b".into(), vec![0xff, 0xd8, 9])],
+            frames: Some(series), raw_note: "kept in data/ because \"keep raw\" is on".into() };
+        let html = render(&rep, &assets);
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(!html.contains("http://") && !html.contains("https://"), "no external reference");
+        let back = extract_report(&html).unwrap();
+        let mut want = rep.clone();
+        want["score"] = score::compute(&rep);
+        assert_eq!(back, want);
+        let a = extract_assets(&html);
+        assert_eq!(a, assets);
+        assert!(html.contains("How this score is computed"));
+        assert!(extract_report("<html></html>").is_err());
+    }
+
+    #[test]
+    fn file_base_from_the_run_id() {
+        let rep = json!({"run": {"run_id": "20261204-044214-standard-series-x-default"}, "provenance": {"layer": {"name": "kilo nvidia/x"}}});
+        assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-x 2026-12-04 04-42-14");
+    }
+}

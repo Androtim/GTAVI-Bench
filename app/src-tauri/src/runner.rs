@@ -231,7 +231,7 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
     }
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
-            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()] };
+            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()], result: None };
     }
     let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed);
     finish(ctl, r, "")
@@ -253,7 +253,7 @@ fn finish(ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
     RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
         report_path: o.report.map(|p| p.to_string_lossy().into_owned()), shots: o.shots,
-        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
+        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags, result: None,
     }
 }
 
