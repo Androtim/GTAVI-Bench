@@ -322,6 +322,7 @@
     if (f.includes("USER_INPUT_DURING_SHOT")) out.push({ label: "input", title: "Your input reached the game during this shot" });
     if (f.includes("HUD_VISIBLE")) out.push({ label: "HUD", title: "The HUD showed in this shot's picture" });
     if (f.includes("STREAM_NOT_SETTLED")) out.push({ label: "streaming", title: "The world had not finished streaming in when this shot began" });
+    if (f.includes("LONG_STALL")) out.push({ label: "stall", title: "A frame of 2 s or more fell in this shot: a real stall, counted in its statistics" });
     return out;
   }
 

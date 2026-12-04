@@ -637,11 +637,11 @@ impl Strip {
 
 /// The small amber warning chips of a shot (the card's thumbnails, the HTML report, the results
 /// screen): INPUT for USER_INPUT_DURING_SHOT, HUD for HUD_VISIBLE (owner, 2026-12-04), STREAMING
-/// for STREAM_NOT_SETTLED. The idle
+/// for STREAM_NOT_SETTLED, STALL for LONG_STALL (a frame of 2 s or more in the shot). The idle
 /// camera's flags never get one.
 pub fn shot_chips(shot: &Value) -> Vec<&'static str> {
     let has = |code: &str| shot["flags"].as_array().into_iter().flatten().any(|f| f == code || f["code"] == code);
-    [("USER_INPUT_DURING_SHOT", "INPUT"), ("HUD_VISIBLE", "HUD"), ("STREAM_NOT_SETTLED", "STREAMING")].into_iter().filter(|(c, _)| has(c)).map(|(_, l)| l).collect()
+    [("USER_INPUT_DURING_SHOT", "INPUT"), ("HUD_VISIBLE", "HUD"), ("STREAM_NOT_SETTLED", "STREAMING"), ("LONG_STALL", "STALL")].into_iter().filter(|(c, _)| has(c)).map(|(_, l)| l).collect()
 }
 
 /// The user's input reached the game during this shot (its USER_INPUT_DURING_SHOT flag).

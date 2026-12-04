@@ -981,9 +981,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     not_ready.push(format!("down to {:.0} draws a frame", mn));
                 }
             }
-            // defect 30 (Run 13): a multi-second frame in the window is the scene still being
-            // prepared (pipelines, streaming), not a measurement of it
-            if let Some(ms) = longest_frame_in(run, a, b).filter(|ms| *ms >= SHOT_STALL_MS) {
+            // int1 (2026-12-04, coordinator decision): a multi-second frame in the window is a real
+            // stall of the layer or game under test, a performance result. It stays in the shot's
+            // statistics and is flagged LONG_STALL (warn). Only a streaming shot, which measures the
+            // world arriving, still reads it as the world not being ready. The shot is not ready only
+            // by the draws check above or the runner's `shot-check` as it started below.
+            let long_stall = longest_frame_in(run, a, b).filter(|ms| *ms >= SHOT_STALL_MS);
+            if let Some(ms) = long_stall.filter(|_| streaming) {
                 not_ready.push(format!("a frame of {:.1} s{}", ms / 1000.0, if run.frames.is_some() { "" } else { " (an interval average)" }));
             }
             // defect 30: the runner's check as the shot started (draws, pipelines, the picture)
@@ -997,6 +1001,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             } else if !not_ready.is_empty() {
                 flags.add("SHOT_NOT_READY", "invalid", format!("the scene was not ready in the measured window ({}); the harness never extends a shot", not_ready.join("; ")), Some(id));
                 sf.push("SHOT_NOT_READY");
+            }
+            if let Some(ms) = long_stall.filter(|_| !streaming) {
+                flags.add("LONG_STALL", "warn", format!("a frame of {:.1} s fell in the measured window{}: a stall of the layer or game, counted in this shot's frame-time, smoothness and stutter statistics (the shot's readiness held at its start)",
+                    ms / 1000.0, if run.frames.is_some() { "" } else { " (an interval average)" }), Some(id));
+                sf.push("LONG_STALL");
             }
             if compiles["status"] == "measured" && compiles["lines_with_compiles"].as_u64().unwrap_or(0) > 0 {
                 flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn", format!("pipelines were being compiled during measurement ({} of {} stats lines, up to {} at once)",
