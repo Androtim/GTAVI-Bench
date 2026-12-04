@@ -88,14 +88,14 @@ def test_standard_is_many_unique_shots():
     p = load_path("standard").data
     assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 300
     shots = path_shots(p)
-    # 0.6.0 (owner 2026-12-04): redundant shots cut, a busy road with traffic in, exactly 5 minutes
-    assert 10 <= len(shots) <= 12 and len({s["id"] for s in shots}) == len(shots)   # owner: no redundant shots
+    # 0.6.0 (owner 2026-12-04): redundant shots cut, a busy road with traffic in, 10 shots (owner "we do 10 shots now"), 253 s
+    assert len(shots) == 10 and len({s["id"] for s in shots}) == len(shots)   # owner: no redundant shots
     assert all(s["status"] == "scouted" for s in shots)
     assert all(s["category"] == (f"{s['area']}-{s['camera']}" if s["category"] != "streaming" else "streaming") for s in shots)
-    assert {s["category"] for s in shots} == {"indoor-moving", "outdoor-static", "outdoor-moving", "streaming"}
+    assert {s["category"] for s in shots} == {"indoor-moving", "outdoor-static", "streaming"}   # the only outdoor-moving shot (the junction drift) was removed
     assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 6
     assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == [
-        "busy-road-drift", "busy-road-overhead", "busy-road-streaming", "bridge-aerial", "flyover-m1-m10", "city-road-streaming",
+        "busy-road-overhead", "busy-road-streaming", "flyover-m1-m10", "city-road-streaming",
         "city-centre-intersection", "city-night-aerial"]
     assert [s["id"] for s in shots if s["area"] == "indoor"] == ["kitchen-dolly"]
     assert all(s["description"].startswith("Tests ") for s in shots)   # what each shot tests, first
@@ -107,7 +107,7 @@ def test_standard_is_many_unique_shots():
     assert [s["id"] for s in shots if s.get("hero")] == ["city-night-aerial"]
     assert next(s for s in shots if s["id"] == "swamp-village-wide")["fov_deg"] == 67
     t = plan(p)
-    assert t[-1]["end"] == p["fixed_length_s"] == 300.0
+    assert t[-1]["end"] == p["fixed_length_s"] == 253.0
     assert all(x["end"] - x["start"] >= 8.0 for x in t if x["measured"])
     streaming = {s["id"] for s in shots if s["category"] == "streaming"}
     assert len({x["end"] - x["start"] for x in t if x["measured"] and x["shot"] not in streaming}) == 1   # one steady length
@@ -116,7 +116,7 @@ def test_standard_is_many_unique_shots():
     assert cut["end"] - cut["start"] == 12.0   # the cut, the jump to the swamp and the clock to dawn
     settles = [x["end"] - x["start"] for x in t if x["role"] == "settle"]
     assert min(settles) == 2.0 and max(settles) <= 20.0   # longer where the clock changes or the camera jumps far
-    assert min(x["end"] - x["start"] for x in t if x["measured"]) >= 12.0
+    assert min(x["end"] - x["start"] for x in t if x["measured"]) >= 10.0
     assert all(x["shot"] for x in t if x["role"] != "transition")
     areas = [s["area"] for s in shots]
     assert areas[0] == "indoor" and sum(a != b for a, b in zip(areas, areas[1:])) == 1   # one cut only

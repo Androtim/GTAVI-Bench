@@ -1,14 +1,14 @@
 {
   "schema": "gtavi-bench/camera-path/1.3.0",
   "id": "standard",
-  "version": "0.6.1",
+  "version": "1.0.0",
   "status": "scouted",
-  "title": "Standard run: 12 shots, each testing something different (indoor, swamp, busy road, bridge, a night flight and the city at night), dawn to night, fixed 5 minutes (300 s)",
-  "description": "The one benchmark scenario. 12 views from one frozen save, each chosen to test something the others do not: one room inside the house, the swamp 1.5 km away, the house from across the lot, a busy road with traffic (street level, from above and a fast streaming run), the far bridge, a night flight to the city, a fast run down a city road, the city-centre intersection and the centre from 150 m. Every steady-state shot measures 16 s after a fixed unmeasured settle (2 s after a short move, longer where the clock changes or the camera jumps far); the 3 streaming runs are measured on their own and left out of the run's steady-state frame time. Lighting runs through the day once, never back: the indoor shot at midday, dawn (06:15, 2 shots), day (12:00, 3 incl. indoor), dusk (19:45, 3), night (23:00, 4); the tool sets and holds each shot's time from the start of its settle. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): shot selection reworked for core rendering far from the spawn (owner: too many redundant shots); 5 minutes in all.",
+  "title": "Standard run: 10 shots, each testing something different (indoor, swamp, busy road, a night flight and the city at night), dawn to night, fixed 4 minutes 13 s (253 s)",
+  "description": "The one benchmark scenario. 10 views from one frozen save, each chosen to test something the others do not: one room inside the house, the swamp 1.5 km away, the house from across the lot, a busy road with traffic (from above and a fast streaming run), a night flight to the city, a fast run down a city road, the city-centre intersection and the centre from 150 m. Every steady-state shot measures 16 s after a fixed unmeasured settle (2 s after a short move, longer where the clock changes or the camera jumps far); the 3 streaming runs are measured on their own and left out of the run's steady-state frame time. Lighting runs through the day once, never back: the indoor shot at midday, dawn (06:15, 2 shots), day (12:00, 2 incl. indoor), dusk (19:45, 2), night (23:00, 4); the tool sets and holds each shot's time from the start of its settle. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): shot selection reworked for core rendering far from the spawn (owner: too many redundant shots); 5 minutes in all. 1.0.0 (2026-12-04): the junction drift and the bridge aerial removed (owner: \"we do 10 shots now\"); 253 s in all; a different shot set, so not comparable with earlier versions.",
   "game_build": "1.0.2.1",
   "save": "benchmark-save-v1.0",
   "area": "mixed",
-  "fixed_length_s": 300.0,
+  "fixed_length_s": 253.0,
   "clock": {
     "pin_time_of_day": true,
     "time_of_day": "12:00",
@@ -78,17 +78,6 @@
       "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view)."
     },
     {
-      "id": "busy-road-drift",
-      "title": "Junction facing the busy road, slow drift (traffic)",
-      "area": "outdoor",
-      "camera": "moving",
-      "category": "outdoor-moving",
-      "status": "scouted",
-      "description": "Tests traffic at street level: a slow drift facing a busy multi-lane road (CPU: vehicle simulation). About 130 m from the house: a quiet side road with a stop marking, looking down it at the busy multi-lane road where traffic passes; the camera drifts 11 m from the owner's first view (mark 1) to the second (mark 2) over the shot.",
-      "scouting": "owner-play 2026-12-04 06:43:32 (mark 1) and 06:44:11 (mark 2, 'save again'): the rendered camera read from memory",
-      "dynamic_content": "traffic"
-    },
-    {
       "id": "busy-road-overhead",
       "title": "Busy road from 22 m up, looking down (traffic)",
       "area": "outdoor",
@@ -111,21 +100,6 @@
       "scouting": "owner-play 2026-12-04 06:45:55 (mark 4) and 06:48:16 (mark 5), owner: 'quickly animating between this one and the prev mark would be a good idea to test texture streaming & world streaming'; track = the owner's own drive (poses.csv), turn-around skipped, smoothed, resampled to uniform arc length",
       "dynamic_content": "traffic",
       "time_of_day": "19:45"
-    },
-    {
-      "id": "bridge-aerial",
-      "title": "Aerial over the long bridge, towards the horizon",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "Tests view distance and LOD at dusk: the far bridge with traffic, the horizon. 20 m above the deck and 40 m back along the owner's heading on the far bridge (mark 6), pitched -15 deg towards the horizon with the deck in the lower part of the frame; traffic on the bridge.",
-      "scouting": "owner-play 2026-12-04 06:50:41 (mark 6); first render 08:03:09 at 30 m / -38 deg; owner 08:08 'angle is too tight for the aerial bridge shot it should look towards the horizon more and be down by 10m'",
-      "dynamic_content": "traffic",
-      "time_of_day": "19:45",
-      "requires": [
-        "focus"
-      ]
     },
     {
       "id": "flyover-m1-m10",
@@ -335,46 +309,6 @@
         ]
       },
       "source": "derived (1.3.0): House, yard and drive from across the lot"
-    },
-    "busy-road-drift-k0": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          117.495,
-          -59.475,
-          -2.101
-        ],
-        "heading_deg": 312.92,
-        "pitch_deg": -7.5
-      },
-      "source": "derived (1.3.0): owner mark 1 (06:43:32), keyframe 0"
-    },
-    "busy-road-drift-k1": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          126.076,
-          -66.735,
-          -1.847
-        ],
-        "heading_deg": 309.38,
-        "pitch_deg": -8.11
-      },
-      "source": "derived (1.3.0): owner mark 2 (06:44:11), keyframe 1"
     },
     "busy-road-overhead": {
       "position_m": null,
@@ -1058,26 +992,6 @@
         "pitch_deg": -4.2
       },
       "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 32"
-    },
-    "bridge-aerial": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          69.942,
-          2601.542,
-          33.772
-        ],
-        "heading_deg": 61.486,
-        "pitch_deg": -15.0
-      },
-      "source": "derived (1.3.0): mark 6 aerial, owner revision 08:08: 10 m lower (deck +20 m) and pitch -38 -> -15 deg; the mark point on the deck (40 m ahead, 21.5 m below) sits 13 deg below centre"
     },
     "flyover-m1-m10-k0": {
       "position_m": null,
@@ -5035,36 +4949,6 @@
       "description": "Measured: static view, camera and clock pinned."
     },
     {
-      "id": "busy-road-drift-settle",
-      "shot": "busy-road-drift",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 4.0,
-      "pose": "busy-road-drift-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: 130 m from the house (day)."
-    },
-    {
-      "id": "busy-road-drift",
-      "shot": "busy-road-drift",
-      "role": "measure",
-      "kind": "move",
-      "measured": true,
-      "duration_s": 16.0,
-      "keyframes": [
-        {
-          "t_s": 0.0,
-          "pose": "busy-road-drift-k0"
-        },
-        {
-          "t_s": 16.0,
-          "pose": "busy-road-drift-k1"
-        }
-      ],
-      "interpolation": "linear",
-      "description": "Measured: played by the tool's path player (written into the pinned frame, 500 Hz)."
-    },
-    {
       "id": "busy-road-overhead-settle",
       "shot": "busy-road-overhead",
       "role": "settle",
@@ -5072,7 +4956,7 @@
       "measured": false,
       "duration_s": 6.0,
       "pose": "busy-road-overhead",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: the clock to dusk, 60 m along the road and 22 m up (dusk)."
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the clock to dusk, 200 m from the house and 22 m up (dusk)."
     },
     {
       "id": "busy-road-overhead",
@@ -5241,26 +5125,6 @@
       ],
       "interpolation": "linear",
       "description": "Measured as a streaming test, apart from the steady-state shots: a fast run at constant speed, then a hold at the end (played by the tool's path player)."
-    },
-    {
-      "id": "bridge-aerial-settle",
-      "shot": "bridge-aerial",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 11.0,
-      "pose": "bridge-aerial",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: a 2.6 km jump to the far bridge (cars on the bridge by ~+10 s, live 08:03) (dusk)."
-    },
-    {
-      "id": "bridge-aerial",
-      "shot": "bridge-aerial",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 16.0,
-      "pose": "bridge-aerial",
-      "description": "Measured: static view, camera and clock pinned."
     },
     {
       "id": "flyover-m1-m10-settle",
