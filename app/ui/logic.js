@@ -268,7 +268,10 @@
   }
 
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runState, latest, startupConfig, configToSave, runDecision, fmt, resultLines, inputShotAt };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
+  // the Run button's state and the launcher's start (kept off the line above so branches that add
+  // to it merge cleanly); api is the exported object itself
+  Object.assign(api, { runState, latest, startupConfig, configToSave });
 })(typeof self !== "undefined" ? self : this);
