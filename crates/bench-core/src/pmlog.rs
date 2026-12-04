@@ -7,12 +7,17 @@
 //! frame times use; `data/frame-time-log-full.csv` holds the whole capture while raw data is kept.
 //!
 //! The columns are PresentMon's "1.x metrics" CSV, as PresentMon 2.6.0 writes it with
-//! `--v1_metrics --no_track_gpu --no_track_input` (the PresentMon 1.7+ layout CapFrameX and most
-//! uploaders read), read from that exe's own format strings: see [`HEADER`] and the README for how
-//! each column is derived. The file is written the way that PresentMon writes it: UTF-8 with a
-//! byte-order mark (it opens the file `w,ccs=UTF-8`), CRLF line ends, `0x%016llX` swap chains.
+//! `--v1_metrics` and its default tracking (display, GPU and input; the PresentMon 1.7+ layout
+//! CapFrameX and most uploaders read), checked against a genuine 2.6.0 file of the same run: see
+//! [`HEADER`] and the README for how each column is derived. The file is written the way that
+//! PresentMon writes it: UTF-8 with a byte-order mark, CRLF line ends, `0x%016llX` swap chains,
+//! every time with 14 decimals (rounded first to what Bench measured: a microsecond).
 //! Columns Bench does not measure hold PresentMon's own value for "nothing": 0
-//! (msUntilRenderComplete, msFlipDelay), -1 (SyncInterval unknown), "Other" (PresentMode unknown).
+//! (msUntilRenderComplete without a ready time, msFlipDelay, msUntilRenderStart, msGPUActive,
+//! msSinceInput), -1 (SyncInterval unknown), "Other" (PresentMode unknown). The display columns
+//! (Dropped, msUntilDisplayed, msBetweenDisplayChange) keep Bench's own display time: for a
+//! composed present the compositor's confirmation, not PresentMon's scan-out of the compositor's
+//! frame (docs/DESIGN.md, "Frame-time log").
 //!
 //! Without a measured capture (Bench not elevated and the account not in Performance Log Users)
 //! no file is written and the HTML says so in one line ([`NOT_ADMIN_LINE`]); when only the
@@ -22,10 +27,13 @@ use crate::presents::{self, Mode};
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// PresentMon's 1.x-metrics CSV header (PresentMon 2.6.0 `--v1_metrics`, display tracking on, GPU
-/// and input tracking off), in its order.
+/// PresentMon's 1.x-metrics CSV header (PresentMon 2.6.0 `--v1_metrics` with its default display,
+/// GPU and input tracking), in its order.
 pub const HEADER: &str = "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,\
-msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay";
+msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay,msUntilRenderStart,\
+msGPUActive,msSinceInput";
+/// The decimals PresentMon writes for every time.
+pub const DECIMALS: usize = 14;
 /// The UTF-8 byte-order mark PresentMon's CSV starts with.
 pub const BOM: &str = "\u{feff}";
 
@@ -60,6 +68,8 @@ pub struct Present {
     /// the present call's start, epoch seconds
     pub t: f64,
     pub call_ms: Option<f64>,
+    /// the call's start to the GPU finishing its present packet
+    pub ready_ms: Option<f64>,
     pub latency_ms: Option<f64>,
     pub state: String,
     pub mode: Mode,
@@ -87,12 +97,13 @@ pub fn read(text: &str) -> Vec<Present> {
     let Some(ct) = col("epoch_s") else { return vec![] };
     let (cc, cl, cs, cm, cb, cr, csc, csi, cf) = (col("call_ms"), col("display_latency_ms"), col("state"), col("mode"), col("display_basis"),
         col("runtime"), col("swap_chain"), col("sync_interval"), col("flags"));
+    let crd = col("ready_ms");
     lines.filter_map(|l| {
         let v: Vec<&str> = l.split(',').map(str::trim).collect();
         let s = |c: Option<usize>| c.and_then(|c| v.get(c)).copied().unwrap_or("");
         let f = |c: Option<usize>| s(c).parse::<f64>().ok();
         Some(Present {
-            t: v.get(ct)?.parse().ok()?, call_ms: f(cc), latency_ms: f(cl), state: s(cs).to_string(), mode: Mode::from_label(s(cm)),
+            t: v.get(ct)?.parse().ok()?, call_ms: f(cc), ready_ms: f(crd), latency_ms: f(cl), state: s(cs).to_string(), mode: Mode::from_label(s(cm)),
             basis: s(cb).to_string(), runtime: s(cr).to_string(), swap_chain: s(csc).to_string(), sync_interval: s(csi).parse().ok(),
             flags: hex_or_dec(s(cf)).unwrap_or(0),
         })
@@ -115,6 +126,18 @@ pub struct Written {
 
 fn csv_field(s: &str) -> String {
     s.replace([',', '"', '\r', '\n'], " ")
+}
+
+/// A time as PresentMon writes it: [`DECIMALS`] decimals, after rounding to 1/`per` (what Bench
+/// measured: `presents.csv` holds microseconds), so the digits past it are zeros, not noise.
+fn pm_time(v: f64, per: f64) -> String {
+    let r = (v * per).round() / per + 0.0;
+    format!("{r:.DECIMALS$}")
+}
+
+/// Milliseconds as PresentMon writes them, to the microsecond.
+fn pm_ms(v: f64) -> String {
+    pm_time(v, 1000.0)
 }
 
 /// The PresentMon-format CSV of the main swap chain's presents whose call starts in `window`
@@ -144,9 +167,12 @@ pub fn presentmon_csv(all: &[Present], app: &str, pid: u32, window: Option<(f64,
             };
             let tearing = p.basis == "immediate" && matches!(p.mode, Mode::HardwareLegacyFlip | Mode::HardwareIndependentFlip);
             let runtime = if p.runtime.is_empty() { "Other".to_string() } else { csv_field(&p.runtime) };
-            text.push_str(&format!("{app},{pid},{swap},{runtime},{},{},{},{:.6},{:.4},{:.4},{},{},0.0000,{:.4},{:.4},0.0000\r\n",
-                p.sync_interval.unwrap_or(-1), p.flags, (!shown) as u8, p.t - o, p.call_ms.unwrap_or(0.0).max(0.0), (p.t - prev) * 1000.0,
-                tearing as u8, mode_name(p.mode), if shown { p.latency_ms.unwrap_or(0.0).max(0.0) } else { 0.0 }, between_disp));
+            // msFlipDelay, msUntilRenderStart, msGPUActive, msSinceInput: not measured, PresentMon's 0
+            let zero = pm_ms(0.0);
+            text.push_str(&format!("{app},{pid},{swap},{runtime},{},{},{},{},{},{},{},{},{},{},{},{zero},{zero},{zero},{zero}\r\n",
+                p.sync_interval.unwrap_or(-1), p.flags, (!shown) as u8, pm_time(p.t - o, 1e6), pm_ms(p.call_ms.unwrap_or(0.0).max(0.0)),
+                pm_ms((p.t - prev) * 1000.0), tearing as u8, mode_name(p.mode), pm_ms(p.ready_ms.unwrap_or(0.0).max(0.0)),
+                pm_ms(if shown { p.latency_ms.unwrap_or(0.0).max(0.0) } else { 0.0 }), pm_ms(between_disp)));
             rows += 1;
             if shown { displayed += 1 } else { dropped += 1 }
             last_t = p.t - o;
@@ -266,25 +292,29 @@ mod tests {
 
     #[test]
     fn header_is_presentmon_v1_metrics_in_order() {
-        // PresentMon 2.6.0's 1.x-metrics header (its format strings), GPU and input tracking off
+        // PresentMon 2.6.0's 1.x-metrics header with its default display, GPU and input tracking
         let want = ["Application", "ProcessID", "SwapChainAddress", "Runtime", "SyncInterval", "PresentFlags", "Dropped", "TimeInSeconds",
             "msInPresentAPI", "msBetweenPresents", "AllowsTearing", "PresentMode", "msUntilRenderComplete", "msUntilDisplayed",
-            "msBetweenDisplayChange", "msFlipDelay"];
+            "msBetweenDisplayChange", "msFlipDelay", "msUntilRenderStart", "msGPUActive", "msSinceInput"];
         assert_eq!(HEADER.split(',').collect::<Vec<_>>(), want);
         let w = presentmon_csv(&read(&presents_text()), "victory.exe", 9, None).unwrap();
         assert!(w.text.starts_with(&format!("\u{feff}{HEADER}\r\n")), "UTF-8 BOM and CRLF line ends, like PresentMon");
         assert_eq!(w.text.matches("\r\n").count(), w.text.matches('\n').count(), "every line ends CRLF");
         let (h, rows) = cols(&w.text);
-        assert_eq!(h.len(), 16);
-        assert!(rows.iter().all(|r| r.len() == 16), "every row has every column");
+        assert_eq!(h.len(), 19);
+        assert!(rows.iter().all(|r| r.len() == 19), "every row has every column");
         let c = |n: &str| h.iter().position(|x| x == n).unwrap();
         let r = &rows[0];
         let v = |n: &str| r[c(n)].as_str();
         assert_eq!((v("Application"), v("ProcessID"), v("SwapChainAddress"), v("Runtime"), v("PresentMode")),
                    ("victory.exe", "9", "0x0000000000001234", "DXGI", "Composed: Flip"));
-        assert_eq!((v("SyncInterval"), v("PresentFlags"), v("AllowsTearing"), v("msUntilRenderComplete"), v("msFlipDelay")),
-                   ("0", "0", "0", "0.0000", "0.0000"));
-        assert_eq!(v("TimeInSeconds"), "0.000000", "TimeInSeconds counts from the first row");
+        assert_eq!((v("SyncInterval"), v("PresentFlags"), v("AllowsTearing"), v("msFlipDelay")), ("0", "0", "0", "0.00000000000000"));
+        assert_eq!((v("msUntilRenderStart"), v("msGPUActive"), v("msSinceInput")), ("0.00000000000000", "0.00000000000000", "0.00000000000000"));
+        // the GPU finished each present's packet 2.5 ms after its call (the synthetic stream)
+        assert_eq!(v("msUntilRenderComplete"), "2.50000000000000");
+        assert_eq!(v("TimeInSeconds"), "0.00000000000000", "TimeInSeconds counts from the first row");
+        assert_eq!(rows[1][c("TimeInSeconds")], "0.01000000000000");
+        assert_eq!(v("msBetweenPresents"), "10.00000000000000");
         // only the main swap chain
         assert!(rows.iter().all(|r| r[c("SwapChainAddress")] == "0x0000000000001234"));
     }
@@ -302,7 +332,7 @@ mod tests {
         assert_eq!(got.len(), want.len());
         assert_eq!(w.rows, want.len());
         for (g, (_, ms)) in got.iter().zip(&want) {
-            assert!((g - ms).abs() < 0.0001, "{g} vs {ms}");
+            assert!((g - ms).abs() < 0.0006, "{g} vs {ms}");
         }
         // framelogs (Bench's own PresentMon reader) finds the same displayed presents and display times
         let pm = crate::framelogs::read_presentmon(&w.text).unwrap();
@@ -318,12 +348,12 @@ mod tests {
         assert_eq!(w.displayed, disp.len());
         assert!(w.dropped > 0 && w.displayed + w.dropped == w.rows);
         for (g, e) in pm.displayed.iter().zip(&disp) {
-            assert!((g - e).abs() < 2e-6, "{g} vs {e}");
+            assert!((g - e).abs() < 3e-6, "{g} vs {e}");
         }
         // dropped presents: Dropped 1, nothing displayed
         let dropped: Vec<&Vec<String>> = csv.iter().filter(|r| r[c("Dropped")] == "1").collect();
         assert_eq!(dropped.len(), w.dropped);
-        assert!(dropped.iter().all(|r| r[c("msUntilDisplayed")] == "0.0000" && r[c("msBetweenDisplayChange")] == "0.0000"));
+        assert!(dropped.iter().all(|r| r[c("msUntilDisplayed")] == "0.00000000000000" && r[c("msBetweenDisplayChange")] == "0.00000000000000"));
         // displayed ones after a displayed one: the display change interval is about one frame or two
         let shown: Vec<f64> = csv.iter().filter(|r| r[c("Dropped")] == "0").map(|r| r[c("msBetweenDisplayChange")].parse().unwrap()).collect();
         assert!(shown.iter().skip(1).all(|v| (9.0..=21.0).contains(v)), "{shown:?}");
@@ -418,5 +448,55 @@ mod tests {
         assert_eq!(mode_name(Mode::HardwareIndependentFlip), "Hardware: Independent Flip");
         assert_eq!(mode_name(Mode::Unknown), "Other");
         assert_eq!(read("epoch_s,flags,sync_interval\n1.5,0x200,1\n")[0].flags, 0x200);
+    }
+
+    /// 40 presents of one run (a port at about 20 fps, composed flip), as genuine PresentMon 2.6.0
+    /// (`--v1_metrics`, default tracking) wrote them, and Bench's own capture of the same run's
+    /// presents (the 40 and the one before them), from before `presents.csv` had `ready_ms`.
+    const GENUINE: &str = include_str!("../tests/fixtures/presentmon/genuine-v1-metrics.csv");
+    const SAME_PRESENTS: &str = include_str!("../tests/fixtures/presentmon/presents.csv");
+
+    #[test]
+    fn matches_a_genuine_presentmon_file_of_the_same_presents() {
+        let all = read(SAME_PRESENTS);
+        let w = presentmon_csv(&all, "victory.exe", 32196, Some((all[1].t, all[all.len() - 1].t + 1.0))).unwrap();
+        // the same header, BOM and CRLF line ends, byte for byte
+        let head = |t: &str| t.split_inclusive("\r\n").next().unwrap().to_string();
+        assert_eq!(head(&w.text), head(GENUINE));
+        assert!(GENUINE.starts_with('\u{feff}') && GENUINE.ends_with("\r\n") && w.text.ends_with("\r\n"));
+        let (h, ours) = cols(&w.text);
+        let (gh, theirs) = cols(GENUINE);
+        assert_eq!(h, gh);
+        assert_eq!(ours.len(), 40);
+        assert_eq!(theirs.len(), 40);
+        let c = |n: &str| h.iter().position(|x| x == n).unwrap();
+        let num = |r: &Vec<String>, n: &str| -> f64 { r[c(n)].parse().unwrap() };
+        let decimals = |s: &str| s.split_once('.').map(|(_, d)| d.len());
+        let t0 = num(&theirs[0], "TimeInSeconds");
+        let mut later = vec![];
+        for (o, g) in ours.iter().zip(&theirs) {
+            assert_eq!(o.len(), g.len());
+            // every time has PresentMon's 14 decimals, every whole number is whole like PresentMon's
+            for (k, (a, b)) in o.iter().zip(g).enumerate() {
+                assert_eq!(decimals(a), decimals(b), "{}: {a} vs {b}", h[k]);
+            }
+            for n in ["Application", "ProcessID", "SwapChainAddress", "Runtime", "SyncInterval", "PresentFlags", "Dropped", "AllowsTearing",
+                      "PresentMode"] {
+                assert_eq!(o[c(n)], g[c(n)], "{n}");
+            }
+            // the call's start and length agree within 5 and 10 us (PresentMon: QPC ticks; Bench: microseconds,
+            // its own session's timestamps)
+            assert!((num(o, "TimeInSeconds") - (num(g, "TimeInSeconds") - t0)).abs() < 5e-6, "{o:?} {g:?}");
+            for n in ["msBetweenPresents", "msInPresentAPI"] {
+                assert!((num(o, n) - num(g, n)).abs() < 0.01, "{n}: {} vs {}", o[c(n)], g[c(n)]);
+            }
+            later.push(num(g, "msUntilDisplayed") - num(o, "msUntilDisplayed"));
+        }
+        // the display columns keep Bench's own display time (by design): for a composed present
+        // the compositor's confirmation, which PresentMon's scan-out of the compositor's frame
+        // follows by part of a refresh (this screen: 60 Hz, 16.7 ms)
+        later.sort_by(f64::total_cmp);
+        let median = later[later.len() / 2];
+        assert!((0.0..16.7).contains(&median), "{later:?}");
     }
 }

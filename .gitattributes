@@ -3,3 +3,4 @@
 saves/** -text
 *.sha256 -text
 *.pgm binary
+crates/bench-core/tests/fixtures/presentmon/*.csv -text

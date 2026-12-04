@@ -118,6 +118,7 @@ pub mod ids {
     pub const DXGK_FLIP: u16 = 168;
     pub const DXGK_PRESENT_HISTORY_START: u16 = 171;
     pub const DXGK_QUEUE_PACKET_START: u16 = 178;
+    pub const DXGK_QUEUE_PACKET_STOP: u16 = 180;
     pub const DXGK_PRESENT: u16 = 184;
     pub const DXGK_PRESENT_HISTORY_DETAILED_START: u16 = 215;
     pub const DXGK_FLIP_MPO: u16 = 252;
@@ -144,6 +145,7 @@ const L_FLIP: &[Field] = &[f("pDmaBuffer", Ptr), f("VidPnSourceId", U32), f("Fli
 const L_PRESENT_HISTORY: &[Field] = &[f("hAdapter", Ptr), f("Token", Ptr), f("Model", U32), f("TokenSize", U32), f("TokenData", U64), f("Flags", U32)];
 const L_QUEUE_PACKET_START: &[Field] = &[f("hContext", Ptr), f("PacketType", U32), f("SubmitSequence", U32), f("DmaBufferSize", U64),
     f("AllocationListSize", U32), f("PatchLocationListSize", U32), f("bPresent", Bool)];
+const L_QUEUE_PACKET_STOP: &[Field] = &[f("hContext", Ptr), f("PacketType", U32), f("SubmitSequence", U32)];
 const L_DXGK_PRESENT: &[Field] = &[f("hContext", U32), f("hWindow", Ptr), f("VidPnSourceId", U32), f("FlipInterval", U32), f("Flags", U32),
     f("ReturnStatus", U32)];
 const L_FLIP_MPO: &[Field] = &[f("VidPnSourceId", U32), f("LayerIndex", U32), f("Enabled", U32), f("hAllocation", Ptr), f("Flags", U32)];
@@ -176,6 +178,7 @@ pub const LAYOUTS: &[Layout] = &[
     Layout { provider: Provider::DxgKrnl, id: ids::DXGK_FLIP, version: 0, name: "Flip", fields: L_FLIP },
     Layout { provider: Provider::DxgKrnl, id: ids::DXGK_PRESENT_HISTORY_START, version: 2, name: "PresentHistory Start", fields: L_PRESENT_HISTORY },
     Layout { provider: Provider::DxgKrnl, id: ids::DXGK_QUEUE_PACKET_START, version: 1, name: "QueuePacket Start", fields: L_QUEUE_PACKET_START },
+    Layout { provider: Provider::DxgKrnl, id: ids::DXGK_QUEUE_PACKET_STOP, version: 1, name: "QueuePacket Stop", fields: L_QUEUE_PACKET_STOP },
     Layout { provider: Provider::DxgKrnl, id: ids::DXGK_PRESENT, version: 1, name: "Present", fields: L_DXGK_PRESENT },
     Layout { provider: Provider::DxgKrnl, id: ids::DXGK_PRESENT_HISTORY_DETAILED_START, version: 2, name: "PresentHistoryDetailed Start", fields: L_PRESENT_HISTORY },
     Layout { provider: Provider::DxgKrnl, id: ids::DXGK_FLIP_MPO, version: 0, name: "FlipMultiPlaneOverlay", fields: L_FLIP_MPO },
@@ -381,6 +384,10 @@ pub struct PresentRecord {
     pub state: State,
     pub qpc_display: Option<i64>,
     pub basis: Option<Basis>,
+    /// QPC ticks when the GPU finished the present's work: its present packet's DxgKrnl
+    /// `QueuePacket::Stop` (PresentMon's `ReadyTime`, its `msUntilRenderComplete`)
+    #[serde(default)]
+    pub qpc_ready: Option<i64>,
     /// why the state is what it is, when not plain
     pub note: Option<String>,
 }
@@ -391,6 +398,8 @@ struct Present {
     test: bool,
     token: Option<(u64, u32, u64)>,
     submit: Option<u32>,
+    /// the GPU context of the packet `submit` names, when known
+    submit_ctx: Option<u64>,
     in_frame: bool,
     waiting_scanout: bool,
 }
@@ -526,7 +535,19 @@ impl Tracker {
                 if d.u("bPresent").unwrap_or(0) != 0 {
                     if let Some(p) = self.on_thread(ev, false) {
                         let seq = d.u("SubmitSequence").unwrap_or(0) as u32;
-                        self.link_submit(p, seq);
+                        self.link_submit(p, seq, d.u("hContext"));
+                    }
+                }
+            }
+            (Provider::DxgKrnl, DXGK_QUEUE_PACKET_STOP) => {
+                // the GPU finished the present packet, so the work queued before it (PresentMon's
+                // ReadyTime); it arrives in any process's context, hence matched by sequence and context
+                let seq = d.u("SubmitSequence").unwrap_or(0) as u32;
+                if let Some(p) = self.by_submit.get(&seq).copied() {
+                    if let Some(x) = self.live.get_mut(&p) {
+                        if x.submit_ctx.is_none_or(|c| Some(c) == d.u("hContext")) && x.rec.qpc_ready.is_none() {
+                            x.rec.qpc_ready = Some(ev.qpc);
+                        }
                     }
                 }
             }
@@ -572,7 +593,7 @@ impl Tracker {
                     if let Some(x) = self.live.get_mut(&p) {
                         x.rec.mode = Mode::HardwareIndependentFlip;
                     }
-                    self.link_submit(p, d.u("SubmitSequence").unwrap_or(0) as u32);
+                    self.link_submit(p, d.u("SubmitSequence").unwrap_or(0) as u32, d.u("hContext"));
                 }
             }
             (Provider::DxgKrnl, DXGK_MMIO_FLIP) => {
@@ -653,8 +674,9 @@ impl Tracker {
         let id = self.next_id;
         self.live.insert(id, Present {
             rec: PresentRecord { qpc_start: ev.qpc, qpc_stop: None, tid: ev.tid, runtime: runtime.into(), swapchain: 0, sync_interval: None, flags: 0,
-                                 mode: Mode::Unknown, state: State::Pending, qpc_display: None, basis: None, note: None },
-            test: false, token: None, submit: None, in_frame: false, waiting_scanout: false,
+                                 mode: Mode::Unknown, state: State::Pending, qpc_display: None, basis: None, qpc_ready: None,
+                                 note: None },
+            test: false, token: None, submit: None, submit_ctx: None, in_frame: false, waiting_scanout: false,
         });
         id
     }
@@ -724,8 +746,9 @@ impl Tracker {
         }
     }
 
-    fn link_submit(&mut self, id: u64, seq: u32) {
+    fn link_submit(&mut self, id: u64, seq: u32, ctx: Option<u64>) {
         if let Some(p) = self.live.get_mut(&id) {
+            p.submit_ctx = ctx;
             if let Some(old) = p.submit.replace(seq) {
                 self.by_submit.remove(&old);
             }
@@ -923,8 +946,9 @@ pub fn record_counts(recs: &[PresentRecord]) -> Counts {
     counts(recs.iter().map(|r| (r.state.label(), r.mode)))
 }
 
-/// `presents.csv`: one row per present of the process.
-pub const PRESENTS_HEADER: &str = "epoch_s,call_ms,display_latency_ms,state,mode,display_basis,runtime,swap_chain,sync_interval,flags,thread,note";
+/// `presents.csv`: one row per present of the process. `ready_ms`: from the call's start to the
+/// GPU finishing the present's packet (empty when that was not seen).
+pub const PRESENTS_HEADER: &str = "epoch_s,call_ms,ready_ms,display_latency_ms,state,mode,display_basis,runtime,swap_chain,sync_interval,flags,thread,note";
 
 /// The rows of `presents.csv`; `to_epoch` maps QPC ticks to epoch seconds, `freq` ticks per second.
 pub fn presents_csv(recs: &[PresentRecord], freq: i64, to_epoch: &dyn Fn(i64) -> f64) -> String {
@@ -933,8 +957,9 @@ pub fn presents_csv(recs: &[PresentRecord], freq: i64, to_epoch: &dyn Fn(i64) ->
     out.push('\n');
     for r in recs {
         let note = r.note.as_deref().unwrap_or("").replace([',', '\n', '"'], " ");
-        out.push_str(&format!("{:.6},{},{},{},{},{},{},{:#x},{},{:#x},{},{}\n",
+        out.push_str(&format!("{:.6},{},{},{},{},{},{},{},{:#x},{},{:#x},{},{}\n",
             to_epoch(r.qpc_start), r.qpc_stop.map(|s| ms(r.qpc_start, s)).unwrap_or_default(),
+            r.qpc_ready.map(|s| ms(r.qpc_start, s)).unwrap_or_default(),
             r.qpc_display.map(|d| ms(r.qpc_start, d)).unwrap_or_default(), r.state.label(), r.mode.label(),
             r.basis.map(|b| b.label()).unwrap_or(""), r.runtime, r.swapchain, r.sync_interval.map(|s| s.to_string()).unwrap_or_default(),
             r.flags, r.tid, note));
@@ -1062,6 +1087,12 @@ pub fn synthetic_composed_flip(pid: u32, tid: u32, qpc0: i64, freq: i64, fps: f6
         out.push(ev(Provider::Dxgi, ids::DXGI_PRESENT_START, pid, tid, q, &[("pIDXGISwapChain", Val::One(0x1234)), ("SyncInterval", Val::One(0))]));
         out.push(ev(Provider::DxgKrnl, ids::DXGK_PRESENT_HISTORY_DETAILED_START, pid, tid, q + 10, &[("Token", Val::One(0x9000 + i)), ("Model", Val::One(2))]));
         out.push(ev(Provider::Win32k, ids::WIN32K_TOKEN_COMPOSITION_SURFACE_OBJECT, pid, tid, q + 20, &key));
+        // the present packet, queued in the call; the GPU finishes it a quarter frame later
+        let pkt = [("hContext", Val::One(0xc000 + pid as u64)), ("SubmitSequence", Val::One(((pid as u64) << 20) + i + 1))];
+        let mut start = pkt.to_vec();
+        start.push(("bPresent", Val::One(1)));
+        out.push(ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_START, pid, tid, q + 25, &start));
+        out.push(ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_STOP, 4, 0, q + (step * 0.25) as i64, &pkt));
         out.push(ev(Provider::DxgKrnl, ids::DXGK_PRESENT, pid, tid, q + 30, &[("Flags", Val::One(0x8000))]));
         out.push(ev(Provider::Dxgi, ids::DXGI_PRESENT_STOP, pid, tid, q + 40, &[("Result", Val::One(0))]));
         let dwm = (pid + 1, 99);
@@ -1162,6 +1193,39 @@ mod tests {
         assert!(recs.iter().filter(|r| r.state == State::Displayed).all(|r| r.basis == Some(Basis::TokenConfirmed) && r.qpc_display.unwrap() > r.qpc_start));
         assert_eq!(st.kernel_unmatched, 0);
         assert_eq!(displayed_starts(&recs).len(), 90);
+    }
+
+    #[test]
+    fn ready_time_from_the_present_packet_stop_matched_by_sequence_and_context() {
+        // 100 fps: the GPU finishes each present's packet a quarter frame (2.5 ms) after the call,
+        // the stop coming in another process's context; dropped presents get theirs too
+        let evs = synthetic_composed_flip(100, 7, 1_000_000, F, 100.0, 0, 50, 10);
+        let mut t = Tracker::new(100, F);
+        for e in &evs {
+            t.feed(&EventIn { provider: e.0, id: e.1, version: e.2, pid: e.3, tid: e.4, qpc: e.5, ptr64: true, data: &e.6 });
+        }
+        let (recs, _) = t.finish_all();
+        assert_eq!(recs.len(), 50);
+        assert!(recs.iter().all(|r| r.qpc_ready.map(|q| q - r.qpc_start) == Some(25_000)), "{recs:?}");
+        let text = presents_csv(&recs, F, &|q| 1000.0 + q as f64 / F as f64);
+        assert!(text.lines().nth(1).unwrap().split(',').nth(2) == Some("2.500"), "{text}");
+
+        // a stop of the same sequence on another GPU context, or a second stop: not the present's
+        let mut f = Feed::new(1);
+        f.ev(Provider::Dxgi, ids::DXGI_PRESENT_START, 1, 5, 100, &[("pIDXGISwapChain", one(0xa))]);
+        f.ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_START, 1, 5, 110, &[("hContext", one(0xc1)), ("SubmitSequence", one(77)), ("bPresent", one(1))]);
+        f.ev(Provider::Dxgi, ids::DXGI_PRESENT_STOP, 1, 5, 120, &[("Result", one(0))]);
+        f.ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_STOP, 4, 0, 150, &[("hContext", one(0xc2)), ("SubmitSequence", one(77))]);
+        f.ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_STOP, 4, 0, 300, &[("hContext", one(0xc1)), ("SubmitSequence", one(77))]);
+        f.ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_STOP, 4, 0, 400, &[("hContext", one(0xc1)), ("SubmitSequence", one(77))]);
+        let (recs, _) = f.t.finish_all();
+        assert_eq!(recs[0].qpc_ready, Some(300));
+        // without a packet: none
+        let mut f = Feed::new(1);
+        f.ev(Provider::Dxgi, ids::DXGI_PRESENT_START, 1, 5, 100, &[("pIDXGISwapChain", one(0xa))]);
+        f.ev(Provider::Dxgi, ids::DXGI_PRESENT_STOP, 1, 5, 120, &[("Result", one(0))]);
+        f.ev(Provider::DxgKrnl, ids::DXGK_QUEUE_PACKET_STOP, 4, 0, 300, &[("hContext", one(0xc1)), ("SubmitSequence", one(77))]);
+        assert_eq!(f.t.finish_all().0[0].qpc_ready, None);
     }
 
     #[test]
