@@ -1868,7 +1868,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 env, env_clear, desktop: ctx.desktop.clone(), vals: cvals,
             };
             let stop = || ctl.cancel.load(Ordering::SeqCst);
-            let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| ev.ev(v), &mut |name: &str, prog: &st::PreloadProgress| {
+            let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
                 pr.clock.borrow_mut().preload_left_s = prog.left_s;
                 pr.send(RunPhase::Preflight, &format!("Precompiling shaders{warm_label}"), Some(format!("the layer's {name} command, before the game starts")),
                     None, None, None, None,
