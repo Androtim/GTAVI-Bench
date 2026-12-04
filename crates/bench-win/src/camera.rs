@@ -455,6 +455,10 @@ pub struct MapState {
     pub wait: bool,
     #[serde(default = "default_true")]
     pub restore: bool,
+    /// The entry carries the camera's FOV (an f32 in degrees): a shot's `fov_deg` replaces its
+    /// value for that shot (`CameraPin::set_fov`), the map's value applies to the others.
+    #[serde(default)]
+    pub fov: bool,
 }
 
 fn default_severity() -> String {
@@ -484,6 +488,9 @@ impl MapState {
         }
         if !["invalid", "warn", "info"].contains(&self.severity.as_str()) {
             return Err("severity must be invalid, warn or info".into());
+        }
+        if self.fov && (self.size != 4 || !(self.mode == "hold" || matches!(self.flag_when.as_deref(), Some("equals" | "differs")))) {
+            return Err("an `fov` entry is 4 bytes (f32 degrees), a hold or an equals/differs watch".into());
         }
         match (self.mode.as_str(), self.flag_when.as_deref()) {
             ("hold", _) if v.is_none() => Err("a hold needs a value".into()),
@@ -781,6 +788,8 @@ pub struct CameraPin {
     pub state_errors: Vec<String>,
     /// Which entries raised their flag at the previous check.
     state_raised: std::sync::Mutex<Vec<bool>>,
+    /// The shot's own FOV (f32 bytes) replacing the value of the entries marked `fov`; None: the map's.
+    fov_override: std::sync::Mutex<Option<Vec<u8>>>,
     /// Bytes overwritten by `set_time_of_day` / `set_weather` / `set_focus` (address, original),
     /// restored first, in reverse order.
     saved: Vec<(u64, Vec<u8>)>,
@@ -958,7 +967,7 @@ impl CameraPin {
         Ok(CameraPin { mem, sites, frame_addr, frame_size: map.frame.size, compare_skip: map.frame.compare_skip.clone(), reference: None,
             position_floats: map.frame.position_floats, forward_floats: map.frame.forward_floats, up_floats: map.frame.up_floats, fov_addr,
             clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, clock_fields, weather_fields, weather_values,
-            focus, focus_error, state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false }
+            focus, focus_error, state: vec![], state_errors: vec![], state_raised: Default::default(), fov_override: Default::default(), saved: vec![], pinned: false }
             .with_state(map, &rebase_state(base, pref)))
     }
 
@@ -973,7 +982,7 @@ impl CameraPin {
             clock_flag_addr: self.clock_flag_addr, clock_hms_addr: self.clock_hms_addr, clock_paused_value: self.clock_paused_value,
             clock_before: None, clock_fields: self.clock_fields.clone(), weather_fields: self.weather_fields.clone(),
             weather_values: self.weather_values.clone(), focus: self.focus.clone(), focus_error: self.focus_error.clone(),
-            state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false })
+            state: vec![], state_errors: vec![], state_raised: Default::default(), fov_override: Default::default(), saved: vec![], pinned: false })
     }
 
     /// Resolve the map's camera-state entries (an entry not found is skipped with its reason).
@@ -1025,13 +1034,48 @@ impl CameraPin {
         Ok(a.wrapping_add(e.m.at.add as u64))
     }
 
+    /// The entry's value now: the shot's FOV for an `fov` entry while one is set, else the map's.
+    fn entry_value(&self, e: &StateEntry) -> Option<Vec<u8>> {
+        let o = self.fov_override.lock().unwrap_or_else(|e| e.into_inner());
+        match (&*o, e.m.fov) {
+            (Some(v), true) => Some(v.clone()),
+            _ => e.value.clone(),
+        }
+    }
+
     /// The held entries' bytes for the bytes now at `cur` (unmasked bits kept).
-    fn held_bytes(e: &StateEntry, cur: &[u8]) -> Vec<u8> {
-        let v = e.value.as_deref().unwrap_or(cur);
+    fn held_bytes(value: Option<&[u8]>, mask: Option<&[u8]>, cur: &[u8]) -> Vec<u8> {
+        let v = value.unwrap_or(cur);
         cur.iter().zip(v).enumerate().map(|(i, (c, v))| {
-            let m = e.mask.as_ref().map(|m| m[i]).unwrap_or(0xff);
+            let m = mask.map(|m| m[i]).unwrap_or(0xff);
             (c & !m) | (v & m)
         }).collect()
+    }
+
+    /// Use a shot's own FOV (degrees) for the entries marked `fov`, or the map's again with None.
+    /// Held entries are written at once (their original was saved at the pin, so the restore is
+    /// unchanged). Returns how many entries carry it; an error when `deg` is set and the map has
+    /// no `fov` entry, or a write fails.
+    pub fn set_fov(&self, deg: Option<f32>) -> Result<usize, String> {
+        let entries: Vec<&StateEntry> = self.state.iter().filter(|e| e.m.fov).collect();
+        if deg.is_some() && entries.is_empty() {
+            return Err("the camera map has no FOV entry (a state entry with `fov: true`)".into());
+        }
+        if let Some(d) = deg {
+            if !(d.is_finite() && d > 1.0 && d < 170.0) {
+                return Err(format!("FOV {d} is outside 1..170 degrees"));
+            }
+        }
+        *self.fov_override.lock().unwrap_or_else(|e| e.into_inner()) = deg.map(|d| d.to_le_bytes().to_vec());
+        for e in entries.iter().filter(|e| e.m.mode == "hold") {
+            let a = self.state_addr(e).map_err(|err| format!("{}: {err}", e.m.name))?;
+            let cur = self.mem.read(a, e.m.size).map_err(|err| format!("{}: {err}", e.m.name))?;
+            let want = Self::held_bytes(self.entry_value(e).as_deref(), e.mask.as_deref(), &cur);
+            if want != cur {
+                self.mem.write(a, &want, false).map_err(|err| format!("{}: {err}", e.m.name))?;
+            }
+        }
+        Ok(entries.len())
     }
 
     /// Write the held entries (remembering the originals of those restored with the pin).
@@ -1043,7 +1087,7 @@ impl CameraPin {
             let r = (|| -> crate::Result<()> {
                 let a = self.state_addr(e)?;
                 let cur = self.mem.read(a, e.m.size)?;
-                let want = Self::held_bytes(e, &cur);
+                let want = Self::held_bytes(self.entry_value(e).as_deref(), e.mask.as_deref(), &cur);
                 if e.m.restore {
                     Self::write_saved(&self.mem, &mut self.saved, a, &want)
                 } else {
@@ -1067,13 +1111,13 @@ impl CameraPin {
             let detail = match (&read, e.m.mode.as_str()) {
                 (Err(err), _) => Some((format!("unreadable: {err}"), false)),
                 (Ok((a, cur)), "hold") => {
-                    let want = Self::held_bytes(e, cur);
+                    let want = Self::held_bytes(self.entry_value(e).as_deref(), e.mask.as_deref(), cur);
                     (want != *cur).then(|| {
                         let _ = self.mem.write(*a, &want, false);
                         (format!("changed to {} by the title; rewritten to {}", hex(cur), hex(&want)), true)
                     })
                 }
-                (Ok((_, cur)), _) => watch_hit(&e.m, e.value.as_deref(), e.mask.as_deref(), cur).map(|d| (d, false)),
+                (Ok((_, cur)), _) => watch_hit(&e.m, self.entry_value(e).as_deref(), e.mask.as_deref(), cur).map(|d| (d, false)),
             };
             let was = raised.get(i).copied().unwrap_or(false);
             if let Some((detail, rewrite)) = detail {
@@ -1748,7 +1792,7 @@ mod tests {
             position_floats: [12, 13, 14], forward_floats: [4, 5, 6], up_floats: [8, 9, 10],
             fov_addr: Some(&*fov as *const f32 as u64), clock_flag_addr: None, clock_hms_addr: None, clock_paused_value: 1,
             clock_before: None, clock_fields: vec![], weather_fields: vec![], weather_values: Default::default(), focus: None, focus_error: None,
-            state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false };
+            state: vec![], state_errors: vec![], state_raised: Default::default(), fov_override: Default::default(), saved: vec![], pinned: false };
         let (row, dev) = pin.hold_row(&moved, &raw);
         assert_eq!(dev, 0.0);
         let cols: Vec<&str> = HOLD_HEADER.split(',').skip(2).collect();
@@ -1888,7 +1932,7 @@ mod tests {
             reference: None, position_floats: [12, 13, 14], forward_floats: [4, 5, 6], up_floats: [8, 9, 10], fov_addr: None,
             clock_flag_addr: None, clock_hms_addr: None, clock_paused_value: 1, clock_before: None, clock_fields: vec![],
             weather_fields: vec![], weather_values: Default::default(), focus: None, focus_error: None,
-            state: vec![], state_errors: vec![], state_raised: Default::default(), saved: vec![], pinned: false }
+            state: vec![], state_errors: vec![], state_raised: Default::default(), fov_override: Default::default(), saved: vec![], pinned: false }
     }
 
     fn state(json: serde_json::Value) -> MapState {
@@ -1963,6 +2007,41 @@ mod tests {
         let undo = pin.undo_plan();
         assert_eq!(undo.writes, vec![(addr + 0xa4, vec![0x07], None, false), (addr + 0x50, vec![0, 0, 0, 0], None, false)]);
         pin.saved.clear();
+    }
+
+    #[test]
+    fn a_shots_fov_replaces_the_maps_and_comes_back() {
+        let buf: Box<[u8; 0xa8]> = Box::new([0u8; 0xa8]);
+        let addr = buf.as_ptr() as u64;
+        let mut pin = test_pin(addr);
+        // no `fov` entry yet: a shot's FOV cannot be set, the map's default needs nothing
+        assert!(pin.set_fov(Some(67.0)).is_err());
+        assert_eq!(pin.set_fov(None), Ok(0));
+        let fov = state(serde_json::json!({"name": "fov", "at": {"frame_offset": 0x50}, "size": 4, "mode": "hold",
+            "value": hex(&50.75f32.to_le_bytes()), "flag": "CAMERA_STATE_DRIFT", "fov": true}));
+        let e = pin.resolve_state(&fov, None, &|v| Ok(v)).unwrap();
+        pin.state.push(e);
+        pin.state_raised = std::sync::Mutex::new(vec![false; 1]);
+        assert!(pin.apply_state().is_empty());
+        assert_eq!(&buf[0x50..0x54], &50.75f32.to_le_bytes());
+        // the shot's FOV is written at once and held: the check rewrites the title's change to it
+        assert_eq!(pin.set_fov(Some(67.0)), Ok(1));
+        assert_eq!(&buf[0x50..0x54], &67.0f32.to_le_bytes());
+        assert!(pin.check_state().is_empty(), "our own write is no drift");
+        pin.mem.write(addr + 0x50, &50.75f32.to_le_bytes(), false).unwrap();
+        assert_eq!(pin.check_state().len(), 1);
+        assert_eq!(&buf[0x50..0x54], &67.0f32.to_le_bytes());
+        // back to the map's FOV for the next shot; the original is still what the pin restores
+        assert_eq!(pin.set_fov(None), Ok(1));
+        assert_eq!(&buf[0x50..0x54], &50.75f32.to_le_bytes());
+        assert!(pin.set_fov(Some(f32::NAN)).is_err());
+        assert_eq!(pin.undo_plan().writes, vec![(addr + 0x50, vec![0, 0, 0, 0], None, false)]);
+        pin.saved.clear();
+        // an `fov` entry is an f32: another size is refused
+        let mut bad = fov.clone();
+        bad.size = 2;
+        bad.value = Some("0000".into());
+        assert!(bad.check().is_err());
     }
 
     #[test]

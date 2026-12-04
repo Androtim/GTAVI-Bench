@@ -1920,6 +1920,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let _ = n_measured;
         let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
         let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
+        // a shot's own FOV (`fov_deg`) replaces the map's FOV entry for its segments; the others
+        // use the map's (docs/DESIGN.md, "Camera state")
+        let shot_fov = |id: Option<&str>| -> Option<f32> {
+            let id = id?;
+            shots.iter().find(|sh| vstr(&sh["id"]) == id).and_then(|sh| sh["fov_deg"].as_f64()).map(|v| v as f32)
+        };
+        let mut fov_now: Option<f32> = None;
         // one still per shot, in the middle of its measured segment: asked for when the segment
         // starts (the streaming gate may shift the timeline)
         let still_title = |id: &str| shots.iter().find(|sh| vstr(&sh["id"]) == id)
@@ -1967,6 +1974,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     None if cancelled() => "cancelled".into(),
                     None => format!("the process exited before segment {}", seg.id),
                 });
+            }
+            // ---- the shot's FOV, before the gates (a wider view streams more)
+            let fov_want = shot_fov(seg.shot.as_deref());
+            if let Some(p) = pin.as_ref().filter(|_| fov_want != fov_now) {
+                match p.set_fov(fov_want) {
+                    Ok(n) => {
+                        fov_now = fov_want;
+                        ev.ev(json!({"event": "shot-fov", "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": true, "entries": n}));
+                    }
+                    Err(reason) => {
+                        ev.ev(json!({"event": "shot-fov", "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": false, "reason": reason}));
+                    }
+                }
             }
             // ---- the gates: a far jump of the camera (and so of the focus) holds the timeline at
             // this segment's first pose until the world has streamed in around it (the seconds it

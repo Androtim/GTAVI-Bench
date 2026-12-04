@@ -128,8 +128,10 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 - Camera state: the map's `state` list (`MapState`: `at` = `MapLocator` with `va` | `signature` +
   `signature_offset` + `rips` | `frame_offset`, then `deref` hops and `add`; `mode` hold | watch;
   `value`, `mask`, `flag_when` equals | differs | f32_above, `threshold`, `flag`, `severity`,
-  `wait`, `restore`). `CameraPin::state` / `state_errors`; `apply_state()` (holds, restored with the
-  pin), `check_state() -> Vec<StateHit>` (rewrites drifted holds; `onset` when newly raised).
+  `wait`, `restore`, `fov`). `CameraPin::state` / `state_errors`; `apply_state()` (holds, restored with the
+  pin), `check_state() -> Vec<StateHit>` (rewrites drifted holds; `onset` when newly raised),
+  `set_fov(Option<f32>) -> Result<usize, String>` (a shot's FOV for the `fov` entries, written at
+  once; None returns to the map's value).
   The plain 4 Hz `camera-hold.csv` loop (no plan) is left to the caller on top of `read_back`;
   `hold_row(raw, reference)` formats one row of `HOLD_HEADER`
   (`t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz`). The frame

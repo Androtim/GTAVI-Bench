@@ -2134,7 +2134,8 @@
                   "CAMERA_STATE_DRIFT",
                 "HUD_VISIBLE",
                 "IDLE_CAMERA_ACTIVE",
-                "IMAGE_SOFTENED"
+                "IMAGE_SOFTENED",
+                "SHOT_FOV_NOT_SET"
               ]
             },
             {

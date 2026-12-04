@@ -573,11 +573,12 @@ fn streaming_gate_and_camera_state() {
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     assert_eq!(report::validate(&r), Vec::<String>::new());
     run.events.push(json!({"event": "image-check", "segment": m0.id, "shot": null, "hud_visible": true, "letterbox": true, "softened": false, "detail": "minimap region"}));
+    run.events.push(json!({"event": "shot-fov", "segment": m0.id, "shot": null, "fov_deg": 67.0, "set": false, "reason": "the camera map has no FOV entry"}));
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let c = codes(&r);
     assert!(!c.iter().any(|x| x == "IMAGE_SOFTENED"), "{c:?}");
-    for want in ["STREAM_NOT_SETTLED", "STREAM_FOCUS_NOT_SET", "CAMERA_STATE_DRIFT", "HUD_VISIBLE", "IDLE_CAMERA_ACTIVE"] {
+    for want in ["STREAM_NOT_SETTLED", "STREAM_FOCUS_NOT_SET", "CAMERA_STATE_DRIFT", "HUD_VISIBLE", "IDLE_CAMERA_ACTIVE", "SHOT_FOV_NOT_SET"] {
         assert!(c.iter().any(|x| x == want), "{want} missing from {c:?}");
     }
     let s0 = shot_of(&r, &m0.id);

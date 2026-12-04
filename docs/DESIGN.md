@@ -263,6 +263,21 @@ each measured segment until it clears, up to `[camera] state_wait_s` (120 s). Th
 shot's `state_wait_s`; a flag still raised then counts against the shot. Entries are data, so they
 are found and verified per game build in the local map, like the sites.
 
+**FOV per shot.** One state entry may be marked `fov: true`: it carries the FOV, an f32 in degrees.
+A shot with its own `fov_deg` (a wider view, say) replaces that entry's value for the shot's
+segments, before the gates, so the world streams in for the view actually shown. Every other
+segment uses the map's value. The pin restores the original either way. If a shot asks for an FOV
+and the map has no such entry, or the write fails, the shot is flagged `SHOT_FOV_NOT_SET`
+(invalid).
+
+**Camera motion while pinned (known limit).** Each frame, the title stores the difference between
+its own camera and the pinned frame as a rotation, a delta and a velocity. That velocity feeds the
+renderer's camera velocity and the streaming look-ahead. A map that patches out those stores and
+holds the values at zero ("velfix") removes the bogus motion while a shot holds still. During a
+move, though, the title then sees zero velocity, not the path's. The streaming focus still gets the
+move's velocity (above). Motion blur and any velocity-based look-ahead during moves therefore
+differ from free play.
+
 **Moving shots** are played by the tool's path player (below). A layer with its own frame-synchronous
 player (`camera_path_player`, see `docs/LAYER-WISHLIST.md`) would remove the remaining jitter; when
 neither is available (no camera map, a keyframe without bytes) the moving shot holds still and is
@@ -769,6 +784,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
 | `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE`, `IMAGE_SOFTENED` | invalid (shot) | the stills checker (run after each shot's still; `image-check` event) saw the HUD (minimap, money), letterbox bars (the title's idle camera) or a softened picture (depth of field, blur) |
+| `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
 | `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |

@@ -563,6 +563,12 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     }
                 }
             }
+            // the shot's own FOV could not be set: the view is not the one the path asks for
+            for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("shot-fov") && e["segment"] == json!(id) && e["set"] == json!(false)) {
+                flags.add("SHOT_FOV_NOT_SET", "invalid", format!("the shot's FOV ({} degrees) was not set: {}",
+                    e["fov_deg"].as_f64().map(|v| format!("{v}")).unwrap_or_else(|| "map default".into()), e["reason"].as_str().unwrap_or("no reason recorded")), Some(id));
+                sf.push("SHOT_FOV_NOT_SET");
+            }
         }
         // the camera state the map locks or watches (camera-state events, checked every 250 ms):
         // counted in measured segments only
@@ -570,7 +576,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         for e in run.events.iter().filter(|e| seg.measured && e.get("event").and_then(|v| v.as_str()) == Some("camera-state")
             && e["t"].as_f64().map(|t| a <= t && t < b).unwrap_or(false)) {
             let code = e["flag"].as_str().unwrap_or("CAMERA_STATE_DRIFT");
-            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["field"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
+            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
             state_codes.push(code.to_string());
         }
         let (ft, s_start, s_end, straddle) = frame_block(run, a, b);
