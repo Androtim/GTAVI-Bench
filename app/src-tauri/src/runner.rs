@@ -1973,27 +1973,27 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // a shader warm-up pass is not a measurement: no PC measurement, no system specs (no pretest.json / system.json;
     // readers fall back to "not measured"). The measured pass that follows does both.
     if measures_pc(warmup_pass) {
-    let mut last_ev = -10.0;
-    let pretest = pretest_summary(ctx.pretest_s, &mut |s: &collectors::HostSample, so_far: f64| {
-        let what = format!("measuring the PC before the test: CPU {}, {} MiB free ({:.0} of {:.0} s)",
-            s.cpu_total_pct.map(|v| format!("{v:.0} %")).unwrap_or_else(|| "?".into()),
-            s.available_physical_mib.map(|v| format!("{v:.0}")).unwrap_or_else(|| "?".into()), so_far, ctx.pretest_s);
-        pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((ctx.pretest_s - so_far).max(0.0)),
-            st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(so_far), wait_limit_s: Some(ctx.pretest_s),
-                wait: Some(countdown::WaitKind::Pretest), ..Default::default() });
-        if so_far - last_ev >= 5.0 {
-            last_ev = so_far;
-            ev.ev(json!({"event": "pretest-progress", "so_far_s": (so_far * 10.0).round() / 10.0, "window_s": ctx.pretest_s,
-                         "cpu_pct": s.cpu_total_pct, "available_physical_mib": s.available_physical_mib}));
+        let mut last_ev = -10.0;
+        let pretest = pretest_summary(ctx.pretest_s, &mut |s: &collectors::HostSample, so_far: f64| {
+            let what = format!("measuring the PC before the test: CPU {}, {} MiB free ({:.0} of {:.0} s)",
+                s.cpu_total_pct.map(|v| format!("{v:.0} %")).unwrap_or_else(|| "?".into()),
+                s.available_physical_mib.map(|v| format!("{v:.0}")).unwrap_or_else(|| "?".into()), so_far, ctx.pretest_s);
+            pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((ctx.pretest_s - so_far).max(0.0)),
+                st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(so_far), wait_limit_s: Some(ctx.pretest_s),
+                    wait: Some(countdown::WaitKind::Pretest), ..Default::default() });
+            if so_far - last_ev >= 5.0 {
+                last_ev = so_far;
+                ev.ev(json!({"event": "pretest-progress", "so_far_s": (so_far * 10.0).round() / 10.0, "window_s": ctx.pretest_s,
+                             "cpu_pct": s.cpu_total_pct, "available_physical_mib": s.available_physical_mib}));
+            }
+        });
+        let _ = std::fs::write(run_dir.join("pretest.json"), serde_json::to_string_pretty(&pretest).unwrap_or_default());
+        pr.clock.borrow_mut().pretest_done();
+        if !ctx.skip_system {
+            pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("reading the system specs".into()), None, None, None, None, prep("reading the system specs"));
+            let spec = bench_win::sysinfo::collect(ctx.game_exe.parent(), Some(&ctx.cache_dir), true);
+            let _ = std::fs::write(run_dir.join("system.json"), serde_json::to_string_pretty(&spec).unwrap_or_default());
         }
-    });
-    let _ = std::fs::write(run_dir.join("pretest.json"), serde_json::to_string_pretty(&pretest).unwrap_or_default());
-    pr.clock.borrow_mut().pretest_done();
-    if !ctx.skip_system {
-        pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("reading the system specs".into()), None, None, None, None, prep("reading the system specs"));
-        let spec = bench_win::sysinfo::collect(ctx.game_exe.parent(), Some(&ctx.cache_dir), true);
-        let _ = std::fs::write(run_dir.join("system.json"), serde_json::to_string_pretty(&spec).unwrap_or_default());
-    }
     } else {
         pr.clock.borrow_mut().pretest_done();
         ev.ev(json!({"event": "pretest-skipped", "reason": "warm-up pass"}));
