@@ -38,10 +38,15 @@ map = ""                      # local camera/clock map for your game build, JSON
 [stream]                      # the streaming gate after a far camera jump (docs/DESIGN.md, "Streaming focus")
 # min_move_m = 50             # jumps shorter than this are not gated
 # min_s = 3                   # never settled sooner
-# window_s = 4                # draws must hold steady (and no hitch) over this many seconds
-# draws_tol = 0.05            # within +/- 5 % of their median
-# hitch_ms = 100              # a frame this long means the world is still streaming
-# timeout_s = 60              # then the shot runs anyway, flagged STREAM_NOT_SETTLED
+# window_s = 3                # draws must hold steady (and no more than one hitch) over this many seconds
+# bin_s = 1                   # draws are averaged over bins this long inside the window
+# draws_tol = 0.15            # each bin within +/- 15 % of the bins' median
+# trend_tol = 0.075           # first and last bins within 7.5 % (not still rising or falling)
+# hitch_ms = 100              # a frame this long (or hitch_ratio x the median frame) is a hitch
+# hitch_ratio = 2
+# hitches_allowed = 1         # isolated hitches tolerated in the window
+# stall_ms = 300              # a frame this long always waits
+# timeout_s = 20              # then the shot runs anyway, flagged STREAM_NOT_SETTLED (a warning)
 
 [scout]                       # scouting survey for path authors (docs/DESIGN.md, "Scouting survey"); leave off for benchmarks
 enabled = false               # true: after the fixed shots, hold candidate poses around the spawn (about 3 min) and write scout.json

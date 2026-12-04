@@ -200,6 +200,13 @@
     return s && (s.flags || []).includes("USER_INPUT_DURING_SHOT") ? s : null;
   }
 
+  /** The shot that result line i describes when its world had not finished streaming in
+   *  (STREAM_NOT_SETTLED, a warning: the line gets a small STREAMING badge), else null. */
+  function streamShotAt(r, i) {
+    const s = r.shots && r.shots.length && i >= 1 && i <= r.shots.length ? r.shots[i - 1] : null;
+    return s && (s.flags || []).includes("STREAM_NOT_SETTLED") ? s : null;
+  }
+
   /** Result summary lines for the finished run. */
   function resultLines(r) {
     const lines = [];
@@ -227,7 +234,7 @@
   }
 
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt, streamShotAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
 })(typeof self !== "undefined" ? self : this);

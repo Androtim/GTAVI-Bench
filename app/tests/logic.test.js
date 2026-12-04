@@ -119,6 +119,12 @@ test("formatting", () => {
   assert.equal(L.inputShotAt(r, 1), null);
   assert.equal(L.inputShotAt(r, 2).name, "b");
   assert.equal(L.inputShotAt({ shots: [] }, 1), null);
+  // a world not streamed in when the shot began: a STREAMING badge, a warning too
+  const rs = { shots: [{ name: "a", valid: true, flags: ["STREAM_NOT_SETTLED"] }, { name: "b", valid: true, flags: ["USER_INPUT_DURING_SHOT"] }] };
+  assert.equal(L.streamShotAt(rs, 0), null, "the tally line");
+  assert.equal(L.streamShotAt(rs, 1).name, "a");
+  assert.equal(L.streamShotAt(rs, 2), null);
+  assert.equal(L.inputShotAt(rs, 1), null);
   // loading: its own block after the shots; a phase not measured says so
   const withLoading = L.resultLines({ shots: [], loadingCache: "stale", flags: [],
     loading: [{ label: "Launch to game window", seconds: 4.764, detail: "" },

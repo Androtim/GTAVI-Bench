@@ -465,6 +465,8 @@ struct StripShot {
     hero: bool,
     /// the user's input reached the game during the shot (USER_INPUT_DURING_SHOT, a warning): an INPUT chip
     input: bool,
+    /// the world had not finished streaming in when the shot began (STREAM_NOT_SETTLED, a warning): a STREAMING chip
+    streaming: bool,
 }
 
 const STRIP_W: f32 = 828.0; // the card's inner width
@@ -532,6 +534,7 @@ impl Strip {
             lighting: lighting(s),
             hero: is_hero(s),
             input: had_input(s),
+            streaming: not_streamed(s),
         }).collect();
         if shots.is_empty() {
             return None;
@@ -610,11 +613,18 @@ impl Strip {
                 c.rounded_rect(x + 5.0, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(BLUE).a(0.92)));
                 c.text(&fonts.bold, 7.0, x + 10.0, y + ih - 8.4, "HERO", Paint::Solid(Rgba::hex(WHITE)), 0.6);
             }
-            if sh.input && !self.preview {
-                // the user's input reached the game in this shot: a small amber chip, a warning only
-                let cw = c.measure(&fonts.bold, 7.0, "INPUT", 0.6) + 10.0;
-                c.rounded_rect(x + 5.0, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(AMBER).a(0.92)));
-                c.text(&fonts.bold, 7.0, x + 10.0, y + ih - 8.4, "INPUT", Paint::Solid(Rgba::hex(BG)), 0.6);
+            if !self.preview {
+                // warnings on this shot (it still counts): small amber chips side by side, INPUT for the
+                // user's input reaching the game, STREAMING for a world not streamed in when it began
+                let mut cx = x + 5.0;
+                for (on, word) in [(sh.input, "INPUT"), (sh.streaming, "STREAMING")] {
+                    if on {
+                        let cw = c.measure(&fonts.bold, 7.0, word, 0.6) + 10.0;
+                        c.rounded_rect(cx, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(AMBER).a(0.92)));
+                        c.text(&fonts.bold, 7.0, cx + 5.0, y + ih - 8.4, word, Paint::Solid(Rgba::hex(BG)), 0.6);
+                        cx += cw + 4.0;
+                    }
+                }
             }
             if !sh.valid && !self.preview {
                 // dimmed, with an "invalid" chip
@@ -630,6 +640,11 @@ impl Strip {
 /// The user's input reached the game during this shot (its USER_INPUT_DURING_SHOT flag).
 pub fn had_input(shot: &Value) -> bool {
     shot["flags"].as_array().into_iter().flatten().any(|f| f == "USER_INPUT_DURING_SHOT")
+}
+
+/// The world had not finished streaming in when this shot began (its STREAM_NOT_SETTLED flag).
+pub fn not_streamed(shot: &Value) -> bool {
+    shot["flags"].as_array().into_iter().flatten().any(|f| f == "STREAM_NOT_SETTLED")
 }
 
 /// A shot marked as the result image's backdrop: `"hero"` in its `tags` (or `hero: true`).

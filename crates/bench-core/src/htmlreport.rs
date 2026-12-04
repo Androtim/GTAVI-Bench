@@ -229,7 +229,11 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
         let ft = &s["frame_time"];
         let flags: Vec<String> = score::flag_codes(s);
         // the user's input reached the game in this shot: a small amber chip (a warning, owner 2026-12-04)
-        let input = if crate::card::had_input(s) { "<span class=chip-input title=\"Your input reached the game during this shot\">INPUT</span>" } else { "" };
+        let mut input = if crate::card::had_input(s) { "<span class=chip-input title=\"Your input reached the game during this shot\">INPUT</span>" } else { "" }.to_string();
+        // the world had not finished streaming in when the shot began (STREAM_NOT_SETTLED, a warning too)
+        if crate::card::not_streamed(s) {
+            input += "<span class=chip-input title=\"The world had not finished streaming in when this shot began\">STREAMING</span>";
+        }
         h += &format!("<tr><td>{thumb}</td><td><b>{}</b>{input}<br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
             esc(s["title"].as_str().unwrap_or(id)), esc(id), esc(s["category"].as_str().unwrap_or("")),
             if s["valid"] == true { "yes" } else { "<b>no</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),

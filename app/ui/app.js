@@ -455,6 +455,7 @@
     $("result-lines").replaceChildren(...L.resultLines(r).map((l, i) => {
       const li = el("li", {}, l);
       if (L.inputShotAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: "Your input reached the game during this shot" }, "input"));
+      if (L.streamShotAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: "The world had not finished streaming in when this shot began" }, "streaming"));
       return li;
     }));
     showResult(r);

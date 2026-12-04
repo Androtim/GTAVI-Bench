@@ -2634,6 +2634,30 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     None => format!("the process exited before segment {}", seg.id),
                 });
             }
+            // the segment's time of day (a shot's own, path 0.6.0): set once per change, inside the
+            // streaming gate's hold when the segment is gated (its 1 s readback then overlaps the wait),
+            // else just before the segment starts
+            let set_tod = |cur_tod: &mut Option<String>| {
+                let Some(want) = seg_tods[si].as_ref().filter(|w| cur_tod.as_ref() != Some(*w)) else { return };
+                let res: Result<String, String> = match pin.as_ref() {
+                    None => Err("no map: the camera was not pinned".into()),
+                    Some(_) if !run_tod_set => Err("the run's own time of day was not set, so a shot's cannot be".into()),
+                    Some(p) => bench_win::camera::parse_time_of_day(want).map_err(|e| e.to_string())
+                        .and_then(|(h, m, s)| p.retime(h, m, s).map_err(|e| e.to_string())),
+                };
+                match &res {
+                    Ok(obs) => {
+                        *pr.time_of_day.borrow_mut() = Some(format!("{want} held"));
+                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": true, "observed": obs}));
+                    }
+                    Err(reason) => {
+                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": false, "reason": reason,
+                                     "observed": pin.as_ref().and_then(|p| p.clock().1)}));
+                    }
+                }
+                // one attempt per change: a failure is recorded, not retried every segment
+                *cur_tod = Some(want.clone());
+            };
             // ---- the shot's FOV, before the gates (a wider view streams more)
             let fov_want = shot_fov(seg.shot.as_deref());
             if let Some(p) = pin.as_ref().filter(|_| fov_want != fov_now) {
@@ -2684,12 +2708,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 let t_move = now();
                 let mut det = bench_core::stream::SettleDetector::new(stream_params, t_move);
+                // with a per-frame log, a window without frames is a stalled game, never "settled"
+                det.expect_frame_log(gate_src.as_ref().is_some_and(|g| g.frames.is_some()));
                 if let Some((moved, w)) = jump {
                     ev.ev(json!({"event": "stream-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "world": w}));
                 }
                 if state_wait {
                     ev.ev(json!({"event": "state-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "waiting_on": state_waits()}));
                 }
+                // the segment's time of day is set inside the hold, so its 1 s readback overlaps the
+                // streaming wait (and the world streams in under the shot's own light)
+                set_tod(&mut cur_tod);
                 let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
                 let state_timeout = ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0);
                 let mut stream_verdict: Option<bench_core::stream::Verdict> = None;
@@ -2745,7 +2774,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     };
                     ev.ev(json!({"event": "stream-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
                                  "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
-                                 "reason": if settled { Value::Null } else { json!(stream_why) }}));
+                                 "criterion": det.settled_by, "reason": if settled { Value::Null } else { json!(stream_why) }}));
                     // the next gates are expected to take about as long (this pass and the next)
                     pr.clock.borrow_mut().stream.observe(at - t_move);
                     LEARNED.lock().unwrap_or_else(|e| e.into_inner()).add_stream(at - t_move);
@@ -2776,26 +2805,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             }
-            if let Some(want) = seg_tods[si].as_ref().filter(|w| cur_tod.as_ref() != Some(*w)) {
-                let res: Result<String, String> = match pin.as_ref() {
-                    None => Err("no map: the camera was not pinned".into()),
-                    Some(_) if !run_tod_set => Err("the run's own time of day was not set, so a shot's cannot be".into()),
-                    Some(p) => bench_win::camera::parse_time_of_day(want).map_err(|e| e.to_string())
-                        .and_then(|(h, m, s)| p.retime(h, m, s).map_err(|e| e.to_string())),
-                };
-                match &res {
-                    Ok(obs) => {
-                        *pr.time_of_day.borrow_mut() = Some(format!("{want} held"));
-                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": true, "observed": obs}));
-                    }
-                    Err(reason) => {
-                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": false, "reason": reason,
-                                     "observed": pin.as_ref().and_then(|p| p.clock().1)}));
-                    }
-                }
-                // one attempt per change: a failure is recorded, not retried every segment
-                cur_tod = Some(want.clone());
-            }
+            set_tod(&mut cur_tod);
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
             if seg.measured {
                 ev.ev(probe.check(recorder.as_ref(), &seg.id, seg.shot.as_deref(), now()));

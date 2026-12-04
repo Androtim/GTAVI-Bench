@@ -637,6 +637,20 @@ fn streaming_gate_and_camera_state() {
     assert_eq!((s0["stream_settle_s"].as_f64(), s0["state_wait_s"].as_f64()), (Some(23.46), Some(1.5)));
     assert!(!codes(&r).iter().any(|c| c.starts_with("STREAM")), "{:?}", codes(&r));
 
+    // not settled alone: a warning on the shot (coordinator for the owner, 2026-12-04), which stays valid
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": true, "world": [1.0, 2.0, 3.0]}));
+    run.events.push(json!({"event": "stream-gate", "phase": "end", "segment": m0.id, "settled": false, "seconds": 20.0, "reason": "draws still rising"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "STREAM_NOT_SETTLED").unwrap();
+    assert_eq!(f["severity"], "warn", "{f}");
+    assert!(f["detail"].as_str().unwrap_or_default().contains("20 s"), "{f}");
+    let s0 = shot_of(&r, &m0.id);
+    assert_eq!(s0["valid"], shot_of(&base, &m0.id)["valid"], "{}", s0["flags"]);
+    assert!(s0["flags"].as_array().unwrap().iter().any(|f| f == "STREAM_NOT_SETTLED"), "{}", s0["flags"]);
+    assert_eq!(r["validity"]["valid"], base["validity"]["valid"]);
+
     // not settled, focus not set, a camera-state drift inside the measured window
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
     run.events.push(json!({"event": "stream-focus", "set": false, "reason": "the camera map has no focus section"}));

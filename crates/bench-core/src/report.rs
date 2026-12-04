@@ -870,7 +870,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let mut sf: Vec<&str> = vec![];
         if let Some(g) = gate_of(id) {
             if g["settled"] == json!(false) {
-                flags.add("STREAM_NOT_SETTLED", "invalid", format!("the world had not finished streaming in after {:.0} s at this pose ({})",
+                // a warning, not an invalid shot (coordinator for the owner, 2026-12-04): the shot stays in the
+                // score and its card shows a STREAMING badge
+                flags.add("STREAM_NOT_SETTLED", "warn", format!("the world had not finished streaming in after {:.0} s at this pose ({})",
                     g["seconds"].as_f64().unwrap_or(0.0), g["reason"].as_str().unwrap_or("no reason recorded")), Some(id));
                 sf.push("STREAM_NOT_SETTLED");
             }
