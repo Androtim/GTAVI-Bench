@@ -834,13 +834,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if !video_file || video_failed {
         // the recorder's own reason when it recorded one (off, window hidden, capture refused, ...)
         let why = match (vmeta.get("status").and_then(|v| v.as_str()), vmeta.get("error").and_then(|v| v.as_str())) {
-            (Some("off"), _) => " (video recording was turned off for this run)".to_string(),
+            (Some("off"), _) => " (not recorded: turned off; tick \"Record a video of the game window\" to record)".to_string(),
             (_, Some(e)) => format!(" ({e})"),
             (Some(s), None) => format!(" (recorder: {s})"),
             _ => String::new(),
         };
         let what = if video_file { "no finished recording of the run" } else { "no recording of the run" };
-        flags.add("VIDEO_MISSING", "warn", format!("{what}{why}"), None);
+        // a recording that was never asked for (the default) is information, not a warning
+        let asked = vmeta.get("status").and_then(|v| v.as_str()) != Some("off");
+        flags.add("VIDEO_MISSING", if asked { "warn" } else { "info" }, format!("{what}{why}"), None);
     }
     let rec = vmeta.get("recorder").cloned().unwrap_or(Value::Null);
     if rec.get("cost_high").map(truthy).unwrap_or(false) {

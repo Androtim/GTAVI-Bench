@@ -46,7 +46,7 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # typical_settle_s = 30       # from world entry to settled
 
 [video]                       # the game window's video (Windows Graphics Capture, Media Foundation H.264 MP4)
-enabled = true                # the launcher's "Record a video" checkbox turns it off per run
+enabled = false               # off by default: the launcher's "Record a video" checkbox (or --video) records one run; true records every run
 fps = 10
 max_width = 1280              # frames wider than this are scaled down (aspect kept)
 # cost_high_core_share = 0.25 # recorder CPU above this share of one core (or > 5 % dropped frames): VIDEO_COST_HIGH

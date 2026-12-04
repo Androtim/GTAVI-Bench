@@ -430,7 +430,7 @@
     specs = (await call("list_settings")).ok || [];
     shots = (await call("shots")).ok || [];
     cfg = (await call("load_config")).ok;
-    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: true, advanced: {} };
+    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} };
     if (cfg.video === undefined) cfg.video = true;
     cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;

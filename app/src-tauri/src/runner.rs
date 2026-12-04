@@ -179,7 +179,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
-        video: req.video && cfg["video"]["enabled"].as_bool().or_else(|| cfg["recording"]["video"].as_bool()).unwrap_or(true),
+        video: video_wanted(req.video, &cfg),
         video_opt: video_options(&cfg),
         presentmon_path: req.advanced.presentmon_path.clone(),
         ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
@@ -653,6 +653,12 @@ struct Sampler {
     stop: Arc<AtomicBool>,
     threads: Vec<(&'static str, std::thread::JoinHandle<Value>)>,
     interval: f64,
+}
+
+/// Whether this run records the game window: off unless the launcher's checkbox (or `--video`) asks
+/// for it, or the tool config says `[video] enabled = true` (how an unattended harness turns it on).
+fn video_wanted(requested: bool, cfg: &Value) -> bool {
+    requested || cfg["video"]["enabled"].as_bool().unwrap_or(false)
 }
 
 /// Run `f` every `interval` until `stop` or until `game` exits: ticks stay on the schedule
@@ -2507,6 +2513,14 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_is_off_by_default_and_the_config_can_turn_it_on() {
+        assert!(!video_wanted(false, &json!({"video": {"enabled": false}})));
+        assert!(!video_wanted(false, &json!({})));
+        assert!(video_wanted(true, &json!({"video": {"enabled": false}})));
+        assert!(video_wanted(false, &json!({"video": {"enabled": true}})));
+    }
 
     #[test]
     fn present_etw_setting_defaults_to_auto() {

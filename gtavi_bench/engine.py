@@ -365,7 +365,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             winproc.send_to_back(hwnd)
         rec_cfg = ctx.cfg.get("recording", {})
         recorder = (ctx.opts.recorder or NullRecorder)(run_dir, proc.pid, hwnd, int(rec_cfg.get("fps", 10)))
-        ev(event="recorder", **(recorder.start() if rec_cfg.get("video", True) else {"status": "off"}))
+        ev(event="recorder", **(recorder.start() if rec_cfg.get("video", False) else {"status": "off"}))
         enabled = {k: bool(coll_cfg.get(k, c.default_on)) for k, c in collectors.REGISTRY.items() if c.status == "implemented"}
         sampler = runtime_sampler(run_dir, proc.pid, enabled, coll_cfg)
         LIVE.set(sampler=sampler)

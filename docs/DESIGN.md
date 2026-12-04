@@ -74,7 +74,7 @@ same choices as flags. Fields:
   changed per run: `--set` is refused with a hint to create a custom preset (see "Presets").
 - **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
-- **Record a video of the game window** (on by default; see "Video").
+- **Record a video of the game window** (off by default, tick it to record; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
   needed, asks for confirmation, then runs; **Check for updates** queries
@@ -557,9 +557,10 @@ harness at launch), `warmup_pass_before`, `this_run_is_warmup`, and `compiles.pe
 
 `crates/bench-win/src/video.rs`. The run records the game's own window, found by its HWND at
 launch, with Windows Graphics Capture (never the desktop; no focus change, no input; the cursor is
-left out and the yellow capture border is turned off where Windows allows it). It is on by default:
-`[video] enabled`, and the launcher's "Record a video of the game window" checkbox (CLI `--no-video`)
-turns it off for a run. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
+left out and the yellow capture border is turned off where Windows allows it). It is off by default:
+the launcher's "Record a video of the game window" checkbox (CLI `--video`) records one run, and
+`[video] enabled = true` in the tool config records every run (how an unattended harness asks for it).
+The per-shot stills and the contact sheet come from the recorder, so they exist only when the video is on. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
 
 - **Capture thread:** at each tick of a fixed clock (`[video] fps`, default 10) it takes the newest
   compositor frame, copies the client area, and the D3D11 video processor scales it (aspect kept,
