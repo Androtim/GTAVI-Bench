@@ -328,6 +328,11 @@ def _source_points(det: dict, folder: Path) -> tuple[int, list[str]]:
         if not (folder / rel).exists():
             pts += 1
             ev.append(f"source tree without {rel}")
+    # the source counterpart of exe_strings_required: a variant defined by one feature file
+    for rel in det.get("files_required", []) if source_tree else []:
+        if not (folder / rel).exists():
+            pts -= 3
+            ev.append(f"source tree without {rel} (required by this profile)")
     for name, marker in det.get("text_markers", {}).items():
         f = folder / name
         try:
@@ -757,6 +762,12 @@ def map_settings(profile: Profile, settings: dict) -> Mapping:
             out = vals[str(raw)]
         covered.add(setting)
         ch = rule.get("channel", "none")
+        # "uncontrolled": this value is left to the layer (no switch the tool can set), flagged
+        # SETTINGS_UNCONTROLLED like a setting the profile does not list at all
+        if ch == "uncontrolled":
+            if setting not in m.uncontrolled:
+                m.uncontrolled.append(setting)
+            continue
         if ch == "none":
             m.applied.setdefault(setting, "none")
             continue

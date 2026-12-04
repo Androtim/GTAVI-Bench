@@ -208,3 +208,80 @@ note = "no FSR or XeSS upscaler: JAXE_UPSCALE is stretch or dlss"
 repo = "github.com/eikkapine/victory-amd"
 commit = "444fe344e42209b7787bf86cffa1ea6ff54a591a"
 note = "interface survey 2026-12-03: same switches as Leonida under JAXE_, plus JAXE_TIME_OF_DAY"
+
+[[variant]]                     # jaxe's AMD build (release zip jaxe-amd-*): FSR through JAXE_FSR_4K, no key file, no DLSS
+id = "jaxe-amd"
+prefix = "JAXE"
+status = "unverified"
+title = "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only"
+[variant.detect]
+exe_dirs = ["d3d12/target/diag", "d3d12/target/release"]
+files = ["d3d12/crates/{p}-gpu/Cargo.toml", "d3d12/crates/{p}-hle/Cargo.toml", "d3d12/crates/{p}-loader/Cargo.toml",
+         "{p}.example.toml", "d3d12/{p}.example.toml",
+         "fidelityfx/amd_fidelityfx_upscaler_dx12.dll", "D3D12/D3D12Core.dll", "{p} Launcher.cmd"]   # the release's own layout beside jaxe.exe
+priority = 3
+exe_strings_required = ["{P}_FSR_4K"]   # -3 without it: the NVIDIA build has DLSS and the key file instead
+[variant.detect.exe_strings]
+"{P}_FSR_4K" = 3                # "JAXE_FSR_4K=...: expected quality, balanced, performance or 0"
+"{P}_FSR_PC" = 1
+"{P}_KEYS_FILE" = -2            # the NVIDIA build
+"{P}_DLSS" = -2                 # the NVIDIA build (JAXE_DLSS_*)
+[variant.notes]
+launcher = "the release's `jaxe Launcher.cmd` starts jaxe.ps1 (PowerShell launcher, jaxe.ini beside it, an AMD-card check); the tool runs jaxe.exe itself: run --console <c> <game exe> --execute"
+d3d12 = "the release ships its own D3D12 runtime (D3D12/D3D12Core.dll; the exe names ./D3D12/ as its D3D12SDKPath, which Windows resolves beside the exe, not the working folder)"
+frame_log = "this build writes JAXE_FRAME_TIMES_FILE as CSV with elapsed_s,dt_ms,draws (seconds, not the csv-header reader's elapsed_ms): not used; frame times from the 5 s line"
+input = "no JAXE_KEYS_FILE in this build (only the timed JAXE_KEYS list): no key-file input"
+[variant.capabilities]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen", "ray_tracing", "window_mode"]
+frame_log = ""                  # see notes.frame_log
+teleport = ""                   # no JAXE_TELEPORT in this build
+[variant.launch.runtime]        # AMD's FidelityFX upscaler: the release ships it in fidelityfx/ (its launcher sets JAXE_FIDELITYFX_DIR=<root>/fidelityfx)
+env = "{P}_FIDELITYFX_DIR"
+file = "amd_fidelityfx_upscaler_dx12.dll"
+search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/ffx"]
+flag = "FSR_UNAVAILABLE"
+wanted_when = [{ upscaler = "fsr" }]
+[variant.upscaling]
+vendors = ["amd"]               # jaxe.ps1 checks for an AMD Radeon card (RX 6000 or newer); FSR 4.1.2 where AMD's SDK offers it, else FSR 3.1 by itself
+upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
+note = "AMD's PC FidelityFX upscaler through JAXE_FSR_4K (quality, balanced, performance or 0), at 3840x2160 on the Series X profile; the Series S 1080p path of its launcher is not used by the tool"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_FSR_PC"
+value = "1"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_FSR_4K"
+values = { quality = "quality", balanced = "balanced", performance = "performance" }
+[[variant.map]]
+setting = "framegen"
+when = { framegen = "off" }
+channel = "env"
+key = "{P}_FIDELITYFX_FRAMEGEN"
+value = "0"
+[[variant.map]]
+setting = "window_mode"
+channel = "env"
+key = "{P}_WINDOW_MODE"
+values = { windowed = "windowed", borderless = "borderless" }
+[[variant.constraint]]
+forbid = { upscaler = "dlss" }
+message = "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+[[variant.constraint]]
+forbid = { framegen = ["2x", "3x", "4x", "5x", "6x"] }
+message = "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped"
+[[variant.constraint]]
+forbid = { ray_tracing = "hardware" }
+message = "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)"
+[[variant.constraint]]
+when = { upscaler = "fsr" }
+require = { console_profile = "series-x", output_resolution = "3840x2160" }
+message = "upscaler=fsr: the tool sets this build's FSR at the Series X profile's 3840x2160 output only"
+[[variant.evidence]]
+repo = "github.com/eikkapine/victory-amd"
+commit = "d284ef9612a2cbd271c98080fe464aabd7c88015"
+note = "release v2026.12.03.1 (tag commit; zip jaxe-amd-v2026.12.03.1.zip sha256 7ad9a0b3..., jaxe.exe sha256 ebf23e38...) read statically 2026-12-04, never run: jaxe.ps1 starts jaxe.exe run --console <series-x|series-s> <game exe> --execute with JAXE_FIDELITYFX_DIR=<root>/fidelityfx, JAXE_FSR_PC=1, JAXE_FSR_4K=<quality>, JAXE_WINDOW_MODE, JAXE_FIDELITYFX_FRAMEGEN; the exe has JAXE_FSR_4K, JAXE_FSR_PC, JAXE_FSR_VERSION, JAXE_OUTPUT, JAXE_DATA_DIR, JAXE_CACHE_DIR, JAXE_BVH_BUILDER, JAXE_KEYS (timed list), JAXE_FRAME_TIMES_FILE; no JAXE_KEYS_FILE, JAXE_DLSS, JAXE_TELEPORT, JAXE_FRAME_GEN, JAXE_FPS_CAP, JAXE_FULLSCREEN or JAXE_HW_RT"

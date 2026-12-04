@@ -544,6 +544,33 @@ fn layer_runtime_found_where_the_user_keeps_it() {
 }
 
 #[test]
+fn fidelityfx_found_in_a_release_ffx_or_fidelityfx_folder_beside_the_layer() {
+    // victory-amd-xen ships ffx\ beside victory.exe, jaxe-amd fidelityfx\ beside jaxe.exe
+    let src = Source::embedded();
+    let mut settings = indexmap::IndexMap::new();
+    settings.insert("upscaler".to_string(), json!("fsr"));
+    let env = |_: &str| -> Option<String> { None };
+    for (id, exe) in [("revictory", r"D:\rel\victory.exe"), ("victory-fsr4k", r"D:\rel\victory.exe"), ("jaxe-amd", r"D:\rel\jaxe.exe")] {
+        let p = layers::get_profile(id, &src).unwrap();
+        for sub in ["ffx", "fidelityfx"] {
+            let want = format!(r"D:\rel\{sub}\amd_fidelityfx_upscaler_dx12.dll");
+            let found = |f: &std::path::Path| f.to_string_lossy().replace('/', "\\") == want;
+            let rt = layers::find_runtime(&p, &settings, exe, &env, &found).unwrap();
+            assert_eq!(rt.dir, Some(format!(r"D:\rel\{sub}")), "{id} {sub}");
+            let var = if id == "jaxe-amd" { "JAXE_FIDELITYFX_DIR" } else { "VICTORY_FIDELITYFX_DIR" };
+            assert_eq!((rt.env.as_str(), rt.flag.as_str(), rt.wanted), (var, "FSR_UNAVAILABLE", true), "{id}");
+        }
+    }
+    // jaxe-amd looks in its own fidelityfx\ first, like its launcher (JAXE_FIDELITYFX_DIR=<root>\fidelityfx)
+    let p = layers::get_profile("jaxe-amd", &src).unwrap();
+    let any = |_: &std::path::Path| true;
+    assert_eq!(layers::find_runtime(&p, &settings, r"D:\rel\jaxe.exe", &env, &any).unwrap().dir.as_deref(), Some(r"D:\rel\fidelityfx"));
+    let none = |_: &std::path::Path| false;
+    let rt = layers::find_runtime(&p, &settings, r"D:\rel\jaxe.exe", &env, &none).unwrap();
+    assert!(rt.dir.is_none() && rt.reason.as_deref().unwrap().contains("{layer}/ffx"), "{:?}", rt.reason);
+}
+
+#[test]
 fn dlss_unavailable_flag_from_layer_runtime_event() {
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
     let sc = defs::load_scenario("indoor", &fixture).unwrap();

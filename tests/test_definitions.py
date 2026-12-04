@@ -39,7 +39,7 @@ def test_everything_loads():
     assert set(profiles) == {"victory", "victory-menu", "victory-env", "victory-base", "darner", "sixmoon", "longroad",
                              "blackbebe", "leonida", "jaxe", "generic", "unknown", "vesper", "leila", "victory-bogdy",
                              "nova", "openscarlett", "fitgirl", "hitman-v7", "revictory", "victory-xmem",
-                             "victory-fsr4k", "victory-xess", "victory-intel"}
+                             "victory-fsr4k", "victory-xess", "victory-intel", "jaxe-amd"}
     assert "_template" not in profiles and "template" not in profiles
 
 
@@ -211,6 +211,24 @@ def test_family_profiles_map_the_default_preset():
     hw = resolve(load_preset("series-x-default"), {"ray_tracing": "hardware"}).settings
     assert map_settings(get_profile("victory"), hw).channels["set"]["VICTORY_HW_RT"] == "1"
     assert map_settings(get_profile("victory-env"), hw).unsupported
+
+
+def test_fsr_layers_map_portwatch_on_amd_and_uncontrolled_rules_flag_the_value():
+    amd = resolve(load_preset("portwatch"), {"upscaler": "fsr", "upscaler_mode": "quality"}).settings
+    j = map_settings(get_profile("jaxe-amd"), amd)
+    assert j.unsupported == [], j.unsupported
+    want = {"JAXE_FSR_4K": "quality", "JAXE_FSR_PC": "1", "JAXE_FIDELITYFX_FRAMEGEN": "0", "JAXE_WINDOW_MODE": "windowed"}
+    assert {k: j.channels["env"][k] for k in want} == want
+    assert j.channels["cli"] == {"--console": "series-x"} and "frame_cap_fps" in j.uncontrolled
+    assert "JAXE_DLSS_QUALITY" not in j.channels["env"]
+    nv = resolve(load_preset("portwatch")).settings
+    assert any("no DLSS" in u for u in map_settings(get_profile("jaxe-amd"), nv).unsupported)
+    # an "uncontrolled" rule leaves the value to the layer and flags it, never a channel of that name
+    r = map_settings(get_profile("revictory"), nv)
+    assert "upscaler" in r.uncontrolled and "uncontrolled" not in r.channels
+    assert map_settings(get_profile("revictory"), amd).channels["env"]["VICTORY_FSR_4K"] == "quality"
+    rt = get_profile("victory-fsr4k").data["launch"]["runtime"]["search"]
+    assert "{layer}/ffx" in rt and "{layer}/ffx" in get_profile("revictory").data["launch"]["runtime"]["search"]
 
 
 @pytest.mark.parametrize("name", ["benchmark-save-v1.0", "first"])

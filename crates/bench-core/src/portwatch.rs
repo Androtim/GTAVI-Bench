@@ -675,6 +675,24 @@ mod tests {
     }
 
     #[test]
+    fn jaxe_amd_runs_portwatch_on_amd_with_fsr_quality_and_the_nvidia_build_does_not() {
+        // jaxe's AMD build: FSR through JAXE_FSR_4K with the PC upscaler on, frame generation off, windowed
+        let m = ok("jaxe-amd", Vendor::Amd);
+        assert_eq!(m.channels["env"]["JAXE_FSR_4K"], json!("quality"));
+        assert_eq!(m.channels["env"]["JAXE_FSR_PC"], json!("1"));
+        assert_eq!(m.channels["env"]["JAXE_FIDELITYFX_FRAMEGEN"], json!("0"));
+        assert_eq!(m.channels["env"]["JAXE_WINDOW_MODE"], json!("windowed"));
+        assert_eq!(m.channels["cli"]["--console"], json!("series-x"));
+        assert!(m.channels["env"].get("JAXE_DLSS_QUALITY").is_none(), "{:?}", m.channels);
+        assert!(m.uncontrolled.iter().any(|k| k == "frame_cap_fps"), "no frame-cap switch in this build: {:?}", m.uncontrolled);
+        assert!(check("jaxe-amd", Vendor::Amd).0.unwrap().contains("FSR Quality on the AMD card"));
+        // no DLSS and no XeSS in this build; the NVIDIA build stays DLSS only
+        assert!(refused("jaxe-amd", Vendor::Nvidia).contains("has no DLSS upscaler"));
+        assert!(refused("jaxe-amd", Vendor::Intel).contains("has no XeSS upscaler (it has FSR)"));
+        assert!(refused("jaxe", Vendor::Amd).starts_with("This layer (jaxe profile): DLSS only, needs an NVIDIA GPU."));
+    }
+
+    #[test]
     fn xess_ultra_quality_runs_only_where_the_layer_has_that_exact_mode() {
         // VIctory-Intel-Arc has Ultra Quality
         let m = ok("victory-xess", Vendor::Intel);
