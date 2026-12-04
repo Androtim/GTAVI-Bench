@@ -615,7 +615,7 @@ impl RunThread {
         if self.warm_only {
             self.sink.finished(&RunResult {
                 run_id: self.run_id.clone(), status: RunStatus::Completed,
-                message: "Shaders warmed {b7} 9 min 24 s".into(),
+                message: "Shaders warmed - 9 min 24 s".into(),
                 run_folder: Some(format!("{}-warmup", self.run_folder)), report_path: None, shots: vec![],
                 private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
                 loading: vec![], loading_cache: None, result: None,

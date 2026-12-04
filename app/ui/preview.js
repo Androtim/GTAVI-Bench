@@ -106,7 +106,7 @@
           { text: "Shader warm-up: 42 % compiled", style: "normal" }, { text: "Only the warm-up pass: the game closes after it, nothing is measured", style: "normal" }] } });
       if (mode === "warmed") {
         warmedNow = true;
-        listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Shaders warmed 00b7 9 min 24 s",
+        listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Shaders warmed - 9 min 24 s",
           runFolder: "C:\\out\\r1-warmup", reportPath: null, shots: [], flags: [], result: null } });
       }
     }
