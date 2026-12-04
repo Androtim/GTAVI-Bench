@@ -191,15 +191,34 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
     finish(state, ev, notes)
 }
 
-/// The note for a partial cache: how far the last warm-up got and why it stopped.
-pub fn partial_note(w: &Value) -> String {
-    let how = match (w["percent"].as_f64(), w["made"].as_f64(), w["expected"].as_f64()) {
-        (Some(p), _, _) => format!("about {p:.0} %"),
-        (None, Some(m), Some(e)) if e > 0.0 => format!("{m:.0} of about {e:.0} pipelines"),
-        _ => "how far is not known".to_string(),
+/// How far a stopped warm-up got, as a whole-number percent from 1 to 99, or None when that is not
+/// known. A stored 0 (or a missing number) is never shown as "0 %": the cache has content, so 0 is
+/// wrong; use pipelines made / expected when they are there, else say nothing.
+pub fn partial_percent(w: &Value) -> Option<f64> {
+    let p = w["percent"].as_f64().filter(|p| *p >= 1.0).or_else(|| match (w["made"].as_f64(), w["expected"].as_f64()) {
+        (Some(m), Some(e)) if e > 0.0 && m > 0.0 => Some(m / e * 100.0),
+        _ => None,
+    })?;
+    Some(p.round().clamp(1.0, 99.0))
+}
+
+/// The short notice for a partial cache: "Shaders partly warmed (about 40 %). The last warm-up was
+/// cancelled." The reason is shown only when it is a few words.
+pub fn partial_message(w: &Value) -> String {
+    let how = partial_percent(w).map(|p| format!(" (about {p:.0} %)")).unwrap_or_default();
+    let why = w["why"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 30);
+    let end = match why {
+        Some("cancelled") | Some("canceled") => "was cancelled".to_string(),
+        Some(y) => format!("was stopped: {y}"),
+        None => "was stopped".to_string(),
     };
-    let why = w["why"].as_str().filter(|s| !s.is_empty()).unwrap_or("it was stopped");
-    format!("shaders partly warmed ({how}; the last warm-up stopped: {why})")
+    format!("Shaders partly warmed{how}. The last warm-up {end}.")
+}
+
+/// The note for a partial cache (same wording, lower-case start).
+pub fn partial_note(w: &Value) -> String {
+    let m = partial_message(w);
+    m[..1].to_lowercase() + &m[1..]
 }
 
 pub fn needs_attention(state: &Value) -> bool {
@@ -250,6 +269,16 @@ mod tests {
         let e = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
         CacheListing { configured: true, exists: true, entries: vec![e("pipelines/known-pipelines.bin", 10), e("pipelines/host-pipelines.bin", 2 << 20)],
                        warm_marks: Some((0, mark.into())), ..Default::default() }
+    }
+
+    #[test]
+    fn partial_message_is_short_and_never_zero_percent() {
+        use serde_json::json;
+        assert_eq!(partial_message(&json!({"percent": 40.0, "why": "cancelled"})), "Shaders partly warmed (about 40 %). The last warm-up was cancelled.");
+        assert_eq!(partial_message(&json!({"percent": 0.0, "why": "cancelled"})), "Shaders partly warmed. The last warm-up was cancelled.");
+        assert_eq!(partial_message(&json!({"percent": 0.0, "made": 900.0, "expected": 2200.0, "why": "cancelled"})), "Shaders partly warmed (about 41 %). The last warm-up was cancelled.");
+        assert_eq!(partial_message(&json!({"percent": 100.0, "why": "the game did not close cleanly after the warm-up"})), "Shaders partly warmed (about 99 %). The last warm-up was stopped.");
+        assert_eq!(partial_message(&json!({"percent": null})), "Shaders partly warmed. The last warm-up was stopped.");
     }
 
     #[test]

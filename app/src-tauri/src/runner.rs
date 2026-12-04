@@ -1627,6 +1627,26 @@ pub(crate) fn warm_block(complete: bool, fraction: Option<f64>, made: Option<f64
     json!({"complete": complete, "percent": pct, "made": made, "expected": expected, "why": why, "written_utc": when_utc})
 }
 
+/// A stopped warm-up's block made to say what the cache holds (owner, 2026-12-04: "about 0 %" for a
+/// cache with hundreds of shaders): the pass's own fraction counts only what THIS pass made, so a
+/// pass cancelled early read ~0 %. The cache only grows, so the percent is never below what an
+/// earlier partial stamp (`prior`) said, and a cache with content is at least 1 % (and a stopped
+/// warm-up is below 100 %). A finished block is left alone.
+pub(crate) fn merge_partial(mut b: Value, prior: Option<&Value>, has_content: bool) -> Value {
+    if b["complete"] == true {
+        return b;
+    }
+    let mut pct = b["percent"].as_f64().unwrap_or(0.0);
+    if let Some(p) = prior.and_then(|p| p["percent"].as_f64()) {
+        pct = pct.max(p);
+    }
+    if has_content {
+        pct = pct.max(1.0);
+    }
+    b["percent"] = if pct > 0.0 { json!(pct.min(99.0)) } else { Value::Null };
+    b
+}
+
 /// Before a warm-up pass starts, a cache that is not already vouched for by a stamp of this build
 /// and these settings gets a "partial" stamp: if the pass is killed (or the tool is), nothing
 /// else could say the cache is incomplete. The pass's end replaces it.
@@ -1639,6 +1659,10 @@ fn mark_warmup_started(ctx: &Ctx, layer_sha: &str, prof_id: &str, ev: &EventLog)
     }
     let mut st = shadercache::stamp(layer_sha, &json!(ctx.settings), prof_id, &utc(now()));
     st["warmup"] = warm_block(false, Some(0.0), None, None, Some("the warm-up did not finish (the game or the tool was closed before its end)"), &utc(now()));
+    // an earlier stopped warm-up's progress stays (the cache only grows)
+    let same_cache = bench_win::shadercache::read_stamp(&ctx.cache_dir).filter(|o| o["layer_exe_sha256"].as_str() == Some(layer_sha)
+        && o["settings_key"] == st["settings_key"] && o["warmup"]["complete"] == false).map(|o| o["warmup"].clone());
+    st["warmup"] = merge_partial(st["warmup"].clone(), same_cache.as_ref(), cache_bytes(&ctx.cache_dir) > 0);
     let _ = std::fs::create_dir_all(&ctx.cache_dir);
     let ok = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st).is_ok();
     ev.ev(json!({"event": "warmup-started-stamp", "written": ok}));
@@ -3575,8 +3599,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let warm_block_now = if warmup_pass {
         let snap = pr.warm.borrow_mut().as_mut().map(|w| w.progress(now(), pr.timed_s.get()));
         let why = failure.clone().or_else(|| (!warm_done).then(|| "the game did not close cleanly after the warm-up".to_string()));
-        Some(warm_block(warm_done, snap.as_ref().map(|p| p.fraction), snap.as_ref().and_then(|p| p.made), snap.as_ref().and_then(|p| p.made_expected),
-                        why.as_deref(), &utc(now())))
+        let prior = bench_win::shadercache::read_stamp(&ctx.cache_dir).map(|s| s["warmup"].clone());
+        Some(merge_partial(warm_block(warm_done, snap.as_ref().map(|p| p.fraction), snap.as_ref().and_then(|p| p.made), snap.as_ref().and_then(|p| p.made_expected),
+                        why.as_deref(), &utc(now())), prior.as_ref(), cache_bytes(&ctx.cache_dir) > 0))
     } else {
         prior_partial
     };
@@ -4112,6 +4137,23 @@ mod tests {
         let b = warm_block(false, Some(0.4), Some(900.0), Some(2200.0), Some("cancelled"), "t");
         assert_eq!((b["complete"].as_bool(), b["percent"].as_f64(), b["why"].as_str()), (Some(false), Some(40.0), Some("cancelled")));
         assert_eq!(warm_block(true, Some(0.4), None, None, None, "t")["percent"], 100.0, "a finished warm-up is whole");
+    }
+
+    #[test]
+    fn a_stopped_warm_up_never_reads_zero_percent_for_a_cache_with_content() {
+        let stopped = || warm_block(false, Some(0.0), None, None, Some("cancelled"), "t");
+        // a pass cancelled at once over a cache that has content: at least 1 %
+        assert_eq!(merge_partial(stopped(), None, true)["percent"].as_f64(), Some(1.0));
+        // nothing in the cache and nothing made: no number at all, not 0
+        assert!(merge_partial(stopped(), None, false)["percent"].is_null());
+        // an earlier pass got to 55 %: a pass cancelled early keeps it
+        let prior = warm_block(false, Some(0.55), None, None, Some("cancelled"), "t");
+        assert_eq!(merge_partial(stopped(), Some(&prior), true)["percent"].as_f64(), Some(55.0));
+        // a better pass wins; a stopped warm-up is never 100 %
+        assert_eq!(merge_partial(warm_block(false, Some(0.7), None, None, None, "t"), Some(&prior), true)["percent"].as_f64(), Some(70.0));
+        assert_eq!(merge_partial(warm_block(false, Some(1.0), None, None, None, "t"), None, true)["percent"].as_f64(), Some(99.0));
+        // a finished one is left alone
+        assert_eq!(merge_partial(warm_block(true, None, None, None, None, "t"), None, true)["percent"].as_f64(), Some(100.0));
     }
 
     #[test]

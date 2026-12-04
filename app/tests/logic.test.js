@@ -45,9 +45,9 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
   const bad = L.layerView("x", det("unsupported"), null);
   const g = L.gameView("F:\g", { ok: true, message: "found" }, null);
   const gBad = L.gameView("F:\g", { ok: false, message: "No game" }, null);
-  assert.equal(L.shouldCheckCache(ok, L.gameView("", null, null)), false);
+  assert.equal(L.shouldCheckCache(ok, L.gameView("", null, null)), true, "the cache check does not need the game folder");
   assert.equal(L.shouldCheckCache(bad, g), false);
-  assert.equal(L.shouldCheckCache(ok, gBad), false);
+  assert.equal(L.shouldCheckCache(ok, gBad), true);
   assert.equal(L.shouldCheckCache(ok, g), true);
   assert.equal(L.cacheBanner(ok, g, null, "ask"), null, "check not run yet");
   assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask"), null);
@@ -56,20 +56,37 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
     assert.equal(b.state, state);
     assert.equal(b.forced, true, "a cold or stale cache always gets the warm-up pass");
     assert.equal(b.choice, "warm");
-    assert.equal(b.choiceText, "Clicking Run warms the shaders up first. This can take a long time (often 10 minutes or more), and that pass is not measured.");
+    assert.equal(b.choiceText, "Run warms them first (not measured, can take 10+ minutes).");
     assert.equal(b.canWarm, true, "the Warm up shaders button is offered");
   }
   assert.match(L.cacheBanner(ok, g, { state: "stale", message: "m" }, "ask").message, /rebuilt by this build/);
   assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask", true).message, "Shaders warmed up", "green after a warm-up");
   assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask", true).ok, true);
-  const pb = L.cacheBanner(ok, g, { state: "partial", message: "Shaders partly warmed (about 40 %, the last warm-up was stopped)." }, "ask");
+  const pb = L.cacheBanner(ok, g, { state: "partial", message: "Shaders partly warmed (about 40 %). The last warm-up was cancelled." }, "ask");
   assert.equal(pb.forced, true, "a partly warmed cache gets the warm-up pass first");
   assert.equal(pb.canWarm, true);
-  assert.match(pb.message, /partly warmed \(about 40 %/);
+  assert.match(pb.message, /partly warmed \(about 40 %\)\. The last warm-up was cancelled\./);
+  assert.ok(!/Run would warm|Warm up shaders/.test(pb.message), "the main line does not repeat the grey line");
+  assert.doesNotMatch(pb.choiceText, /partly|long time/);
   const u = L.cacheBanner(ok, g, { state: "unknown", message: "m" }, "ask");
   assert.equal(u.forced, false);
   assert.match(u.choiceText, /asked/);
   assert.ok(L.cacheBanner(L.layerView("x", det("partial"), null), g, { state: "cold", message: "" }, "warm"));
+});
+
+test("cache notice shows with a usable layer and an empty or invalid game folder", () => {
+  const ok = L.layerView("x", det("supported"), null);
+  const none = L.gameView("", null, null), bad = L.gameView("F:\g", { ok: false, message: "No game" }, null);
+  for (const gv of [none, bad]) {
+    for (const state of ["cold", "stale", "partial"]) {
+      const b = L.cacheBanner(ok, gv, { state, message: "m" }, "ask");
+      assert.ok(b, `${state} notice shown without a valid game folder`);
+      assert.equal(b.ok, false);
+    }
+    assert.equal(L.cacheBanner(ok, gv, { state: "warm", message: "" }, "ask"), null);
+  }
+  assert.equal(L.cacheBanner(L.layerView("", null, null), none, { state: "cold", message: "" }, "ask"), null, "no layer, no notice");
+  assert.equal(L.cacheBanner(L.layerView("x", det("unsupported"), null), none, { state: "cold", message: "" }, "ask"), null);
 });
 
 test("game folder message only after it is set", () => {

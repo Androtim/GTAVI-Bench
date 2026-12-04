@@ -4,6 +4,13 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## Unreleased
+
+### Fixed
+
+- The shader-cache notice (cold, stale, partly warmed) now shows as soon as a usable layer is chosen, even with the game folder empty or invalid; the cache state never depended on the game folder. Run and Warm up shaders still need the game folder.
+- A stopped warm-up no longer reads "about 0 %" for a cache that has content: the percent keeps what earlier passes reached, is at least 1 % when the cache has content (never 100 % while stopped), and is left out when it is not known. The notice is shorter ("Shaders partly warmed (about N %). The last warm-up was cancelled.") and the grey line is said once ("Run warms them first (not measured, can take 10+ minutes).").
+
 ## [0.5.6] - Unreleased
 
 ### Changed

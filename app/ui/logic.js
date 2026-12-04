@@ -57,19 +57,21 @@
     return { state: check.ok ? "ok" : "error", message: check.message };
   }
 
-  /** Should the shader cache be checked now? Only with a usable layer and a valid game folder. */
-  function shouldCheckCache(lv, gv) {
-    return usableLayer(lv) && gv.state === "ok";
+  /** Should the shader cache be checked now? With a usable layer: the cache's state is read from the
+   *  layer, the preset and the cache folder, never from the game folder (owner, 2026-12-04: no notice
+   *  at all while the game folder was empty). gv is kept for callers; it plays no part. */
+  function shouldCheckCache(lv, _gv) {
+    return usableLayer(lv);
   }
 
   const CACHE_TEXT = {
     cold: "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.",
-    partial: "Shaders partly warmed: the last warm-up was stopped before the end. Clicking 'Warm up shaders' finishes them; Run would warm them first.",
+    partial: "Shaders partly warmed. The last warm-up was stopped.",
     stale: "The shaders were warmed up by a different build or with other settings, so they must be rebuilt by this build.",
     unknown: "This layer's shader cache can't be checked.",
   };
   // owner, 2026-12-04: say that clicking Run warms the shaders and that it can take a long time
-  const WARM_FIRST_TEXT = "Clicking Run warms the shaders up first. This can take a long time (often 10 minutes or more), and that pass is not measured.";
+  const WARM_FIRST_TEXT = "Run warms them first (not measured, can take 10+ minutes).";
   const CHOICE_TEXT = {
     ask: "You'll be asked whether to warm up first when you click Run.",
     warm: WARM_FIRST_TEXT,
