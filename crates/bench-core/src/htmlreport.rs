@@ -160,7 +160,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;bo
 
 fn part_rows(sc: &Value) -> String {
     let mut h = String::new();
-    for p in sc["parts"].as_array().into_iter().flatten() {
+    for p in score::parts_in_order(sc) {
         let pts = p["points"].as_f64();
         let bar = match pts {
             Some(v) => format!("<div class=bar title=\"0 to 2000 points; the line is the 1000-point reference\"><i style=\"width:{:.1}%\"></i><b></b></div>", (v / 20.0).min(100.0)),
@@ -182,7 +182,7 @@ fn how_computed(sc: &Value) -> String {
         Definition: <code>");
     h += &esc(sc["version"].as_str().unwrap_or(""));
     h += "</code>, docs/DESIGN.md, \"Score\".</p>";
-    for p in sc["parts"].as_array().into_iter().flatten() {
+    for p in score::parts_in_order(sc) {
         h += &format!("<h3>{} &middot; weight {:.0} % &middot; {}</h3><table><tr><th>Component</th><th>Input</th><th>Anchor (ref)</th><th>Form</th><th>Ratio</th></tr>",
             esc(p["label"].as_str().unwrap_or("")), p["weight"].as_f64().unwrap_or(0.0) * 100.0,
             p["points"].as_f64().map(|v| format!("{v:.1} points")).unwrap_or_else(|| "not measured".into()));

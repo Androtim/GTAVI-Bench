@@ -64,9 +64,6 @@ fn cap(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-fn short_gpu(m: &str) -> String {
-    m.replace("NVIDIA GeForce ", "").replace("AMD Radeon ", "Radeon ").replace("(TM)", "").replace("(R)", "")
-}
 fn short_cpu(m: &str) -> String {
     m.replace("AMD ", "").replace("Intel(R) Core(TM) ", "Core ").replace(" Processor", "").replace("-Core", "-core").trim().to_string()
 }
@@ -95,7 +92,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let strip = Strip::of(rep);
     // vertical layout (units from the card's top); the strip's height is added to the image
     let strip_h = strip.as_ref().map(|t| t.height()).unwrap_or(0.0);
-    let (bar_y, bh) = (290.0, 18.0);
+    let (bar_y, bh) = (306.0, 18.0);
     let strip_y = bar_y + bh + 44.0;
     let parts_y = if strip.is_some() { strip_y + strip_h + 14.0 } else { strip_y };
     let foot_y = parts_y + 62.0 + 30.0;
@@ -178,28 +175,42 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         c.rounded_rect(px, y1 - 11.5, tw + 12.0, 16.0, 5.0, Paint::Solid(Rgba::hex(0xffffff).a(0.09)));
         c.text(b, 8.5, px + 6.0, y1 - 0.5, &chip, solid(WHITE), 0.2);
     }
-    // machine and key frame-time numbers (grey); the PC's RAM on its own line
+    // the machine (GPU with its VRAM, CPU) and the bottleneck; then the frame-time numbers and
+    // the game process's paging (amber when high); the PC's RAM on its own line
     let mut mach = vec![];
-    if let Some(g) = s(rep, "/system/gpus/0/model").or(s(rep, "/provenance/machine/gpu")) {
-        mach.push(short_gpu(g));
+    if let Some(g) = &d.gpu {
+        mach.push(g.clone());
     }
     if let Some(cpu) = s(rep, "/system/cpu/model") {
         mach.push(short_cpu(cpu));
     }
-    let ft = &rep["run_summary"]["frame_time"];
-    if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
-        mach.push(format!("frame time {m:.1} ms median, {p:.1} ms p95"));
-    }
-    if let Some(l) = f(ft, "/low_1pct_fps") {
-        mach.push(format!("1 % low {l:.1} fps"));
+    if let Some(bn) = &d.bottleneck {
+        mach.push(bn.text.clone());
     }
     let (sz, t) = c.fit(r, 10.5, 8.5, &mach.join("  \u{00b7}  "), 0.0, rx - lx);
     c.text(r, sz, lx, cy + 220.0, &t, solid(GREY), 0.0);
+    let ft = &rep["run_summary"]["frame_time"];
+    let mut timing = vec![];
+    if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
+        timing.push(format!("frame time {m:.1} ms median, {p:.1} ms p95"));
+    }
+    if let Some(l) = f(ft, "/low_1pct_fps") {
+        timing.push(format!("1 % low {l:.1} fps"));
+    }
+    let sep = "  \u{00b7}  ";
+    let first = timing.join(sep);
+    let page = d.paging.as_ref().map(|p| (if first.is_empty() { p.text.clone() } else { format!("{sep}{}", p.text) }, p.high));
+    let full = format!("{first}{}", page.as_ref().map(|p| p.0.as_str()).unwrap_or(""));
+    let (sz, _) = c.fit(r, 10.5, 8.5, &full, 0.0, rx - lx);
+    let w0 = if first.is_empty() { 0.0 } else { c.text(r, sz, lx, cy + 236.0, &first, solid(GREY), 0.0) };
+    if let Some((pt, high)) = page {
+        c.text(r, sz, lx + w0, cy + 236.0, &pt, solid(if high { AMBER } else { GREY }), 0.0);
+    }
     // the PC's available RAM (host context, never the game's usage): amber when it ran low
     if let Some(pc) = &d.pc_ram {
         let (col, extra) = if pc.low { (AMBER, "  \u{00b7}  low: explains hitches and paging") } else { (GREY, "") };
         let (sz, t) = c.fit(r, 10.0, 8.0, &format!("{}{extra}", pc.text), 0.0, rx - lx);
-        c.text(r, sz, lx, cy + 236.0, &t, solid(col), 0.0);
+        c.text(r, sz, lx, cy + 252.0, &t, solid(col), 0.0);
     }
 
     // stat tiles (right of the number): score, average fps, load to world, and the game's RAM
