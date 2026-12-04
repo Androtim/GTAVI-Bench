@@ -108,6 +108,16 @@ vendors = ["nvidia"]            # its README asks for an NVIDIA RTX card
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
 note = "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the port's get-fsr, and it shares the frame-generation-type key)"
 
+# PortWatch (docs/DESIGN.md, "Closest PortWatch"): the port's log line that names its internal
+# (render) resolution, checked after the run; the captured window never decides. Regexes with the
+# named groups rw, rh (render) and optionally ow, oh (output), mode; the last matching line counts.
+# kilo-nvidia streamline.rs: "DLSS: upscaling recorded in place of the title's FidelityFX" (first
+# evaluation and every change; run 2026-12-04 13:31: render=[2560, 1440] output=[3840, 2160]
+# mode="quality" in a 2474x1392 window) and "FSR 4: recorded upscale inputs" (render only).
+[portwatch]
+render_log = ['DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\[(?P<rw>\d+), (?P<rh>\d+)\] output=\[(?P<ow>\d+), (?P<oh>\d+)\](?:.*? mode="(?P<mode>[^"]*)")?',
+              'FSR 4: recorded upscale inputs.*? render=\[(?P<rw>\d+), (?P<rh>\d+)\]']
+
 # Mapping rules: abstract setting -> layer key. A rule applies when every `when` entry matches the
 # resolved settings (a list means any of). `values` maps abstract values to layer values; a value
 # missing from `values` is unsupported. `value` sets a constant. channel: menu | set | env | cli | none.

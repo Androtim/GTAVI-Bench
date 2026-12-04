@@ -827,9 +827,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut pw_mismatches: Vec<crate::portwatch::Mismatch> = pw_planned.and_then(|p| p.get("mismatches"))
         .and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
     // what the run itself shows (mandy 2026-12-04): a runtime the settings asked for was missing
-    // (DLSS_UNAVAILABLE), or the captured frame is not 3840x2160 (PORTWATCH_OUTPUT_NOT_4K). Such a
-    // run is never an exact PortWatch result, however it was planned.
-    let pw_after = pw_meta.map(|pw| crate::portwatch::found_after_run(pw, &run.events, &pw_mismatches)).unwrap_or_default();
+    // (DLSS_UNAVAILABLE), or the port's log shows another internal resolution or mode than asked
+    // (profile [portwatch] render_log). The captured window never decides (owner, 2026-12-04: "look
+    // as long as internal res is good then i'm good"). Such a run is never an exact PortWatch result.
+    let pw_seen = pw_meta.and_then(|_| crate::portwatch::render_seen_in(&profile, &run.folder));
+    let pw_after = pw_meta.map(|pw| crate::portwatch::found_after_run(pw, &run.events, &pw_mismatches, pw_seen.as_ref())).unwrap_or_default();
     let pw_closest = pw_meta.filter(|_| pw_planned.is_some() || !pw_after.is_empty());
     if let Some(used) = pw_closest.and_then(|p| p.get("settings_used")).and_then(|v| v.as_object()) {
         // a setting left to the port's own default is absent there: null here (the schema lists every setting)
@@ -1519,13 +1521,16 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             format!("TEST OVERRIDE: the graphics card maker was taken as {} ({}), but this computer's main card is {}: the settings followed the {} row, \
                      so this run is a test of the tool, not a result", name("used"), gv["override_source"].as_str().unwrap_or("override"), name("detected"), name("used")), None);
     }
-    // PortWatch: the criteria ask for a 3840x2160 game frame (the run records the size it captured)
+    // PortWatch: the picture is the game window on the desktop, which Windows scales down from the
+    // port's output on a smaller desktop: noted (info), with the internal resolution the port's log
+    // shows; whether the run is exact is decided above, by that internal resolution
     if let Some(pw) = meta.get("portwatch").filter(|v| v.is_object()) {
         match (pw.pointer("/frame/width").and_then(|v| v.as_u64()), pw.pointer("/frame/height").and_then(|v| v.as_u64())) {
             (Some(w), Some(h)) => {
                 if !crate::portwatch::frame_is_4k(w as u32, h as u32) {
-                    flags.add(crate::portwatch::FLAG_NOT_4K, "warn", format!("the captured game frame is {w}x{h}, not {}x{}: the PortWatch evidence does not meet the criteria",
-                        crate::portwatch::REQUIRED.0, crate::portwatch::REQUIRED.1), None);
+                    flags.add(crate::portwatch::FLAG_NOT_4K, "info", format!("the evidence picture is the game window, {w}x{h}, not {}x{}: {}",
+                        crate::portwatch::REQUIRED.0, crate::portwatch::REQUIRED.1,
+                        crate::portwatch::resolution_words(pw_seen.as_ref(), Some((w as u32, h as u32)))), None);
                 }
             }
             _ => {

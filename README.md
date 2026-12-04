@@ -72,8 +72,10 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
   3840x2160, run, then set it back. **GTAVI-Bench never changes your display settings.**
 - **After the run** the run folder holds `portwatch-evidence.png`: the game window at full
   resolution (not the desktop, not the video), with a stamp in the top-left corner such as
-  `GTAVI-Bench · 33.6 fps average · DLSS Quality · 3840×2160`. The tool checks the saved file is
-  3840x2160; if it is not, the report has the flag `PORTWATCH_OUTPUT_NOT_4K`. Check the file's size
+  `GTAVI-Bench · 33.6 fps average · DLSS Quality · 3840×2160`. On a smaller desktop the picture is
+  the game window, which Windows scales down from the port's 3840x2160 output: the report notes it
+  (`PORTWATCH_OUTPUT_NOT_4K`, info), and what decides is the port's internal resolution, read from
+  its log (2560x1440 for Quality) and added to the stamp. Check the file's size
   in Explorer (Properties, Details) and post it yourself: the tool posts nothing anywhere.
 - **Before the run** the tool also checks the upscaler: the port must be able to set exactly the
   upscaler and mode of your card's row. It never uses another mode instead (no FSR Balanced for

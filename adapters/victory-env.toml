@@ -413,6 +413,10 @@ title_press = "timed VICTORY_KEYS list (no key file)"
 vendors = ["nvidia"]            # a DLSS-only layer; the README's nodlss start runs other cards with the game's own upscaling
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
 note = "no FSR or XeSS upscaler: the game's own FidelityFX path is called as it is, and DLSS takes over its upscale dispatch"
+fixed_output = "3840x2160"     # no resolution switch, but the Series X title draws 3840x2160 itself (dxgi.rs: display mode 3840x2160 unless VICTORY_DISPLAY_MODE; run 2026-12-04 16:44: DLSS output=[3840, 2160] in a 2474x1392 window)
+fixed_output_when = { console_profile = "series-x" }
+[variant.portwatch]             # see adapters/victory.toml; HITMAN-V7 streamline.rs:1080 (run 2026-12-04 16:44: render=[2560, 1440] output=[3840, 2160])
+render_log = ['DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\[(?P<rw>\d+), (?P<rh>\d+)\] output=\[(?P<ow>\d+), (?P<oh>\d+)\](?:.*? mode="(?P<mode>[^"]*)")?']
 [[variant.map]]
 setting = "upscaler"
 when = { upscaler = "dlss" }
@@ -472,6 +476,8 @@ priority = 4                    # above victory-fsr4k (3): a ReVIctory tree also
 vendors = ["nvidia", "amd", "intel"]   # FSR runs on any Direct3D 12 card (AMD's SDK); DLSS refuses non-NVIDIA cards (dlss.rs:931); no Intel-specific path (Intel unverified)
 upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
 note = "FSR is AMD's PC FidelityFX upscaler from the FidelityFX SDK 2.4.0 files embedded in the exe (FSR 3.1 by default; VICTORY_FSR_VERSION is left unset) on the Series X profile, always a 3840x2160 output; its DLSS (owner build 631b2ed) is in the source but not driven by the tool"
+[variant.portwatch]             # see adapters/victory.toml; fidelityfx.rs:1439 (owner build 631b2ed), first PC FidelityFX dispatch; not seen in a run yet
+render_log = ['FidelityFX recorded the title.s temporal dispatch.*? render=\[(?P<rw>\d+), (?P<rh>\d+)\] output=[\[(](?P<ow>\d+), (?P<oh>\d+)[\])]']
 [variant.notes]
 title_press = "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)"
 log = "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local"
