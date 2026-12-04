@@ -60,7 +60,7 @@ fn ipc_commands_answer_with_camel_case_json() {
     assert_eq!(game["ok"], true);
 
     let presets = invoke(&w, "list_presets", json!({})).unwrap();
-    assert_eq!(presets.as_array().unwrap().len(), 4);
+    assert_eq!(presets.as_array().unwrap().len(), 5);
     assert_eq!(presets.as_array().unwrap().iter().filter(|p| p["default"] == true).count(), 1);
 
     assert!(presets.as_array().unwrap().iter().all(|p| p["kind"] == "base" && p["locked"] == true));

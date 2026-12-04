@@ -77,8 +77,8 @@ struct SettingDef {
 const SETTINGS: [SettingDef; 9] = [
     SettingDef { key: "console_profile", label: "Console profile", help: "console profile the title runs as", choices: &["series-x", "series-s"] },
     SettingDef { key: "output_resolution", label: "Output resolution", help: "presented picture, WIDTHxHEIGHT", choices: &["1920x1080", "2560x1440", "3840x2160"] },
-    SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, or none", choices: &["dlss", "title", "none"] },
-    SettingDef { key: "upscaler_mode", label: "Upscaler mode", help: "upscaler quality mode", choices: &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"] },
+    SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, none, or fsr / xess (a layer must offer them)", choices: &["dlss", "title", "none", "fsr", "xess"] },
+    SettingDef { key: "upscaler_mode", label: "Upscaler mode", help: "upscaler quality mode (ultraquality: XeSS)", choices: &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"] },
     SettingDef { key: "framegen", label: "Framegen", help: "presented frames per rendered frame", choices: &["off", "2x", "3x", "4x", "5x", "6x"] },
     SettingDef { key: "framegen_type", label: "Framegen type", help: "framegen implementation", choices: &["auto", "dlss", "fsr", "fsr4"] },
     SettingDef { key: "ray_tracing", label: "Ray tracing", help: "the title's ray tracing: off, software BVH builder, or hardware", choices: &["off", "software", "hardware"] },
@@ -94,7 +94,7 @@ struct PresetDef {
     values: [&'static str; 9],
 }
 
-const PRESETS: [PresetDef; 4] = [
+const PRESETS: [PresetDef; 5] = [
     PresetDef { id: "series-x-default", title: "Series X profile, 2560x1440, DLSS quality, no framegen",
         description: "The check settings: Series X profile, 2560x1440 output, DLSS quality, framegen off, uncapped, windowed.",
         default: true, values: ["series-x", "2560x1440", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
@@ -104,6 +104,9 @@ const PRESETS: [PresetDef; 4] = [
     PresetDef { id: "series-x-fg2x", title: "Series X profile, 2560x1440, DLSS quality, DLSS framegen 2x",
         description: "The default settings with DLSS framegen 2x.",
         default: false, values: ["series-x", "2560x1440", "dlss", "quality", "2x", "dlss", "off", "0", "windowed"] },
+    PresetDef { id: "portwatch", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen",
+        description: "The PortWatch criteria: 3840x2160 output, upscaler on Quality, evidence picture of the game window.",
+        default: false, values: ["series-x", "3840x2160", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
     PresetDef { id: "series-s", title: "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no framegen",
         description: "Series S profile: 1920x1080 picture from a 1280x720 scene.",
         default: false, values: ["series-s", "1920x1080", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },

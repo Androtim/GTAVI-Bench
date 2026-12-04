@@ -23,7 +23,7 @@ use crate::dto::*;
 use crate::real::{vstr, RealService, RunCtl};
 use crate::service::RunSink;
 use bench_core::defs::{self, Loaded};
-use bench_core::{campath, layers, report, runfolder, shadercache, summarize};
+use bench_core::{campath, layers, portwatch, report, runfolder, shadercache, summarize};
 use bench_core::status as st;
 use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
 use indexmap::IndexMap;
@@ -118,6 +118,10 @@ pub(crate) struct Ctx {
     fault: Option<String>,
     /// Tests only: the desktop the fake starts on ([`crate::real::TestOptions::desktop`]).
     desktop: Option<String>,
+    /// The PortWatch preset: one full-resolution evidence picture of the game window in the world.
+    portwatch: bool,
+    /// What the pre-run output check found (logged in the run's events).
+    portwatch_note: Option<String>,
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -138,7 +142,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let preset = svc.load_preset(&req.preset_id)?;
     svc.refuse_overrides(&preset, &req.overrides)?;
     let overrides = IndexMap::new();
-    let resolved = layers::resolve(&preset, &overrides);
+    let resolved = layers::resolve_for(&preset, &overrides, svc.vendor_key(&preset));
     let sid = svc.scenario_id();
     let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;
     let path = defs::load_path(scenario.data["path"].as_str().unwrap_or("standard"), &svc.src).map_err(|e| err("io", e.to_string()))?;
@@ -159,6 +163,13 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     if !mapping.unsupported.is_empty() {
         return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
     }
+    // PortWatch: the game's output must be able to be 3840x2160 (the tool never changes Windows' display settings)
+    let portwatch_run = portwatch::is_portwatch(&preset);
+    let portwatch_note = if portwatch_run {
+        Some(svc.portwatch_gate(&profile, &resolved).map_err(|why| err("portwatch-output", why))?)
+    } else {
+        None
+    };
     // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a layer
     // that cannot pin, or no camera map, is refused before anything is launched.
     let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
@@ -193,6 +204,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         pretest_s: svc.opts.pretest_seconds.unwrap_or_else(|| cfg["collectors"]["pretest_seconds"].as_f64().unwrap_or(12.0)),
         fault: svc.opts.fault.clone(),
         desktop: svc.opts.desktop.as_ref().map(|d| d.1.clone()),
+        portwatch: portwatch_run, portwatch_note,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
@@ -1332,6 +1344,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
     let mut recorder: Option<bench_win::video::Recorder> = None;
+    // PortWatch: the full-resolution picture of the game window, taken in the world (kept in memory
+    // until the report gives the fps to stamp on it)
+    let mut evidence: Option<bench_win::video::FullFrame> = None;
+    let mut evidence_error: Option<String> = None;
+    let mut evidence_shot: Option<String> = None;
     let mut video_status = if ctx.video { "not started" } else { "off" }.to_string();
     let mut video_error: Option<String> = None;
 
@@ -1889,13 +1906,43 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
-            if let Err(lost) = wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
-                ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
-                return Err(match lost {
-                    Some(why) => pin_lost(seg, why),
-                    None if cancelled() => "cancelled".into(),
-                    None => format!("the process exited during segment {}", seg.id),
-                });
+            // PortWatch: the evidence picture is taken in the middle of the first measured segment
+            let want_evidence = ctx.portwatch && !warmup_pass && window_visible && seg.measured && evidence.is_none() && evidence_error.is_none();
+            let mut stops = vec![];
+            if want_evidence {
+                stops.push(tz + (seg.start + seg.end) / 2.0);
+            }
+            stops.push(tz + seg.end);
+            for (i, until) in stops.iter().enumerate() {
+                if let Err(lost) = wait_with_progress(*until, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+                    ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
+                    return Err(match lost {
+                        Some(why) => pin_lost(seg, why),
+                        None if cancelled() => "cancelled".into(),
+                        None => format!("the process exited during segment {}", seg.id),
+                    });
+                }
+                if want_evidence && i == 0 {
+                    let (hw, source, limit) = (win.hwnd, ctx.video_opt.source, Duration::from_secs(20));
+                    match bounded("portwatch-capture", limit + Duration::from_secs(10), move || bench_win::video::grab_full_frame(hw, source, limit)) {
+                        Ok(Ok(f)) => {
+                            ev.ev(json!({"event": "portwatch-frame", "width": f.width, "height": f.height, "segment": seg.id, "shot": seg.shot,
+                                         "meets_4k": portwatch::frame_is_4k(f.width, f.height)}));
+                            evidence_shot = seg.shot.clone();
+                            evidence = Some(f);
+                        }
+                        Ok(Err(e)) => {
+                            ev.ev(json!({"event": "portwatch-frame", "error": e.to_string()}));
+                            pr.warnings.push(format!("the PortWatch evidence picture could not be captured: {e}"));
+                            evidence_error = Some(e.to_string());
+                        }
+                        Err(why) => {
+                            ev.ev(json!({"event": "portwatch-frame", "error": why}));
+                            pr.warnings.push(format!("the PortWatch evidence picture could not be captured: {why}"));
+                            evidence_error = Some(why);
+                        }
+                    }
+                }
             }
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
             if tod_req.is_some() && seg.measured {
@@ -1923,6 +1970,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // run.json from what is known (written now as an interim record, again after the close, and
     // final at the end): the watchdog's report reads the latest one
     let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
+    let pw_frame: Option<(u32, u32)> = evidence.as_ref().map(|f| (f.width, f.height));
     let make_meta = |video: Value, overlay_status: &str, overlay_error: &Option<String>, external_tools: &Value, present_trace: &Value,
                      failure: &Option<String>, watch: Option<&Watch>| -> Value {
         let mut menu = serde_json::Map::new();
@@ -1958,7 +2006,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 && (c.name != "present_etw" || ext_measured("present_etw"))
                 && (c.name != "video" || video_recorded)
         }).map(|c| c.name).collect();
-        json!({
+        let mut meta = json!({
             "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
             "harness": {"version": crate::real::VERSION},
             "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
@@ -1982,7 +2030,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                            "title": watch.filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
                                          .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
             "failure": failure,
-        })
+        });
+        if ctx.portwatch {
+            meta["portwatch"] = json!({"required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
+                "frame": pw_frame.map(|(w, h)| json!({"width": w, "height": h})), "error": evidence_error, "evidence_file": portwatch::EVIDENCE_FILE});
+        }
+        meta
     };
     let interim = |mut meta: Value, stage: &str| {
         meta["partial"] = json!(true);
@@ -2184,7 +2237,63 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         return out;
     }
     write_report(ctx, &run_dir, &mut out, failure, warmup_pass);
+    if ctx.portwatch && !warmup_pass {
+        finish_portwatch(ctx, &run_dir, evidence, evidence_shot.as_deref(), evidence_error.as_deref(), &mut out);
+    }
     out
+}
+
+fn add_flag(out: &mut Outcome, code: &str) {
+    if !out.flags.iter().any(|f| f == code) {
+        out.flags.push(code.into());
+    }
+}
+
+/// PortWatch, after the report: stamp the picture with the tool's own fps reading (the report's
+/// average of the shot it was taken in), save it as `portwatch-evidence.png`, read the saved file's
+/// size back and flag a picture that is not 3840x2160 (`PORTWATCH_OUTPUT_NOT_4K`) or missing
+/// (`PORTWATCH_NO_EVIDENCE`). `portwatch.json` records what was found.
+fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::FullFrame>, shot: Option<&str>, error: Option<&str>, out: &mut Outcome) {
+    let png = run_dir.join(portwatch::EVIDENCE_FILE);
+    let mut rec = json!({"file": portwatch::EVIDENCE_FILE, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
+                         "shot": shot, "frame_error": error});
+    let mut problem: Option<String> = None;
+    match frame {
+        None => problem = Some(error.unwrap_or("no picture was captured").to_string()),
+        Some(mut f) => {
+            let shots: Vec<(String, bool, f64)> = out.shots.iter().map(|s| (s.name.clone(), s.valid, s.fps_mean)).collect();
+            let fps = portwatch::evidence_fps(shot, &shots);
+            let text = portwatch::stamp_text(fps, &ctx.settings, f.width, f.height);
+            rec["stamp"] = json!(text);
+            rec["fps_average"] = json!(fps);
+            rec["frame"] = json!({"width": f.width, "height": f.height});
+            rec["meets_4k"] = json!(portwatch::frame_is_4k(f.width, f.height));
+            if fps.is_none() {
+                problem = Some("the run has no valid fps reading to stamp on the picture".into());
+            }
+            match bench_win::video::stamp_bgra(&mut f.bgra, f.width, f.height, &text)
+                .and_then(|_| bench_win::video::write_png_bgra(&png, &f.bgra, f.width, f.height)) {
+                Err(e) => problem = Some(format!("the picture could not be saved: {e}")),
+                Ok(()) => {
+                    // what the saved file says, not what was meant to be saved
+                    let saved = bench_win::video::png_size(&png);
+                    rec["saved_size"] = json!(saved.map(|(w, h)| json!({"width": w, "height": h})));
+                    if saved != Some((f.width, f.height)) {
+                        let _ = std::fs::remove_file(&png);
+                        problem = Some(format!("the saved file is {saved:?}, not {}x{}", f.width, f.height));
+                    } else if !portwatch::frame_is_4k(f.width, f.height) {
+                        add_flag(out, portwatch::FLAG_NOT_4K);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(p) = &problem {
+        add_flag(out, portwatch::FLAG_NO_EVIDENCE);
+        rec["problem"] = json!(p);
+    }
+    rec["ok"] = json!(problem.is_none() && rec["meets_4k"] == json!(true));
+    let _ = std::fs::write(run_dir.join("portwatch.json"), serde_json::to_string_pretty(&rec).unwrap_or_default());
 }
 
 /// The report from the run folder: report.json and summary.md (and report-problems.txt when it
@@ -2244,6 +2353,8 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
         fps: v["fps"].as_u64().or_else(|| cfg["recording"]["fps"].as_u64()).map(|f| f.clamp(1, 30) as u32).unwrap_or(d.fps),
         max_width: v["max_width"].as_u64().map(|w| w.clamp(160, 3840) as u32).unwrap_or(d.max_width),
         cost_high_core_share: v["cost_high_core_share"].as_f64().filter(|f| *f > 0.0).unwrap_or(d.cost_high_core_share),
+        // tests only (a window on a private desktop cannot be captured by Windows Graphics Capture)
+        source: if v["source"].as_str() == Some("window-dc") { bench_win::video::Source::WindowDc } else { d.source },
         ..d
     }
 }

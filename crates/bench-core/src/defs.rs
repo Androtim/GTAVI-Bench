@@ -30,8 +30,8 @@ pub const SETTING_FIELDS: [&str; 10] = ["console_profile", "output_width", "outp
 fn allowed(k: &str) -> Option<&'static [&'static str]> {
     Some(match k {
         "console_profile" => &["series-x", "series-s"],
-        "upscaler" => &["dlss", "title", "none"],
-        "upscaler_mode" => &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"],
+        "upscaler" => &["dlss", "title", "none", "fsr", "xess"],
+        "upscaler_mode" => &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"],
         "framegen" => &["off", "2x", "3x", "4x", "5x", "6x"],
         "framegen_type" => &["auto", "dlss", "fsr", "fsr4"],
         "ray_tracing" => &["off", "software", "hardware"],
@@ -258,6 +258,41 @@ pub fn check_preset(d: &Value) -> Vec<String> {
         if let Some(v) = s.get(k) {
             if !(v.is_i64() && v.as_i64().unwrap() >= 0) {
                 out.push(format!("settings.{k} must be a non-negative integer"));
+            }
+        }
+    }
+    out.extend(check_vendor_tables(d));
+    out
+}
+
+/// The GPU vendors a preset's `[vendor.<name>]` tables may name.
+pub const VENDOR_KEYS: [&str; 3] = ["nvidia", "amd", "intel"];
+/// The settings a `[vendor.<name>]` table may replace.
+pub const VENDOR_SETTINGS: [&str; 2] = ["upscaler", "upscaler_mode"];
+
+/// Problems in a preset's optional `[vendor.<nvidia|amd|intel>]` tables (each replaces `upscaler`
+/// and/or `upscaler_mode` when the primary GPU is from that vendor).
+fn check_vendor_tables(d: &Value) -> Vec<String> {
+    let mut out = vec![];
+    let Some(v) = d.get("vendor") else { return out };
+    let Some(tables) = v.as_object() else {
+        out.push("vendor must be a table of tables".into());
+        return out;
+    };
+    for (name, t) in tables {
+        if !VENDOR_KEYS.contains(&name.as_str()) {
+            out.push(format!("vendor.{name}: not one of {}", VENDOR_KEYS.join(", ")));
+            continue;
+        }
+        let Some(t) = t.as_object() else {
+            out.push(format!("vendor.{name} must be a table"));
+            continue;
+        };
+        for (k, val) in t {
+            match (VENDOR_SETTINGS.contains(&k.as_str()), allowed(k)) {
+                (true, Some(a)) if val.as_str().map(|x| a.contains(&x)).unwrap_or(false) => {}
+                (true, Some(_)) => out.push(format!("vendor.{name}.{k}={} is not an allowed value", py_repr(val))),
+                _ => out.push(format!("vendor.{name}.{k}: only {} may differ per vendor", VENDOR_SETTINGS.join(" and "))),
             }
         }
     }

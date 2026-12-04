@@ -12,7 +12,7 @@
   };
   const VALUE_LABELS = {
     "series-x": "Series X", "series-s": "Series S", dlss: "DLSS", title: "Game's own", none: "None", dlaa: "DLAA",
-    ultraperformance: "Ultra performance", fsr: "FSR", fsr4: "FSR 4", off: "Off", software: "Software",
+    ultraperformance: "Ultra performance", ultraquality: "Ultra quality", fsr: "FSR", xess: "XeSS", fsr4: "FSR 4", off: "Off", software: "Software",
     hardware: "Hardware", windowed: "Windowed", borderless: "Borderless", auto: "Auto", native: "Native",
   };
 

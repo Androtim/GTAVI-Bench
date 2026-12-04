@@ -93,6 +93,8 @@ test("settings line and custom badge", () => {
   assert.equal(L.valueLabel("frame_cap_fps", "0"), "Uncapped");
   assert.equal(L.valueLabel("framegen", "2x"), "On (2x)");
   assert.equal(L.valueLabel("output_resolution", "2560x1440"), "2560 x 1440");
+  assert.equal(L.valueLabel("upscaler", "xess"), "XeSS");
+  assert.equal(L.valueLabel("upscaler_mode", "ultraquality"), "Ultra quality");
 });
 
 test("formatting", () => {
