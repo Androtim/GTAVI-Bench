@@ -1855,6 +1855,12 @@
     "notes": {
      "dlss": "DLSS is a build feature (`--features dlss` with NVIDIA's NGX SDK); a build without it (the diag build) ignores the DLSS switches and runs the title's own upscaling: the report is flagged DLSS_UNAVAILABLE unless NVIDIA's DLSS files are named"
     },
+    "portwatch": {
+     "render_log": [
+      "DLSS: feature made.*? input=\\((?P<rw>\\d+), (?P<rh>\\d+)\\) output=\\((?P<ow>\\d+), (?P<oh>\\d+)\\)",
+      "upscale dispatch.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] upscale=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\]"
+     ]
+    },
     "evidence": [
      {
       "repo": "github.com/ProjectLeonida/mandy",
@@ -4431,7 +4437,11 @@
       "fsr": [],
       "xess": []
      },
-     "note": "no FSR or XeSS upscaler: the game's own FidelityFX path is called as it is, and DLSS takes over its upscale dispatch"
+     "note": "no FSR or XeSS upscaler: the game's own FidelityFX path is called as it is, and DLSS takes over its upscale dispatch",
+     "fixed_output": "3840x2160",
+     "fixed_output_when": {
+      "console_profile": "series-x"
+     }
     },
     "map": [
      {
@@ -4523,6 +4533,11 @@
      "cache": "its own Play-V7.cmd deletes <cache>/pipelines on every start; the tool keeps its own cache and never does",
      "title_press": "no key file: the timed VICTORY_KEYS list presses Enter (pad A by its stand-in table) every 5 s from 15 s to 240 s after input starts; extra presses land in loading or in the world (A on foot: harmless standing still), unverified in game",
      "settings": "Play-V7.cmd's own tuning set is applied (its play configuration), minus its HUD, start panel, borderless window and warn-level log"
+    },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?"
+     ]
     },
     "evidence": [
      {
@@ -4876,6 +4891,11 @@
     "id": "revictory",
     "status": "unverified",
     "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
+    "portwatch": {
+     "render_log": [
+      "FidelityFX recorded the title.s temporal dispatch.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=[\\[(](?P<ow>\\d+), (?P<oh>\\d+)[\\])]"
+     ]
+    },
     "notes": {
      "title_press": "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)",
      "log": "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local",
@@ -6433,6 +6453,11 @@
      },
      "note": "its experimental 'FSR 4' frame-generation type (DARNER_PC_FSR) runs AMD's PC FidelityFX upscaler at a fixed Quality size; not used by the tool"
     },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?"
+     ]
+    },
     "map": [
      {
       "setting": "console_profile",
@@ -6840,6 +6865,11 @@
      },
      "note": "its experimental 'FSR 4' frame-generation type (SIXMOON_PC_FSR) runs AMD's PC FidelityFX upscaler at a fixed Quality size; not used by the tool"
     },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?"
+     ]
+    },
     "map": [
      {
       "setting": "console_profile",
@@ -7206,6 +7236,11 @@
       "xess": []
      },
      "note": "no FSR or XeSS upscaler: on AMD and Intel it runs the game's own upscaling (README.md:70-74); FSR is frame generation only"
+    },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?"
+     ]
     },
     "map": [
      {
@@ -7611,6 +7646,11 @@
      },
      "note": "no FSR or XeSS upscaler (DLSS off: the game's own upscaling)"
     },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?"
+     ]
+    },
     "map": [
      {
       "setting": "console_profile",
@@ -7993,6 +8033,12 @@
       "xess": []
      },
      "note": "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the port's get-fsr, and it shares the frame-generation-type key)"
+    },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?",
+      "FSR 4: recorded upscale inputs.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\]"
+     ]
     },
     "map": [
      {
@@ -8434,6 +8480,12 @@
      },
      "note": "the Victory-Nvidia-optimized lineage has no FSR or XeSS upscaler (VICTORY_FSR_PATH only selects the game's own FidelityFX path)"
     },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?",
+      "FSR 4: recorded upscale inputs.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\]"
+     ]
+    },
     "map": [
      {
       "setting": "console_profile",
@@ -8847,6 +8899,12 @@
       ]
      },
      "note": "XeSS Super Resolution from Intel's libxess.dll (SDK 3.0.2 tested by its author; the tool does not look the DLL up for this fork) in place of the game's own FSR on the Series S profile, 1920x1080 output; modes Quality, Balanced and Performance only (no Ultra Quality: xess.rs preferred())"
+    },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?",
+      "FSR 4: recorded upscale inputs.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\]"
+     ]
     },
     "map": [
      {
