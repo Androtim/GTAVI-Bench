@@ -178,10 +178,10 @@ pub struct LaunchArgs {
     /// Do not record the game window's video (the default; `[video] enabled = true` in config.toml overrides)
     #[arg(long)]
     pub no_video: bool,
-    /// Warm up first when the shader cache is not warm (that pass is not measured)
+    /// Warm up first when the shader cache is not warm (that pass is not measured). A cold or stale cache always gets the warm-up pass
     #[arg(long, conflicts_with = "no_warmup")]
     pub warmup: bool,
-    /// Run with a cache that is not warm (the report is flagged)
+    /// Skip the warm-up pass when the shader cache's state is unknown (the report is flagged). A cold or stale cache still gets the warm-up pass first
     #[arg(long)]
     pub no_warmup: bool,
     /// Keep the raw files (data/) after the run's HTML is written
@@ -472,10 +472,15 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     if blockers.is_empty() {
         let c = svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset, &overrides)?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
-        if c.state == CacheState::Warm {
-            warmup = WarmupMode::Proceed;
-        } else if warmup == WarmupMode::Ask {
-            blockers.push("the shader cache is not warm: pass --warmup (warm up first) or --no-warmup (run anyway, flagged)".into());
+        let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Unknown => "unknown" };
+        match crate::runner::warmup_decision(word, warmup) {
+            Some((warm, d)) => {
+                writeln!(out, "warm-up pass: {}: {}", if warm { "yes" } else { "no" }, d["reason"].as_str().unwrap_or(""))?;
+                if c.state == CacheState::Warm {
+                    warmup = WarmupMode::Proceed;
+                }
+            }
+            None => blockers.push("the shader cache's state is unknown: pass --warmup (warm up first) or --no-warmup (run anyway, flagged)".into()),
         }
     }
     if det.support.level != SupportLevel::Unsupported {

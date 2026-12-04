@@ -116,8 +116,9 @@ Contract notes:
 - `detect_layer` never errors for empty/missing paths: it returns `kind: missing`, `unsupported`. The
   profile is read-only everywhere (no selector, no `profile` in `UserConfig` or `RunRequest`).
 - `start_run` returns at once; `RunSink::finished` is called exactly once. It must refuse with
-  `cache-not-warm` when the cache is not warm and `req.warmup == Ask` (the UI asks first; the CLI needs
-  `--warmup` or `--no-warmup`). `WarmupMode`: `ask` / `warm` (warm-up pass, flag WARMUP_PASS) /
+  `cache-not-warm` when the cache's state is unknown and `req.warmup == Ask` (the UI asks first; the CLI
+  needs `--warmup` or `--no-warmup`); a cold or stale cache always gets the warm-up pass first,
+  whatever `req.warmup` says (`runner::warmup_decision`, event `warmup-decision`). `WarmupMode`: `ask` / `warm` (warm-up pass, flag WARMUP_PASS) /
   `proceed` (flag SHADER_CACHE_NOT_WARM), the Python launcher's words.
 - The real `start_run` must also honour the gates and the
   readiness timeout (`req.advanced.readinessTimeoutS`); progress `privateCommitGib`/`workingSetGib` are

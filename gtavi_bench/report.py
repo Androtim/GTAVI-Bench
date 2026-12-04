@@ -353,6 +353,18 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     if pin_failed is not None:
         flags.add("CAMERA_NOT_PINNED", "invalid", f"the camera could not be pinned, so nothing was measured: {pin_failed}", None)
     pin_cut = t0 if pin_failed is not None else (pin_lost[0] if pin_lost else None)
+    # no quiet window before the launch: the test started anyway (report.rs HOST_NOT_QUIET)
+    e_nq = run.event("host-not-quiet")
+    if e_nq:
+        def _pct(v):
+            return f"{v:.0f} %" if isinstance(v, (int, float)) else "not measured"
+        disks = ", ".join(f"{d} {_pct(v)}" for d, v in (e_nq.get("disk_busy_avg_pct") or {}).items()) or "not measured"
+        waited = e_nq.get("waited_s")
+        flags.add("HOST_NOT_QUIET", "warn",
+                  f"no {float(e_nq.get('window_s') or 0):g} s quiet window (disks under {float(e_nq.get('disk_busy_max_pct') or 0):g} % busy, "
+                  f"CPU under {float(e_nq.get('max_host_cpu_pct') or 0):g} %) came within "
+                  f"{f'{waited:.0f}' if isinstance(waited, (int, float)) else '?'} s, so the test started anyway; "
+                  f"over the wait: CPU {_pct(e_nq.get('cpu_avg_pct'))} on average, disks busy {disks} on average", None)
     segments = []
     compile_rows = []
     measured_windows = []

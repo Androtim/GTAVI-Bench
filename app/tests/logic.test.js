@@ -51,11 +51,16 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
   assert.equal(L.shouldCheckCache(ok, g), true);
   assert.equal(L.cacheBanner(ok, g, null, "ask"), null, "check not run yet");
   assert.equal(L.cacheBanner(ok, g, { state: "warm", message: "" }, "ask"), null);
-  for (const state of ["cold", "stale", "unknown"]) {
-    const b = L.cacheBanner(ok, g, { state, message: "m" }, "ask");
+  for (const state of ["cold", "stale"]) {
+    const b = L.cacheBanner(ok, g, { state, message: "m" }, "proceed");
     assert.equal(b.state, state);
-    assert.match(b.choiceText, /asked/);
+    assert.equal(b.forced, true, "a cold or stale cache always gets the warm-up pass");
+    assert.equal(b.choice, "warm");
+    assert.match(b.choiceText, /warms them up first/);
   }
+  const u = L.cacheBanner(ok, g, { state: "unknown", message: "m" }, "ask");
+  assert.equal(u.forced, false);
+  assert.match(u.choiceText, /asked/);
   assert.ok(L.cacheBanner(L.layerView("x", det("partial"), null), g, { state: "cold", message: "" }, "warm"));
 });
 
@@ -76,6 +81,9 @@ test("Run explains what is missing, asks about warm-up, then starts", () => {
   s.cache = { state: "warm", message: "" };
   assert.deepEqual(L.runDecision(s), { action: "start", warmup: "proceed" });
   s.cache = { state: "cold", message: "" };
+  assert.deepEqual(L.runDecision(s), { action: "start", warmup: "warm" }, "cold: warm-up first, no question");
+  assert.deepEqual(L.runDecision(s, "proceed"), { action: "start", warmup: "warm" }, "Run anyway does not skip a cold cache's warm-up");
+  s.cache = { state: "unknown", message: "" };
   assert.equal(L.runDecision(s).action, "ask");
   assert.deepEqual(L.runDecision(s, "warm"), { action: "start", warmup: "warm" });
   s.warmup = "proceed";

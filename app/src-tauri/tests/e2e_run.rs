@@ -53,10 +53,7 @@ fn start_run_end_to_end_against_the_fake_game() {
         overlay: true, video: true, warmup: WarmupMode::Ask, advanced: AdvancedSettings::default() };
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
-    // a cold cache with no decision is refused
-    let e = svc.start_run(req.clone(), sink.clone()).unwrap_err();
-    assert_eq!(e.code, "cache-not-warm");
-    req.warmup = WarmupMode::Warm;
+    // a cold cache is not asked about (coordinator, 2026-12-04): the warm-up pass runs first
     let req2 = req.clone();
     let h = svc.start_run(req.clone(), sink.clone()).unwrap();
     let r = rx.recv_timeout(Duration::from_secs(240)).expect("run finished");
@@ -85,6 +82,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     let wdir = d.join("out").join(runs.iter().find(|n| n.ends_with("-warmup")).unwrap());
     let wev = std::fs::read_to_string(wdir.join("events.jsonl")).unwrap();
     assert!(wev.contains("\"event\":\"warmup-drain\""), "{wev}");
+    assert_eq!(warmup_decision(&wev), (Some("cold".into()), Some("ask".into()), Some(true), Some(false)), "{wev}");
     assert!(wev.contains("\"event\":\"warmup-summary\""), "{wev}");
     let wrep: Value = serde_json::from_str(&std::fs::read_to_string(wdir.join("report.json")).unwrap()).unwrap();
     let ww = &wrep["run"]["loading"]["warmup"];
@@ -261,6 +259,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(rj2["overlay_status"]["status"], "off", "{}", rj2["overlay_status"]);
     let ev2 = std::fs::read_to_string(dir2.join("events.jsonl")).unwrap();
     assert!(!ev2.contains("\"event\":\"overlay\""), "no overlay events with --no-overlay");
+    assert_eq!(warmup_decision(&ev2), (Some("warm".into()), Some("ask".into()), Some(false), Some(false)), "a warm cache: no warm-up pass");
     assert_eq!(rj2["video"]["status"], "off", "{}", rj2["video"]);
     let rep2: Value = serde_json::from_str(&std::fs::read_to_string(dir2.join("report.json")).unwrap()).unwrap();
     assert!(rep2["validity"]["flags"].to_string().contains("turned off"), "{}", rep2["validity"]["flags"]);
@@ -291,7 +290,13 @@ fn start_run_end_to_end_against_the_fake_game() {
     creq.preset_id = "fg-borderless".into();
     creq.warmup = WarmupMode::Proceed;
     svc.start_run(creq, sink).unwrap();
-    let r2 = rx.recv_timeout(Duration::from_secs(240)).expect("custom run finished");
+    let r2 = rx.recv_timeout(Duration::from_secs(400)).expect("custom run finished");
+    // the cache was warmed with the base preset's settings, so it is stale for the custom preset:
+    // the warm-up pass runs first even though Run anyway (--no-warmup) was asked
+    let cdir = PathBuf::from(r2.run_folder.clone().unwrap());
+    let cev = std::fs::read_to_string(cdir.join("events.jsonl")).unwrap();
+    assert_eq!(warmup_decision(&cev), (Some("stale".into()), Some("proceed".into()), Some(true), Some(true)), "{cev}");
+    assert!(PathBuf::from(format!("{}-warmup", cdir.display())).is_dir(), "the forced warm-up pass ran first");
     let rep2: Value = serde_json::from_str(&std::fs::read_to_string(r2.report_path.clone().unwrap()).unwrap()).unwrap();
     assert_eq!(bench_core::report::validate(&rep2), Vec::<String>::new());
     let p = &rep2["run"]["preset"];
@@ -315,4 +320,10 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert!(!ok && text.contains("Series-X-Default") && text.contains("base presets are locked"), "{text}");
     let e = svc.effective_settings("Series-X-Default", &Overrides::new(), None).unwrap_err();
     assert_eq!(e.code, "unknown-preset", "{e:?}");
+}
+
+/// The `warmup-decision` event of a run's events.jsonl: (shader_cache, asked, warmup_pass, forced).
+fn warmup_decision(events: &str) -> (Option<String>, Option<String>, Option<bool>, Option<bool>) {
+    let d = events.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|e| e["event"] == "warmup-decision").unwrap_or_default();
+    (d["shader_cache"].as_str().map(String::from), d["asked"].as_str().map(String::from), d["warmup_pass"].as_bool(), d["forced"].as_bool())
 }

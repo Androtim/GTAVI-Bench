@@ -250,12 +250,14 @@ pub struct ShaderCacheCheck {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum WarmupMode {
-    /// Ask when Run is clicked (UI) / refuse without --warmup or --no-warmup (CLI).
+    /// Ask when Run is clicked (UI) / refuse without --warmup or --no-warmup (CLI), only when the
+    /// cache's state is unknown: a cold or stale cache always gets the warm-up pass first.
     #[default]
     Ask,
     /// Run a warm-up pass first whenever the cache is not warm (unmeasured, flag WARMUP_PASS).
     Warm,
-    /// Proceed with a cache that is not warm; the report is flagged SHADER_CACHE_NOT_WARM.
+    /// Skip the warm-up when the cache's state is unknown (the report flags the cache state). A
+    /// cold or stale cache still gets the warm-up pass first (`runner::warmup_decision`).
     Proceed,
 }
 

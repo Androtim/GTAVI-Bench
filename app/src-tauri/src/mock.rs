@@ -341,9 +341,11 @@ impl Service for MockService {
         }
         let eff = self.effective_settings(&req.preset_id, &req.overrides, Some(Path::new(&req.layer_path)))?;
         let cache = self.check_shader_cache(Path::new(&req.layer_path), Path::new(&req.game_path), &req.preset_id, &req.overrides)?;
-        let warm_up = cache.state != CacheState::Warm && req.warmup == WarmupMode::Warm;
-        if cache.state != CacheState::Warm && req.warmup == WarmupMode::Ask {
-            return Err(ServiceError::new("cache-not-warm", "The shader cache is not warm: choose Warm up first or Run anyway."));
+        // as runner::warmup_decision: a cold or stale cache always gets the warm-up pass first
+        let forced = matches!(cache.state, CacheState::Cold | CacheState::Stale);
+        let warm_up = forced || (cache.state == CacheState::Unknown && req.warmup == WarmupMode::Warm);
+        if cache.state == CacheState::Unknown && req.warmup == WarmupMode::Ask {
+            return Err(ServiceError::new("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway."));
         }
         let mut slot = self.current.lock().unwrap();
         if slot.is_some() {

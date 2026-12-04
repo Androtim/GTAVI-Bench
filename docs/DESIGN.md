@@ -701,6 +701,17 @@ and **Run** asks: *Yes* runs a warm-up pass first (the same scenario, its folder
 `-warmup`, its report flagged `WARMUP_PASS` (invalid) so it can never be compared), *No* proceeds
 anyway (the report is flagged `SHADER_CACHE_NOT_WARM`), *Cancel* stops. The command line prints
 the same warning to the console and refuses `--run` until `--warmup` or `--no-warmup` is given.
+
+**A cold or stale cache always gets the warm-up pass first** (coordinator, 2026-12-04): a cold
+cache compiles pipelines during the measured route, so the measured run would judge the compiler,
+not the layer. When the cache is `cold` or `stale`, the warm-up pass runs first whatever was asked:
+Run does not ask, and *Run anyway* / `--no-warmup` skip a warm-up only when the cache is warm (where
+none is needed anyway). Only an `unknown` state (the profile does not describe the layer's cache)
+is still asked about, and there `--no-warmup` runs without one. The decision is the event
+`warmup-decision` in both passes' events.jsonl (`shader_cache`, `asked`, `warmup_pass`, `forced`
+= the warm-up ran although running without one was asked, `reason`); the warm-up shows
+"warming shaders: x % · about y left" as before, and the measured run's `LOAD_CACHE_NOT_WARM`
+flag is unchanged.
 "On screen" means the launcher window, the console and the summary; the progress overlay on the
 game window shows the phase only.
 

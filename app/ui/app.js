@@ -95,7 +95,8 @@
     $("cache-banner").hidden = !b;
     if (b) {
       $("cache-text").textContent = b.message;
-      $("cache-choice").replaceChildren(b.choiceText + " ",
+      if (b.forced) $("cache-choice").replaceChildren(b.choiceText);
+      else $("cache-choice").replaceChildren(b.choiceText + " ",
         el("button", { class: "link", onclick: () => run("warm") }, "Warm up first"), " · ",
         el("button", { class: "link", onclick: () => run("proceed") }, "Run anyway"));
     }

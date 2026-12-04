@@ -45,6 +45,7 @@ fn run_case(d: &Path, mode: &str) -> Case {
         scenario: Some("fake-standard".into()),
         skip_system: true,
         pretest_seconds: Some(1.0),
+        cold_run_without_warmup: true,
         ..Default::default()
     });
     let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),

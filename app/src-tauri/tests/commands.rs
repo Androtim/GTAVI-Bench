@@ -100,7 +100,7 @@ fn ipc_commands_answer_with_camel_case_json() {
 fn ipc_run_refuses_until_the_cache_question_is_answered() {
     let tmp = tempfile::tempdir().unwrap();
     let (_app, w) = app(tmp.path());
-    let req = json!({"layerPath": "C:\\stale\\victory.exe", "gamePath": "D:\\Games\\GTAVI", "presetId": "series-x-default",
+    let req = json!({"layerPath": "C:\\layers\\victory-xmem\\victory.exe", "gamePath": "D:\\Games\\GTAVI", "presetId": "series-x-default",
         "overrides": {}, "outputDir": "", "overlay": true, "warmup": "ask"});
     let e = invoke(&w, "start_run", json!({"req": req})).unwrap_err();
     assert_eq!(e["code"], "cache-not-warm");

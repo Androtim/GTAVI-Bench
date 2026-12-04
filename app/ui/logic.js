@@ -73,12 +73,20 @@
     proceed: "Run will go ahead anyway; the report is flagged.",
   };
 
+  /** A cold or stale cache always gets the warm-up pass first, whatever was chosen (the runner
+   *  forces it too: runner::warmup_decision); the choice applies only to an unknown cache state. */
+  function warmupForced(cache) {
+    return !!cache && (cache.state === "cold" || cache.state === "stale");
+  }
+
   /** The amber banner, or null. cache: ShaderCacheCheck or null (check not run yet). */
   function cacheBanner(lv, gv, cache, warmupChoice) {
     if (!shouldCheckCache(lv, gv) || !cache || cache.state === "warm") return null;
+    const forced = warmupForced(cache);
     return {
-      state: cache.state, message: CACHE_TEXT[cache.state] || cache.message, detail: cache.message,
-      choice: warmupChoice || "ask", choiceText: CHOICE_TEXT[warmupChoice || "ask"] || "",
+      state: cache.state, message: CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
+      choice: forced ? "warm" : warmupChoice || "ask",
+      choiceText: forced ? "Run warms them up first (that pass is not measured)." : CHOICE_TEXT[warmupChoice || "ask"] || "",
     };
   }
 
@@ -164,7 +172,7 @@
     const gv = gameView(st.gamePath, st.game, st.gameErr);
     if (shouldCheckCache(lv, gv) && !st.cache) return { action: "missing", items: ["The shader cache is still being checked."] };
     const notWarm = st.cache && st.cache.state !== "warm";
-    const c = choice || st.warmup || "ask";
+    const c = warmupForced(st.cache) ? "warm" : choice || st.warmup || "ask";
     if (notWarm && c === "ask") return { action: "ask", message: CACHE_TEXT[st.cache.state] || st.cache.message };
     return { action: "start", warmup: notWarm ? c : "proceed" };
   }

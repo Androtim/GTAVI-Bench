@@ -16,7 +16,8 @@
 //!   close      unmute, close request to the game's own window, wait, then stop that process only
 //!   report     run.json, the report (validated) and its Markdown summary in the run folder
 //!
-//! A warm-up pass (results discarded) runs first when the cache is not warm and the user chose it.
+//! A warm-up pass (results discarded) runs first when the cache is cold or stale, whatever was
+//! asked, or when its state is unknown and the user chose it ([`warmup_decision`]).
 
 use crate::dto::*;
 use crate::real::{vstr, RealService, RunCtl};
@@ -130,6 +131,30 @@ pub(crate) struct Ctx {
     portwatch_note: Option<String>,
     /// The layer's name and identity (report `provenance.layer.identity`, bench_core::layerid).
     layer_identity: Value,
+    /// Why a warm-up pass runs or not (event `warmup-decision`, [`warmup_decision`]).
+    warmup_decision: Value,
+}
+
+/// Whether a warm-up pass runs before the measured run, and the record of why (event
+/// `warmup-decision`). A cold or stale cache (none yet, or built by another layer executable or
+/// other settings) always gets the warm-up pass first, whatever was asked: `--no-warmup` / Run
+/// anyway skips a warm-up only when the cache is warm (coordinator, 2026-12-04: a cold cache
+/// compiles pipelines during the measured route). A warm cache never gets one. A cache whose state
+/// the tool cannot tell (`unknown`: the profile does not describe the layer's cache) follows the
+/// request; None = ask the user (UI Ask / CLI without --warmup or --no-warmup).
+pub(crate) fn warmup_decision(cache: &str, asked: WarmupMode) -> Option<(bool, Value)> {
+    let asked_word = match asked { WarmupMode::Ask => "ask", WarmupMode::Warm => "warm", WarmupMode::Proceed => "proceed" };
+    let (warm, why) = match (cache, asked) {
+        ("warm", _) => (false, "the shader cache is warm: no warm-up pass is needed"),
+        ("cold" | "stale", WarmupMode::Proceed) =>
+            (true, "the shader cache is not warm, so the warm-up pass runs first even though running without one was asked: --no-warmup skips a warm-up only when the cache is warm"),
+        ("cold" | "stale", _) => (true, "the shader cache is not warm, so the warm-up pass runs first"),
+        (_, WarmupMode::Warm) => (true, "the shader cache's state is unknown and a warm-up was asked"),
+        (_, WarmupMode::Proceed) => (false, "the shader cache's state is unknown and running without a warm-up was asked (the report flags the cache state)"),
+        (_, WarmupMode::Ask) => return None,
+    };
+    Some((warm, json!({"event": "warmup-decision", "shader_cache": cache, "asked": asked_word, "warmup_pass": warm,
+                       "forced": warm && asked == WarmupMode::Proceed, "reason": why})))
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -164,10 +189,18 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let cache_dir = crate::real::cache_dir_for(&croot, &sid, &profile);
     let home = croot.join(format!("home-{}", profile.id));
     let state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
-    let cold = state["state"] != "warm";
-    if cold && req.warmup == WarmupMode::Ask {
-        return Err(err("cache-not-warm", "The shader cache is not warm: choose Warm up first or Run anyway."));
-    }
+    let cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
+    let cold = cache_word != "warm";
+    let (warm_first, warmup_decision) = match warmup_decision(&cache_word, req.warmup) {
+        Some((true, mut d)) if svc.opts.cold_run_without_warmup && req.warmup == WarmupMode::Proceed => {
+            d["warmup_pass"] = json!(false);
+            d["forced"] = json!(false);
+            d["reason"] = json!("test seam: running without the warm-up pass, as asked");
+            (false, d)
+        }
+        Some(d) => d,
+        None => return Err(err("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway.")),
+    };
     let mapping = layers::map_settings(&profile, &resolved.settings);
     if !mapping.unsupported.is_empty() {
         return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
@@ -217,9 +250,9 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         legacy_layout: svc.opts.legacy_layout,
         portwatch: portwatch_run, portwatch_note,
         layer_identity,
+        warmup_decision,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
-    let warm_first = cold && req.warmup == WarmupMode::Warm;
     let slot_owner = svc.current.clone();
     let run_dir = ctl.run_dir.to_string_lossy().into_owned();
     // the result reaches the sink once: from the run thread, or from the watchdog when the run
@@ -1476,6 +1509,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         &format!("<cache>/{}", ctx.scenario.id));
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
                  "scenario": ctx.scenario.id, "warmup_pass": warmup_pass, "shader_cache": svc_state["state"], "harness": crate::real::VERSION}));
+    // the warm-up decision taken before the first pass (in the warm-up's events and the measured run's)
+    ev.ev(ctx.warmup_decision.clone());
 
     // ---- files the layer reads
     for fl in launch_spec["clear_files"].as_array().into_iter().flatten() {
@@ -3499,6 +3534,24 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cold_or_stale_cache_always_gets_the_warm_up_pass() {
+        for cache in ["cold", "stale"] {
+            for asked in [WarmupMode::Ask, WarmupMode::Warm, WarmupMode::Proceed] {
+                let (warm, d) = warmup_decision(cache, asked).expect("never asks about a cold or stale cache");
+                assert!(warm, "{cache} {asked:?}");
+                assert_eq!(d["event"], "warmup-decision");
+                assert_eq!(d["forced"], asked == WarmupMode::Proceed, "{d}");
+            }
+        }
+        for asked in [WarmupMode::Ask, WarmupMode::Warm, WarmupMode::Proceed] {
+            assert!(!warmup_decision("warm", asked).unwrap().0, "a warm cache never gets one");
+        }
+        assert!(warmup_decision("unknown", WarmupMode::Warm).unwrap().0);
+        assert!(!warmup_decision("unknown", WarmupMode::Proceed).unwrap().0, "--no-warmup holds when the state is unknown");
+        assert!(warmup_decision("unknown", WarmupMode::Ask).is_none(), "an unknown state is asked about");
+    }
 
     #[test]
     fn video_is_off_by_default_and_the_config_can_turn_it_on() {

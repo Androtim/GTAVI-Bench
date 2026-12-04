@@ -46,6 +46,10 @@ pub struct TestOptions {
     pub legacy_layout: bool,
     /// PortWatch: the graphics cards and desktop mode the checks see (None: read from Windows).
     pub portwatch_host: Option<PortwatchHost>,
+    /// "Run anyway" on a cold or stale cache runs without the warm-up pass (the behaviour before
+    /// 2026-12-04, when `runner::warmup_decision` began forcing it): for the tests that are not
+    /// about warm-up and must stay one launch.
+    pub cold_run_without_warmup: bool,
 }
 
 /// What the PortWatch checks read from the machine: adapters (description, video memory MiB) and

@@ -312,6 +312,12 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
                            ctx.cfg.get("game", {}).get("exe_sha256", ""),
                            lambda p: _sha256(p, ctx.cache_dir.parent / "hash-cache.json"))
     (run_dir / "gate.json").write_text(json.dumps(gate, indent=1), encoding="utf-8")
+    q = next((c for c in gate["checks"] if c.get("gate") == "quiet" and c.get("quiet") is False), None)
+    if q is not None:
+        # no quiet window within the limit: the run goes on, flagged HOST_NOT_QUIET (warn)
+        ev(event="host-not-quiet", waited_s=q.get("waited_s"), cpu_avg_pct=q.get("cpu_avg_pct"),
+           disk_busy_avg_pct=q.get("disk_busy_avg_pct"), disk_busy_max_pct_seen=q.get("disk_busy_max_pct_seen"),
+           window_s=g["disk_quiet_s"], disk_busy_max_pct=g["disk_busy_max_pct"], max_host_cpu_pct=g["max_host_cpu_pct"])
     if not gate["ok"]:
         failed = [c for c in gate["checks"] if not c["ok"]]
         result["reason"] = "preflight gate failed: " + "; ".join(c.get("note") or c["gate"] for c in failed)
