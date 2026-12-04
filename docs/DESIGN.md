@@ -506,7 +506,18 @@ phase in capitals (PREPARING, LOADING, TITLE SCREEN, WAITING FOR THE WORLD, SETT
 SCOUTING, WARM-UP PASS (not measured), CLOSING, WRITING REPORT), then **TOTAL TIME LEFT: m:ss**, the
 time until the game closes on its own (before the timed part an estimate shown as "about", from the
 typical waits in `[overlay] typical_title_s / typical_world_s / typical_settle_s`, defaults 60/90/30 s,
-plus the pin offset, the timeline and the scouting survey), then what is happening ("Waiting for the
+plus the pin offset, the timeline and the scouting survey). Since 2026-12-04 (the owner: "total time left
+doesnt try to estimate settling so it just pauses ... make it estimate & count down ... when it is paused
+i want the reason mentioned after") `bench_core::countdown` keeps it counting through every wait: the
+quiet PC, the PC measurement, the camera setup (`typical_quiet_s` / `typical_camera_s`, 15/60 s) and
+every streaming gate still ahead in the timeline (planned by the path loop's own rule from the camera
+plan; each at the median of `typical_stream_s`, 30 s, and the gate lengths seen in this run and earlier
+passes of the session, never past `[stream] timeout_s`). A wait past its estimate holds at 5 s left
+(never past its timeout); the shown value counts with the clock, catches a lower estimate up at most
+4x and follows a higher one at 0.5 s/s. The wait going on is named after the time: "TOTAL TIME LEFT:
+about 3:08 - Settling…" ("Loading area…" at a streaming gate, "Camera setup…" between ready and the
+shots, a new stage SETTING UP THE CAMERA whose pin runs on its own thread so the panel keeps moving).
+Then what is happening ("Waiting for the
 world: 1:12 so far (gives up at 10:00)", "Title screen: pressed A (1 of 3)", "Shot 3 of 18: Kitchen,
 slow pan" from the path's real shots, "This shot: 0:09 left of 0:12 (measured)", "Next: Shot 8 of 18 ...
 in 0:02" during unmeasured segments, "Spot 12 of 36: 15 m north, looking back at the start" while
