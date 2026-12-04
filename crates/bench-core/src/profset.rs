@@ -244,18 +244,8 @@ pub struct Applied {
 /// Apply `sets` to the save copy `data_dir`, which must lie inside `run_dir` (the owner's own
 /// data, `%LOCALAPPDATA%\victory`, is refused in any case).
 pub fn apply_in_run(run_dir: &Path, data_dir: &Path, sets: &[(String, String)]) -> Result<Applied, String> {
-    let canon = |p: &Path| std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()));
-    let (run, data) = (canon(run_dir)?, canon(data_dir)?);
-    if !data.starts_with(&run) || data == run {
-        return Err(format!("refusing {}: profile settings are only written in a run's own save copy (inside {})", data.display(), run.display()));
-    }
-    if let Some(la) = std::env::var_os("LOCALAPPDATA") {
-        if let Ok(owner) = std::fs::canonicalize(PathBuf::from(la).join("victory")) {
-            if data.starts_with(&owner) {
-                return Err(format!("refusing {}: the owner's own data", data.display()));
-            }
-        }
-    }
+    let owner = std::env::var_os("LOCALAPPDATA").map(|la| PathBuf::from(la).join("victory"));
+    let data = guard(run_dir, data_dir, owner.as_deref())?;
     let c = container(&data)?;
     let (p0, p1) = (c.join("0"), c.join("1"));
     let mut d0 = std::fs::read(&p0).map_err(|e| format!("{}: {e}", p0.display()))?;
@@ -264,6 +254,28 @@ pub fn apply_in_run(run_dir: &Path, data_dir: &Path, sets: &[(String, String)]) 
     let edits = apply(&mut d0, &mut d1, sets)?;
     std::fs::write(&p0, &d0).and_then(|_| std::fs::write(&p1, &d1)).map_err(|e| format!("{}: {e}", c.display()))?;
     Ok(Applied { container: c, edits, before, after: checksums(&d0, &d1) })
+}
+
+/// The folder an edit may go to: `data_dir` strictly inside `run_dir`, and neither of them in the
+/// owner's own data (`owner`: `%LOCALAPPDATA%\victory`). Checked before anything is read;
+/// compared case-blind, after resolving each path that exists.
+fn guard(run_dir: &Path, data_dir: &Path, owner: Option<&Path>) -> Result<PathBuf, String> {
+    let lexical = |p: &Path| -> PathBuf {
+        let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
+        PathBuf::from(s.trim_start_matches(r"\\?\").trim_end_matches('\\').to_string())
+    };
+    let canon = |p: &Path| std::fs::canonicalize(p).map(|c| lexical(&c)).unwrap_or_else(|_| lexical(p));
+    let (run, data) = (canon(run_dir), canon(data_dir));
+    if let Some(o) = owner {
+        let o = canon(o);
+        if data.starts_with(&o) || run.starts_with(&o) {
+            return Err(format!("refusing {}: the owner's own data ({})", data_dir.display(), o.display()));
+        }
+    }
+    if !data.starts_with(&run) || data == run {
+        return Err(format!("refusing {}: profile settings are only written in a run's own save copy (inside {})", data_dir.display(), run_dir.display()));
+    }
+    std::fs::canonicalize(data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))
 }
 
 /// The bench's default set (the camera map's `profile_settings` replaces it):
@@ -366,6 +378,26 @@ mod tests {
         let (d0, d1) = (std::fs::read(a.container.join("0")).unwrap(), std::fs::read(a.container.join("1")).unwrap());
         assert_eq!(check(&d0, &d1), Vec::<String>::new());
         assert_eq!(checksums(&d0, &d1), a.after);
+        // the owner's data is refused even when a "run folder" sits inside it
+        let fake_owner = base.join("victory");
+        let run_in_owner = fake_owner.join("run");
+        std::fs::create_dir_all(run_in_owner.join("data")).unwrap();
+        assert!(guard(&run_in_owner, &run_in_owner.join("data"), Some(&fake_owner)).unwrap_err().contains("the owner's own data"));
+        assert!(guard(&run, &inside, Some(&fake_owner)).is_ok());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_owners_victory_folder_is_refused_before_anything_is_read() {
+        // %LOCALAPPDATA%\victory (existing or not): refused by the guard, nothing read or written
+        let la = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let owner = la.join("victory");
+        let run = std::env::temp_dir().join(format!("gtavi-bench-profset-owner-{}", std::process::id()));
+        std::fs::create_dir_all(&run).unwrap();
+        let e = apply_in_run(&run, &owner, &default_set()).unwrap_err();
+        assert!(e.contains("refusing"), "{e}");
+        let e = guard(&run, &owner.join("data"), Some(&owner)).unwrap_err();
+        assert!(e.contains("the owner's own data"), "{e}");
+        let _ = std::fs::remove_dir_all(&run);
     }
 }
