@@ -138,9 +138,9 @@ fn the_run_folder_loads_presents_and_gpu_engines() {
         1000000.000,55.5,,1.0,,,55.5,4\n1000001.000,60.0,2.0,,,,60.0,4\n").unwrap();
     let recs = vec![
         presents::PresentRecord { qpc_start: 1_000, qpc_stop: Some(1_100), tid: 7, runtime: "DXGI".into(), swapchain: 0xab, sync_interval: Some(1), flags: 0,
-            mode: Mode::ComposedFlip, state: presents::State::Displayed, qpc_display: Some(9_000), basis: Some(presents::Basis::TokenConfirmed), note: None },
+            mode: Mode::ComposedFlip, state: presents::State::Displayed, qpc_display: Some(9_000), basis: Some(presents::Basis::TokenConfirmed), qpc_ready: None, note: None },
         presents::PresentRecord { qpc_start: 2_000, qpc_stop: Some(2_100), tid: 7, runtime: "DXGI".into(), swapchain: 0xab, sync_interval: Some(1), flags: 0,
-            mode: Mode::ComposedFlip, state: presents::State::Discarded, qpc_display: None, basis: None, note: Some("replaced before scan-out".into()) },
+            mode: Mode::ComposedFlip, state: presents::State::Discarded, qpc_display: None, basis: None, qpc_ready: None, note: Some("replaced before scan-out".into()) },
     ];
     std::fs::write(dir.join("presents.csv"), presents::presents_csv(&recs, 1_000_000, &|q| 1_000_000.0 + q as f64 / 1e6)).unwrap();
     let run = runfolder::load(&dir, false).unwrap();

@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Changed
+
+- The PresentMon-format frame-time log now matches a genuine PresentMon 2.6.0 file of the same run: PresentMon's default 19 columns (`msUntilRenderStart`, `msGPUActive` and `msSinceInput` added, 0 like PresentMon without the data) and 14 decimals on every time. `msUntilRenderComplete` is measured: the present capture now follows each present's GPU packet to its end (DxgKrnl QueuePacket Stop), recorded as `ready_ms` in `presents.csv`. Checked on that run: the same presents one to one, frame times within 1.2 microseconds for 95 % of them, the same fps, median, p95 and 1 % low. The display columns keep Bench's own display time (the compositor's confirmation for a composed game), a few milliseconds before PresentMon's scan-out, by design.
+
 ## [1.0.5] - Unreleased
 
 ### Added

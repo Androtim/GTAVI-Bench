@@ -135,22 +135,31 @@ To get the image again from a run, use `GTAVI-Bench.exe report --from <run>.html
 
 `frame-time-log.csv` holds every present of the game's main swap chain (the one the report's frame
 times use) from the first measured shot's start to the last one's end, a few minutes. It is
-written the way PresentMon 2.6.0 writes its "1.x metrics" CSV (`--v1_metrics`, with GPU and input
-tracking off): UTF-8 with a byte-order mark, CRLF line ends, and these columns in this order:
-`Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay`.
+written the way PresentMon 2.6.0 writes its "1.x metrics" CSV (`--v1_metrics` with its default
+tracking), checked against a genuine PresentMon file of the same run: UTF-8 with a byte-order
+mark, CRLF line ends, every time with 14 decimals, and these columns in this order:
+`Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay,msUntilRenderStart,msGPUActive,msSinceInput`.
 
 - Measured by Bench: the port's exe name and process ID, the swap chain's address, the runtime
   (`DXGI`, or `Other` for a port that presents without DXGI), the sync interval and present flags
   of each Present call, `Dropped` (1 for a present that never reached the screen),
   `TimeInSeconds` (from the file's first present), `msInPresentAPI` (how long the Present call
   took), `msBetweenPresents` (the frame time), the presentation mode in PresentMon's words (for
-  example `Hardware: Independent Flip`, `Composed: Flip`), `msUntilDisplayed` (from the call to
+  example `Hardware: Independent Flip`, `Composed: Flip`), `msUntilRenderComplete` (from the
+  call until the GPU finished the frame's present packet), `msUntilDisplayed` (from the call to
   the screen) and `msBetweenDisplayChange` (from the previous displayed present).
 - Derived: `AllowsTearing` is 1 for a hardware flip that went to the screen at once, without
   waiting for a vertical sync.
-- Not measured, written as PresentMon writes "nothing": `msUntilRenderComplete` and `msFlipDelay`
-  are 0 (Bench does not time GPU work); a dropped present has 0 in `msUntilDisplayed` and
-  `msBetweenDisplayChange`; an unknown sync interval is -1 and an unknown mode is `Other`.
+- Not measured, written as PresentMon writes "nothing": `msFlipDelay`, `msUntilRenderStart`,
+  `msGPUActive` and `msSinceInput` are 0 (Bench does not follow the GPU's work or input), and so is
+  `msUntilRenderComplete` when the GPU's end of the frame was not seen; a dropped present has 0 in
+  `msUntilDisplayed` and `msBetweenDisplayChange`; an unknown sync interval is -1 and an unknown
+  mode is `Other`.
+- The display columns (`Dropped`, `msUntilDisplayed`, `msBetweenDisplayChange`) use Bench's own
+  display time, which differs from PresentMon's by design: for a game composed by the desktop
+  compositor, Bench takes the moment the compositor confirms the frame, PresentMon the later
+  scan-out of the compositor's own frame (on a 60 Hz screen about 9 ms later at the median). The
+  frame times (`msBetweenPresents`) and the call times match PresentMon's to the microsecond.
 
 With **Raw data** kept, `data\frame-time-log-full.csv` holds the whole capture in the same format.
 

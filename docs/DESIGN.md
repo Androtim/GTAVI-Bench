@@ -1237,7 +1237,9 @@ documentation as reference, none of its code).
 - Model: a DXGI Present_Start/Stop pair on a thread is one present call. The kernel's
   PresentHistory, Flip, Blit, MMIOFlip and VSync events of that thread give its mode and
   scan-out time. Win32k's composition tokens (Confirmed, Retired, Discarded) follow a composed
-  present to the screen.
+  present to the screen. The call's present packet (DxgKrnl QueuePacket Start with `bPresent`) is
+  matched with its QueuePacket Stop (same submit sequence and GPU context, any process's context)
+  for the time the GPU finished the frame: `presents.csv` `ready_ms`, PresentMon's ready time.
 - Fates: a present is displayed (at scan-out, or at token Confirmed for composed presents),
   discarded (failed call, occluded, replaced before scan-out, token Discarded) or unknown (no
   outcome within 2 s). `DXGI_PRESENT_TEST` calls are not presents. Modes use PresentMon's names.
@@ -1524,17 +1526,21 @@ With a file, `recording.frame_time_log` records the file, format, source (`bench
 the HTML links to it ("Frame-time log (PresentMon format)"). `frame-time-log.csv` is one of
 "ours" for the move into `data/` and is kept by the retention.
 
-The file is what PresentMon 2.6.0 writes with `--v1_metrics --no_track_gpu --no_track_input`
-(its "1.x metrics", the PresentMon 1.7+ layout CapFrameX and most uploaders read). The header,
-the row formats and the mode words were read from that exe's own strings (the owner's copy, 2026-12-04;
-it was not run except for `--help`, which lists no columns): the 1.x-metrics header is built from
-`Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped`,
-`,TimeInSeconds,msInPresentAPI,msBetweenPresents` and, with display tracking,
-`,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay`
-(GPU tracking would add `msUntilRenderStart,msGPUActive`, input tracking `msSinceInput`: Bench
-measures neither, so it writes the layout with both off). Rows are `%s,%d,0x%016llX,%hs,%d,%d,%hs`
-then the times; the file is opened `w,ccs=UTF-8`, so it starts with a UTF-8 byte-order mark and has
-CRLF line ends. Bench writes `%.6f` seconds and `%.4f` milliseconds.
+The file is what PresentMon 2.6.0 writes with `--v1_metrics` and its default tracking (display,
+GPU and input: its "1.x metrics", the PresentMon 1.7+ layout CapFrameX and most uploaders read).
+The header, the row formats and the mode words were first read from that exe's own strings (the
+owner's copy, 2026-12-04), then checked against a genuine file it wrote of the same run (owner,
+2026-12-04: `PresentMon --process_name victory.exe --v1_metrics --qpc_time
+--terminate_on_proc_exit --no_console_stats`, elevated, beside Bench 1.0.4): the 19-column header
+`Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,`
+`msInPresentAPI,msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,`
+`msBetweenDisplayChange,msFlipDelay,msUntilRenderStart,msGPUActive,msSinceInput`, rows
+`%s,%d,0x%016llX,%hs,%d,%d,%hs` then the times, every time with 14 decimals (`DBL_DIG - 1`), a UTF-8
+byte-order mark and CRLF line ends. Bench rounds each time to what it measured (`presents.csv`
+holds microseconds) and writes it with 14 decimals, so the digits past the microsecond are zeros.
+`tests/fixtures/presentmon/` holds 40 rows of that genuine file and Bench's capture of the same
+presents; `pmlog`'s test checks the header byte for byte, the decimals of every cell, the
+categorical columns and the call times against them.
 
 | Column | From |
 | --- | --- |
@@ -1546,9 +1552,23 @@ CRLF line ends. Bench writes `%.6f` seconds and `%.4f` milliseconds.
 | msBetweenPresents | from the swap chain's previous present (before the window for the first row; the capture's very first present gets no row, as in PresentMon) |
 | AllowsTearing | 1 for a hardware legacy or independent flip shown at once (`display_basis = immediate`), else 0 |
 | PresentMode | the tracker's mode in PresentMon 2.6.0's words: `Hardware: Legacy Flip`, `Hardware: Legacy Copy to front buffer`, `Hardware: Independent Flip`, `Composed: Flip`, `Composed: Copy with GPU GDI` (the GDI kind is not told apart); a composition-atlas present and an unknown mode `Other` (2.6.0 has no other word) |
-| msUntilRenderComplete, msFlipDelay | not measured: 0 |
-| msUntilDisplayed | displayed: the call's start to the screen (`display_latency_ms`); else 0 |
+| msUntilRenderComplete | the call's start to the GPU finishing the present's packet (`presents.csv` `ready_ms`: DxgKrnl `QueuePacket::Stop` of the packet the call queued, PresentMon's ready time); 0 when not seen (and in runs before it was captured) |
+| msUntilDisplayed | displayed: the call's start to Bench's display time (`display_latency_ms`); else 0 |
 | msBetweenDisplayChange | displayed: from the previous displayed present's display time; else 0 |
+| msFlipDelay, msUntilRenderStart, msGPUActive, msSinceInput | not measured: 0, PresentMon's value without the data (Bench does not follow the GPU's work packets or input) |
+
+**The display columns follow Bench, not PresentMon, by design** (owner, 2026-12-04: Bench's
+display start and end times are the better ones). `Dropped`, `msUntilDisplayed` and
+`msBetweenDisplayChange` come from Bench's own display time: for a composed present the
+compositor's confirmation of its token (`token-confirmed`), for a hardware flip its scan-out.
+PresentMon's screen time for a composed present is the scan-out of the compositor's frame that
+holds it, so it falls on the display's refresh grid and comes later: on the reference run (60 Hz,
+composed flip) a median 9.4 ms (p95 19.7 ms), so `msUntilDisplayed` differs by that and
+`msBetweenDisplayChange` by a median 6.3 ms; 4 of 4319 presents PresentMon called dropped were
+confirmed by the compositor. Bench's capture also had 5 presents in 240 s that PresentMon's file
+lacks; they stay. Everything else matched: the presents one to one, `msBetweenPresents` and
+`msInPresentAPI` within a median 0.4 us, the mode, flags, sync interval, tearing and swap chain on
+every row, and the fps, median, p95 and 1 % low within 0.3 %.
 
 A displayed present without a display time (retired without a confirmed time) has `Dropped` 0,
 `msUntilDisplayed` 0 and `msBetweenDisplayChange` 0, and is not the reference for the next one.
