@@ -60,6 +60,12 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # moves = true
 # move_s = 8
 
+[warmup]                      # waits cut short in a shader warm-up pass only (docs/DESIGN.md, "Shader cache"); a measured run never changes
+# world_settle_cap_s = 10     # the world-entry settle ends after this long at most (0: no cap)
+# settle_factor = 0.5         # an unmeasured hold (settle, transition) keeps this share of its length...
+# settle_min_s = 2            # ...but at least this long
+# still_quiet_s = 2           # a still shot ends after this long with no shader made or being made (0: never early)
+
 [prewarm]                     # shader pre-warm (docs/DESIGN.md, "Shader pre-warm"), for profiles with a [prewarm] table
 # enabled = true              # false: every launch as before (no seed, no launch change, no pre-launch commands)
 # seed_from = []              # more GTAVI-Bench cache folders (or folders holding them) to seed a cold cache from, e.g.

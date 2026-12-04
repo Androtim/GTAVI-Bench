@@ -157,6 +157,10 @@ pub struct WarmEstimator {
     /// The wait for the last compiles after the route is at most this long.
     pub drain_cap_s: Option<f64>,
     drain_from: Option<f64>,
+    // the compile signal's newest observation and the newest one that saw pipelines made or being
+    // made (host epochs): a still shot ends early on them (crate::warmskip)
+    last_seen: Option<f64>,
+    last_active: Option<f64>,
     samples: VecDeque<Sample>,
     latest: Option<Sample>,
     rates: VecDeque<f64>,
@@ -206,8 +210,23 @@ impl WarmEstimator {
         }
         self.lines += 1;
         let Some(n) = being_made else { return };
+        self.note_seen(t, n > 0);
         self.source = CountSource::BeingMade;
         self.push(Sample { t, queue: Some(n.max(0) as f64), made: None });
+    }
+
+    fn note_seen(&mut self, t: f64, active: bool) {
+        if self.last_seen.is_none_or(|l| t > l) {
+            self.last_seen = Some(t);
+        }
+        if active && self.last_active.is_none_or(|l| t > l) {
+            self.last_active = Some(t);
+        }
+    }
+
+    /// What the compile signal has shown (for [`crate::warmskip::still_quiet`]).
+    pub fn activity(&self) -> crate::warmskip::Activity {
+        crate::warmskip::Activity { last_seen_s: self.last_seen, last_active_s: self.last_active }
     }
 
     /// Pipelines made since the start: the running total, or the sum of per-frame counts.
@@ -239,6 +258,7 @@ impl WarmEstimator {
             self.latest = None;
             self.max_queue = 0.0;
         }
+        let prev_made = self.made_last;
         if let Some(m) = made.filter(|m| m.is_finite()) {
             if !self.made_per_frame && self.made_last.is_some_and(|l| m < l) {
                 // per-frame counts: the samples so far took them for a running total
@@ -253,6 +273,8 @@ impl WarmEstimator {
         }
         let made_now = self.made_so_far();
         let queue_now = queued.map(|q| self.queue_of(q, made));
+        let made_new = made.filter(|m| m.is_finite()).is_some_and(|m| m > 0.0 && (self.made_per_frame || prev_made.is_some_and(|p| m > p)));
+        self.note_seen(t, made_new || queue_now.is_some_and(|q| q > 0.0));
         // thin to one sample a second (per-frame rows come at the frame rate)
         if self.latest.is_some_and(|l| t - l.t < 1.0) {
             // the newest values stay current between samples
@@ -437,6 +459,7 @@ impl WarmEstimator {
             drained,
             made: self.made_so_far().filter(|_| self.source == CountSource::FrameColumns),
             max_queue: self.has_counts().then_some(self.max_queue),
+            ..Default::default()
         })
     }
 
@@ -472,7 +495,7 @@ mod tests {
     use super::*;
 
     fn exp(settle: f64, extra: f64, basis: Basis) -> Expectation {
-        Expectation { settle_s: settle, after_extra_s: extra, made: None, basis, runs: 1 }
+        Expectation { settle_s: settle, after_extra_s: extra, made: None, route_saved_s: 0.0, basis, runs: 1 }
     }
 
     #[test]
@@ -600,7 +623,7 @@ mod tests {
         let p = e.progress(500.0, 100.0, 100.0, true);
         assert!(p.fraction <= MAX_RUNNING_FRACTION && p.fraction < 1.0, "{p:?}");
         // a learned total of pipelines: made / total; a guess once it is reached
-        let mut e = WarmEstimator::new(false).with_expectation(Expectation { settle_s: 100.0, after_extra_s: 20.0, made: Some(800.0), basis: Basis::ThisLayer, runs: 1 });
+        let mut e = WarmEstimator::new(false).with_expectation(Expectation { settle_s: 100.0, after_extra_s: 20.0, made: Some(800.0), route_saved_s: 0.0, basis: Basis::ThisLayer, runs: 1 });
         e.start(0.0);
         for i in 0..=200 {
             e.frame_counts(i as f64, Some(50.0), Some(2.0));
@@ -619,5 +642,43 @@ mod tests {
         let mut e = WarmEstimator::new(true);
         e.start(0.0);
         assert!(e.progress(1.0, 0.0, 300.0, false).guess);
+    }
+
+    #[test]
+    fn the_compile_activity_feeds_the_still_shot_exit() {
+        use crate::warmskip::still_quiet;
+        // stats lines: 3 being made at 100, none at 105 and 110
+        let mut e = WarmEstimator::new(true);
+        e.start(0.0);
+        assert_eq!(e.activity().last_seen_s, None, "no signal yet: a still keeps its length");
+        e.stats_line(100.0, Some(3));
+        e.stats_line(105.0, Some(0));
+        e.stats_line(110.0, Some(0));
+        let a = e.activity();
+        assert_eq!((a.last_seen_s, a.last_active_s), (Some(110.0), Some(100.0)));
+        // a shot that started at 101: nothing made since, newest observation 110
+        assert!(still_quiet(&a, 101.0, 110.0, 2.0));
+        // one that started at 99 saw the 3 being made at 100: quiet only from then
+        assert!(still_quiet(&a, 99.0, 110.0, 2.0), "10 s without any since 100");
+        assert!(!still_quiet(&a, 99.0, 110.0, 12.0));
+        // per-frame columns (Darner's pipe_made per frame): a frame that made pipelines is activity
+        let mut f = WarmEstimator::new(true);
+        f.start(0.0);
+        f.frame_counts(1.0, Some(0.0), Some(0.0));
+        f.frame_counts(2.0, Some(0.0), Some(4.0));
+        f.frame_counts(3.0, Some(0.0), Some(0.0));
+        f.frame_counts(4.5, Some(0.0), Some(0.0));
+        let a = f.activity();
+        assert_eq!((a.last_seen_s, a.last_active_s), (Some(4.5), Some(2.0)));
+        assert!(still_quiet(&a, 1.5, 4.5, 2.0));
+        assert!(!still_quiet(&a, 1.5, 3.5, 2.5));
+        // running totals: only an increase is activity
+        let mut t = WarmEstimator::new(true);
+        t.start(0.0);
+        t.frame_counts(1.0, Some(0.0), Some(10.0));
+        t.frame_counts(2.0, Some(0.0), Some(10.0));
+        assert_eq!(t.activity().last_active_s, None);
+        t.frame_counts(3.0, Some(0.0), Some(12.0));
+        assert_eq!(t.activity().last_active_s, Some(3.0));
     }
 }

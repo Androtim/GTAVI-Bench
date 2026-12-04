@@ -1806,6 +1806,20 @@ impl TimelineClock {
         !Self::get(&self.hold).is_nan()
     }
 
+    /// Move the timeline forward at host time `wall` so it reads `tl` (a warm-up pass cutting a
+    /// settle or a still shot short). Not while held; never backwards. Returns the seconds skipped.
+    pub fn skip_to(&self, wall: f64, tl: f64) -> f64 {
+        if self.held() {
+            return 0.0;
+        }
+        let at = self.at(wall);
+        if tl <= at {
+            return 0.0;
+        }
+        self.offset.store((wall - self.t0 - tl).to_bits(), std::sync::atomic::Ordering::SeqCst);
+        tl - at
+    }
+
     /// Hold the timeline at `tl`.
     pub fn hold(&self, tl: f64) {
         self.hold.store(tl.to_bits(), std::sync::atomic::Ordering::SeqCst);
@@ -2225,6 +2239,23 @@ mod tests {
         assert_eq!(c.offset(), 25.0);
         assert_eq!(c.at(131.0), 6.0);
         assert_eq!(c.wall(10.0), 135.0);
+    }
+
+    #[test]
+    fn timeline_clock_skips_forward_only() {
+        let c = TimelineClock::new(100.0);
+        assert_eq!(c.at(103.0), 3.0);
+        // cut a settle ending at timeline 14 short, 3 s in: the timeline reads 14 at once
+        assert_eq!(c.skip_to(103.0, 14.0), 11.0);
+        assert_eq!(c.at(103.0), 14.0);
+        assert_eq!(c.at(104.0), 15.0, "and runs on from there");
+        assert_eq!(c.wall(14.0), 103.0);
+        assert_eq!(c.skip_to(104.0, 10.0), 0.0, "never backwards");
+        // not while held
+        c.hold(15.0);
+        assert_eq!(c.skip_to(110.0, 40.0), 0.0);
+        c.release(110.0);
+        assert_eq!(c.at(110.0), 15.0);
     }
 
     #[test]

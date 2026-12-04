@@ -56,6 +56,14 @@ pub struct WarmRecord {
     /// The most pipelines being made at once.
     #[serde(default)]
     pub max_queue: Option<f64>,
+    /// The pass ran with shortened waits (`warmskip`: capped world settle, halved settles, still
+    /// shots ended early): its lengths are the ones to expect from a pass that does so too.
+    #[serde(default)]
+    pub shortened: bool,
+    /// Seconds of the route's planned length that pass skipped (settles halved, still shots ended
+    /// early); `route_s` is the planned length less this.
+    #[serde(default)]
+    pub route_saved_s: f64,
 }
 
 /// Where an expectation comes from.
@@ -80,6 +88,9 @@ pub struct Expectation {
     pub after_extra_s: f64,
     /// Pipelines made over the warm-up, where known.
     pub made: Option<f64>,
+    /// Route seconds the shortened waits are expected to skip (0 when the records are not of
+    /// shortened passes).
+    pub route_saved_s: f64,
     pub basis: Basis,
     /// Records behind it.
     pub runs: usize,
@@ -87,11 +98,16 @@ pub struct Expectation {
 
 impl Default for Expectation {
     fn default() -> Self {
-        Expectation { settle_s: DEFAULT_SETTLE_S, after_extra_s: DEFAULT_AFTER_EXTRA_S, made: None, basis: Basis::Default, runs: 0 }
+        Expectation { settle_s: DEFAULT_SETTLE_S, after_extra_s: DEFAULT_AFTER_EXTRA_S, made: None, route_saved_s: 0.0, basis: Basis::Default, runs: 0 }
     }
 }
 
 impl Expectation {
+    /// The route length to expect to play: the planned one less what shortened waits are expected to skip.
+    pub fn route_len_s(&self, planned_s: f64) -> f64 {
+        (planned_s - self.route_saved_s.max(0.0)).max(0.0)
+    }
+
     /// Ready to the end, for a route of `route_s`.
     pub fn after_ready_s(&self, route_s: f64) -> f64 {
         route_s.max(0.0) + self.after_extra_s.max(0.0)
@@ -183,8 +199,13 @@ impl WarmStats {
         } else {
             (mine[mine.len().saturating_sub(LAYER_RUNS)..].to_vec(), Basis::ThisLayer)
         };
+        // a pass with shortened waits is expected to take what the shortened ones did: once this
+        // basis has any, the older full-length records no longer count
+        let short: Vec<&WarmRecord> = recs.iter().copied().filter(|r| r.shortened).collect();
+        let recs = if short.is_empty() { recs } else { short };
         let d = Expectation::default();
         Expectation {
+            route_saved_s: median(recs.iter().filter(|r| r.shortened).map(|r| r.route_saved_s).collect()).unwrap_or(0.0),
             settle_s: median(recs.iter().map(|r| r.settle_s).collect()).unwrap_or(d.settle_s),
             after_extra_s: median(recs.iter().map(|r| (r.after_ready_s - r.route_s).max(0.0)).collect()).unwrap_or(d.after_extra_s),
             made: median(recs.iter().filter_map(|r| r.made).collect()),
@@ -245,5 +266,31 @@ mod tests {
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(WarmStats::load(&path), WarmStats::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shortened_passes_are_learned_and_replace_full_length_records() {
+        let mut s = WarmStats::default();
+        // full-length passes first: settle 368 s, the whole route
+        s.add("1.0.2.1", "standard", rec("darner", 368.0, 350.0, 303.0));
+        s.add("1.0.2.1", "standard", rec("darner", 360.0, 350.0, 303.0));
+        let e = s.expect("1.0.2.1", "standard", "darner");
+        assert_eq!((e.settle_s, e.route_saved_s), (364.0, 0.0));
+        // a shortened pass: settle capped at 10 s, 60 s of the route skipped (route_s is the played part)
+        let mut r = rec("darner", 10.0, 290.0, 243.0);
+        r.shortened = true;
+        r.route_saved_s = 60.0;
+        s.add("1.0.2.1", "standard", r);
+        let e = s.expect("1.0.2.1", "standard", "darner");
+        assert_eq!((e.settle_s, e.route_saved_s, e.runs), (10.0, 60.0, 1), "the shorter passes alone now count");
+        assert_eq!(e.after_extra_s, 47.0);
+        // the next pass's total: the planned route less what is expected to be skipped (the caller's
+        // `route_len`, [`Expectation::route_len_s`])
+        assert_eq!(e.route_len_s(303.0), 243.0);
+        assert_eq!(e.total_s(e.route_len_s(303.0)), 10.0 + 243.0 + 47.0);
+        // an older file without the new fields still reads
+        let old = r#"{"warmups":{"1.0.2.1|standard":[{"at":1.0,"layer":"x","settle_s":5.0,"after_ready_s":9.0,"route_s":3.0,"duration_s":14.0}]}}"#;
+        let w: WarmStats = serde_json::from_str(old).unwrap();
+        assert!(!w.warmups["1.0.2.1|standard"][0].shortened);
     }
 }
