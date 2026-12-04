@@ -45,7 +45,7 @@ pub fn run_gui(svc: Arc<dyn service::Service>) -> i32 {
             let title = if bench_win::etw::elevated() { format!("{TITLE}{}", elevate::TITLE_SUFFIX) } else { TITLE.to_string() };
             let w = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title(title)
-                .inner_size(620.0, 700.0)
+                .inner_size(760.0, 880.0)
                 .min_inner_size(520.0, 560.0)
                 .visible(false) // shown by the page once it has rendered (no white flash in dark mode)
                 .build()?;
