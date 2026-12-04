@@ -1774,6 +1774,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         }
         // ---- time of day (and weather): set straight, after the pause, then read back
+        let mut run_tod_set = false;
         if let Some((req, wreq)) = &tod_req {
             let paused = pin.as_ref().map(|p| p.clock_before.is_some()).unwrap_or(false);
             let unmapped = bench_win::camera::clock_unavailable_reason(cmap.as_ref(), prof.has("clock_pin"), pin.is_some())
@@ -1789,6 +1790,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         if e.contains("readback mismatch") { e } else { format!("write failed: {e}") }
                     })),
             };
+            run_tod_set = res.is_ok();
             match &res {
                 Ok(obs) => {
                     *pr.time_of_day.borrow_mut() = Some(format!("{req} held"));
@@ -1880,7 +1882,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             p.lost()
         };
-        for seg in &timeline {
+        // 0.6.0: each segment's time of day: its shot's own `time_of_day` (a transition takes the next
+        // shot's), else the path's run clock. Set at the start of the segment, so a shot's settle is its
+        // pre-roll and its measured window keeps one time.
+        let path_tod = tod_req.as_ref().map(|t| t.0.clone());
+        let shot_tod = |id: &str| shots.iter().find(|s| vstr(&s["id"]) == id).and_then(|s| s["time_of_day"].as_str().map(String::from));
+        let seg_tods: Vec<Option<String>> = timeline.iter().enumerate().map(|(i, e)| {
+            let shot = e.shot.clone().or_else(|| timeline[i + 1..].iter().find_map(|x| x.shot.clone()));
+            shot.as_deref().and_then(shot_tod).or_else(|| path_tod.clone())
+        }).collect();
+        let mut cur_tod = path_tod.clone().filter(|_| run_tod_set);
+        for (si, seg) in timeline.iter().enumerate() {
             if let Err(lost) = wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                 return Err(match lost {
                     Some(why) => pin_lost(seg, why),
@@ -1905,7 +1917,32 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             }
+            if let Some(want) = seg_tods[si].as_ref().filter(|w| cur_tod.as_ref() != Some(*w)) {
+                let res: Result<String, String> = match pin.as_ref() {
+                    None => Err("no map: the camera was not pinned".into()),
+                    Some(_) if !run_tod_set => Err("the run's own time of day was not set, so a shot's cannot be".into()),
+                    Some(p) => bench_win::camera::parse_time_of_day(want).map_err(|e| e.to_string())
+                        .and_then(|(h, m, s)| p.retime(h, m, s).map_err(|e| e.to_string())),
+                };
+                match &res {
+                    Ok(obs) => {
+                        *pr.time_of_day.borrow_mut() = Some(format!("{want} held"));
+                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": true, "observed": obs}));
+                    }
+                    Err(reason) => {
+                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": false, "reason": reason,
+                                     "observed": pin.as_ref().and_then(|p| p.clock().1)}));
+                    }
+                }
+                // one attempt per change: a failure is recorded, not retried every segment
+                cur_tod = Some(want.clone());
+            }
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
+            if tod_req.is_some() && seg.measured {
+                // the time the shot got at the start of its measured window (CLOCK_NOT_HELD compares it with the end)
+                let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
+                ev.ev(json!({"event": "time-of-day-start", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
+            }
             // PortWatch: the evidence picture is taken in the middle of the first measured segment
             let want_evidence = ctx.portwatch && !warmup_pass && window_visible && seg.measured && evidence.is_none() && evidence_error.is_none();
             // the stops inside the segment: (time, what) with 0 = the PortWatch evidence, 1 = still
@@ -1966,7 +2003,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
-                ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));
+                ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
             }
         }
         Ok(())

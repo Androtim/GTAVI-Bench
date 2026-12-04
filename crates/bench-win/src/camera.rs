@@ -756,6 +756,38 @@ impl CameraPin {
         Ok(self.clock().1.unwrap_or_default())
     }
 
+    /// Set the time of day again during the path (a shot's own `time_of_day`, path 0.6.0): the same
+    /// writes as [`CameraPin::set_time_of_day`], without `&mut self`, so the runner can call it
+    /// while its pin check holds the pin. Every address must already have its original saved by a
+    /// first [`CameraPin::set_time_of_day`] (the run's own time, set at the pin): the restore then
+    /// puts back the title's own time, never a shot's.
+    pub fn retime(&self, h: i32, m: i32, s: i32) -> crate::Result<String> {
+        let hms = self.clock_hms_addr.ok_or_else(|| crate::Error("the camera map has no clock.hms_va to write the time to".into()))?;
+        let mut writes: Vec<(u64, Vec<u8>, bool)> = vec![];
+        for (a, f) in &self.clock_fields {
+            writes.push((*a, f.encode(h, m, s)?, !f.optional));
+        }
+        writes.push((hms + 8, s.to_le_bytes().to_vec(), true));
+        writes.push((hms + 4, m.to_le_bytes().to_vec(), true));
+        writes.push((hms, h.to_le_bytes().to_vec(), true));
+        if let Some((a, _, _)) = writes.iter().find(|w| !self.saved.iter().any(|(sa, _)| *sa == w.0)) {
+            return Err(crate::Error(format!("the run's time of day was not set first ({a:#x} has no saved original)")));
+        }
+        {
+            let _s = self.mem.suspend()?;
+            for (a, d, _) in &writes {
+                self.mem.write(*a, d, false).map_err(|e| crate::Error(format!("write failed: {e}")))?;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(READBACK_SETTLE_MS));
+        for (a, d, _) in writes.iter().filter(|w| w.2) {
+            if self.mem.read(*a, d.len())? != *d {
+                return Err(format!("readback mismatch at {a:#x}: the title changed the value right after the write").into());
+            }
+        }
+        Ok(self.clock().1.unwrap_or_default())
+    }
+
     /// Set a named weather from the map's values (one suspension), then read it back.
     pub fn set_weather(&mut self, name: &str) -> crate::Result<String> {
         let vals = self.weather_values.get(name).cloned()
