@@ -593,31 +593,59 @@ impl ExtTools {
     }
 }
 
+/// How `[collectors] present_etw` is set: `true` (always try), `false` (never) or auto (the default:
+/// try on every run; missing rights are not an error). `"synthetic"` is the end-to-end test seam.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum EtwSetting {
+    On,
+    Off,
+    Auto,
+}
+
+fn etw_setting(v: &Value) -> EtwSetting {
+    match v {
+        Value::Bool(true) => EtwSetting::On,
+        Value::Bool(false) => EtwSetting::Off,
+        Value::String(s) if s.eq_ignore_ascii_case("true") => EtwSetting::On,
+        Value::String(s) if s.eq_ignore_ascii_case("false") => EtwSetting::Off,
+        _ => EtwSetting::Auto,
+    }
+}
+
+/// What to do about missing rights, in the report's words.
+const ETW_HOW_TO: &str = "to measure displayed and generated frames, run GTAVI-Bench as administrator or add this account to the     \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
+
 /// The tool's own present capture (`[collectors] present_etw`): an ETW real-time session on the
-/// game PID, started only when PresentMon is not measuring. Opt-in (`true`), because Windows lets
-/// only administrators and Performance Log Users start one. `"synthetic"` (a test seam for the
-/// end-to-end tests) feeds made-up events; the report names that source in `present_capture`.
+/// game PID, started only when PresentMon is not measuring. Automatic by default: tried on every run,
+/// and when Windows refuses (only administrators and Performance Log Users may start one) the run
+/// goes on without it and says why (an info flag, never an error, never an elevation prompt).
+/// `"synthetic"` (a test seam for the end-to-end tests) feeds made-up events; the report names that
+/// source in `present_capture`.
 fn native_presents(coll: &Value, presentmon_running: bool, pid: u32) -> (Option<bench_win::etw::PresentCapture>, Value) {
     use bench_win::etw;
     let setting = &coll["present_etw"];
     if setting.as_str() == Some("synthetic") {
         return (Some(etw::PresentCapture::synthetic(pid, 120.0, 10)), json!({"status": "running", "source": "etw-native (synthetic test events)"}));
     }
+    let mode = etw_setting(setting);
     let rights = etw::rights();
     let rights_v = match &rights { Ok(how) => json!({"ok": true, "how": how}), Err(why) => json!({"ok": false, "why": why}) };
     if presentmon_running {
         return (None, json!({"status": "not_needed", "reason": "PresentMon is measuring the presents", "rights": rights_v}));
     }
-    if setting.as_bool() != Some(true) {
-        let why = match &rights {
-            Ok(how) => format!("turned off (opt-in: [collectors] present_etw = true); this session could start it ({how})"),
-            Err(why) => format!("turned off (opt-in: [collectors] present_etw = true); it would not start here: {why}"),
-        };
-        return (None, json!({"status": "disabled", "reason": why, "rights": rights_v}));
+    if mode == EtwSetting::Off {
+        return (None, json!({"status": "disabled", "reason": "turned off in config.toml ([collectors] present_etw = false)", "rights": rights_v}));
+    }
+    if let Err(why) = &rights {
+        // known up front: do not even try (no UAC, no error); the reason says how to enable it
+        return (None, json!({"status": "no_rights", "reason": format!("{why}; {ETW_HOW_TO}"), "rights": rights_v}));
     }
     match etw::PresentCapture::start(pid) {
         Ok(c) => (Some(c), json!({"status": "running", "source": "etw-native", "rights": rights_v})),
-        Err(e) => (None, json!({"status": e.status(), "reason": e.reason(), "rights": rights_v})),
+        Err(e) => {
+            let reason = if e.status() == "no_rights" { format!("{}; {ETW_HOW_TO}", e.reason()) } else { e.reason().to_string() };
+            (None, json!({"status": e.status(), "reason": reason, "rights": rights_v}))
+        }
     }
 }
 
@@ -2487,6 +2515,37 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn present_etw_setting_defaults_to_auto() {
+        assert_eq!(etw_setting(&json!("auto")), EtwSetting::Auto);
+        assert_eq!(etw_setting(&Value::Null), EtwSetting::Auto);
+        assert_eq!(etw_setting(&json!(true)), EtwSetting::On);
+        assert_eq!(etw_setting(&json!("false")), EtwSetting::Off);
+        assert_eq!(etw_setting(&json!(false)), EtwSetting::Off);
+    }
+
+    #[test]
+    fn present_etw_off_and_presentmon_win_and_auto_never_errors() {
+        let off = json!({"present_etw": false});
+        let (c, info) = native_presents(&off, false, 1);
+        assert!(c.is_none());
+        assert_eq!(info["status"], "disabled");
+        let (c, info) = native_presents(&json!({"present_etw": "auto"}), true, 1);
+        assert!(c.is_none());
+        assert_eq!(info["status"], "not_needed");
+        // auto on an account without rights: refused with the how-to, no capture, no error
+        if etw_rights_missing() {
+            let (c, info) = native_presents(&json!({}), false, 1);
+            assert!(c.is_none());
+            assert_eq!(info["status"], "no_rights");
+            assert!(info["reason"].as_str().unwrap().contains("Performance Log Users"), "{info}");
+        }
+    }
+
+    fn etw_rights_missing() -> bool {
+        bench_win::etw::rights().is_err()
+    }
 
     #[test]
     fn gate_overrides_from_run_and_gates_sections() {

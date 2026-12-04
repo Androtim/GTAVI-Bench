@@ -625,9 +625,9 @@ at by the user in `config.toml` and never bundled.
 | `process_memory` | implemented | game PID: working set, private working set, private commit, shared commit, page faults, hard faults (system process list), I/O bytes |
 | `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
-| `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
-| `presentmon` | implemented, used when installed | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
-| `present_etw` | implemented, opt-in | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
+| `nvidia_smi` | implemented, optional, used when installed | clocks, temperature, power (extras; GPU memory and engine use come from PDH); the user's own nvidia-smi |
+| `presentmon` | implemented, optional, used when installed (preferred over `present_etw`) | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
+| `present_etw` | implemented, automatic (`"auto"` default; `true`/`false` override) | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
 | `gpu_engine` | implemented | game PID: GPU engine utilisation (PDH "GPU Engine", `Utilization Percentage`) by kind: 3D, compute, copy, video decode, video encode, busiest; `gpuengine.csv`, the first collection only primes the rates |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
 | `video` | implemented | Windows Graphics Capture of the game window only, Media Foundation H.264 MP4 (see "Video") |
@@ -637,7 +637,7 @@ I/O are reported where the run recorded them.
 
 **Present capture.** Displayed frames (and so generated frames) need a record of every present
 and its fate. The user's own PresentMon is preferred. When it is turned off, not found or not
-started, `[collectors] present_etw = true` makes the tool run its own: an ETW real-time session
+started, the tool runs its own (`[collectors] present_etw`, default `"auto"`: tried on every run; `true` and `false` override): an ETW real-time session
 ("GTAVI-Bench presents", started and stopped by the run) on the providers PresentMon uses
 (Microsoft-Windows-DXGI, Microsoft-Windows-DxgKrnl and Microsoft-Windows-Win32k), filtered by event
 id and then by the game PID, decoded with our own code (`bench_core::presents`, PresentMon's public
@@ -653,8 +653,9 @@ documentation as reference, none of its code).
   starts. It counts as `failed` when it saw no present or no displayed present, when more than 5 %
   of presents stay unknown, or when the session lost events.
 - Rights: Windows lets only administrators and members of Performance Log Users start such a
-  session. The tool never asks for elevation. Without the rights the capture is refused cleanly
-  (`no_rights`, with the reason), and an administrator can add the account to Performance Log
+  session. The tool never asks for elevation. Without the rights the capture is skipped cleanly
+  (`no_rights`, with the reason and how to enable it; in auto mode the run goes on and only the
+  info flag `FG_DISPLAYED_NOT_MEASURED` says so), and an administrator can add the account to Performance Log
   Users (effective at the next sign-in).
 - In run.json: `external_tools.present_etw` holds the status (`measured`, `failed`, `no_rights`,
   `disabled`, `not_needed` when PresentMon ran), the reason, the source, the counts, lost
