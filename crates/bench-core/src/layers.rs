@@ -414,6 +414,14 @@ pub fn map_settings(profile: &Profile, settings: &IndexMap<String, Value>) -> Ma
         };
         covered.insert(setting.to_string());
         let ch = str_of(rule, "channel").unwrap_or("none");
+        // "uncontrolled": this value is left to the layer (no switch the tool can set), flagged
+        // SETTINGS_UNCONTROLLED like a setting the profile does not list at all
+        if ch == "uncontrolled" {
+            if !m.uncontrolled.iter().any(|u| u == setting) {
+                m.uncontrolled.push(setting.to_string());
+            }
+            continue;
+        }
         if ch == "none" {
             m.applied.entry(setting.to_string()).or_insert_with(|| "none".into());
             continue;

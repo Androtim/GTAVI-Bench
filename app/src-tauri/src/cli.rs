@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex};
 pub struct Cli {
     #[command(subcommand)]
     pub cmd: Cmd,
+    /// Test only: take the main graphics card's maker as this one (the AMD and Intel paths on
+    /// another card). Hidden; runs made with it are flagged GPU_VENDOR_OVERRIDDEN (invalid).
+    #[arg(long, global = true, hide = true, value_parser = ["nvidia", "amd", "intel"])]
+    pub gpu_vendor: Option<String>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -199,6 +203,10 @@ where
             return code;
         }
     };
+    if let Some(v) = &cli.gpu_vendor {
+        // read by the service's vendor facts (and so by every check and run of this process)
+        std::env::set_var(bench_core::portwatch::VENDOR_OVERRIDE_ENV, v);
+    }
     match dispatch(svc, cli.cmd, out) {
         Ok(code) => code,
         Err(e) => {
@@ -489,4 +497,25 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         writeln!(out, "  flags: {}", r.flags.join(", "))?;
     }
     Ok(if r.status == RunStatus::Completed { 0 } else { 1 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn gpu_vendor_is_a_hidden_test_option_of_every_command_limited_to_three_makers() {
+        let c = Cli::try_parse_from(["GTAVI-Bench", "launch", "--gpu-vendor", "amd"]).unwrap();
+        assert_eq!(c.gpu_vendor.as_deref(), Some("amd"));
+        let c = Cli::try_parse_from(["GTAVI-Bench", "--gpu-vendor", "intel", "settings", "--preset", "portwatch"]).unwrap();
+        assert_eq!(c.gpu_vendor.as_deref(), Some("intel"));
+        assert_eq!(Cli::try_parse_from(["GTAVI-Bench", "launch"]).unwrap().gpu_vendor, None);
+        assert!(Cli::try_parse_from(["GTAVI-Bench", "launch", "--gpu-vendor", "matrox"]).is_err(), "only nvidia, amd or intel");
+        // not shown in the help of the tool or of a command
+        let mut cmd = Cli::command();
+        cmd.build();
+        assert!(!cmd.render_long_help().to_string().contains("gpu-vendor"));
+        assert!(!cmd.find_subcommand_mut("launch").unwrap().render_long_help().to_string().contains("gpu-vendor"));
+    }
 }

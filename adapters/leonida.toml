@@ -146,6 +146,11 @@ channel = "env"
 key = "{P}_FULLSCREEN"
 value = "1"
 
+[upscaling]                     # see adapters/victory.toml
+vendors = ["nvidia", "amd", "intel"]   # its launcher masks DLSS on AMD and Intel cards (tools/leonida_launcher.py:203-231): the game runs with a stretch or its own upscaling
+upscalers = { dlss = ["quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "no FSR or XeSS upscaler: LEONIDA_UPSCALE is dlss or stretch, and LEONIDA_FSR_UPSCALER only routes the game's FidelityFX path; FSR is frame generation only"
+
 [[constraint]]
 forbid = { upscaler = "dlss", upscaler_mode = "dlaa" }
 message = "no DLAA mode in this lineage's DLSS switch"
@@ -192,6 +197,9 @@ status = "unverified"
 title = "jaxe: JAXE_* switches, per-frame epoch file, time of day"
 [variant.capabilities]
 time_of_day = "{P}_TIME_OF_DAY=<0-23>: sets the hour at start; not a clock pause"
+[variant.upscaling]
+vendors = ["nvidia"]            # the cloned main branch is jaxe's NVIDIA build (README.md:1-7; AMD has a separate branch)
+note = "no FSR or XeSS upscaler: JAXE_UPSCALE is stretch or dlss"
 [[variant.evidence]]
 repo = "github.com/eikkapine/victory-amd"
 commit = "444fe344e42209b7787bf86cffa1ea6ff54a591a"

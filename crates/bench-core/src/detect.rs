@@ -307,6 +307,13 @@ fn source_points(det: &Value, src: &Tree, texts: &BTreeMap<String, String>) -> (
                 ev.push(format!("source tree without {rel}"));
             }
         }
+        // the source counterpart of exe_strings_required: a variant defined by one feature file
+        for rel in strs(det.get("files_required")) {
+            if !src.exists(&rel) {
+                pts -= 3;
+                ev.push(format!("source tree without {rel} (required by this profile)"));
+            }
+        }
     }
     for (name, marker) in det.get("text_markers").and_then(|v| v.as_object()).into_iter().flatten() {
         let m = py_str(marker);

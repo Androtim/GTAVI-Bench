@@ -33,6 +33,10 @@ todo = "VESPER_BENCH_SCRIPT runs scenes from a suite file that needs per-game-bu
 exe_names = ["vesper.exe", "VesperLauncher.exe"]
 cargo_crates = ["vesper-gpu", "vesper-hle", "vesper-loader"]
 files = ["apps/vesper/src/bench_runner.rs"]
+[variant.upscaling]
+vendors = ["amd"]
+upscalers = { dlss = [], fsr = ["native", "quality", "balanced", "performance"], xess = [] }
+note = "VESPER_FSR_4K picks AMD's FSR at a 3840x2160 output (native, quality, balanced, performance); no DLSS; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/monte-alt/vesper"
 commit = "eeb066dd04b85bb51dc13c72c6cc7d1a5f17c86b"
@@ -45,6 +49,10 @@ todo = "drive the engine executable directly (run --console --execute, VICTORY_*
 [variant.detect]
 exe_names = ["leila.exe"]
 files = ["engine/BASE", "launcher/src-tauri/Cargo.toml"]
+[variant.upscaling]
+vendors = ["nvidia"]
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "DLSS on NVIDIA cards only; no FSR or XeSS upscaler; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/tshadofr/Leila"
 commit = "9f22c1ab143fc49abb7dbb12741015423403ca4c"
@@ -57,6 +65,10 @@ todo = "check whether runtime/ follows the env-only lineage; then reuse victory-
 [variant.detect]
 exe_names = ["victory-amd.exe"]
 files = ["runtime/Cargo.toml", "scripts/PLAY_AMD.ps1"]
+[variant.upscaling]
+vendors = ["amd"]
+upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
+note = "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/ByBogdy/victory-bogdy"
 commit = "426724d1cccfb84b3d91949dc0fbd4987dfaee1b"
@@ -70,6 +82,10 @@ todo = "host victory.exe with VICTORY_RENDERER=nova; NOVA_VSYNC, NOVA_PROFILE; n
 cargo_crates = ["nova-host"]
 files = ["crates/nova-host/Cargo.toml", "runtime"]
 text_markers = { "README.md" = "VICTORY_RENDERER" }
+[variant.upscaling]
+vendors = []
+upscalers = { dlss = [], fsr = [], xess = [] }
+note = "no upscaler switch found (README only); recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
 [[variant.evidence]]
 repo = "github.com/ImperialSpy/Nova"
 commit = "61a5e0b5d3e053500832ba396ce75688d1919f10"

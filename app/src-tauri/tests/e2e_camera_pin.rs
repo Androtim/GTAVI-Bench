@@ -59,6 +59,7 @@ fn service(s: &Setup, defs: PathBuf, fault: Option<&str>) -> RealService {
         pretest_seconds: Some(1.0),
         fault: fault.map(String::from),
         desktop: None,
+        ..Default::default()
     })
 }
 

@@ -65,9 +65,22 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
   `GTAVI-Bench · 33.6 fps average · DLSS Quality · 3840×2160`. The tool checks the saved file is
   3840x2160; if it is not, the report has the flag `PORTWATCH_OUTPUT_NOT_4K`. Check the file's size
   in Explorer (Properties, Details) and post it yourself: the tool posts nothing anywhere.
-- Today only the NVIDIA row (DLSS) can be applied by a layer. On AMD or Intel the run is refused
-  with "This layer cannot apply: upscaler=fsr" (or `xess`) until a layer profile maps those
-  upscalers.
+- **Before the run** the tool also checks the upscaler: the layer must be able to set exactly the
+  upscaler and mode of your card's row. It never uses another mode instead (no FSR Balanced for
+  FSR Quality, no XeSS Quality for Ultra Quality). If the layer cannot, the run does not start and
+  the message says why, for example "This layer (victory profile): DLSS only, needs an NVIDIA GPU"
+  or "its XeSS has Quality, Balanced and Performance, not Ultra Quality". `GTAVI-Bench layers` lists
+  each profile's upscalers and the graphics cards its source names.
+
+  | Card | Layers the tool can run PortWatch on | Refused (reason) |
+  |---|---|---|
+  | NVIDIA (DLSS Quality) | VIctory and kilo-nvidia (`victory`, `victory-menu`, `victory-intel`), Darner, sixmoon, longroad, blackbebe, HITMAN-V7, mandy/kuma and jaxe (`leonida`, `jaxe`) | ReVIctory, the AMD FSR 4K forks, VIctory-xmem, VIctory-Intel-Arc, and unknown forks of the environment-only lineage (`victory-env`, `victory-base`): no DLSS the tool can set |
+  | AMD (FSR Quality) | ReVIctory (FSR through `VICTORY_FSR_4K`, AMD's FidelityFX files found by the tool), the AMD FSR 4K forks (`victory-fsr4k`: VIctory-AMD-UM, Belobug, 7900XTX, amd-xen, Northstar), VIctory-xmem (Linux only) | every DLSS-only layer, kilo-nvidia included; longroad and leonida (they run on AMD with the game's own upscaling, which is not FSR Quality) |
+  | Intel (XeSS Ultra Quality) | VIctory-Intel-Arc (`victory-xess`, a build with its `xess` feature) | VIctory-INTEL (XeSS without Ultra Quality), every DLSS or FSR layer |
+
+  None of the AMD or Intel paths has been tested on an AMD or Intel card or in game: they come
+  from reading each layer's source. Generic and unknown layers are not checked (their settings are
+  flagged `SETTINGS_UNCONTROLLED`).
 
 ## Where the results go
 

@@ -87,6 +87,15 @@ min_bytes = 1048576
 warm_marks = "{home}/warmed"    # one file per layer executable whose first-start preload finished (keyed by a BLAKE3 prefix)
 user_warm_marks = "{localappdata}/{p}/warmed"   # the user's own layer home, read only: a preload finished there counts too
 
+# What a preset's per-vendor rows (PortWatch: DLSS Quality on NVIDIA, FSR Quality on AMD, XeSS Ultra
+# Quality on Intel) can ask of the layer: the graphics card makers its source/README names
+# (empty: not stated), per upscaler the quality modes the tool can set (an empty list: not offered).
+# From the static survey of 2026-12-04 (D:\GTAVI\analysis\gtavi-bench-layers-20261204.md).
+[upscaling]
+vendors = ["nvidia"]            # its README asks for an NVIDIA RTX card
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "VIctory-NVIDIA lineage, kilo-nvidia included: its experimental 'FSR 4' frame-generation type (fsr4) runs AMD's PC FidelityFX upscaler at a fixed Quality size; the tool does not use it (experimental, the upscaler DLL is not fetched by the layer's get-fsr, and it shares the frame-generation-type key)"
+
 # Mapping rules: abstract setting -> layer key. A rule applies when every `when` entry matches the
 # resolved settings (a list means any of). `values` maps abstract values to layer values; a value
 # missing from `values` is unsupported. `value` sets a constant. channel: menu | set | env | cli | none.
@@ -238,7 +247,64 @@ lacks = ["crates/victory-gpu/src/host/frame_log.rs"]          # +1 when a source
 priority = 5
 [variant.detect.exe_strings]
 "{P}_BENCH_CSV" = -3            # a per-frame log means the reference profile
+[variant.upscaling]
+note = "the Victory-Nvidia-optimized lineage has no FSR or XeSS upscaler (VICTORY_FSR_PATH only selects the game's own FidelityFX path)"
 [[variant.evidence]]
 repo = "github.com/CHECK6960/Victory-Nvidia-optimized"
 commit = "ba1111436e369940fed19dfdba94cbbc53f892eb"
 note = "interface survey 2026-12-03 (grep of switch names; play.rs of the representatives read); unverified per fork"
+
+[[variant]]                     # VIctory-INTEL: the F1b front-end plus Intel XeSS Super Resolution
+id = "victory-intel"
+status = "unverified"
+title = "VIctory-INTEL (play front-end, Intel XeSS upscaling on the Series S profile): 5 s averages only"
+[variant.detect]
+files = ["apps/victory/src/play.rs", "crates/victory-gpu/src/xess.rs"]
+files_required = ["crates/victory-gpu/src/xess.rs"]           # -3 when a source tree lacks it
+absent_files = ["crates/victory-gpu/src/host/frame_log.rs"]
+lacks = ["crates/victory-gpu/src/host/frame_log.rs"]
+priority = 6
+exe_strings_required = ["{P}_XESS_DIR"]                       # -3 when a scanned executable lacks it
+[variant.detect.exe_strings]
+"{P}_XESS_DIR" = 3              # where it loads Intel's libxess.dll from
+"libxess.dll" = 1
+"{P}_BENCH_CSV" = -3
+# its runtime lookup stays the reference's DLSS one (a profile has one): no preset asks this fork for
+# an XeSS mode it has (PortWatch's Intel row is Ultra Quality), so the tool does not look up Intel's
+# libxess.dll for it
+[variant.upscaling]
+vendors = ["intel", "nvidia"]   # built and measured on an Intel Arc A770; DLSS on NVIDIA as upstream; AMD not stated
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = ["quality", "balanced", "performance"] }
+note = "XeSS Super Resolution from Intel's libxess.dll (SDK 3.0.2 tested by its author; the tool does not look the DLL up for this fork) in place of the game's own FSR on the Series S profile, 1920x1080 output; modes Quality, Balanced and Performance only (no Ultra Quality: xess.rs preferred())"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "xess" }
+channel = "menu"
+key = "{P}_XESS"
+from = "upscaler_mode"
+values = { quality = "quality", balanced = "balanced", performance = "performance" }
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "xess" }
+channel = "menu"
+key = "{P}_MENU_DLSS"
+value = "off"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = ["dlss", "title", "none"] }
+channel = "menu"
+key = "{P}_XESS"
+value = "0"                     # unset means on in this fork (xess.rs enabled()): every other upscaler turns it off
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "xess" }
+channel = "none"                # carried by {P}_XESS
+value = ""
+[[variant.constraint]]
+when = { upscaler = "xess" }
+require = { console_profile = "series-s", output_resolution = "1920x1080" }
+message = "upscaler=xess: VIctory-INTEL's XeSS takes the game's own FidelityFX upscaling, which runs on the Series S profile (1920x1080 output) only"
+[[variant.evidence]]
+repo = "github.com/djesseazy/VIctory-INTEL"
+commit = "e564cb57f5eed37eaf2c5f4df5b498a8841e7014"
+note = "static survey 2026-12-04: crates/victory-gpu/src/xess.rs:152-168 (VICTORY_XESS on unless 0; quality|balanced|performance), host/menu.rs:91-93 (F1 row), apps/victory/src/run.rs:134-145 (balanced/performance scene scale), README:90 (all to 1920x1080); no BENCH_CSV"

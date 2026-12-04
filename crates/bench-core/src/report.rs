@@ -487,8 +487,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     // a warning when the settings ask for it, else information.
     for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("layer-runtime") && e["found"] == json!(false)) {
         let wanted = e["wanted"] == json!(true);
-        flags.add(e["flag"].as_str().unwrap_or("DLSS_UNAVAILABLE"), if wanted { "warn" } else { "info" },
-            format!("{}: {}", if wanted { "the settings ask for DLSS, but its runtime is unavailable" } else { "DLSS's runtime is unavailable" },
+        let flag = e["flag"].as_str().unwrap_or("DLSS_UNAVAILABLE");
+        let what = crate::portwatch::runtime_name(flag);
+        flags.add(flag, if wanted { "warn" } else { "info" },
+            format!("{}: {}", if wanted { format!("the settings ask for {what}, but its runtime is unavailable") } else { format!("{what}'s runtime is unavailable") },
                 e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
     // 1.4.0: the path's fixed time of day (and weather), set straight after the pause; requested
@@ -846,6 +848,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if rec.get("cost_high").map(truthy).unwrap_or(false) {
         flags.add("VIDEO_COST_HIGH", "warn", format!("the video recorder used {} % of one core and dropped {} of {} frames; its cost may have affected the measurement",
             fixed(rec["cpu_core_share"].as_f64().unwrap_or(0.0) * 100.0, 1), py_str(&rec["frames_dropped"]), py_str(&rec["ticks"])), None);
+    }
+    // A test override of the graphics card maker (--gpu-vendor, [dev] gpu_vendor): the run tested
+    // the tool's AMD or Intel path, not that card, so its figures are not a result
+    if let Some(gv) = meta.get("gpu_vendor").filter(|g| g["overridden"] == json!(true)) {
+        let name = |k: &str| crate::portwatch::Vendor::from_key(gv[k].as_str().unwrap_or("")).map(|v| v.name()).unwrap_or("unknown");
+        flags.add(crate::portwatch::FLAG_VENDOR_OVERRIDDEN, "invalid",
+            format!("TEST OVERRIDE: the graphics card maker was taken as {} ({}), but this computer's main card is {}: the settings followed the {} row, \
+                     so this run is a test of the tool, not a result", name("used"), gv["override_source"].as_str().unwrap_or("override"), name("detected"), name("used")), None);
     }
     // PortWatch: the criteria ask for a 3840x2160 game frame (the run records the size it captured)
     if let Some(pw) = meta.get("portwatch").filter(|v| v.is_object()) {

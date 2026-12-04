@@ -61,6 +61,11 @@ shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 kind = "victory-pipelines"
 min_bytes = 1048576
 
+[upscaling]                     # see adapters/victory.toml; per variant below
+vendors = []                    # not stated by this lineage (the root project ran on an AMD RX 6700 XT)
+upscalers = { dlss = [], fsr = [], xess = [] }
+note = "this lineage's upscaler switches are not uniform across forks: the game's own upscaling unless a variant maps one"
+
 [[map]]
 setting = "console_profile"
 channel = "cli"
@@ -194,6 +199,10 @@ camera_pin = "external: in-memory patch of the title's camera publish (camera ma
 clock_pin = "external: the title's clock-pause flag (same map)"
 key_file_input = ""
 title_press = "timed VICTORY_KEYS list (no key file)"
+[variant.upscaling]
+vendors = ["nvidia"]            # a DLSS-only layer; the README's nodlss start runs other cards with the game's own upscaling
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "no FSR or XeSS upscaler: the game's own FidelityFX path is called as it is, and DLSS takes over its upscale dispatch"
 [[variant.map]]
 setting = "upscaler"
 when = { upscaler = "dlss" }
@@ -238,10 +247,14 @@ files = ["apps/victory/src/launcher/window.rs"]
 "bench_bookmarks" = 1
 "overlay.txt" = 1
 "{P}_OUTPUT" = 1
+[variant.upscaling]
+vendors = ["nvidia", "amd", "intel"]   # FSR runs on any Direct3D 12 card (AMD's SDK); DLSS refuses non-NVIDIA cards (dlss.rs:931); no Intel-specific path (Intel unverified)
+upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
+note = "FSR is AMD's PC FidelityFX upscaler from the FidelityFX SDK 2.4.0 files embedded in the exe (FSR 3.1 by default; VICTORY_FSR_VERSION is left unset) on the Series X profile, always a 3840x2160 output; its DLSS (owner build 631b2ed) is in the source but not driven by the tool"
 [variant.notes]
 title_press = "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)"
 log = "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local"
-upscaler = "not mapped: DLSS needs its launcher's VICTORY_FSR_4K profile plus VICTORY_DLSS (not read far enough); runs with the title's own upscaling"
+upscaler = "FSR mapped (VICTORY_FSR_4K=<quality|balanced|performance>, VICTORY_DLSS=0, AMD's DLLs named through VICTORY_FIDELITYFX_DIR); DLSS is left to the layer (its 4K DLSS shares the FSR 4K profile and falls back to FSR 3.1 when DLSS fails to start, which the tool could not tell apart): flagged SETTINGS_UNCONTROLLED"
 [variant.launch]
 cwd = "{run}"                   # it reads a config file from its current folder: never the user's
 play_log = "stdout"             # logs to stderr only: the run folder's stdout.txt is the play log
@@ -259,10 +272,17 @@ self_title_press = "VICTORY_BENCH wait_world script: pad A every 1.6 s from 4 s 
 [[variant.launch.write_file]]
 path = "{run}/layer-bench.toml"
 text = "# written by GTAVI-Bench: ReVIctory's own runner presses A until the player is in the world, then idles\nauto_exit = false\n\n[[step]]\ntype = \"wait_world\"\npress_a = true\ntimeout_s = 600\nsettle_s = 0\n"
+[variant.launch.runtime]        # AMD's FidelityFX upscaler: `run` (unlike its launcher) needs the folder named
+env = "{P}_FIDELITYFX_DIR"
+file = "amd_fidelityfx_upscaler_dx12.dll"
+search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/../../bin/fidelityfx-2.4.0", "{layer}/../../src/bin/fidelityfx-2.4.0",
+          "{localappdata}/revictory/fidelityfx-2.4.0"]
+flag = "FSR_UNAVAILABLE"
+wanted_when = [{ upscaler = "fsr" }]
 [variant.camera]
 base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\.dll'
 [variant.capabilities]
-settings = ["console_profile", "output_resolution", "ray_tracing"]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "ray_tracing"]
 camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
 clock_pin = "external: the title's clock-pause flag (same map)"
 key_file_input = ""
@@ -271,7 +291,47 @@ title_press = "the layer's own VICTORY_BENCH wait_world step"
 setting = "output_resolution"
 channel = "env"
 key = "{P}_OUTPUT"
-values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }   # with FSR the layer itself draws 3840x2160
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_DLSS"
+value = "0"                     # a DLSS request would take the same upscale slot
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_FSR_4K"
+values = { quality = "quality", balanced = "balanced", performance = "performance" }
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "none"                # no FSR 4K profile, no DLSS: the game's own upscaling
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = ["dlss", "none"] }
+channel = "uncontrolled"
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = ["dlss", "none"] }
+channel = "uncontrolled"
+value = ""
+[[variant.constraint]]
+when = { upscaler = "fsr" }
+require = { console_profile = "series-x", output_resolution = "3840x2160" }
+message = "upscaler=fsr: ReVIctory's FSR draws a 3840x2160 output on the Series X profile only (fsr_4k.rs, run.rs:55-58)"
+[[variant.evidence]]
+repo = "github.com/ReTerryDavis/ReVIctory"
+commit = "631b2ed4f2c3e41b7115198913c857a9310389c7"
+note = "upscaler survey 2026-12-04: apps/victory/src/fsr_4k.rs:5-73 (VICTORY_FSR_4K quality|balanced|performance|0, FFX modes 1-3, 3840x2160, retail build b99f876b only), run.rs:55-112 and 127-136 (Series X only; FSR needs VICTORY_FIDELITYFX_DIR under `run`; VICTORY_DLSS=1 shares the profile), crates/victory-core/src/config.rs:104, launcher.rs:294-325 (embedded FidelityFX 2.4.0)"
 [[variant.evidence]]
 repo = "github.com/ReTerryDavis/ReVIctory"
 commit = "631b2ed4f2c3e41b7115198913c857a9310389c7"
@@ -294,7 +354,150 @@ title = "VIctory-xmem (unified-memory build): needs an AMD GPU on Linux with a p
 os = ["linux"]
 gpu_vendor = ["amd"]
 message = "needs an AMD GPU with resizable BAR on Linux and the patched RADV driver its setup.sh builds; it exits at start elsewhere"
+[variant.upscaling]
+vendors = ["amd"]
+upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
+note = "FSR 4.1 only (AMD's PC FidelityFX 4.1.2; no FSR 3 fallback), Series X profile, through VICTORY_FSR_4K; no DLSS"
+[variant.capabilities]
+settings = ["console_profile", "upscaler", "upscaler_mode", "ray_tracing"]
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = ["fsr", "title"] }
+channel = "none"                # FSR is chosen by the mode's switch; title: no switch
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_FSR_4K"
+values = { quality = "quality", balanced = "balanced", performance = "performance" }
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.constraint]]
+forbid = { upscaler = ["dlss", "none"] }
+message = "upscaler: VIctory-xmem has no DLSS (its upscaler is FSR 4.1) and no switch for no upscaling"
 [[variant.evidence]]
 repo = "github.com/lobomfz/VIctory-xmem"
 commit = "842767a8e4a51ba3e342355176dd91e7d4d5147b"
 note = "static string check 2026-12-03: 'unified memory is not there: this needs an AMD card with resizable BAR on and the RADV that setup.sh builds'; VICTORY_DATA_DIR, CACHE_DIR, MENU_FILE, CONFIG; no KEYS_FILE"
+[[variant.evidence]]
+repo = "github.com/lobomfz/VIctory-xmem"
+commit = "842767a8e4a51ba3e342355176dd91e7d4d5147b"
+note = "upscaler survey 2026-12-04: apps/victory/src/fsr_4k.rs:37-45 (VICTORY_FSR_4K), crates/victory-hle/src/modules/fidelityfx.rs:296-362 (FSR 4.1 provider required), run.conf.default"
+
+[[variant]]                     # the AMD 'FSR 4K' forks: VIctory-AMD-UM, VIctory-Belobug-AMD, VIctory-7900XTX, victory-amd-xen, Northstar
+id = "victory-fsr4k"
+status = "unverified"
+title = "VIctory AMD FSR 4K forks (VIctory-AMD-UM, Belobug, 7900XTX, amd-xen, Northstar): run + VICTORY_FSR_4K, 5 s averages only"
+[variant.detect]
+files = ["apps/victory/src/fsr_4k.rs", "crates/victory-loader/src/resolution.rs"]
+files_required = ["apps/victory/src/fsr_4k.rs"]
+priority = 3
+exe_strings_required = ["{P}_FSR_4K"]
+[variant.detect.exe_strings]
+"{P}_FSR_4K" = 3                # the Series X 4K FSR profile switch
+"{P}_FIDELITYFX_DIR" = 1
+"{P}_OUTPUT" = 1
+[variant.launch.runtime]        # AMD's FidelityFX upscaler (SDK 2.4.0) is the user's: these forks need its folder named
+env = "{P}_FIDELITYFX_DIR"
+file = "amd_fidelityfx_upscaler_dx12.dll"
+search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/../../fidelityfx", "{layer}"]
+flag = "FSR_UNAVAILABLE"
+wanted_when = [{ upscaler = "fsr" }]
+[variant.upscaling]
+vendors = ["amd", "nvidia"]     # built and measured on AMD (RX 9070 XT, RX 9060 XT); VIctory-AMD-UM documents NVIDIA through VICTORY_D3D12_ADAPTER; Intel not stated
+upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
+note = "AMD's PC FidelityFX upscaler at a 3840x2160 output on the Series X profile, retail build b99f876b only; FSR 4.1.2 only in AMD-UM, Belobug and 7900XTX (an RDNA 4 card in practice), FSR 4.1.2 or 3.1 in victory-amd-xen; AMD-UM also has native and ultra (1.3x), not used"
+[variant.capabilities]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "ray_tracing"]
+[[variant.map]]
+setting = "output_resolution"
+channel = "env"
+key = "{P}_OUTPUT"
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }   # with FSR the layer itself draws 3840x2160
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = ["fsr", "title"] }
+channel = "none"                # FSR is chosen by the mode's switch; title: no switch
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_FSR_4K"
+values = { quality = "quality", balanced = "balanced", performance = "performance" }
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.constraint]]
+forbid = { upscaler = ["dlss", "none"] }
+message = "upscaler: these forks' upscaler is AMD FSR (DLSS, where inherited, is not mapped)"
+[[variant.constraint]]
+when = { upscaler = "fsr" }
+require = { console_profile = "series-x", output_resolution = "3840x2160" }
+message = "upscaler=fsr: the FSR 4K profile draws a 3840x2160 output on the Series X profile only"
+[[variant.evidence]]
+repo = "github.com/MTrv0/VIctory-AMD-UM"
+commit = "78e32066af41ca0d2d3c575ecd1681f2fdd06d4f"
+note = "static survey 2026-12-04: apps/victory/src/fsr_4k.rs:18-47 (VICTORY_FSR_4K native|ultra|quality|balanced|performance|0), scripts/play.ps1:323 (`victory run <exe> --execute --console <c>`), crates/victory-core/src/config.rs:99 (fidelityfx_dir required), README:653-662,739; Belobug cd8dfc0, 7900XTX 014d52d, amd-xen 0a5485b: fsr_4k.rs:18-26 quality|balanced|performance|0"
+
+[[variant]]                     # VIctory-Intel-Arc: env-only `run`, Intel XeSS 2 with an Ultra Quality mode (a `--features xess` build)
+id = "victory-xess"
+status = "unverified"
+title = "VIctory-Intel-Arc (run + environment, Intel XeSS 2 with Ultra Quality; a --features xess build): 5 s averages only"
+[variant.detect]
+files = ["crates/victory-gpu/src/xess/mod.rs", "crates/victory-loader/src/resolution.rs"]
+files_required = ["crates/victory-gpu/src/xess/mod.rs"]
+priority = 3
+exe_strings_required = ["{P}_XESS_QUALITY"]
+[variant.detect.exe_strings]
+"{P}_XESS_QUALITY" = 3          # only in a build with the xess feature
+"{P}_XESS_DIR" = 1
+"libxess.dll" = 1
+[variant.launch.runtime]        # Intel's XeSS 2 SDK files are the user's (launch_arc_a580.cmd: %ROOT%\xess)
+env = "{P}_XESS_DIR"
+file = "libxess.dll"
+search = ["{parent_env}", "{layer}/xess", "{layer}/../../xess"]
+flag = "XESS_UNAVAILABLE"
+wanted_when = [{ upscaler = "xess" }]
+[variant.upscaling]
+vendors = ["intel"]             # made for an Intel Arc A580; its guide says the upstream base also ran on AMD and NVIDIA
+upscalers = { dlss = [], fsr = [], xess = ["ultraquality", "quality", "balanced", "performance", "ultraperformance", "native"] }
+note = "XeSS 2 Super Resolution (libxess.dll) taking the game's FidelityFX upscaling; VICTORY_XESS_QUALITY sets the mode and its render scale (Ultra Quality 0.7692, 1.3x); output size not settable by the tool (the desktop must be 3840x2160 for PortWatch); Series X with XeSS unverified"
+[variant.capabilities]
+settings = ["console_profile", "upscaler", "upscaler_mode", "ray_tracing"]
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "xess" }
+channel = "env"
+key = "{P}_XESS"
+value = "1"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "xess" }
+channel = "env"
+key = "{P}_XESS_QUALITY"
+values = { ultraquality = "ultra_quality", quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultra_performance", native = "native_aa" }
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "env"
+key = "{P}_XESS"
+value = "0"
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.constraint]]
+forbid = { upscaler = ["dlss", "fsr", "none"] }
+message = "upscaler: VIctory-Intel-Arc's upscaler the tool can set is Intel XeSS (or the game's own)"
+[[variant.evidence]]
+repo = "github.com/MRSEEO/VIctory-Intel-Arc"
+commit = "724872b1922a83117101be98465f51fb7912e669"
+note = "static survey 2026-12-04: crates/victory-gpu/src/xess/mod.rs:15-31 (VICTORY_XESS 1|0, on with VICTORY_XESS_DIR), 78-122 (VICTORY_XESS_QUALITY ultra_quality=0.7692 ...), apps/victory/src/run.rs:222-243 (render scale from the mode), launch_arc_a580.cmd:72-118,231 (`victory run --console <c> <game> --execute`), apps/victory/Cargo.toml:39-41 (xess feature)"
