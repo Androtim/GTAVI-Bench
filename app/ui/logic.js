@@ -118,9 +118,9 @@
     for (let i = 2; ; i++) if (!taken.has(`${stem}-${i}`.toLowerCase())) return `${stem}-${i}`;
   }
 
-  /** Dropdown groups: base presets (locked) first, then custom ones, then definitions-folder ones. */
+  /** Dropdown groups: base presets first, then custom ones, then definitions-folder ones. */
   function presetGroups(presets) {
-    const groups = [["base", "Base presets (locked)"], ["custom", "Custom presets"], ["local", "Definitions folder"]];
+    const groups = [["base", "Base presets"], ["custom", "Custom presets"], ["local", "Definitions folder"]];
     return groups.map(([kind, label]) => ({
       kind, label,
       items: (presets || []).filter((p) => (p.kind || "base") === kind).map((p) => ({
