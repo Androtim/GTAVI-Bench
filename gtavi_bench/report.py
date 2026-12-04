@@ -337,9 +337,6 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                    "weather_requested": wreq, "weather_set": wset, "weather_at_pin": wx_ev.get("observed") if wx_ev else None,
                    "reason": None if tset else why(tod_ev)}
 
-    def tod_check(seg_id):
-        return next((e for e in run.events if e.get("event") == "time-of-day-check" and e.get("segment") == seg_id), None)
-
     if clock_needed and not tod:
         e = next((e for e in run.events if e.get("event") == "clock-pin" and e.get("pinned") is False), None)
         if e is not None:
@@ -361,6 +358,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     measured_windows = []
     # the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
     steady_windows = []
+    # 0.6.0: each measured segment's clock (its shot's own time of day, else the path's), by segment id
+    seg_clock = {}
     for seg in timeline:
         a, b = t0 + seg["start"], t0 + seg["end"]
         # without a held pin from the cut on, the segment's data stop there
@@ -490,6 +489,16 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 if ic.get("softened") is True:
                     flags.add("IMAGE_SOFTENED", "warn", f"the picture lost most of its sharpness after the segment's first second ({detail})", seg["id"])
                     sflags.append("IMAGE_SOFTENED")
+            # 0.6.0: the shot's time of day (its own, else the path's): requested, set, read at the start and the end
+            # of the window; a time that was set and then drifted is CLOCK_NOT_HELD (a time that could not be set is
+            # recorded, not flagged)
+            req = _shot_time(shot, tod)
+            if req is not None:
+                c, drift = _shot_clock(run, timeline, seg["id"], req, tod_ev)
+                if drift:
+                    flags.add("CLOCK_NOT_HELD", "warn", drift, seg["id"])
+                    sflags.append("CLOCK_NOT_HELD")
+                seg_clock[seg["id"]] = c
         segments.append({
             "id": seg["id"], "kind": seg["kind"], "measured": seg["measured"], "shot": seg.get("shot"),
             "role": seg.get("role") or ("measure" if seg["measured"] else "settle"),
@@ -541,10 +550,12 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "camera_hold": m["camera"] if m else camera_block(run, t0, t0, pinned_needed)})
         if sh.get("hero") is True:
             shot_rows[-1]["hero"] = True
-        if tod:
-            c = tod_check(meas["id"]) if meas else None
-            shot_rows[-1]["time_of_day"] = {"observed_at_end": c.get("observed") if c else None,
-                                            "weather_at_end": c.get("weather") if c else None}
+        # 0.6.0: the shot's clock (requested, lighting, set, read at the start and the end of its window)
+        req = _shot_time(sh, tod)
+        if req is not None:
+            shot_rows[-1]["time_of_day"] = (seg_clock.get(meas["id"]) if meas else None) or {
+                "requested": req, "lighting": lighting_of(req), "set": False, "reason": "the shot has no measured window",
+                "observed_at_start": None, "observed_at_end": None, "weather_at_end": None}
     summary = {"segments_measured": len(measured_windows), "window_s": round(sum(b - a for a, b in measured_windows), 3),
                "shots_total": len(shot_rows), "shots_valid": sum(1 for s in shot_rows if s["valid"]),
                "fixed_length_s": path.data.get("fixed_length_s"),
@@ -553,6 +564,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb),
                "categories": _categories(run, shot_rows, timeline, t0, pin_cut)}
+    if any("time_of_day" in r for r in shot_rows):
+        summary["lighting"] = _lighting(run, shot_rows, timeline, t0, pin_cut)
 
     # --- host context (secondary)
     host = {"secondary": True,
@@ -729,6 +742,105 @@ def _averaged_stats(run, lines):
     """Statistics over summary lines, labelled as stats-line averages when they came from them (defect 31)."""
     st = summary_stats(lines)
     return mark_averaged(st) if run.summary_from_stats else st
+
+
+# 0.6.0: the lighting conditions in run order, and how far (game minutes) a held clock may move before CLOCK_NOT_HELD
+LIGHTINGS = ("dawn", "day", "dusk", "night")
+CLOCK_HOLD_TOLERANCE_MIN = 5
+
+
+def _clock_minutes(t):
+    """"h:m[:s]" -> minutes of the day (seconds dropped); None when it is not a clock reading."""
+    if not isinstance(t, str):
+        return None
+    try:
+        p = [int(x.strip()) for x in t.strip().split(":")]
+    except ValueError:
+        return None
+    if not 2 <= len(p) <= 3 or not 0 <= p[0] < 24 or not 0 <= p[1] < 60:
+        return None
+    return p[0] * 60 + p[1]
+
+
+def _clock_gap(a, b):
+    d = (a - b) % 1440
+    return min(d, 1440 - d)
+
+
+def lighting_of(t):
+    """The lighting a time of day gives: dawn 05:00-07:59, day 08:00-17:59, dusk 18:00-20:59, night otherwise."""
+    m = _clock_minutes(t)
+    if m is None:
+        return None
+    h = m // 60
+    return "dawn" if 5 <= h <= 7 else "day" if 8 <= h <= 17 else "dusk" if 18 <= h <= 20 else "night"
+
+
+def _shot_time(shot, tod):
+    """A shot's requested time of day: its own, else the path's run clock; None without either."""
+    t = shot.get("time_of_day") if shot else None
+    if isinstance(t, str) and t.strip():
+        return t.strip()
+    return tod[0] if tod else None
+
+
+def _shot_clock(run, timeline, seg_id, req, run_set):
+    """A measured segment's clock: the time requested, its lighting, whether it was set (the last clock change at
+    or before the segment in the timeline, else the run's own setting), the clock read at the start and at the end
+    of the window, and a CLOCK_NOT_HELD message when a time that was set moved more than CLOCK_HOLD_TOLERANCE_MIN
+    (start or end against the request, or start against end)."""
+    def ev(name):
+        return next((e for e in run.events if e.get("event") == name and e.get("segment") == seg_id), None)
+    pos = {x["id"]: i for i, x in enumerate(timeline)}
+    here = pos.get(seg_id, len(timeline) + 1)
+    changes = [e for e in run.events if e.get("event") == "shot-time-of-day" and pos.get(e.get("segment"), here + 1) <= here]
+    e = changes[-1] if changes else run_set
+    in_force = e.get("requested").strip() if e is not None and isinstance(e.get("requested"), str) else None
+    if e is None:
+        tset, reason = False, "the run recorded no attempt to set it"
+    elif in_force != req:
+        tset, reason = False, f"the clock in force was {e.get('requested') if in_force is not None else 'not set'}"
+    elif e.get("set") is True:
+        tset, reason = True, None
+    else:
+        tset, reason = False, e.get("reason") or "no reason recorded"
+    start, end = ev("time-of-day-start"), ev("time-of-day-check")
+    ms = _clock_minutes(start.get("observed")) if start else None
+    me = _clock_minutes(end.get("observed")) if end else None
+    mr = _clock_minutes(req)
+    gaps = [_clock_gap(a, b) for a, b in ((ms, mr), (me, mr), (ms, me)) if a is not None and b is not None]
+    drift = None
+    if gaps and tset and max(gaps) > CLOCK_HOLD_TOLERANCE_MIN:
+        o_s = start.get("observed") if start and isinstance(start.get("observed"), str) else "not read"
+        o_e = end.get("observed") if end and isinstance(end.get("observed"), str) else "not read"
+        drift = (f"the clock was not held at {req}: {o_s} at the start of the window, {o_e} at the end "
+                 f"({max(gaps)} game minutes off; tolerance {CLOCK_HOLD_TOLERANCE_MIN})")
+    return ({"requested": req, "lighting": lighting_of(req), "set": tset, "reason": reason,
+             "observed_at_start": start.get("observed") if start else None,
+             "observed_at_end": end.get("observed") if end else None,
+             "weather_at_end": end.get("weather") if end else None}, drift)
+
+
+def _lighting(run, shot_rows, timeline, t0, cut=None) -> dict:
+    """The shots summarised by lighting (from each shot's time of day): ids, counts, the times requested, and the
+    steady-state shots' measured time and frames pooled over their windows (streaming shots are listed but not
+    pooled, as in the run's frame_time). Only the conditions the path has, in run order."""
+    seg = {x["id"]: x for x in timeline}
+    out = {}
+    for light in LIGHTINGS:
+        rows = [r for r in shot_rows if (r.get("time_of_day") or {}).get("lighting") == light]
+        if not rows:
+            continue
+        windows = [(t0 + seg[r["measured_segment"]]["start"],
+                    min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))
+                   for r in rows if r["category"] != STREAMING and r["measured_segment"] in seg]
+        out[light] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
+                      "shots_valid": sum(1 for r in rows if r["valid"]),
+                      "times": sorted({r["time_of_day"]["requested"] for r in rows if isinstance(r["time_of_day"].get("requested"), str)}),
+                      "streaming_shots": [r["id"] for r in rows if r["category"] == STREAMING],
+                      "measured_s": round(sum(b - a for a, b in windows), 3),
+                      "frame_time": _pooled_frame_time(run, windows)}
+    return out
 
 
 def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:

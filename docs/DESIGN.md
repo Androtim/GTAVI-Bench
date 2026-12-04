@@ -888,10 +888,12 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
-| `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE`, `IMAGE_SOFTENED` | invalid (shot) | the stills checker (run after each shot's still; `image-check` event) saw the HUD (minimap, money), letterbox bars (the title's idle camera) or a softened picture (depth of field, blur) |
+| `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE` | invalid (shot) | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
+| `IMAGE_SOFTENED` | warn | picture check: the stills lost most of their sharpness after the first one (depth of field, blur) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
 | `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
 | `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
+| `CLOCK_NOT_HELD` | warn | a shot's time of day was set but the clock read at the start or end of its window is more than 5 game minutes off the request (or start and end differ by that much); a time that could not be set is recorded in the shot's `time_of_day`, not flagged |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
@@ -984,6 +986,15 @@ Described, not copied; the earlier tooling stays where it is.
   effect on validity, and no `CLOCK_NOT_PINNED` when the path names a time (the earlier
   `TIME_OF_DAY_NOT_SET` warning was removed on the owner's request, 2026-12-04). Everything written is restored on every exit. The Python engine reports these fields but
   does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
+  **0.6.0 paths** (additive): a shot may name its own `time_of_day`; the runner sets it with
+  the clock still paused at the start of the first segment that needs it (the transition or settle
+  before the shot), records `shot-time-of-day` (requested, set, observed or reason) and reads the
+  clock at the start (`time-of-day-start`) and end (`time-of-day-check`) of each measured window.
+  Each shot's `time_of_day` gives requested, lighting (dawn 05:00-07:59, day 08:00-17:59, dusk
+  18:00-20:59, night otherwise), set, reason, observed_at_start, observed_at_end and
+  weather_at_end; `run_summary.lighting` pools the steady-state shots per lighting (frames,
+  `mean_fps`, valid counts). `CLOCK_NOT_HELD` (warn) marks a set time that moved. Every sample's
+  clock stays in `camera-hold.csv` (`clock_hms`).
   Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS framegen,
   else info). The harness gives the layer its own home, which has no NVIDIA runtime; a profile's
   `[launch.runtime]` names the switch (`VICTORY_STREAMLINE_DIR`), the file (`sl.interposer.dll`) and
