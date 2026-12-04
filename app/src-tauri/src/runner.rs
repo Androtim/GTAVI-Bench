@@ -114,6 +114,11 @@ pub(crate) fn run_folder_name(stamp: &str, identity: &Value, exe: &Path, scenari
 pub(crate) struct Ctx {
     /// "Warm up shaders": the warm-up pass alone, no measured run follows.
     warm_only: bool,
+    /// "Warm shaders and run" (owner, 2026-12-04): the measured run's own game process first plays
+    /// the warm-up (precompile when there is one, then the route through every shot with the
+    /// warm-up's shortened waits, not measured, then the wait for the shaders still being made),
+    /// goes back to the route's start and runs the measured pass, without closing the game.
+    warm_then_measure: bool,
     profile: layers::Profile,
     detection: Value,
     layer_exe: PathBuf,
@@ -174,27 +179,39 @@ pub(crate) struct Ctx {
     prewarm: Option<Arc<crate::prewarmrun::Plan>>,
 }
 
-/// Whether a warm-up pass runs before the measured run, and the record of why (event
-/// `warmup-decision`). A cold or stale cache (none yet, or built by another layer executable or
-/// other settings) always gets the warm-up pass first, whatever was asked: `--no-warmup` / Run
-/// anyway skips a warm-up only when the cache is warm (coordinator, 2026-12-04: a cold cache
-/// compiles pipelines during the measured route). A warm cache never gets one. A cache whose state
-/// the tool cannot tell (`unknown`: the profile does not describe the layer's cache) follows the
-/// request; None = ask the user (UI Ask / CLI without --warmup or --no-warmup).
+/// Whether a separate warm-up pass runs, and the record of why (event `warmup-decision`).
+///
+/// Owner rule (2026-12-04): **Run never warms shaders by itself.** Warming happens only through an
+/// explicit action: "Warm up shaders" (`Only`: the warm-up pass alone) or "Warm shaders and run"
+/// (`WarmThenMeasure`: the warm-up in the measured run's own process, no separate pass). A cache
+/// that is not warm (cold, stale, partial or unknown) with no such choice is asked about (None:
+/// the launcher's warning with Warm shaders and run / Run anyway / Cancel; the CLI refuses without
+/// --warm-then-run or --no-warmup). Run anyway (`Anyway`, `Proceed`) measures with no warm-up and
+/// the report flags the cache. A saved "warm up first" (`Warm`, from before the rule) asks too.
+/// So the bool is true only for `Only`.
 pub(crate) fn warmup_decision(cache: &str, asked: WarmupMode) -> Option<(bool, Value)> {
-    let asked_word = match asked { WarmupMode::Ask => "ask", WarmupMode::Warm => "warm", WarmupMode::Proceed => "proceed", WarmupMode::Only => "only" };
-    let (warm, why) = match (cache, asked) {
-        (_, WarmupMode::Only) => (true, "only the warm-up pass was asked (Warm up shaders / --warmup-only): no measured pass follows"),
-        ("warm", _) => (false, "the shader cache is warm: no warm-up pass is needed"),
-        ("cold" | "stale" | "partial", WarmupMode::Proceed) =>
-            (true, "the shader cache is not warm, so the warm-up pass runs first even though running without one was asked: --no-warmup skips a warm-up only when the cache is warm"),
-        ("cold" | "stale" | "partial", _) => (true, "the shader cache is not warm, so the warm-up pass runs first"),
-        (_, WarmupMode::Warm) => (true, "the shader cache's state is unknown and a warm-up was asked"),
-        (_, WarmupMode::Proceed) => (false, "the shader cache's state is unknown and running without a warm-up was asked (the report flags the cache state)"),
-        (_, WarmupMode::Ask) => return None,
-    };
-    Some((warm, json!({"event": "warmup-decision", "shader_cache": cache, "asked": asked_word, "warmup_pass": warm,
-                       "forced": warm && asked == WarmupMode::Proceed, "reason": why})))
+    let asked_word = match asked { WarmupMode::Ask => "ask", WarmupMode::Warm => "warm", WarmupMode::Proceed => "proceed", WarmupMode::Only => "only",
+                                   WarmupMode::WarmThenMeasure => "warm-then-measure", WarmupMode::Anyway => "anyway" };
+    let rec = |warm: bool, wtm: bool, why: &str| json!({"event": "warmup-decision", "shader_cache": cache, "asked": asked_word, "warmup_pass": warm,
+                                                       "forced": false, "warm_then_measure": wtm, "reason": why});
+    Some(match (cache, asked) {
+        (_, WarmupMode::Only) => (true, rec(true, false, "only the warm-up pass was asked (Warm up shaders / --warmup-only): no measured pass follows")),
+        // "Warm shaders and run": no separate warm-up pass; the warm-up runs in the measured run's
+        // own game process, before its measured pass (Ctx::warm_then_measure)
+        (_, WarmupMode::WarmThenMeasure) => (false, rec(false, true,
+            "Warm shaders and run was asked: the warm-up (precompile when the layer has one, then the route, not measured) runs first, then the measured pass in the same game process")),
+        ("warm", _) => (false, rec(false, false, "the shader cache is warm: no warm-up is needed")),
+        (_, WarmupMode::Anyway | WarmupMode::Proceed) => (false, rec(false, false,
+            "the shader cache is not warm and Run anyway was chosen: no warm-up (Run never warms shaders by itself); shaders compile during the measured route and the report flags the cache")),
+        (_, WarmupMode::Ask | WarmupMode::Warm) => return None,
+    })
+}
+
+/// Owner rule (2026-12-04): a Run (anything but "Warm up shaders" and "Warm shaders and run") never
+/// warms: no warm-up pass, no in-process warm-up, no precompile from the shader pre-warm while the
+/// cache is not warm.
+pub(crate) fn run_may_warm(asked: WarmupMode) -> bool {
+    matches!(asked, WarmupMode::Only | WarmupMode::WarmThenMeasure)
 }
 
 /// The learned warm-up lengths' key (bench_core::warmstats): the path's game build and id.
@@ -256,29 +273,23 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     // "Warm up shaders" / --warmup-only: the warm-up pass alone, whatever the cache state (no
     // measured pass, no measured report)
     let warmup_only = req.warmup == WarmupMode::Only;
-    let (mut warm_first, mut warmup_decision) = match warmup_decision(&cache_word, req.warmup) {
-        Some((true, mut d)) if svc.opts.cold_run_without_warmup && req.warmup == WarmupMode::Proceed => {
-            d["warmup_pass"] = json!(false);
-            d["forced"] = json!(false);
-            d["reason"] = json!("test seam: running without the warm-up pass, as asked");
-            (false, d)
-        }
-        Some(d) => d,
-        None => return Err(err("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway.")),
+    // Run never warms by itself (owner, 2026-12-04): a separate warm-up pass only for "Warm up
+    // shaders"; a cache that is not warm with no choice made is refused (the launcher asks first)
+    let mut warmup_decision = match warmup_decision(&cache_word, req.warmup) {
+        Some((_, d)) => d,
+        None => return Err(err("cache-not-warm",
+            "The shaders aren't warmed for this layer: choose Warm shaders and run, or Run anyway (the frame times and score will be wrong).")),
     };
     warmup_decision["play_seed"] = play_seed;
-    // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed for a cold cache and, when its
-    // list came from a run that finished the route, no separate warm-up pass (B)
-    let prewarm = crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word).map(Arc::new);
-    if let Some(why) = prewarm.as_ref().and_then(|p| p.skip_warmup_why.clone()) {
-        if warm_first && cold && req.warmup != WarmupMode::Warm && !warmup_only {
-            warm_first = false;
-            warmup_decision["warmup_pass"] = json!(false);
-            warmup_decision["forced"] = json!(false);
-            warmup_decision["prewarm"] = json!(true);
-            warmup_decision["reason"] = json!(format!("the shader cache is not warm, but the layer precompiles before the game starts from a pipeline list {why}: no separate warm-up pass"));
-        }
-    }
+    // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed and the layer's precompile for a
+    // cache that is not warm, only when warming was asked; a Run anyway on a cold cache measures it
+    // as it is (owner, 2026-12-04: Run never warms shaders by itself)
+    let prewarm = if cold && !run_may_warm(req.warmup) {
+        warmup_decision["prewarm"] = json!("not used: Run anyway measures the cache as it is (no seed, no precompile)");
+        None
+    } else {
+        crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word).map(Arc::new)
+    };
     // PortWatch first: the exact upscaler and mode for this graphics card maker (with the reason in
     // words when the layer has not got them), then an output that can be 3840x2160 (the tool never
     // changes Windows' display settings)
@@ -323,6 +334,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     drop(slot);
     let ctx = Ctx {
         warm_only: warmup_only,
+        warm_then_measure: req.warmup == WarmupMode::WarmThenMeasure,
         detection: det.record(),
         profile, layer_exe, game_exe, scenario, path, preset, overrides, settings: resolved.settings.clone(),
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
@@ -372,7 +384,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if warmup_only {
             warm_only(&ctx, &ctl, &sink, &delivery, &folder)
         } else {
-            execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold)
+            execute(&ctx, &ctl, &sink, &delivery, &folder, cold)
         })) {
             Ok(r) => r,
             Err(p) => panicked_result(&ctl, &bench_win::crashguard::panic_text(p.as_ref())),
@@ -448,34 +460,16 @@ fn layer_identity(exe: &Path, family: &str, labels: &std::collections::BTreeMap<
     bench_core::layerid::identify(&i)
 }
 
-fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
-    let mut warmed = None;
-    let mut warm_prev: Option<Value> = None;
-    // the seed for a cold cache, copied once before the first pass; when the copy fails, the
-    // warm-up pass the seeded list replaced runs after all
-    let mut warm_first = warm_first;
+/// A measured run: one game process. Run never warms shaders by itself (owner, 2026-12-04): no
+/// warm-up pass is ever scheduled here; "Warm shaders and run" warms inside this same process
+/// ([`Ctx::warm_then_measure`], [`run_once`]), "Warm up shaders" is [`warm_only`].
+fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, cold: bool) -> RunResult {
+    // the seed for a cold cache (only planned when warming was asked), copied before the pass
     if let Some(p) = ctx.prewarm.as_deref() {
-        if let Some(r) = p.do_seed(&ctx.cache_dir, &utc(now())) {
-            if r["ok"] != true && !warm_first && cold && p.skip_warmup_why.is_some() {
-                warm_first = true;
-            }
-        }
+        let _ = p.do_seed(&ctx.cache_dir, &utc(now()));
     }
-    if warm_first {
-        let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None, None);
-        // defect 29: an ungraceful exit alone does not skip the measured run when the warm-up wrote
-        // its cache (stamped by run_once); a failure, or no cache written, does
-        if w.failure.is_some() {
-            return finish(ctx, ctl, w, "The warm-up pass failed; the measured run was skipped.");
-        }
-        if !w.graceful && !w.warm_cache_grew {
-            return finish(ctx, ctl, w, "The warm-up pass did not close gracefully and its shader cache did not grow; the measured run was skipped.");
-        }
-        warmed = Some(true);
-        warm_prev = w.warm_summary.clone();
-    } else if cold {
-        warmed = Some(false);
-    }
+    let warmed = (cold && !ctx.warm_then_measure).then_some(false);
+    let warm_prev: Option<Value> = None;
     if let Some(h) = ctl.helper_failure.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return panicked_result(ctl, &h);
     }
@@ -1485,8 +1479,16 @@ struct Progress<'a> {
     overlay: Option<bench_win::overlay::Overlay>,
     /// The game window the overlay follows, and when it was last placed.
     overlay_target: Option<(winproc::WindowInfo, std::cell::Cell<Instant>)>,
-    /// The unmeasured warm-up pass.
-    warmup: bool,
+    /// The unmeasured warm-up pass, or the warm-up part of "Warm shaders and run" (cleared when its
+    /// measured part starts).
+    warmup: std::cell::Cell<bool>,
+    /// "Warm shaders and run": one overall bar over the precompile, the warm-up route and the
+    /// measured pass (bench_core::status::Overall::warm_then_measure).
+    wtm: bool,
+    /// "Warm shaders and run" has a precompile step (expected before the launch, or seen).
+    wtm_pre: std::cell::Cell<bool>,
+    /// "Warm shaders and run": the measured part's own progress so far (the bar never goes back).
+    wtm_measured: std::cell::Cell<f64>,
     /// A precompile step was shown in this warm-up: one overall progress (precompile 0-50 %, the
     /// game route 50-100 %) from then on.
     precompiled: std::cell::Cell<bool>,
@@ -1576,18 +1578,19 @@ impl Progress<'_> {
     fn send(&self, phase: RunPhase, label: &str, detail: Option<String>, shot: Option<u32>, progress: Option<f64>, ends_in: Option<f64>, wait_left: Option<f64>,
             mut s: st::Status) {
         let l = self.live.lock().unwrap();
-        s.warmup_pass = self.warmup;
+        let warm_now = self.warmup.get();
+        s.warmup_pass = warm_now;
         // a warm-up pass has no time limit: no "gives up" text, whatever the step
-        let wait_left = if self.warmup { None } else { wait_left };
-        if self.warmup {
+        let wait_left = if warm_now { None } else { wait_left };
+        if warm_now {
             s.wait_limit_s = None;
         }
         let mut shot_fps: Vec<Option<f64>> = vec![];
         if let Some(ns) = self.now_src.borrow_mut().as_mut() {
             // frames count for a shot only in the measured pass, while a measured segment runs
-            ns.cur_shot = shot.map(|i| i as usize).filter(|_| !self.warmup && s.stage == st::Stage::Measuring && s.segment.as_ref().is_some_and(|g| g.measured));
+            ns.cur_shot = shot.map(|i| i as usize).filter(|_| !warm_now && s.stage == st::Stage::Measuring && s.segment.as_ref().is_some_and(|g| g.measured));
             ns.refresh(&mut s);
-            if !self.warmup {
+            if !warm_now {
                 shot_fps = ns.shot_fps.fps(self.shot_count as usize);
             }
             let pipes = std::mem::take(&mut ns.pipes);
@@ -1600,11 +1603,16 @@ impl Progress<'_> {
         let mut warm_fraction = None;
         let mut warm_left = None;
         // a warm-up with a precompile step: one overall progress over both steps
-        if self.warmup {
+        if warm_now {
             if let Some(p) = s.preload.as_ref().filter(|p| !p.indeterminate) {
                 self.precompiled.set(true);
                 let what = if p.starting { "starting".to_string() } else if p.step.is_empty() { "precompiling".to_string() } else { format!("precompiling, {}", p.step) };
-                let o = st::Overall::precompile(p.fraction, &what);
+                let o = if self.wtm {
+                    self.wtm_pre.set(true);
+                    st::Overall::warm_then_measure(st::WtmPart::Precompile, p.fraction, true, &what)
+                } else {
+                    st::Overall::precompile(p.fraction, &what)
+                };
                 warm_fraction = Some(o.fraction);
                 s.overall = Some(o);
             }
@@ -1617,7 +1625,11 @@ impl Progress<'_> {
                 // smoothed, clamped estimate before ready as after)
                 warm_left = w.left_s;
                 warm_fraction = Some(w.fraction);
-                if self.warmup && self.precompiled.get() {
+                if warm_now && self.wtm {
+                    let o = st::Overall::warm_then_measure(st::WtmPart::Warmup, w.fraction, self.wtm_pre.get(), "warm-up route");
+                    warm_fraction = Some(o.fraction);
+                    s.overall = Some(o);
+                } else if warm_now && self.precompiled.get() {
                     let o = st::Overall::in_game(w.fraction);
                     warm_fraction = Some(o.fraction);
                     s.overall = Some(o);
@@ -1641,6 +1653,8 @@ impl Progress<'_> {
             let unknown_precompile = s.stage == st::Stage::Launching && s.wait == Some(countdown::WaitKind::Precompile)
                 && s.preload.as_ref().is_some_and(|p| p.indeterminate || (p.starting && p.left_s.is_none()));
             let raw = if unknown_precompile { None } else { match warm_left {
+                // "Warm shaders and run": the measured pass (the route again) follows the warm-up
+                Some(left) if self.wtm && warm_now => Some((left + self.timed_s.get(), true)),
                 Some(left) => Some((left, true)),
                 None => clock.raw(countdown::At { stage: s.stage, wait: s.wait, so_far_s: s.wait_so_far_s.unwrap_or(0.0), timeline_left_s: s.total_left_s },
                     self.timed_s.get()),
@@ -1669,8 +1683,35 @@ impl Progress<'_> {
         }
         s.ram = Some(st::LiveRam { working_set_gib: l.ws_gib, private_ws_gib: l.pws_gib, commit_gib: l.commit_gib, vram_gib: l.vram_gib });
         // between the precompile and the route (window, title, world): the bar stays at the half
-        if self.warmup && self.precompiled.get() && warm_fraction.is_none() {
+        if warm_now && !self.wtm && self.precompiled.get() && warm_fraction.is_none() {
             warm_fraction = Some(0.5);
+        }
+        // "Warm shaders and run": one bar from the start to the end, on screen throughout (owner,
+        // 2026-12-04); the run screen's bar is this, not the warm-up's own
+        let mut overall_fraction = None;
+        if self.wtm {
+            if s.overall.is_none() {
+                let pre = self.wtm_pre.get();
+                s.overall = Some(if warm_now {
+                    // the loading waits: the precompile's start when one is expected and not yet
+                    // shown, else the warm-up's start
+                    if pre && !self.precompiled.get() {
+                        st::Overall::warm_then_measure(st::WtmPart::Precompile, 0.0, true, "starting")
+                    } else {
+                        st::Overall::warm_then_measure(st::WtmPart::Warmup, 0.0, pre, "loading the game")
+                    }
+                } else {
+                    let own = match (s.stage, progress) {
+                        (st::Stage::Measuring | st::Stage::Scouting, Some(p)) => p.max(self.wtm_measured.get()),
+                        (st::Stage::Closing | st::Stage::Reporting | st::Stage::Done, _) if self.wtm_measured.get() > 0.0 => 1.0,
+                        _ => self.wtm_measured.get(),
+                    };
+                    self.wtm_measured.set(own);
+                    st::Overall::warm_then_measure(st::WtmPart::Measured, own, pre, "measured")
+                });
+            }
+            overall_fraction = s.overall.as_ref().map(|o| o.fraction);
+            warm_fraction = None;
         }
         let lines = st::overlay_lines(&s);
         self.sink.progress(&RunProgress {
@@ -1678,7 +1719,7 @@ impl Progress<'_> {
             progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
             frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: s.warnings.clone(), lines: lines.clone(),
-            warmup_fraction: warm_fraction,
+            warmup_fraction: warm_fraction, overall_fraction,
             shot_fps, shot_len_s: self.shot_lens.clone(),
             shot_progress: s.segment.as_ref().filter(|g| g.measured && g.len_s > 0.0).map(|g| (1.0 - g.left_s / g.len_s).clamp(0.0, 1.0)),
         });
@@ -1750,8 +1791,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let close_method = winproc::CloseMethod::from_capability(caps["graceful_close"].as_str().unwrap_or("wm-close"));
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
+    // "Warm shaders and run": this measured run's own process plays the warm-up first
+    let wtm = ctx.warm_then_measure && !warmup_pass;
+    // the steps before the route are the warm-up's (no time limits, shortened settle, its progress)
+    let warm_phase = warmup_pass || wtm;
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
-        warmup: warmup_pass, precompiled: std::cell::Cell::new(false), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
+        warmup: std::cell::Cell::new(warm_phase), wtm, wtm_pre: std::cell::Cell::new(false), wtm_measured: std::cell::Cell::new(0.0),
+        precompiled: std::cell::Cell::new(false), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
         clock: std::cell::RefCell::new(countdown::TotalClock::new(&ctx.cfg["overlay"], clock_pretest_s(ctx.pretest_s, warmup_pass),
             bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s, &LEARNED.lock().unwrap_or_else(|e| e.into_inner()))),
         time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
@@ -1772,9 +1818,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         };
         pr.timed_s.set(ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0) + fixed + scout_s);
     }
-    let warm_label = if warmup_pass { " (warm-up pass)" } else { "" };
+    let warm_label = if warmup_pass { " (warm-up pass)" } else if wtm { " (warm-up, not measured)" } else { "" };
     // a warm-up pass shortens its settles and ends still shots early; a measured pass never does
-    let skip = bench_core::warmskip::SkipCfg::from_config(&ctx.cfg).for_pass(warmup_pass);
+    // ("Warm shaders and run": its warm-up part does, its measured part does not)
+    let skip = bench_core::warmskip::SkipCfg::from_config(&ctx.cfg).for_pass(warm_phase);
     let prep = |what: &str| st::Status { stage: st::Stage::Preparing, waiting_for: Some(what.into()), ..Default::default() };
     pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("the run folder and the save".into()), None, None, None, None, prep("the run folder and the save"));
 
@@ -1802,7 +1849,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     if let Some(r) = ctx.ready_timeout_s {
         tmo["ready_s"] = json!(r);
     }
-    if warmup_pass {
+    if warm_phase {
         // the warm-up pass ends when it is done, when the game exits, or on Cancel: never on a clock
         for k in ["window_s", "world_entry_s", "ready_s", "warmup_drain_s"] {
             tmo[k] = json!(WARMUP_NO_LIMIT_S);
@@ -1857,12 +1904,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // ---- shader cache before the run (a warm-up pass may have changed it)
     let layer_sha = bench_win::clues::sha256_file(&ctx.layer_exe).unwrap_or_default();
     let layer_version = crate::real::layer_version(&ctx.cfg, prof, &ctx.detection, &layer_sha);
-    let cache_bytes_before = if warmup_pass { cache_bytes(&ctx.cache_dir) } else { 0 };
+    let cache_bytes_before = if warm_phase { cache_bytes(&ctx.cache_dir) } else { 0 };
     let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
         &format!("<cache>/{}", ctx.scenario.id));
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
                  "scenario": ctx.scenario.id, "warmup_pass": warmup_pass, "shader_cache": svc_state["state"], "harness": crate::real::VERSION}));
-    if warmup_pass {
+    if warm_phase {
         mark_warmup_started(ctx, &layer_sha, &prof.id, &ev);
     }
     // the warm-up decision taken before the first pass (in the warm-up's events and the measured run's)
@@ -1870,6 +1917,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // ---- shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): the plan, the seed copied before the
     // first pass, the launch of a cache that is not warm
     let cache_warm_now = svc_state["state"] == "warm";
+    // "Warm shaders and run": a precompile step before the game (the layer's preload or its pre-launch
+    // commands) gives the bar three parts, else two (owner, 2026-12-04)
+    pr.wtm_pre.set(wtm && ctx.prewarm.as_deref().is_some_and(|p| p.preload_expected(cache_warm_now)
+        || (p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now && ctx.spawn_prefix.is_none())));
     let pw_rec = std::cell::RefCell::new(Value::Null);
     if let Some(p) = ctx.prewarm.as_deref() {
         ev.ev(json!({"event": "prewarm-plan", "plan": p.record}));
@@ -2179,7 +2230,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         "layer": {"profile": prof.id, "detection": ctx.detection, "version": layer_version},
         "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id, "overrides": ctx.overrides,
         "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
-        "warmup_pass": warmup_pass, "partial": true, "status": "running", "failure": null,
+        "warmup_pass": warmup_pass, "warm_then_measure": wtm, "partial": true, "status": "running", "failure": null,
     });
     let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&provisional).unwrap_or_default());
     bench_win::emergency::install();
@@ -2234,27 +2285,30 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // summary.md from the run folder and answers for the run, so the tool always finishes
     let post_run_s = f(&tmo, "post_run_s").max(5.0);
     let sampler_stop = Arc::new(AtomicBool::new(false));
+    // the gates may hold the timeline up to their timeouts once per shot (streaming and the
+    // camera-state wait run side by side)
+    let gates_cap = if ctx.camera_map.is_some() {
+        let stream = if ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true) {
+            bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s
+        } else {
+            0.0
+        };
+        shots.len() as f64 * stream.max(ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0))
+    } else {
+        0.0
+    };
+    // "Warm shaders and run": the measured part's own limit, from its start (the warm-up before it has none)
+    let measured_cap = pr.timed_s.get() + gates_cap + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s");
     let wd = {
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
             + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
             + if warmup_pass { f(&tmo, "warmup_drain_s") } else { 0.0 }
             // the layer's own preload before its window has no limit (the watchdog still ends a call that never returns)
             + ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now)).map(|_| PRELOAD_WATCHDOG_S).unwrap_or(0.0)
-            // the gates may hold the timeline up to their timeouts once per shot (streaming and the
-            // camera-state wait run side by side)
-            + if ctx.camera_map.is_some() {
-                let stream = if ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true) {
-                    bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s
-                } else {
-                    0.0
-                };
-                shots.len() as f64 * stream.max(ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0))
-            } else {
-                0.0
-            };
+            + gates_cap;
         let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
         let (sstop, mstop, rstop) = (sampler_stop.clone(), mute_stop.clone(), readback_stop.clone());
-        let run_cap = if warmup_pass { WARMUP_NO_LIMIT_S } else { run_cap };
+        let run_cap = if warm_phase { WARMUP_NO_LIMIT_S } else { run_cap };
         Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
             let reason = format!("the tool made no progress for {limit_s:.0} s ({step}); the watchdog ended the run");
             ev.ev(json!({"event": "watchdog", "step": step, "limit_s": limit_s, "reason": reason}));
@@ -2328,6 +2382,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut title_first_frame: Option<f64> = None;
     // a warm-up pass's record (duration, route, drain wait, compile totals): run.json's warmup_summary
     let warm_sum: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
+    // "Warm shaders and run": its warm-up reached its end (route played, shaders drained), and its
+    // record for run.json (warm_then_measure_warmup: its length and the shaders it made)
+    let wtm_warm_done = std::cell::Cell::new(false);
+    let wtm_info: std::cell::RefCell<Value> = std::cell::RefCell::new(Value::Null);
 
     let window_opened_t: std::cell::Cell<Option<f64>> = std::cell::Cell::new(None);
     let body = (|| -> Result<(), String> {
@@ -2502,7 +2560,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
         probe = ShotProbe::new(w.play.clone(), Some(log_local), crit.draws_min);
-        if warmup_pass {
+        if warm_phase {
             let declared = vstr(&caps["shader_compile_log"]) == "stats-line-being-made" && w.play.is_some();
             // what this warm-up is expected to take: this layer's earlier warm-ups of this game
             // build and path, else other layers', else the shipped default (bench_core::warmstats)
@@ -2679,7 +2737,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         w.est.start(wt);
                     }
                     let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
-                    let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
+                    let phase = if warm_phase { RunPhase::Warmup } else { RunPhase::Settling };
                     // a warm-up pass: the settle ends at its cap even when the gate has not (the scene
                     // settled earlier ends it earlier, as ever); a measured pass has no cap
                     let world_cap_at = skip.and_then(|c| c.world_cap()).map(|c| (Instant::now() + Duration::from_secs_f64(c), c));
@@ -2711,7 +2769,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         }
                         let left = (deadline - Instant::now()).as_secs_f64();
                         let limit = f(&tmo, "ready_s");
-                        pr.send(phase, if warmup_pass { "Warming up shaders" } else { "Waiting for the scene to settle" },
+                        pr.send(phase, if warm_phase { "Warming up shaders" } else { "Waiting for the scene to settle" },
                             Some("no pipelines being made, frame time stable".into()), None, None, None, Some(left),
                             st::Status { stage: st::Stage::Settling, wait_so_far_s: Some(limit - left), wait_limit_s: Some(limit), ..Default::default() });
                         std::thread::sleep(Duration::from_millis(100));
@@ -2768,8 +2826,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // LEFT keeps counting through it (the pin's signature scans took 58 s in int1's run
         // 20261204-093709, with nothing sent meanwhile)
         let t_cam = now();
-        let cam_phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
-        let cam_label = if warmup_pass { "Warming up shaders" } else { "Setting up the camera" };
+        let cam_phase = if warm_phase { RunPhase::Warmup } else { RunPhase::Settling };
+        let cam_label = if warm_phase { "Warming up shaders" } else { "Setting up the camera" };
         pr.send(cam_phase, cam_label, Some("pinning the camera at the first shot".into()), None, None, None, None, camera_setup_status(t_cam));
         sleep_until(t_pin, &proc, &cancelled).map_err(|_| "the process exited before the path started".to_string())?;
         let mut timeline = defs::plan(&ctx.path.data);
@@ -2963,19 +3021,31 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 };
             }
         }
-        // the user's own PresentMon / nvidia-smi for the measured window (when installed)
-        pr.send(cam_phase, cam_label, Some("starting the frame-time tools".into()), None, None, None, None, camera_setup_status(t_cam));
-        // a layer that logs no frames gets its frame times from the game's presents (the tool's own capture)
-        let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
-        ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
+        // the user's own PresentMon / nvidia-smi for the measured window (when installed; "Warm
+        // shaders and run": at its measured part's start)
+        if !wtm {
+            pr.send(cam_phase, cam_label, Some("starting the frame-time tools".into()), None, None, None, None, camera_setup_status(t_cam));
+            // a layer that logs no frames gets its frame times from the game's presents (the tool's own capture)
+            let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
+            ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
+        }
         let tz = now();
-        t0 = Some(tz);
         // how long the camera setup took (beyond the path's pin offset): the next pass expects it
         LEARNED.lock().unwrap_or_else(|e| e.into_inner()).camera_s = Some((tz - t_cam - pin_off).max(0.0));
-        // the path's clock: the streaming gate holds it while the world streams in at a far pose
+        // the path's clock: the streaming gate holds it while the world streams in at a far pose.
+        // "Warm shaders and run": one clock for both parts; holding it at 0 after the warm-up takes
+        // the camera back to the route's start, and releasing it starts the measured part
         let tlc = Arc::new(bench_win::camera::TimelineClock::new(tz));
-        ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
-        input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz, &timeline, &pr.shot_names, &shots));
+        if wtm {
+            // the warm-up's route: no t0 marker (the report's t0 is the measured part's), its
+            // segments recorded as warmup-* events, not markers
+            ev.ev(json!({"event": "warm-then-measure", "phase": "warm-up route start", "warm_then_measure": true, "t": tz,
+                         "note": "Warm shaders and run: the warm-up route (not measured), then the measured pass in this same game process"}));
+        } else {
+            t0 = Some(tz);
+            ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
+            input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz, &timeline, &pr.shot_names, &shots));
+        }
         if pin.is_some() {
             // the path player on its own process handle: holds written at their segment's start,
             // moves at write_hz, the readback sampled into camera-hold.csv (4 Hz holds, 10 Hz moves)
@@ -3069,10 +3139,44 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             shot.as_deref().and_then(shot_tod).or_else(|| path_tod.clone())
         }).collect();
         let mut cur_tod = path_tod.clone().filter(|_| run_tod_set);
+        // the passes over the route: one; "Warm shaders and run": the warm-up, then the measured
+        // pass, in this game process (owner, 2026-12-04)
+        let passes: Vec<bool> = if wtm { vec![true, false] } else { vec![warmup_pass] };
+        for pass_warm in passes {
+        // the warm-up part of "Warm shaders and run": nothing in it is measured or reported
+        let wtm_warm = wtm && pass_warm;
+        if wtm && !pass_warm {
+            // ---- "Warm shaders and run", the measured part: the camera is back at the route's
+            // first pose (the timeline was held at 0 when the warm-up ended); the measured pass
+            // keeps its normal settles and measured lengths
+            *pr.warm.borrow_mut() = None;
+            pr.warmup.set(false);
+            pr.send(RunPhase::Settling, "Starting the measured pass", Some("back at the route's start; starting the frame-time tools".into()), None, None, None, None,
+                camera_setup_status(now()));
+            ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
+            wd.step("the measured pass, after the warm-up in the same process", measured_cap);
+            tlc.release(now());
+            let tz_m = tlc.wall(0.0);
+            t0 = Some(tz_m);
+            ev.marker(json!({"event": "t0", "t": tz_m, "source": "camera pin: the measured pass, after the warm-up in the same game process (Warm shaders and run)"}));
+            ev.ev(json!({"event": "warm-then-measure", "phase": "measured pass start", "warm_then_measure": true, "t": tz_m}));
+            input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz_m, &timeline, &pr.shot_names, &shots));
+            if let Some(o) = &pr.overlay {
+                o.show(!ctx.overlay_hide || !window_visible);
+            }
+        }
+        // the warm-up's shortcuts apply to its route only
+        let seg_skip = skip.filter(|_| pass_warm);
+        // an event of the warm-up part of "Warm shaders and run" is named warmup-*: the report reads
+        // the measured pass's own (stream-gate, shot-fov, camera-path, ...)
+        let evn = |name: &str| if wtm_warm { format!("warmup-{name}") } else { name.to_string() };
         for (si, seg) in timeline.iter().enumerate() {
+            if wtm_warm && seg.start >= fixed_len - 1e-9 && si > 0 {
+                break; // no scouting in the warm-up
+            }
             // TOTAL TIME LEFT: this segment's gate is still ahead
             pr.clock.borrow_mut().gates_from = si;
-            if let Err(lost) = wait_with_progress(tlc.wall(seg.start), &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+            if let Err(lost) = wait_with_progress(tlc.wall(seg.start), &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, pass_warm, &pin_check) {
                 return Err(match lost {
                     Some(why) => pin_lost(seg, why),
                     None if cancelled() => "cancelled".into(),
@@ -3093,10 +3197,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 match &res {
                     Ok(obs) => {
                         *pr.time_of_day.borrow_mut() = Some(format!("{want} held"));
-                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": true, "observed": obs}));
+                        ev.ev(json!({"event": evn("shot-time-of-day"), "segment": seg.id, "shot": seg.shot, "requested": want, "set": true, "observed": obs}));
                     }
                     Err(reason) => {
-                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": false, "reason": reason,
+                        ev.ev(json!({"event": evn("shot-time-of-day"), "segment": seg.id, "shot": seg.shot, "requested": want, "set": false, "reason": reason,
                                      "observed": pin.as_ref().and_then(|p| p.clock().1)}));
                     }
                 }
@@ -3109,10 +3213,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 match p.set_fov(fov_want) {
                     Ok(n) => {
                         fov_now = fov_want;
-                        ev.ev(json!({"event": "shot-fov", "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": true, "entries": n}));
+                        ev.ev(json!({"event": evn("shot-fov"), "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": true, "entries": n}));
                     }
                     Err(reason) => {
-                        ev.ev(json!({"event": "shot-fov", "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": false, "reason": reason}));
+                        ev.ev(json!({"event": evn("shot-fov"), "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": false, "reason": reason}));
                     }
                 }
             }
@@ -3156,10 +3260,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 // with a per-frame log, a window without frames is a stalled game, never "settled"
                 det.expect_frame_log(gate_src.as_ref().is_some_and(|g| g.frames.is_some()));
                 if let Some((moved, w)) = jump {
-                    ev.ev(json!({"event": "stream-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "world": w}));
+                    ev.ev(json!({"event": evn("stream-gate"), "phase": "start", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "world": w}));
                 }
                 if state_wait {
-                    ev.ev(json!({"event": "state-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "waiting_on": state_waits()}));
+                    ev.ev(json!({"event": evn("state-gate"), "phase": "start", "segment": seg.id, "shot": seg.shot, "waiting_on": state_waits()}));
                 }
                 // the segment's time of day is set inside the hold, so its 1 s readback overlaps the
                 // streaming wait (and the world streams in under the shot's own light)
@@ -3204,7 +3308,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     };
                     // the timeline is held: the total counts this gate (and the ones ahead) down, with its reason
                     let (kind, limit) = if streaming { (countdown::WaitKind::Stream, stream_params.timeout_s) } else { (countdown::WaitKind::CameraState, state_timeout) };
-                    pr.send(RunPhase::Measuring, if warmup_pass { "Warming up shaders" } else { "Getting the scene ready" },
+                    pr.send(RunPhase::Measuring, if pass_warm { "Warming up shaders" } else { "Getting the scene ready" },
                         Some(format!("{} ({what})", seg.id)), shot, Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)),
                         Some((fixed_end - el).max(0.0)), None,
                         st::Status { wait: Some(kind), wait_so_far_s: Some(t - t_move), wait_limit_s: Some(limit),
@@ -3217,7 +3321,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         Some(bench_core::stream::Verdict::TimedOut(a)) => (false, a),
                         _ => (false, now()),
                     };
-                    ev.ev(json!({"event": "stream-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
+                    ev.ev(json!({"event": evn("stream-gate"), "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
                                  "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
                                  "criterion": det.settled_by, "reason": if settled { Value::Null } else { json!(stream_why) }}));
                     // the next gates are expected to take about as long (this pass and the next)
@@ -3226,7 +3330,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 if state_wait {
                     let waits = state_waits();
-                    ev.ev(json!({"event": "state-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "cleared": waits.is_empty(),
+                    ev.ev(json!({"event": evn("state-gate"), "phase": "end", "segment": seg.id, "shot": seg.shot, "cleared": waits.is_empty(),
                                  "seconds": state_cleared.unwrap_or_else(now) - t_move, "timeout_s": state_timeout, "waiting_on": waits}));
                 }
             }
@@ -3237,16 +3341,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 // the path player writes the frame; this records what it does in this segment
                 match cam_plan.segs.iter().find(|p| p.id == seg.id && p.start == seg.start).map(|p| &p.plan) {
                     Some(campath::SegPlan::Move(_)) => {
-                        ev.ev(json!({"event": "camera-path", "segment": seg.id, "played": true, "by": "tool path player"}));
+                        ev.ev(json!({"event": evn("camera-path"), "segment": seg.id, "played": true, "by": "tool path player"}));
                     }
                     Some(campath::SegPlan::Unavailable(r)) => {
-                        ev.ev(json!({"event": "camera-path", "segment": seg.id, "played": false, "reason": r}));
+                        ev.ev(json!({"event": evn("camera-path"), "segment": seg.id, "played": false, "reason": r}));
                     }
                     Some(campath::SegPlan::Hold(Some(_))) => {
-                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": true}));
+                        ev.ev(json!({"event": evn("camera-pose"), "pose": seg.pose, "applied": true}));
                     }
                     _ => {
-                        ev.ev(json!({"event": "camera-pose", "pose": seg.pose, "applied": false, "note": "no bytes for this pose in the camera map, and no derive"}));
+                        ev.ev(json!({"event": evn("camera-pose"), "pose": seg.pose, "applied": false, "note": "no bytes for this pose in the camera map, and no derive"}));
                     }
                 }
             }
@@ -3257,20 +3361,24 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 set_tod(&mut cur_tod);
                 tlc.release(now());
             }
-            ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
-            if seg.measured {
+            if wtm_warm {
+                ev.ev(json!({"event": "warmup-segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": false, "shot": seg.shot, "role": seg.role, "t": now()}));
+            } else {
+                ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
+            }
+            if seg.measured && !wtm_warm {
                 ev.ev(probe.check(recorder.as_ref(), &seg.id, seg.shot.as_deref(), now()));
             }
             for h in state_up.borrow().iter() {
                 state_event(h, Some(&seg.id));
             }
-            if tod_req.is_some() && seg.measured {
+            if tod_req.is_some() && seg.measured && !wtm_warm {
                 // the time the shot got at the start of its measured window (CLOCK_NOT_HELD compares it with the end)
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-start", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
             }
             // PortWatch: the evidence picture is taken in the middle of the first measured segment
-            let want_evidence = ctx.portwatch && !warmup_pass && window_visible && seg.measured && evidence.is_none() && evidence_error.is_none();
+            let want_evidence = ctx.portwatch && !pass_warm && window_visible && seg.measured && evidence.is_none() && evidence_error.is_none();
             // the stops inside the segment: (time, what) with 0 = the PortWatch evidence, 1 = still
             // 0 (the middle, the shot's still), 2 = still 1 (1.5 s before the end), 9 = the end
             let mid = tlc.wall((seg.start + seg.end) / 2.0);
@@ -3278,7 +3386,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if want_evidence {
                 stops.push((mid, 0));
             }
-            let take_stills = stills.is_some() && seg.measured && seg.shot.is_some();
+            let take_stills = stills.is_some() && seg.measured && seg.shot.is_some() && !pass_warm;
             if take_stills {
                 stops.push((mid, 1));
                 if seg.end - seg.start >= 4.0 {
@@ -3291,15 +3399,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // unmeasured hold keeps part of its length; a still shot ends once no shader is being made
             let seg_moving = seg.kind == "move" || seg.keyframes.is_some();
             let seg_len = seg.end - seg.start;
-            let settle_kept = skip.filter(|_| bench_core::warmskip::is_settle_hold(&seg.role, seg.measured, seg_moving))
+            let settle_kept = seg_skip.filter(|_| bench_core::warmskip::is_settle_hold(&seg.role, seg.measured, seg_moving))
                 .map(|c| c.settle_kept_s(seg_len)).filter(|k| *k < seg_len - 0.05);
-            let still_quiet = skip.filter(|c| c.still_quiet_s > 0.0 && bench_core::warmskip::is_still_shot(&seg.role, seg_moving) && !take_stills && !want_evidence)
+            let still_quiet = seg_skip.filter(|c| c.still_quiet_s > 0.0 && bench_core::warmskip::is_still_shot(&seg.role, seg_moving) && !take_stills && !want_evidence)
                 .map(|c| c.still_quiet_s);
             let seg_wall_start = tlc.wall(seg.start);
             for (until, what) in stops.iter().copied() {
                 if what == 1 || what == 2 {
                     if let (Some(st), Some(shot)) = (stills.as_ref(), seg.shot.as_deref()) {
-                        if wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check).is_ok() {
+                        if wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, pass_warm, &pin_check).is_ok() {
                             st.grab(shot, &shot_title(shot), &seg.id, (what - 1) as usize);
                         }
                     }
@@ -3308,11 +3416,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 let waited = if what == 9 && (settle_kept.is_some() || still_quiet.is_some()) {
                     wait_with_cut(until, seg_wall_start, settle_kept, still_quiet, seg_len, &tlc, &proc, &cancelled, &pr, fixed_end, seg, &shot_ids, &timeline, &pin_check)
                 } else {
-                    wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check).map(|_| None)
+                    wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, pass_warm, &pin_check).map(|_| None)
                 };
                 match waited {
                     Err(lost) => {
-                        ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false}));
+                        if wtm_warm {
+                            ev.ev(json!({"event": "warmup-segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false, "t": now()}));
+                        } else {
+                            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false}));
+                        }
                         return Err(match lost {
                             Some(why) => pin_lost(seg, why),
                             None if cancelled() => "cancelled".into(),
@@ -3356,13 +3468,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             }
-            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
-            if tod_req.is_some() && seg.measured {
+            if wtm_warm {
+                ev.ev(json!({"event": "warmup-segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true, "t": now()}));
+            } else {
+                ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
+            }
+            if tod_req.is_some() && seg.measured && !wtm_warm {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
             }
         }
-        if warmup_pass {
+        if pass_warm {
             // the warm-up's last part (owner, 2026-12-04): the pipelines still being made when the
             // route ends finish before the close, with no time limit (owner, 2026-12-04: manual
             // cancellation only); a layer without compile counts, or an empty queue, closes after
@@ -3421,6 +3537,34 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 ev.ev(json!({"event": "warmup-learned", "record": rec, "game_build": build, "path": path_id,
                              "saved": saved.is_ok(), "error": saved.err().map(|e| e.to_string())}));
             }
+            if wtm_warm {
+                // ---- "Warm shaders and run": the warm-up is done. Its record (length, shaders made)
+                // for run.json, then back to the route's start without closing the game: the
+                // timeline held at 0 makes the path player write the first shot's pose (and the
+                // streaming focus) now; the measured pass starts from there
+                let snap = pr.warm.borrow_mut().as_mut().map(|w| w.progress(t_end, pr.timed_s.get()));
+                let sm = warm_sum.borrow().clone().unwrap_or(Value::Null);
+                let made = sm.pointer("/compiles/made_total").filter(|v| v.is_number()).cloned()
+                    .or_else(|| snap.as_ref().and_then(|p| p.made).map(|m| json!(m.round())));
+                let info = json!({"same_process": true, "warmup_s": sm.get("duration_s").cloned().unwrap_or(Value::Null),
+                                  "route_s": sm.get("route_s").cloned().unwrap_or(Value::Null), "drained": drained,
+                                  "shaders_compiled": made, "shaders_expected": snap.as_ref().and_then(|p| p.made_expected)});
+                ev.ev(json!({"event": "warm-then-measure", "phase": "warm-up done", "warm_then_measure": true, "warmup_s": info["warmup_s"],
+                             "shaders_compiled": info["shaders_compiled"], "drained": drained,
+                             "note": "back to the route's start; the measured pass follows in the same game process"}));
+                *wtm_info.borrow_mut() = info;
+                wtm_warm_done.set(true);
+                if cancelled() {
+                    return Err("cancelled".into());
+                }
+                if !proc.running() {
+                    return Err("the process exited after the warm-up, before the measured pass".into());
+                }
+                // (the streaming focus is where the last segment ended: the first segment's gate waits
+                // for the world around the route's start to stream in again)
+                tlc.hold(0.0);
+            }
+        }
         }
         Ok(())
     })();
@@ -3550,9 +3694,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // the recorder (read by the VIDEO_MISSING and VIDEO_COST_HIGH flags)
             "video": video,
             "save": save_info, "shader_cache": svc_state,
-            "warmup_pass": warmup_pass, "warmup_before": warmup_before,
-            // the warm-up's record: this pass's own, or the pass before this measured run (report run.loading.warmup)
-            "warmup_summary": if warmup_pass { warm_sum.borrow().clone() } else { warm_prev.clone() },
+            "warmup_pass": warmup_pass,
+            // "Warm shaders and run": the warm-up ran before the measured pass in this game process
+            "warmup_before": if wtm { Some(wtm_warm_done.get()) } else { warmup_before },
+            // the warm-up's record: this pass's own, the pass before this measured run, or the warm-up
+            // in this same process (report run.loading.warmup)
+            "warmup_summary": if warm_phase { warm_sum.borrow().clone() } else { warm_prev.clone() },
+            // "Warm shaders and run" (owner, 2026-12-04): the report says the measured pass followed a
+            // warm-up in the same process (its commit and working set include the warm-up's residue)
+            "warm_then_measure": wtm,
+            "warm_then_measure_warmup": if wtm { wtm_info.borrow().clone() } else { Value::Null },
             "collectors_enabled": collectors_enabled,
             "external_tools": external_tools, "present_trace": present_trace,
             "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
@@ -3777,29 +3928,36 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
     // a warm-up pass says how far it got: complete only when it reached its end (route played, queue
     // drained, game closed or cache grown); a failed, cancelled or killed one is "partial"
-    let warm_done = failure.is_none() && (close.graceful || out.warm_cache_grew);
-    let prior_partial = if warmup_pass { None } else { bench_win::shadercache::read_stamp(&ctx.cache_dir).and_then(|s| s.get("warmup").cloned()).filter(|w| w["complete"] == false) };
-    let warm_block_now = if warmup_pass {
+    // "Warm shaders and run": its warm-up is complete when it reached its end (route, drain) and the
+    // game then closed cleanly or the cache grew, whatever became of the measured pass after it
+    let wtm_complete = wtm && wtm_warm_done.get() && (close.graceful || cache_bytes(&ctx.cache_dir) > cache_bytes_before);
+    let warm_done = if wtm { wtm_complete } else { failure.is_none() && (close.graceful || out.warm_cache_grew) };
+    let prior_partial = if warm_phase { None } else { bench_win::shadercache::read_stamp(&ctx.cache_dir).and_then(|s| s.get("warmup").cloned()).filter(|w| w["complete"] == false) };
+    let warm_block_now = if warmup_pass || (wtm && !wtm_complete) {
         let snap = pr.warm.borrow_mut().as_mut().map(|w| w.progress(now(), pr.timed_s.get()));
-        let why = failure.clone().or_else(|| (!warm_done).then(|| "the game did not close cleanly after the warm-up".to_string()));
+        let why = (if wtm && wtm_warm_done.get() { None } else { failure.clone() })
+            .or_else(|| (!warm_done).then(|| "the game did not close cleanly after the warm-up".to_string()));
         let prior = bench_win::shadercache::read_stamp(&ctx.cache_dir).map(|s| s["warmup"].clone());
         Some(merge_partial(warm_block(warm_done, snap.as_ref().map(|p| p.fraction), snap.as_ref().and_then(|p| p.made), snap.as_ref().and_then(|p| p.made_expected),
                         why.as_deref(), &utc(now())), prior.as_ref(), cache_bytes(&ctx.cache_dir) > 0))
+    } else if wtm {
+        let i = wtm_info.borrow();
+        Some(warm_block(true, Some(1.0), i["shaders_compiled"].as_f64(), i["shaders_expected"].as_f64(), None, &utc(now())))
     } else {
         prior_partial
     };
-    if (close.graceful && failure.is_none()) || out.warm_cache_grew || (warmup_pass && !warm_done) {
+    if (close.graceful && failure.is_none()) || out.warm_cache_grew || (warmup_pass && !warm_done) || wtm {
         let mut st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
         if let Some(b) = &warm_block_now {
             st["warmup"] = b.clone();
         }
         // where the cache's pipeline list came from (B) and the translator (F): docs/DESIGN.md, "Shader pre-warm"
         let folder_name = run_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        crate::prewarmrun::stamp_extras(&mut st, ctx.prewarm.as_deref(), failure.is_none() && t0.is_some(), &ctx.game_exe, &ctx.cache_dir,
-                                        warmup_pass, &folder_name);
+        crate::prewarmrun::stamp_extras(&mut st, ctx.prewarm.as_deref(), (failure.is_none() && t0.is_some()) || wtm_complete, &ctx.game_exe, &ctx.cache_dir,
+                                        warm_phase, &folder_name);
         let _ = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st);
         // a partial warm-up's cache is no seed for other caches
-        if let (Some(p), true) = (ctx.prewarm.as_deref(), !warmup_pass || warm_done) {
+        if let (Some(p), true) = (ctx.prewarm.as_deref(), !warm_phase || warm_done) {
             crate::prewarmrun::register(&p.registry, &ctx.cache_dir, &prof.id, &utc(now()));
         }
     }
@@ -4423,27 +4581,55 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_or_stale_cache_always_gets_the_warm_up_pass() {
-        assert!(warmup_decision("partial", WarmupMode::Proceed).unwrap().0, "a partly warmed cache gets the warm-up pass");
-        assert!(warmup_decision("partial", WarmupMode::Ask).unwrap().0);
-        for cache in ["cold", "stale"] {
-            for asked in [WarmupMode::Ask, WarmupMode::Warm, WarmupMode::Proceed] {
-                let (warm, d) = warmup_decision(cache, asked).expect("never asks about a cold or stale cache");
-                assert!(warm, "{cache} {asked:?}");
-                assert_eq!(d["event"], "warmup-decision");
-                assert_eq!(d["forced"], asked == WarmupMode::Proceed, "{d}");
+    fn run_never_schedules_a_warm_up_pass() {
+        // owner, 2026-12-04: Run never warms shaders by itself. Whatever the cache state and
+        // whatever the saved setting asked, no mode but the warm-up-only one gets a warm-up pass
+        // of its own; a cache that is not warm is asked about (the launcher's dialog), never warmed.
+        let all = [WarmupMode::Ask, WarmupMode::Warm, WarmupMode::Proceed, WarmupMode::Only, WarmupMode::WarmThenMeasure, WarmupMode::Anyway];
+        for cache in ["warm", "cold", "stale", "partial", "unknown"] {
+            for asked in all {
+                let d = warmup_decision(cache, asked);
+                if asked == WarmupMode::Only {
+                    let (warm, d) = d.unwrap();
+                    assert!(warm && d["asked"] == "only" && d["forced"] == false, "{cache}: {d}");
+                    continue;
+                }
+                match d {
+                    Some((warm, d)) => {
+                        assert!(!warm, "{cache} {asked:?}: Run scheduled a warm-up pass: {d}");
+                        assert_eq!(d["event"], "warmup-decision");
+                        assert_eq!(d["forced"], false, "{d}");
+                        assert_eq!(d["warm_then_measure"], asked == WarmupMode::WarmThenMeasure, "{d}");
+                    }
+                    None => assert!(cache != "warm" && matches!(asked, WarmupMode::Ask | WarmupMode::Warm),
+                        "{cache} {asked:?}: only a cache that is not warm, with nothing chosen, is asked about"),
+                }
+            }
+            // Run anyway (and the old --no-warmup) measures as it is
+            for asked in [WarmupMode::Anyway, WarmupMode::Proceed] {
+                assert!(!warmup_decision(cache, asked).unwrap().0, "{cache} {asked:?}");
             }
         }
-        for asked in [WarmupMode::Ask, WarmupMode::Warm, WarmupMode::Proceed] {
-            assert!(!warmup_decision("warm", asked).unwrap().0, "a warm cache never gets one");
+        // a cache that is not warm with nothing chosen: asked, not warmed (and the old auto modes too)
+        for cache in ["cold", "stale", "partial", "unknown"] {
+            assert!(warmup_decision(cache, WarmupMode::Ask).is_none(), "{cache}");
+            assert!(warmup_decision(cache, WarmupMode::Warm).is_none(), "{cache}: the old auto mode no longer warms");
         }
-        assert!(warmup_decision("unknown", WarmupMode::Warm).unwrap().0);
-        assert!(!warmup_decision("unknown", WarmupMode::Proceed).unwrap().0, "--no-warmup holds when the state is unknown");
-        assert!(warmup_decision("unknown", WarmupMode::Ask).is_none(), "an unknown state is asked about");
-        // warm-up only: the pass runs whatever the cache state
-        for cache in ["warm", "cold", "stale", "unknown"] {
-            let (warm, d) = warmup_decision(cache, WarmupMode::Only).unwrap();
-            assert!(warm && d["asked"] == "only" && d["forced"] == false, "{cache}: {d}");
+        // only the explicit actions may warm (and so precompile or seed for a cold cache)
+        for asked in all {
+            assert_eq!(run_may_warm(asked), matches!(asked, WarmupMode::Only | WarmupMode::WarmThenMeasure), "{asked:?}");
+        }
+    }
+
+    #[test]
+    fn warm_shaders_and_run_is_one_process_with_the_warm_up_first() {
+        // Warm shaders and run: no separate warm-up pass (no "-warmup" run, no second launch); the
+        // warm-up happens inside the same run, flagged in its decision
+        for cache in ["warm", "cold", "stale", "partial", "unknown"] {
+            let (separate_pass, d) = warmup_decision(cache, WarmupMode::WarmThenMeasure).unwrap();
+            assert!(!separate_pass, "{cache}: no separate warm-up launch");
+            assert_eq!(d["warm_then_measure"], true);
+            assert_eq!(d["asked"], "warm-then-measure");
         }
     }
 

@@ -634,18 +634,31 @@ pub fn loading_block(run: &RunData, profile: &Profile, meta: &Value, t0: f64, ti
 /// warm-up pass ran.
 fn warmup_record(meta: &Value) -> Option<Value> {
     let this = meta.get("warmup_pass").map(truthy).unwrap_or(false);
+    let wtm = warm_then_measure(meta);
     let before = meta.get("warmup_before").map(truthy).unwrap_or(false);
     match meta.get("warmup_summary").filter(|v| v.is_object()) {
         Some(w) => {
             let mut w = w.clone();
-            w["pass"] = json!(if this { "this run (the warm-up pass)" } else { "the warm-up pass before this run" });
+            w["pass"] = json!(if this { "this run (the warm-up pass)" } else if wtm { WTM_PASS } else { "the warm-up pass before this run" });
             Some(w)
         }
-        None if this || before => Some(json!({"status": "not_measured", "pass": if this { "this run (the warm-up pass)" } else { "the warm-up pass before this run" },
+        None if this || before => Some(json!({"status": "not_measured", "pass": if this { "this run (the warm-up pass)" } else if wtm { WTM_PASS } else { "the warm-up pass before this run" },
             "reason": "no warm-up record: the pass stopped before the end of its route, or the tool predates the record"})),
         None => None,
     }
 }
+
+/// The warm-up record's `pass` for "Warm shaders and run".
+const WTM_PASS: &str = "a warm-up in the same game process, just before this measured pass";
+
+/// "Warm shaders and run" (owner, 2026-12-04): the measured pass followed a shader warm-up in the
+/// same game process (run.json `warm_then_measure`).
+pub fn warm_then_measure(meta: &Value) -> bool {
+    meta.get("warm_then_measure").map(truthy).unwrap_or(false)
+}
+
+/// The report's line for a measured pass that followed a warm-up in the same process.
+pub const WTM_NOTE: &str = "measured after a warm-up in the same process: the warm-up's shaders were compiled in this game process just before, and the measured pass's commit and working set include the warm-up's residue";
 
 fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Value {
     let before = meta.get("shader_cache").filter(|v| truthy(v)).cloned()
@@ -661,6 +674,12 @@ fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Valu
     // the shader pre-warm before the launch (docs/DESIGN.md, "Shader pre-warm"): only when recorded
     if let Some(p) = meta.get("prewarm").filter(|v| truthy(v)) {
         b["prewarm"] = p.clone();
+    }
+    // "Warm shaders and run": the warm-up in the same process (its length and the shaders it made)
+    if warm_then_measure(meta) {
+        let w = meta.get("warm_then_measure_warmup").cloned().unwrap_or(json!({}));
+        b["warm_then_measure"] = json!({"same_process": true, "warmup_s": w.get("warmup_s").cloned().unwrap_or(Value::Null),
+            "shaders_compiled": w.get("shaders_compiled").cloned().unwrap_or(Value::Null), "note": WTM_NOTE});
     }
     b
 }
@@ -776,6 +795,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     if meta.get("warmup_pass").map(truthy).unwrap_or(false) {
         flags.add("WARMUP_PASS", "invalid", "this run was a shader warm-up pass: its results are discarded by design", None);
+    }
+    if warm_then_measure(meta) {
+        flags.add("WARM_THEN_MEASURE", "info", WTM_NOTE, None);
     }
     let requires: Vec<String> = path.data.get("requires").and_then(|v| v.as_array()).into_iter().flatten().map(py_str).collect();
     let tool_player = profile.has("camera_pin")

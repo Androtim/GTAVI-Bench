@@ -182,16 +182,23 @@ pub struct LaunchArgs {
     /// Do not record the game window's video (the default; `[video] enabled = true` in config.toml overrides)
     #[arg(long)]
     pub no_video: bool,
-    /// Warm up first when the shader cache is not warm (that pass is not measured). A cold or stale cache always gets the warm-up pass
+    /// Same as --warm-then-run (kept for older scripts): warm the shaders, then measure in the same game process
     #[arg(long, conflicts_with = "no_warmup")]
     pub warmup: bool,
-    /// Skip the warm-up pass when the shader cache's state is unknown (the report is flagged). A cold or stale cache still gets the warm-up pass first
+    /// Run anyway: measure with no warm-up even when the shader cache is not warm (the report flags
+    /// the cache). Run never warms shaders by itself: without --warm-then-run or this flag, a cache
+    /// that is not warm refuses the run
     #[arg(long)]
     pub no_warmup: bool,
     /// Only warm up the shaders: the warm-up pass (launch, title, world, route, drain), then close
-    /// the game. Nothing is measured and no report is written (the launcher's "Warm up shaders")
+    /// the game. Nothing is measured and no report is written (not in the launcher, which only offers Run and Warm shaders and run)
     #[arg(long, conflicts_with_all = ["warmup", "no_warmup"])]
     pub warmup_only: bool,
+    /// Warm shaders and run (the launcher's button): the warm-up (precompile when the layer has
+    /// one, then the route, not measured), then back to the route's start and the measured pass in
+    /// the same game process, without closing it. Whatever the shader cache's state
+    #[arg(long, conflicts_with_all = ["warmup", "no_warmup", "warmup_only"])]
+    pub warm_then_run: bool,
     /// Keep the raw files (data/) after the run's HTML is written
     #[arg(long)]
     pub keep_raw: bool,
@@ -480,19 +487,23 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     if !g.ok {
         blockers.push(format!("game folder: {}", g.message));
     }
-    let mut warmup = if a.warmup_only { WarmupMode::Only } else if a.warmup { WarmupMode::Warm } else if a.no_warmup { WarmupMode::Proceed } else { cfg.advanced.warmup };
+    // Run never warms by itself (owner, 2026-12-04): warming only with --warm-then-run (or its old
+    // name --warmup) or --warmup-only; a saved setting never warms (the config's choice can only ask)
+    let mut warmup = if a.warmup_only { WarmupMode::Only } else if a.warm_then_run || a.warmup { WarmupMode::WarmThenMeasure }
+        else if a.no_warmup { WarmupMode::Proceed } else if cfg.advanced.warmup == WarmupMode::Proceed { WarmupMode::Proceed } else { WarmupMode::Ask };
     if blockers.is_empty() {
         let c = svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset, &overrides)?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
         let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Partial => "partial", CacheState::Unknown => "unknown" };
         match crate::runner::warmup_decision(word, warmup) {
             Some((warm, d)) => {
-                writeln!(out, "warm-up pass: {}: {}", if warm { "yes" } else { "no" }, d["reason"].as_str().unwrap_or(""))?;
-                if c.state == CacheState::Warm && warmup != WarmupMode::Only {
+                writeln!(out, "warm-up pass: {}: {}", if d["warm_then_measure"] == true { "in the same game process" } else if warm { "yes" } else { "no" },
+                         d["reason"].as_str().unwrap_or(""))?;
+                if c.state == CacheState::Warm && !matches!(warmup, WarmupMode::Only | WarmupMode::WarmThenMeasure) {
                     warmup = WarmupMode::Proceed;
                 }
             }
-            None => blockers.push("the shader cache's state is unknown: pass --warmup (warm up first) or --no-warmup (run anyway, flagged)".into()),
+            None => blockers.push("the shaders aren't warmed for this layer: pass --warm-then-run (warm up, then measure in the same game) or --no-warmup (run anyway: the frame times and score will be wrong, the report is flagged)".into()),
         }
     }
     if det.support.level != SupportLevel::Unsupported {

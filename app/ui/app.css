@@ -156,12 +156,13 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .9s linear; }
 .bar.indeterminate .bar-fill { width: 30%; animation: slide 1.4s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-.shots { display: flex; gap: 6px; margin-top: 12px; }
-.shots .shot { flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--muted); }
+/* the shot bars: a grid of 5 per row (logic.js SHOTS_PER_ROW), equal cells, full names */
+.shots { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 6px; margin-top: 12px; }
+.shots .shot { min-width: 0; font-size: 12px; color: var(--muted); }
 .shots .sbar { height: 2px; background: var(--line); overflow: hidden; margin-bottom: 6px; }
 .shots .sfill { height: 100%; background: var(--accent); transition: width .9s linear; }
 .shots .shot.done .sfill { background: color-mix(in srgb, var(--accent) 60%, transparent); }
-.shots .sname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shots .sname { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .shots .sfps { font-variant-numeric: tabular-nums; font-weight: 600; margin-top: 1px; }
 .shots .shot.now { color: var(--text); font-weight: 600; }
 .shots .shot.next .sfps { font-weight: 400; }

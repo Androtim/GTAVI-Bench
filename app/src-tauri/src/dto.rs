@@ -309,15 +309,27 @@ pub enum WarmupMode {
     /// cache's state is unknown: a cold or stale cache always gets the warm-up pass first.
     #[default]
     Ask,
-    /// Run a warm-up pass first whenever the cache is not warm (unmeasured, flag WARMUP_PASS).
+    /// Formerly "warm up first" (a separate warm-up pass). Run never warms by itself any more
+    /// (owner, 2026-12-04): this now asks, like `Ask`.
     Warm,
-    /// Skip the warm-up when the cache's state is unknown (the report flags the cache state). A
-    /// cold or stale cache still gets the warm-up pass first (`runner::warmup_decision`).
+    /// Run anyway (CLI --no-warmup): measure with no warm-up whatever the cache state; the report
+    /// flags a cache that is not warm (`runner::warmup_decision`).
     Proceed,
     /// Only the warm-up pass, whatever the cache state, then stop: no measured pass, no measured
     /// report ("Warm up shaders" in the launcher, `--warmup-only` in the CLI). A run request
     /// choice, not a saved setting.
     Only,
+    /// "Warm shaders and run" (owner, 2026-12-04; the launcher's button, the not-warm warning's
+    /// first answer, `--warm-and-run` in the CLI): the warm-up (the layer's precompile when it has
+    /// one, then the route through every shot, not measured), then, in the same game process
+    /// without closing or relaunching it, back to the route's start and the measured pass. Whatever
+    /// the cache state. The report says the measured pass followed a warm-up in the same process.
+    #[serde(rename = "warm-then-measure")]
+    WarmThenMeasure,
+    /// "Run anyway" in the not-warm warning (owner, 2026-12-04), confirmed by the user: no warm-up
+    /// even when the cache is not warm; shaders compile during the measured route and the report
+    /// flags SHADER_CACHE_NOT_WARM. A run request choice, not a saved setting.
+    Anyway,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -389,6 +401,11 @@ pub struct RunProgress {
     /// the percentage and time left are in `lines`).
     #[serde(default)]
     pub warmup_fraction: Option<f64>,
+    /// "Warm shaders and run": the one overall bar, 0..1, from the start to the end of the run
+    /// (precompile 0-33 %, warm-up route 33-66 %, measured 66-100 %; without a precompile, warm-up
+    /// 0-50 %, measured 50-100 %). None for other runs.
+    #[serde(default)]
+    pub overall_fraction: Option<f64>,
     /// The average fps of each shot so far (measured pass only; empty otherwise): live for the
     /// shot being measured, final for the finished ones (every event repeats them), None for shots
     /// not reached. The run screen's bars show them under each shot.
@@ -539,6 +556,9 @@ pub struct UpdateInstall {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AdvancedSettings {
+    /// Kept for saved configs only. It never warms shaders (owner, 2026-12-04: Run never warms by
+    /// itself): the launcher no longer shows it and always asks about a cache that is not warm; the
+    /// CLI honours a saved `proceed` (run anyway) and treats anything else as asking.
     pub warmup: WarmupMode,
     /// Empty: PresentMon not used.
     pub presentmon_path: String,

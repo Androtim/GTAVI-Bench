@@ -79,7 +79,7 @@
         <div class="muted small" id="cache-choice"></div>
       </div>
       <button id="play-seed" class="btn btn-primary banner-action" hidden>Copy from play cache</button>
-      <button id="warm-up" class="btn banner-action" hidden>Warm up shaders</button>
+      <button id="warm-up" class="btn banner-action" hidden>Warm shaders and run</button>
     </div>
 
     <div id="missing" class="callout" hidden></div>
@@ -146,6 +146,7 @@
     <div class="right" id="setup-actions">
       <span id="run-reason" class="run-reason small" role="status" hidden></span>
       <button id="open-settings" class="btn">Settings&hellip;</button>
+      <button id="warm-run" class="btn" hidden title="Warms the shaders (not measured), then measures in the same game without closing it">Warm shaders and run</button>
       <button id="run" class="btn btn-primary">Run</button>
     </div>
     <div class="right" id="run-actions" hidden>
@@ -179,12 +180,6 @@
       </div>
       <div id="tab-advanced" class="tabpane" hidden>
         <div class="grid">
-          <label for="adv-warmup">Shaders not warmed up</label>
-          <select id="adv-warmup">
-            <option value="ask">Ask me</option>
-            <option value="warm">Warm up first</option>
-            <option value="proceed">Run anyway (flagged)</option>
-          </select>
           <label for="adv-ready">Wait for the scene up to</label>
           <div class="row"><input id="adv-ready" type="number" min="30" max="1800" step="30"><span class="muted">seconds</span></div>
           <label for="adv-overlay-hide">Overlay while measuring</label>

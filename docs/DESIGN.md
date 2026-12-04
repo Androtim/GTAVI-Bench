@@ -84,12 +84,11 @@ same choices as flags. Fields:
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
 - **Record a video of the game window** (off by default, tick it to record; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
-  scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
-  needed, asks for confirmation, then runs. The notice's **Warm up shaders** button (CLI
-  `run --warmup-only`) runs only the warm-up pass (launch, title, world, route, shader drain) with the
-  run screen's progress, overlay and Cancel, closes the game, measures nothing and writes no report;
-  the cache is checked again and the notice turns green, "Shaders warmed up". **Check for updates** queries
-  the configured release repository.
+  scenario's shader cache is not warm (see "Shader cache"). The launcher has two run actions,
+  **Run** and **Warm shaders and run** (see "Warm shaders and run" under "Shader cache"); Run never
+  warms shaders by itself. The warm-up alone (CLI `run --warmup-only`: launch, title, world, route,
+  shader drain, then the game closes, nothing measured, no report) is not offered in the launcher
+  (owner, 2026-12-04). **Check for updates** queries the configured release repository.
 
 The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
 on Windows, `$XDG_CONFIG_HOME/gtavi-bench` elsewhere, or `$GTAVI_BENCH_CONFIG_DIR`), never in the
@@ -597,7 +596,7 @@ pipelines being made)").
 
 **A warm-up pass waits less** (owner, 2026-12-04: "for still shots if we know no more shaders are being built can we just move on to the next shot?"; then "just reduce the settling time"). `bench_core::warmskip`, warm-up pass only; a measured pass keeps every settle and the path's fixed length. The world-entry settle ends after `[warmup] world_settle_cap_s` (10 s) at most, earlier when the existing gate says the scene settled (event `warmup-settle-capped` when the cap ended it); each unmeasured hold of the path (role `settle` or `transition`) keeps `settle_factor` (0.5) of its length, at least `settle_min_s` (2 s), by moving the path clock (`TimelineClock::skip_to`) to the segment's end (event `warmup-settle-shortened`); a still shot (a `measure` hold, the camera not moving; the moving shots keep their length) ends once the layer has made no pipeline and none was being made for `still_quiet_s` (2 s) since the shot began, read from the same stats-line or per-frame (`pipe_queued`, `pipe_made`) signal as the warm-up progress (`WarmEstimator::activity`), the overlay saying "no new shaders, next shot" (event `warmup-shot-skipped`, with the seconds saved). A layer with no compile signal, or a stale one, keeps every shot's full length. In path 2.0.0 the still shots are house-yard-wide, busy-road-overhead, city-centre-intersection, city-night-aerial, swamp-aerial and swamp-village-wide; the moving ones kitchen-dolly, busy-road-streaming, flyover-m1-m10 and city-road-streaming. The estimate: the route still to play is the planned length less the larger of what the pass has skipped and what shortened passes learned (`warmup-stats.json`: `shortened`, `route_saved_s`; the first shortened pass guesses the halved settles' saving), the expected settle is capped at the cap, and a layer with shortened records is expected from those alone (event `warmup-waits-shortened` at the end).
 
-**A warm-up that did not finish leaves the cache partial.** The cache stamp carries a `warmup` block: `complete`, `percent`, `made`/`expected` pipelines and `why` it stopped. A warm-up pass writes a "partial" stamp when it starts (unless a complete stamp of this build and these settings is there), so a killed game or tool still leaves the cache marked; its end replaces the stamp: complete only when the route played, the queue drained and the game closed (or the cache grew), otherwise partial with how far it got and the failure or cancel reason. A measured run never clears a partial block. `classify` returns `partial` for a stamp with an incomplete block, and also for a cache that has content but no stamp at all (and no finished preload of the layer's own): content alone is never "warm". `partial` counts as not warm everywhere `cold` and `stale` do (the Run decision forces the warm-up pass, the launcher shows "Shaders partly warmed (about 40 %, the last warm-up was stopped: ...). Clicking 'Warm up shaders' finishes them; Run would warm them first."), and the shaders and pipeline lists are kept: the next warm-up continues from them. A partial cache is not registered as a seed for other caches.
+**A warm-up that did not finish leaves the cache partial.** The cache stamp carries a `warmup` block: `complete`, `percent`, `made`/`expected` pipelines and `why` it stopped. A warm-up pass writes a "partial" stamp when it starts (unless a complete stamp of this build and these settings is there), so a killed game or tool still leaves the cache marked; its end replaces the stamp: complete only when the route played, the queue drained and the game closed (or the cache grew), otherwise partial with how far it got and the failure or cancel reason. A measured run never clears a partial block. `classify` returns `partial` for a stamp with an incomplete block, and also for a cache that has content but no stamp at all (and no finished preload of the layer's own): content alone is never "warm". `partial` counts as not warm everywhere `cold` and `stale` do (Run asks first, "Warm shaders and run" finishes them; the launcher shows "Shaders partly warmed (about 40 %, the last warm-up was stopped: ...)"), and the shaders and pipeline lists are kept: the next warm-up continues from them. A partial cache is not registered as a seed for other caches.
 
 **Fallbacks.** "Start test now" in the launcher, or a file named `start.now` created in the run
 folder (no keypress, no focus needed), starts the timeline at once: flag `MANUAL_START` (warn).
@@ -830,16 +829,39 @@ and **Run** asks: *Yes* runs a warm-up pass first (the same scenario, its folder
 anyway (the report is flagged `SHADER_CACHE_NOT_WARM`), *Cancel* stops. The command line prints
 the same warning to the console and refuses `--run` until `--warmup` or `--no-warmup` is given.
 
-**A cold or stale cache always gets the warm-up pass first** (coordinator, 2026-12-04): a cold
-cache compiles pipelines during the measured route, so the measured run would judge the compiler,
-not the layer. When the cache is `cold` or `stale`, the warm-up pass runs first whatever was asked:
-Run does not ask, and *Run anyway* / `--no-warmup` skip a warm-up only when the cache is warm (where
-none is needed anyway). Only an `unknown` state (the profile does not describe the layer's cache)
-is still asked about, and there `--no-warmup` runs without one. The decision is the event
-`warmup-decision` in both passes' events.jsonl (`shader_cache`, `asked`, `warmup_pass`, `forced`
-= the warm-up ran although running without one was asked, `reason`); the warm-up shows
-"warming shaders: x % · about y left" as before, and the measured run's `LOAD_CACHE_NOT_WARM`
-flag is unchanged.
+**Run never warms shaders by itself** (owner, 2026-12-04; this replaces the coordinator's earlier
+"a cold or stale cache always gets the warm-up pass first"). Warming happens only through an
+explicit action: **Warm shaders and run** (CLI `--warm-then-run`; the old `--warmup` is the same) or
+`--warmup-only`. When the cache is `cold`, `stale`, `partial` or `unknown`, **Run** opens the
+warning "Shaders aren't warmed for this layer. The run will stutter while shaders compile, and the
+frame times and score will be wrong." with *Warm shaders and run* (the default), *Run anyway* and
+*Cancel*; with a warm cache Run starts at once. *Run anyway* (CLI `--no-warmup`) measures the cache
+as it is, with no warm-up, no seed and no precompile, and the report flags the cache
+(`SHADER_CACHE_NOT_WARM`, `LOAD_CACHE_NOT_WARM`). The start request refuses a cache that is not
+warm with nothing chosen (`cache-not-warm`); the advanced `warmup` setting is kept in saved configs
+but can no longer warm (its old `warm` value asks like `ask`; the launcher no longer shows it). The
+decision is the event `warmup-decision` (`shader_cache`, `asked`, `warmup_pass`, `forced` (always
+false now), `warm_then_measure`, `reason`). Test: `runner::tests::run_never_schedules_a_warm_up_pass`.
+
+**Warm shaders and run** (owner, 2026-12-04: "a button 'warm shader and run' which will warm the
+shaders and then without closing the game, will run the benchmark"). One launch, one game process:
+the layer's precompile when it has one, then the warm-up route through every shot with the
+warm-up's shortened settles and no time limits (not measured: no `t0`, no markers, its events
+renamed `warmup-*`, and the drain wait after the route), then the path clock is held at 0 (the
+camera goes back to the route's first pose, with its streaming focus) and the measured pass runs
+with its normal timings, limits, stream gates and input guard; the `t0` marker, external tools and
+the "measured, don't touch the game" overlay start only there. Events `warm-then-measure` (phases
+`warm-up route start`, `warm-up done` with `warmup_s` and `shaders_compiled`, `measured pass
+start`); run.json `warm_then_measure: true` and `warm_then_measure_warmup` (`same_process`,
+`warmup_s`, `route_s`, `drained`, `shaders_compiled`, `shaders_expected`). The report has the info
+flag `WARM_THEN_MEASURE`, `shader_cache.warm_then_measure` and summary.md's line "Measured after a
+warm-up in the same process": the measured pass's commit and working set include the warm-up's
+residue, so its memory is not comparable with a run from a fresh launch. One bar from start to end
+(`status::wtm_range`, `RunProgress.overall_fraction`): with a precompile 0-33 % precompile, 33-66 %
+warm-up route, 66-100 % measured; without one 0-50 % and 50-100 %. The bar stays on screen in the
+loading waits; the overlay says "(warm-up, not measured)" during the warm-up and "measured, don't
+touch the game" only in the measured part. The stamp is written complete when the warm-up's route
+played and drained and the game closed (or the cache grew), else partial.
 "On screen" means the launcher window, the console and the summary; the progress overlay on the
 game window shows the phase only.
 
@@ -1128,6 +1150,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
 | `SHADER_CACHE_NOT_WARM` | warn | the cache was cold, stale or unknown before the run and no warm-up pass ran |
+| `WARM_THEN_MEASURE` | info | "Warm shaders and run": the measured pass followed a shader warm-up in the same game process; its commit and working set include the warm-up's residue (`shader_cache.warm_then_measure`) |
 | `SHADER_CACHE_PRELOADED` | info | the cache was not warm and no warm-up pass ran, but the layer precompiled its shaders and listed pipelines before the game started (`shader_cache.prewarm`); pipelines outside its list may still compile in the world |
 | `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
 | `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are now refused) |

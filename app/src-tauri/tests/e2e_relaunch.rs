@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Defect 32 end to end: one tool process, three launches with the video recorder and the overlay
-//! on, through the real Service: a `--warmup` run (warm-up pass, then the measured launch, as in
-//! run 13) and one more run. Run 13 (HITMAN-V7) died with an access violation 25 s into its
+//! on, through the real Service: a warm-up-only launch, then a measured launch (run 13's shape: a
+//! warm-up launch, then the measured one; since 2026-12-04 Run never warms by itself, so the two
+//! are asked for separately) and one more run. Run 13 (HITMAN-V7) died with an access violation 25 s into its
 //! measured launch: the warm-up launch's video capture thread had been the only thread in the
 //! multithreaded COM apartment, its `CoUninitialize` unloaded GraphicsCapture.dll, and the next
 //! recorder called the capture statics through the `windows` crate's cached factory.
@@ -67,12 +68,13 @@ fn warm_up_measured_and_one_more_launch_in_one_process_with_video_and_overlay() 
     });
     let mut req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
-        overlay: true, video: true, warmup: WarmupMode::Warm, advanced: AdvancedSettings::default() };
+        overlay: true, video: true, warmup: WarmupMode::Only, advanced: AdvancedSettings::default() };
     assert_eq!(svc.check_shader_cache(&layer, &game, "series-x-default", &Overrides::new()).unwrap().state, CacheState::Cold);
     // launches 1 and 2: the warm-up pass, then the measured launch (run 13's shape)
-    run(&svc, &req, "the --warmup run");
-    // launch 3: the cache is warm now, one more launch in the same process
+    run(&svc, &req, "the --warmup-only run");
     req.warmup = WarmupMode::Proceed;
+    run(&svc, &req, "the measured run");
+    // launch 3: one more launch in the same process
     run(&svc, &req, "the next run");
 
     let mut folders: Vec<PathBuf> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();

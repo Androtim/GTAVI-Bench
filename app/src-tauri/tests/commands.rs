@@ -145,12 +145,19 @@ fn mock_run_reports_progress_and_a_result() {
     let s = svc(tmp.path());
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { done: Mutex::new(Some(tx)), ..Default::default() });
-    let h = s.start_run(request("C:\\cold\\victory.exe", WarmupMode::Warm), sink.clone()).unwrap();
+    // Run never warms by itself: a cold cache with nothing chosen (or the old auto setting) is refused
+    for asked in [WarmupMode::Ask, WarmupMode::Warm] {
+        let e = s.start_run(request("C:\\cold\\victory.exe", asked), Arc::new(Collect::default())).unwrap_err();
+        assert_eq!(e.code, "cache-not-warm", "{asked:?}");
+        assert!(e.message.contains("Warm shaders and run") && e.message.contains("Run anyway"), "{}", e.message);
+    }
+    let h = s.start_run(request("C:\\cold\\victory.exe", WarmupMode::WarmThenMeasure), sink.clone()).unwrap();
     assert!(h.run_folder.starts_with("D:\\out\\"));
     let r = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(r.status, RunStatus::Completed);
     assert_eq!(r.shots.len(), 4);
-    assert!(r.flags.contains(&"WARMUP_PASS".to_string()));
+    assert!(r.flags.contains(&"WARM_THEN_MEASURE".to_string()), "{:?}", r.flags);
+    assert!(!r.flags.contains(&"WARMUP_PASS".to_string()), "the measured result is not a warm-up pass: {:?}", r.flags);
     let p = sink.progress.lock().unwrap();
     assert!(p.iter().any(|x| x.phase == RunPhase::Warmup));
     let measuring: Vec<_> = p.iter().filter(|x| x.phase == RunPhase::Measuring).collect();
@@ -247,6 +254,12 @@ fn cli_dispatches_to_the_service() {
     assert!(o.contains("warm-up pass: yes: only the warm-up pass was asked"), "{o}");
     let (c, _) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--warmup-only", "--no-warmup"]);
     assert_ne!(c, 0, "--warmup-only conflicts with --no-warmup");
+    // --warm-then-run: the warm-up, then the measured pass in the same game process
+    let (c, o) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--warm-then-run"]);
+    assert_eq!(c, 0, "{o}");
+    assert!(o.contains("warm-up pass: in the same game process"), "{o}");
+    let (c, _) = cli(&["launch", "--layer", "C:\\layers\\victory\\victory.exe", "--game", "D:\\Games\\GTAVI", "--warm-then-run", "--no-warmup"]);
+    assert_ne!(c, 0, "--warm-then-run conflicts with --no-warmup");
 
     let tmp = tempfile::tempdir().unwrap();
     let good = tmp.path().join("good.json");
