@@ -65,6 +65,12 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # settle_factor = 0.5         # an unmeasured hold (settle, transition) keeps this share of its length...
 # settle_min_s = 2            # ...but at least this long
 # still_quiet_s = 2           # a still shot ends after this long with no shader made or being made (0: never early)
+# world_stable_s = 3          # the world counts as reached after this long drawn (a measured pass: 15 s; 0: as measured)
+# world_quiet_s = 1           # the world-entry settle ends once no shader was made or being made for this long (0: not early)
+# gate_min_s = 5              # a stream gate before a still shot may end this long after the camera's jump at the earliest...
+# gate_quiet_s = 2            # ...once no shader was made or being made for this long (0: the gate keeps its own rule)
+# move_fast_rate = 2          # a moving shot plays this many times faster while no shader is made or being made (1: never; at most 8)
+# move_quiet_s = 1            # ...after this long without one; back to 1x as soon as one is
 
 [prewarm]                     # shader pre-warm (docs/DESIGN.md, "Shader pre-warm"), for profiles with a [prewarm] table
 # enabled = true              # false: every launch as before (no seed, no launch change, no pre-launch commands)

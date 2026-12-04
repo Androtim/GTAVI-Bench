@@ -1640,6 +1640,12 @@ struct WarmTrack {
     /// play is the planned one less the larger of the two.
     skipped_s: f64,
     expect_saved_s: f64,
+    /// Stream gates a warm-up ended early, and the most that saved (their time limits less their
+    /// lengths: what the gates' own rule would have taken is unknown).
+    gates_cut: u32,
+    gate_saved_max_s: f64,
+    /// Seconds the moving shots' faster play saved (part of `skipped_s`).
+    move_saved_s: f64,
 }
 
 impl WarmTrack {
@@ -1981,6 +1987,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             tmo[k] = json!(WARMUP_NO_LIMIT_S);
         }
         nav["title_timeout_s"] = json!(WARMUP_NO_LIMIT_S);
+        // the world is reached after a few seconds of drawn world, not the measured pass's 15
+        // (bench_core::warmskip; owner, 2026-12-04: "improvements on the cache warming run speed")
+        if let Some(st) = skip.and_then(|c| c.world_stable(nav["world_stable_s"].as_f64().unwrap_or(15.0))) {
+            nav["world_stable_s"] = json!(st);
+        }
     }
     let f = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
     let coll = ctx.cfg["collectors"].clone();
@@ -2747,7 +2758,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                          "total_s": expect.total_s(expect.route_len_s(pr.timed_s.get())), "shortened_waits": skip.is_some(),
                          "game_build": build, "path": path_id, "layer": ctx.profile.id}));
             *pr.warm.borrow_mut() = Some(WarmTrack { play: w.play.clone(), local: Some(log_local), est, route: None, draining: false, last_poll: None,
-                                        skipped_s: 0.0, expect_saved_s: expect_saved });
+                                        skipped_s: 0.0, expect_saved_s: expect_saved, gates_cut: 0, gate_saved_max_s: 0.0, move_saved_s: 0.0 });
         }
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
             Some(f(&tmo, "world_entry_s")), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
@@ -2903,6 +2914,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     // settled earlier ends it earlier, as ever); a measured pass has no cap
                     let world_cap_at = skip.and_then(|c| c.world_cap()).map(|c| (Instant::now() + Duration::from_secs_f64(c), c));
                     let mut world_capped: Option<f64> = None;
+                    // a warm-up pass: the settle also ends once the world is drawn and no pipeline has
+                    // been made for a moment (bench_core::warmskip::world_quiet)
+                    let world_detected = now();
+                    let mut world_quiet_end: Option<f64> = None;
                     let rt = loop {
                         w.poll();
                         if w.nav.latest_draws().is_none_or(|d| d < crit.draws_min) || w.nav.latest_making().is_some_and(|n| n > 0) {
@@ -2914,6 +2929,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         if let Some((_, cap)) = world_cap_at.filter(|(at, _)| Instant::now() >= *at) {
                             world_capped = Some(cap);
                             break (now(), false);
+                        }
+                        if let Some(c) = skip.filter(|c| c.world_quiet_s > 0.0) {
+                            let a = pr.warm.borrow().as_ref().map(|w| w.est.activity());
+                            let drawn = w.nav.latest_draws().is_some_and(|d| d >= crit.draws_min);
+                            if drawn && a.is_some_and(|a| bench_core::warmskip::world_quiet(&c, &a, world_detected, now())) {
+                                world_quiet_end = Some(now() - world_detected);
+                                break (now(), false);
+                            }
                         }
                         if manual() {
                             break (now(), true);
@@ -2937,13 +2960,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     };
                     ready_t = Some(rt.0);
                     let (det, ready_src) = w.source().map(|s| (s.3, s.2)).unwrap();
-                    let method = if rt.1 { "manual" } else if world_capped.is_some() { "warmup-capped" } else { "automatic" };
+                    let method = if rt.1 { "manual" } else if world_capped.is_some() { "warmup-capped" } else if world_quiet_end.is_some() { "warmup-quiet" } else { "automatic" };
                     let src_name = if rt.1 { "manual start.now" } else { ready_src };
                     if let Some(cap) = world_capped {
                         // the learned settle is what the cap saves, about
                         let learned = pr.warm.borrow().as_ref().map(|w| w.est.expect.settle_s);
                         ev.ev(json!({"event": "warmup-settle-capped", "cap_s": cap, "waited_s": rt.0 - wt, "note": "the scene had not settled by the gate; the warm-up pass goes on (owner, 2026-12-04: reduce the settling time)",
                                      "expected_settle_s": learned}));
+                    }
+                    if let Some(after) = world_quiet_end {
+                        ev.ev(json!({"event": "warmup-settle-quiet", "after_detection_s": after, "waited_s": rt.0 - wt,
+                                     "quiet_s": skip.map(|c| c.world_quiet_s), "world_stable_s": nav_crit.stats.stable_s,
+                                     "reason": "the world was drawn and no shader was being made or newly made", "signal": pr.warm.borrow().as_ref().map(|w| w.est.source.name())}));
                     }
                     ready_info["method"] = json!(method);
                     ready_info["source"] = json!(src_name);
@@ -3427,6 +3455,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 let t_move = now();
                 let mut det = bench_core::stream::SettleDetector::new(stream_params, t_move);
+                // a warm-up pass: a gate before a still shot also ends once nothing has been made for
+                // a while some seconds after the jump (bench_core::warmskip::gate_may_end); a gate
+                // before a moving shot keeps the gate's own rule
+                let gate_warm = seg_skip.filter(|c| c.gate_quiet_s > 0.0 && jump.is_some()).filter(|_| {
+                    timeline.iter().skip(si).find(|e| e.role == "measure")
+                        .is_some_and(|e| e.shot == seg.shot && !(e.kind == "move" || e.keyframes.is_some()))
+                });
+                let mut gate_cut: Option<f64> = None;
                 // with a per-frame log, a window without frames is a stalled game, never "settled"
                 det.expect_frame_log(gate_src.as_ref().is_some_and(|g| g.frames.is_some()));
                 if let Some((moved, w)) = jump {
@@ -3463,6 +3499,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                             v => stream_verdict = Some(v),
                         }
                     }
+                    if let (Some(c), None) = (gate_warm, stream_verdict.as_ref()) {
+                        let a = pr.warm.borrow().as_ref().map(|w| w.est.activity());
+                        if a.is_some_and(|a| bench_core::warmskip::gate_may_end(&c, &a, t_move, t)) {
+                            stream_verdict = Some(bench_core::stream::Verdict::Settled(t));
+                            gate_cut = Some(t - t_move);
+                        }
+                    }
                     let waits = state_waits();
                     if state_cleared.is_none() && (waits.is_empty() || t - t_move >= state_timeout) {
                         state_cleared = Some(t);
@@ -3491,12 +3534,31 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         Some(bench_core::stream::Verdict::TimedOut(a)) => (false, a),
                         _ => (false, now()),
                     };
+                    let criterion = match (gate_cut, gate_warm) {
+                        (Some(_), Some(c)) => json!(format!("warm-up: no shader made or being made for {} s, {} s or more after the jump", c.gate_quiet_s, c.gate_min_s)),
+                        _ => json!(det.settled_by),
+                    };
                     ev.ev(json!({"event": evn("stream-gate"), "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
                                  "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
-                                 "criterion": det.settled_by, "reason": if settled { Value::Null } else { json!(stream_why) }}));
-                    // the next gates are expected to take about as long (this pass and the next)
+                                 "criterion": criterion, "warmup_cut": gate_cut.is_some(), "reason": if settled { Value::Null } else { json!(stream_why) }}));
+                    if let (Some(cut), Some(c)) = (gate_cut, gate_warm) {
+                        // what the gate's own rule would have taken is unknown: at most its time limit
+                        let at_most = (stream_params.timeout_s - cut).max(0.0);
+                        let src = pr.warm.borrow().as_ref().map(|w| w.est.source.name());
+                        if let Some(w) = pr.warm.borrow_mut().as_mut() {
+                            w.gates_cut += 1;
+                            w.gate_saved_max_s += at_most;
+                        }
+                        ev.ev(json!({"event": "warmup-gate-shortened", "segment": seg.id, "shot": seg.shot, "seconds": cut, "timeout_s": stream_params.timeout_s,
+                                     "seconds_saved_at_most": at_most, "min_s": c.gate_min_s, "quiet_s": c.gate_quiet_s,
+                                     "reason": "no shader was being made or newly made", "signal": src}));
+                    }
+                    // the next gates are expected to take about as long (this pass and the next); a
+                    // warm-up's shortened gate teaches the measured pass's estimate nothing
                     pr.clock.borrow_mut().stream.observe(at - t_move);
-                    LEARNED.lock().unwrap_or_else(|e| e.into_inner()).add_stream(at - t_move);
+                    if gate_cut.is_none() {
+                        LEARNED.lock().unwrap_or_else(|e| e.into_inner()).add_stream(at - t_move);
+                    }
                 }
                 if state_wait {
                     let waits = state_waits();
@@ -3586,6 +3648,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 .map(|c| c.settle_kept_s(seg_len)).filter(|k| *k < seg_len - 0.05);
             let still_quiet = seg_skip.filter(|c| c.still_quiet_s > 0.0 && bench_core::warmskip::is_still_shot(&seg.role, seg_moving) && !take_stills && !want_evidence)
                 .map(|c| c.still_quiet_s);
+            // a moving shot plays its path faster while no shader is being made (the path player's
+            // timeline runs faster: every view is still visited; bench_core::warmskip::move_rate)
+            let move_fast = seg_skip.filter(|c| c.move_fast_rate > 1.0 && seg_moving && seg.role == "measure" && pin.is_some() && !take_stills && !want_evidence);
             let seg_wall_start = tlc.wall(seg.start);
             for (until, what) in stops.iter().copied() {
                 if what == 1 || what == 2 {
@@ -3596,7 +3661,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                     continue;
                 }
-                let waited = if what == 9 && (settle_kept.is_some() || still_quiet.is_some()) {
+                let waited = if let (9, Some(c)) = (what, move_fast) {
+                    wait_move_fast(&c, seg_wall_start, &tlc, &proc, &cancelled, &pr, fixed_end, seg, &shot_ids, &timeline, &pin_check)
+                } else if what == 9 && (settle_kept.is_some() || still_quiet.is_some()) {
                     wait_with_cut(until, seg_wall_start, settle_kept, still_quiet, seg_len, &tlc, &proc, &cancelled, &pr, fixed_end, seg, &shot_ids, &timeline, &pin_check)
                 } else {
                     wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, pass_warm, &pin_check).map(|_| None)
@@ -3620,7 +3687,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                             w.skipped_s += cut.saved_s;
                         }
                         let src = pr.warm.borrow().as_ref().map(|w| w.est.source.name());
-                        if cut.still {
+                        if let Some(m) = cut.moved {
+                            if let Some(w) = pr.warm.borrow_mut().as_mut() {
+                                w.move_saved_s += cut.saved_s;
+                            }
+                            ev.ev(json!({"event": "warmup-move-faster", "segment": seg.id, "shot": seg.shot, "planned_s": seg_len, "played_s": m.played_s,
+                                         "seconds_saved": cut.saved_s, "rate": move_fast.map(|c| c.move_fast_rate), "fast_s": m.fast_s, "rate_changes": m.changes,
+                                         "quiet_s": move_fast.map(|c| c.move_quiet_s), "reason": "no shader was being made or newly made", "signal": src}));
+                        } else if cut.still {
                             ev.ev(json!({"event": "warmup-shot-skipped", "segment": seg.id, "shot": seg.shot, "seconds_saved": cut.saved_s, "planned_s": seg_len,
                                          "quiet_s": still_quiet, "reason": "no shader was being made or newly made", "signal": src}));
                         } else {
@@ -3699,7 +3773,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ev.ev(json!({"event": "warmup-drain", "being_made_at_route_end": q_end, "waited_s": t_end - t_route_end, "drained": drained,
                          "being_made_at_end": left_at_end, "limit_s": null}));
             let summary = pr.warm.borrow().as_ref().map(|w| w.est.summary(t_end, (w.route.map(|r| r.1).unwrap_or(0.0) - w.skipped_s).max(0.0), Some(t_end - t_route_end), drained));
-            if let Some(sm) = summary {
+            if let Some(mut sm) = summary {
+                if skip.is_some() {
+                    // what the warm-up's shortcuts saved (bench_core::warmskip)
+                    let w = pr.warm.borrow();
+                    let (route, moves, gates, gate_max) = w.as_ref().map(|w| (w.skipped_s, w.move_saved_s, w.gates_cut, w.gate_saved_max_s)).unwrap_or_default();
+                    sm["time_saved"] = json!({"route_s": route, "moves_s": moves, "gates_cut": gates, "gates_at_most_s": gate_max, "total_at_most_s": route + gate_max});
+                }
                 ev.ev(json!({"event": "warmup-summary", "summary": sm}));
                 *warm_sum.borrow_mut() = Some(sm);
             }
@@ -3708,9 +3788,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // next estimate learns both: bench_core::warmstats)
             let skipped = pr.warm.borrow().as_ref().map(|w| w.skipped_s).unwrap_or(0.0);
             let rec = pr.warm.borrow().as_ref().and_then(|w| w.est.record(&ctx.profile.id, t_end, (w.route.map(|r| r.1).unwrap_or(0.0) - w.skipped_s).max(0.0), Some(t_end - t_route_end), drained));
-            if skip.is_some() {
-                ev.ev(json!({"event": "warmup-waits-shortened", "route_seconds_saved": skipped, "world_settle_cap_s": skip.and_then(|c| c.world_cap()),
-                             "settle_factor": skip.map(|c| c.settle_factor), "settle_min_s": skip.map(|c| c.settle_min_s), "still_quiet_s": skip.map(|c| c.still_quiet_s)}));
+            if let Some(c) = skip {
+                let (gates_cut, gate_max, move_saved) = pr.warm.borrow().as_ref().map(|w| (w.gates_cut, w.gate_saved_max_s, w.move_saved_s)).unwrap_or_default();
+                // the total saved: the route's shortened waits and faster moves (measured on the
+                // timeline), plus the gates ended early (at most their time limits less their lengths)
+                ev.ev(json!({"event": "warmup-waits-shortened", "route_seconds_saved": skipped, "move_seconds_saved": move_saved,
+                             "gates_cut": gates_cut, "gate_seconds_saved_at_most": gate_max, "total_seconds_saved_at_most": skipped + gate_max,
+                             "world_settle_cap_s": c.world_cap(), "world_stable_s": c.world_stable_s, "world_quiet_s": c.world_quiet_s,
+                             "settle_factor": c.settle_factor, "settle_min_s": c.settle_min_s, "still_quiet_s": c.still_quiet_s,
+                             "gate_min_s": c.gate_min_s, "gate_quiet_s": c.gate_quiet_s, "move_fast_rate": c.move_fast_rate, "move_quiet_s": c.move_quiet_s}));
             }
             if let Some(mut rec) = rec {
                 rec.shortened = skip.is_some();
@@ -4391,8 +4477,83 @@ fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn()
 /// A cut made to a segment's wait in a warm-up pass.
 struct SegCut {
     saved_s: f64,
-    /// A still shot ended early (else an unmeasured hold shortened).
+    /// A still shot ended early (else an unmeasured hold shortened, or a move played faster).
     still: bool,
+    /// A moving shot played faster for a while.
+    moved: Option<MoveFast>,
+}
+
+/// How a moving shot's faster play went.
+struct MoveFast {
+    /// Host seconds the shot took, of which at the faster rate.
+    played_s: f64,
+    fast_s: f64,
+    /// Switches between 1x and the faster rate.
+    changes: u32,
+    /// The shot's planned length less `played_s`.
+    saved_s: f64,
+}
+
+/// A warm-up's moving shot to its end (the timeline reaching `seg.end`): its path plays
+/// `move_fast_rate` times faster while the port has made no shader for `move_quiet_s`, at 1x again
+/// as soon as one is made or being made (bench_core::warmskip::move_rate), checked every 250 ms.
+/// The path player follows the timeline's rate ([`bench_win::camera::TimelineClock::set_rate`]),
+/// so every view of the path is drawn; the camera pin is checked as in [`wait_with_progress`].
+/// `Ok(None)`: it played at 1x throughout.
+#[allow(clippy::too_many_arguments)]
+fn wait_move_fast(c: &bench_core::warmskip::SkipCfg, seg_wall_start: f64, tlc: &bench_win::camera::TimelineClock, proc: &winproc::Launched,
+                  cancelled: &dyn Fn() -> bool, pr: &Progress, fixed_end: f64, seg: &defs::TimelineEntry, shot_ids: &[String],
+                  timeline: &[defs::TimelineEntry], pin_lost: &dyn Fn() -> Option<String>) -> Result<Option<SegCut>, Option<String>> {
+    let activity = |_: f64| pr.warm.borrow().as_ref().map(|w| w.est.activity()).unwrap_or_default();
+    let m = play_move_fast(c, seg_wall_start, seg, tlc, activity,
+                           |until, t0| wait_with_progress(until, proc, cancelled, pr, t0, fixed_end, seg, shot_ids, timeline, true, pin_lost))?;
+    Ok((m.changes > 0).then_some(SegCut { saved_s: m.saved_s, still: false, moved: Some(m) }))
+}
+
+/// [`wait_move_fast`]'s work, with the compile signal at a host time (`activity`) and the wait
+/// (`wait(until, t0)`) given: plays `seg` to its end, faster while quiet. The timeline is back at
+/// 1x when it returns, error or not.
+fn play_move_fast<E>(c: &bench_core::warmskip::SkipCfg, seg_wall_start: f64, seg: &defs::TimelineEntry, tlc: &bench_win::camera::TimelineClock,
+                     activity: impl Fn(f64) -> bench_core::warmskip::Activity, wait: impl FnMut(f64, f64) -> Result<(), E>) -> Result<MoveFast, E> {
+    let start = now();
+    let tl_start = tlc.at(start).min(seg.end);
+    let (mut rate, mut fast_s, mut changes, mut last) = (1.0f64, 0.0f64, 0u32, start);
+    let r = move_fast_loop(seg, tlc, |n| {
+        if rate > 1.0 {
+            fast_s += n - last;
+        }
+        last = n;
+        let want = bench_core::warmskip::move_rate(c, &activity(n), seg_wall_start, n);
+        if want != rate && tlc.set_rate(n, want) {
+            rate = want;
+            changes += 1;
+        }
+    }, wait);
+    // the next segment starts at 1x, whatever happened
+    tlc.set_rate(now(), 1.0);
+    r?;
+    let played_s = now() - start;
+    Ok(MoveFast { played_s, fast_s, changes, saved_s: ((seg.end - tl_start) - played_s).max(0.0) })
+}
+
+/// The loop of [`wait_move_fast`]: waits in steps of at most 250 ms (`wait(until, t0)`, `t0` the
+/// host time of timeline 0 for progress) until the timeline reaches `seg.end`, calling `tick(now)`
+/// after each step (where the rate is chosen).
+fn move_fast_loop<E>(seg: &defs::TimelineEntry, tlc: &bench_win::camera::TimelineClock, mut tick: impl FnMut(f64),
+                     mut wait: impl FnMut(f64, f64) -> Result<(), E>) -> Result<(), E> {
+    loop {
+        let n = now();
+        let end_wall = tlc.wall(seg.end);
+        if n >= end_wall || tlc.at(n) >= seg.end {
+            return Ok(());
+        }
+        wait((n + 0.25).min(end_wall), n - tlc.at(n))?;
+        let n2 = now();
+        if tlc.at(n2) >= seg.end {
+            return Ok(());
+        }
+        tick(n2);
+    }
 }
 
 /// [`wait_with_progress`] to a segment's end with the warm-up's shortcuts (bench_core::warmskip):
@@ -4409,7 +4570,7 @@ fn wait_with_cut(until: f64, seg_wall_start: f64, settle_kept: Option<f64>, stil
         let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
         pr.send(RunPhase::Measuring, "Warming up shaders", Some(format!("{} ({note})", seg.id)), shot, Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)),
             Some((fixed_end - el).max(0.0)), None, segment_status(el, fixed_end, seg, shot, shot_ids, timeline, &pr.shot_names));
-        Some(SegCut { saved_s: tlc.skip_to(now(), seg.end), still })
+        Some(SegCut { saved_s: tlc.skip_to(now(), seg.end), still, moved: None })
     };
     if let Some(kept) = settle_kept {
         let target = (seg_wall_start + kept).min(until);
@@ -4712,6 +4873,46 @@ fn clock_pretest_s(pretest_s: f64, warmup_pass: bool) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A warm-up's moving shot plays 2x while nothing is made and 1x again as soon as something is
+    /// (bench_core::warmskip::move_rate through the path's TimelineClock), then 2x once quiet again.
+    #[test]
+    fn a_warmup_move_speeds_up_when_quiet_and_slows_on_compiles() {
+        use bench_core::warmskip::{Activity, SkipCfg};
+        let t0 = now();
+        let tlc = bench_win::camera::TimelineClock::new(t0);
+        let seg = defs::TimelineEntry { id: "flyover".into(), kind: "move".into(), measured: true, start: 0.0, end: 4.0, pose: String::new(),
+                                        keyframes: None, shot: Some("flyover".into()), role: "measure".into() };
+        // a fresh observation every tick; pipelines being made from 1.2 s to 1.6 s after the start
+        let activity = |n: f64| {
+            let e = n - t0;
+            Activity { last_seen_s: Some(n), last_active_s: (e >= 1.2).then(|| t0 + e.min(1.6)) }
+        };
+        let mut rates: Vec<f64> = vec![];
+        let c = SkipCfg { move_quiet_s: 0.5, ..SkipCfg::default() };
+        let m = play_move_fast(&c, t0, &seg, &tlc, activity, |until, _| {
+            rates.push(tlc.rate());
+            std::thread::sleep(Duration::from_secs_f64((until - now()).max(0.0)));
+            Ok::<(), ()>(())
+        }).unwrap();
+        // 1x to 0.5 s, 2x to 1.25 s (timeline 2), 1x to 2.25 s (timeline 3), 2x to the end (2.75 s)
+        let mut seen: Vec<f64> = rates.clone();
+        seen.dedup();
+        assert_eq!(seen, vec![1.0, 2.0, 1.0, 2.0], "{rates:?}");
+        assert_eq!(m.changes, 3);
+        assert!((m.saved_s - 1.25).abs() < 0.3, "{}", m.saved_s);
+        assert!(m.fast_s > 0.8 && m.fast_s < 1.6, "{}", m.fast_s);
+        assert_eq!(tlc.rate(), 1.0, "the next segment starts at 1x");
+        assert!(tlc.at(now()) >= 4.0 - 0.05);
+        // no signal: it plays at 1x throughout
+        let tlc = bench_win::camera::TimelineClock::new(now());
+        let seg = defs::TimelineEntry { end: 0.6, ..seg };
+        let m = play_move_fast(&c, tlc.t0, &seg, &tlc, |_| Activity::default(), |until, _| {
+            std::thread::sleep(Duration::from_secs_f64((until - now()).max(0.0)));
+            Ok::<(), ()>(())
+        }).unwrap();
+        assert_eq!((m.changes, m.fast_s), (0, 0.0));
+    }
 
     fn measuring(measured: bool) -> st::Status {
         st::Status { stage: st::Stage::Measuring, segment: Some(st::Segment { measured, ..Default::default() }), ..Default::default() }
