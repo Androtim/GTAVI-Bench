@@ -4,6 +4,18 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.10] - Unreleased
+
+### Added
+
+- Layer coverage map `docs/LAYERS.md`: every public layer family and the six owner-built layers, with status, how each is detected and driven (settings, cache, preload, frame times, title press) and what is missing.
+- Profiles can gate a setting on a switch string in the layer's executable (`[setting_evidence]`): a build without the switch reports the setting as left to the layer (`SETTINGS_UNCONTROLLED`) instead of setting a variable it never reads.
+
+### Changed
+
+- Picking a layer's source folder (`<layer>\src`, or the folder above it) now uses the build kept beside it in `<layer>\target\<profile>\` (Darner, longroad, ReVIctory, VIctory-xmem as the owner builds them): build, high confidence, with the source commit. Only that one executable is read.
+- HITMAN-V7, ReVIctory and VIctory-xmem source trees are recognised by their own files and no longer scored as `victory-base` or `victory-fsr4k`.
+
 ## [0.5.9] - Unreleased
 
 ### Fixed

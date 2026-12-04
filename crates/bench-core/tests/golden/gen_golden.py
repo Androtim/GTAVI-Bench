@@ -265,18 +265,24 @@ def walk(root: Path, depth=4) -> list[dict]:
 def clues_for(path: Path, base: Path) -> dict:
     path = Path(path)
     c = {"exists": path.exists(), "is_file": path.is_file(), "name": path.name, "folder": "", "entries": [],
-         "source_up": None, "source_entries": [], "texts": {}, "exes": {}, "git": None, "package_version": None}
+         "source_up": None, "source_entries": [], "texts": {}, "exes": {}, "git": None, "package_version": None, "beside": []}
     if not path.exists():
         return c
     folder = path.parent if path.is_file() else path
     c["folder"] = folder.relative_to(base).as_posix()
     c["entries"] = walk(folder)
-    for i, up in enumerate(folder.parents[:3]):
-        if (up / "Cargo.toml").is_file() or (up / "crates").is_dir():
-            c["source_up"] = i + 1
-            c["source_entries"] = walk(up)
-            break
-    src = folder if c["source_up"] is None else folder.parents[c["source_up"] - 1]
+    # as app/src-tauri/src/clues.rs: a parent tree, or the src/ of the folder or of a parent
+    src = folder
+    if path.is_file() or not layers._is_tree(folder):
+        here = layers._src_child(folder)
+        if here is not None:
+            c["source_up"], c["source_entries"], src = 0, walk(here), here
+        else:
+            for i, up in enumerate(folder.parents[:3]):
+                s = up if layers._is_tree(up) else layers._src_child(up)
+                if s is not None:
+                    c["source_up"], c["source_entries"], src = i + 1, walk(s), s
+                    break
     for name in ("README.md",):
         if (src / name).is_file():
             c["texts"][name] = (src / name).read_text(encoding="utf-8", errors="replace")
@@ -300,7 +306,16 @@ def clues_for(path: Path, base: Path) -> dict:
                 needles |= layers._all_needles([inf])
         c["exes"][e["rel"]] = {"found": sorted(n for n in needles if n.encode() in data), "env_prefixes": prefixes,
                                "bytes": len(data), "pdb": exeinfo.pdb_name(data), "version_resource": exeinfo.version_info(f) or None}
-    for up in (folder, *folder.parents[:3]):
+    if not path.is_file() and layers._is_source_tree(folder):
+        names = {n.lower() for p in profiles for n in p.data.get("detect", {}).get("exe_names", [])}
+        for f in [b for b in [layers._beside_build(folder, names)] if b is not None]:   # only the chosen one is read
+            rel = f"../target/{f.parent.name}/{f.name}"
+            c["beside"].append({"rel": rel, "dir": False, "mtime": f.stat().st_mtime})
+            data = exeinfo.read(f)
+            c["exes"][rel] = {"found": sorted(n for n in base_needles if data and n.encode() in data) if data else None,
+                              "env_prefixes": exeinfo.env_prefixes(data) if data else [], "bytes": len(data) if data else 0,
+                              "pdb": exeinfo.pdb_name(data) if data else None, "version_resource": None}
+    for up in (folder, src, *folder.parents[:3]):
         v = layers._git_version(up)
         if v:
             c["git"] = v

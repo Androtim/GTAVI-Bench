@@ -672,6 +672,18 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
 - `[[map]]`: rules from abstract settings to channels (`menu` settings file, `set` switch, `env`,
   `cli`, or `none`), with `when` conditions; `[[constraint]]` (`when`/`require`, or `forbid`):
   combinations the layer refuses.
+- `[setting_evidence]`: setting -> switch string the layer's executable must contain (for
+  example `output_resolution = "VICTORY_OUTPUT"`). On a build without it the setting and its
+  `[[map]]` rules are dropped and the run reports it `SETTINGS_UNCONTROLLED` ("the executable
+  does not contain ..."), so one profile can cover forks that each added their own switches. With
+  no executable (a source tree) the profile is kept as is. Coverage per family: [LAYERS.md](LAYERS.md).
+
+**Source tree with its build beside it.** The owner's builds keep the clone as `<layer>/src` and
+the build as `<layer>/target/<profile>/<exe>`. Picking `<layer>/src` (or a folder whose `src/`
+child is the tree) uses that build: the known exe name of the matched profile first, then the
+`release` profile, then the newest. Only the chosen exe is read (two directory listings, no walk
+of `target/`); the source commit comes from the tree's `.git` HEAD and refs. A source tree's clue
+walk never enters `target/`, `.git` or `node_modules`.
 
 | Profile | Family | Status | Launch | Settings | Frame times | Evidence |
 |---|---|---|---|---|---|---|

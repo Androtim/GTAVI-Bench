@@ -190,6 +190,40 @@ def _built_candidates(folder: Path, names: set[str]) -> list[Path]:
                                             p.stat().st_mtime), reverse=True)
 
 
+def _src_child(p: Path) -> Path | None:
+    """`<p>/src` when it is a source tree and `p` is not: the `<layer>/src` + `<layer>/target` layout."""
+    s = p / "src"
+    if not _is_tree(p) and (s / "Cargo.toml").is_file() and (s / "crates").is_dir():
+        return s
+    return None
+
+
+def _is_tree(p: Path) -> bool:
+    return (p / "Cargo.toml").is_file() or (p / "crates").is_dir()
+
+
+def _beside_builds(tree: Path) -> list[Path]:
+    """The programs directly in `<tree>/../target/<profile>/` (a CARGO_TARGET_DIR beside the source tree)."""
+    up = tree.parent
+    if _is_tree(up) or not (up / "target").is_dir():
+        return []
+    out = []
+    for d in (up / "target").iterdir():
+        if d.is_dir():
+            try:
+                out += [f for f in d.iterdir() if f.is_file() and f.suffix.lower() == ".exe"]
+            except OSError:
+                continue
+    return out
+
+
+def _beside_build(tree: Path, names: set[str]) -> Path | None:
+    """A build beside a source tree: a known name first, then any non-launcher program; release, then newest."""
+    exes = [f for f in _beside_builds(tree) if not is_launcher_name(f.name)]
+    exes.sort(key=lambda f: (f.name.lower() in names, f.parent.name.lower() == "release", f.stat().st_mtime), reverse=True)
+    return exes[0] if exes else None
+
+
 def _find_exe(folder: Path, names: list[str], extra_dirs: list[str] = ()) -> Path | None:
     lower = {n.lower() for n in names}
     for d in [folder, *(folder / x for x in extra_dirs)]:
@@ -378,13 +412,17 @@ def _all_needles(profiles) -> set[str]:
         d = p.data.get("detect", {})
         out |= set(d.get("exe_strings", {}))
         out |= set(p.data.get("capability_evidence", {}).values())
+        out |= set(p.data.get("setting_evidence", {}).values())
     return out
 
 
 def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profile, dict, list[str]]:
-    """Enable a capability only when its evidence string is in the executable (when the profile names one)."""
+    """Enable a capability only when its evidence string is in the executable (when the profile names one).
+    `[setting_evidence]` does the same for a setting: a fork of the lineage whose executable lacks the
+    setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED, never faked)."""
     req = p.data.get("capability_evidence", {})
-    if not req:
+    sreq = p.data.get("setting_evidence", {})
+    if not req and not sreq:
         return p, {}, []
     status, notes = {}, []
     caps = dict(p.capabilities)
@@ -398,9 +436,24 @@ def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profi
             if caps.get(cap):
                 caps[cap] = ""
                 notes.append(f"{cap} disabled: the executable does not contain {s}")
+    dropped = []
+    for key, s in sreq.items():
+        if found is None:
+            status[f"setting:{key}"] = "not checked"
+        elif s in found:
+            status[f"setting:{key}"] = "found"
+        else:
+            status[f"setting:{key}"] = "missing"
+            if key in caps.get("settings", []):
+                dropped.append(key)
+                notes.append(f"{key} left to the layer (SETTINGS_UNCONTROLLED): the executable does not contain {s}")
+    if dropped:
+        caps["settings"] = [k for k in caps.get("settings", []) if k not in dropped]
     if caps == p.capabilities:
         return p, status, notes
     data = {**p.data, "capabilities": caps}
+    if dropped:
+        data["map"] = [r for r in p.data.get("map", []) if r.get("setting") not in dropped]
     return Profile(p.id, p.version, p.status, p.title, data, p.file), status, notes
 
 
@@ -441,11 +494,20 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
         if _is_helper(path):
             kind = "helper"
     if path.is_file() or not _is_source_tree(folder):
-        # a build folder inside a source tree: read the tree's source clues too
-        for up in folder.parents[:3]:
-            if (up / "Cargo.toml").is_file() or (up / "crates").is_dir():
-                src_folder = up
-                break
+        # a build folder inside a source tree: read the tree's source clues too; the tree may also be
+        # the `src/` beside a build (`<layer>/target/release/x.exe` with `<layer>/src`)
+        here = _src_child(folder)
+        if here is not None:
+            src_folder = here
+        else:
+            for up in folder.parents[:3]:
+                if _is_tree(up):
+                    src_folder = up
+                    break
+                s = _src_child(up)
+                if s is not None:
+                    src_folder = s
+                    break
     if not path.is_file():
         top = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() == ".exe"] if folder.is_dir() else []
         top_layer = [f for f in top if f.name.lower() in all_names and not is_launcher_name(f.name)]
@@ -456,8 +518,15 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
         elif _is_source_tree(folder):
             kind = "source"
             built = _built_candidates(folder, all_names)
+            beside = None if built else _beside_build(folder, all_names)
             if built:
                 suggestion = exe = built[0]
+            elif beside is not None:
+                # `<layer>/src` built with its target folder beside it (the owner's layer builds)
+                kind = "build"
+                exe = beside
+                notes.append(f"source folder: its build ../target/{beside.parent.name}/{beside.name} "
+                             "(the target folder beside the source tree) is used")
         elif release:
             # a release folder: the layer in a wrapper folder, bin/, runner/ or target/<profile>/
             exe = release[0]
@@ -565,7 +634,7 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
             if m:
                 d.version["build_stamp"] = m.group(m.lastindex or 0).decode("ascii", errors="replace")
     # the source tree's Git state, attributed to the tree, never to the executable
-    for up in (folder, *folder.parents[:3]):
+    for up in (folder, src_folder, *folder.parents[:3]):
         v = _git_version(up)
         if v:
             d.version["source_tree"] = {k: v[k] for k in ("commit", "ref") if k in v}

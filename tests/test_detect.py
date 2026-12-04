@@ -234,3 +234,52 @@ def test_jaxe_amd_release_is_told_from_the_nvidia_build():
         nv = det(exe(t / "nv/jaxe.exe", "JAXE_DATA_DIR", "JAXE_KEYS_FILE", "JAXE_DLSS_DIR", "JAXE_FIDELITYFX_DIR", "JAXE_FRAME_TIMES"))
         assert nv.profile.id == "jaxe", (nv.profile.id, nv.alternatives)
         assert "jaxe-amd" not in [x[0] if isinstance(x, (tuple, list)) else getattr(x, "id", x) for x in (nv.alternatives or [])]
+
+
+def _tree(root: Path, prefix: str) -> Path:
+    """A renamed-fork source tree (layercompat): crates, play front-end, example config."""
+    p = prefix.lower()
+    for c in ("gpu", "hle", "loader"):
+        (root / f"crates/{p}-{c}").mkdir(parents=True, exist_ok=True)
+        (root / f"crates/{p}-{c}/Cargo.toml").write_text("[package]\n", encoding="utf-8")
+    (root / f"apps/{p}/src").mkdir(parents=True, exist_ok=True)
+    (root / f"apps/{p}/src/play.rs").write_text("", encoding="utf-8")
+    (root / f"{p}.example.toml").write_text("", encoding="utf-8")
+    (root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+    return root
+
+
+def test_source_tree_with_its_build_beside_it():
+    """<layer>/src with the build in <layer>/target/<profile>/ (the owner's layer builds, layercompat)."""
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        src = _tree(t / "darner/src", "DARNER")
+        assert det(src).kind == "source"
+        built = exe(t / "darner/target/release/darner.exe", "DARNER_KEYS_FILE", "DARNER_DATA_DIR", "DARNER_HOME",
+                    "darner-settings.txt", "DARNER_BENCH_CSV", "Log: ")
+        d = det(src)
+        assert (d.kind, d.profile.id) == ("build", "darner")
+        assert d.exe == built
+        assert any("beside the source tree" in n for n in d.notes)
+        # the exe and the <layer> folder read <layer>/src's source clues
+        for pick in (built, t / "darner"):
+            d = det(pick)
+            assert d.profile.id == "darner" and any(e.startswith("crate darner-") for e in d.evidence), d.evidence
+
+
+def test_setting_evidence_drops_a_setting_the_exe_lacks():
+    from gtavi_bench.layers import Profile, _with_capability_evidence, _all_needles, map_settings
+    p = Profile("t", "1", "partial", "t", {
+        "capabilities": {"settings": ["console_profile", "upscaler", "upscaler_mode"]},
+        "setting_evidence": {"upscaler": "VICTORY_DLSS", "upscaler_mode": "VICTORY_DLSS_MODE"},
+        "map": [{"setting": "upscaler", "channel": "env", "key": "VICTORY_DLSS", "value": "1"},
+                {"setting": "upscaler_mode", "channel": "env", "key": "VICTORY_DLSS_MODE", "value": "quality"}]}, Path("t.toml"))
+    q, status, notes = _with_capability_evidence(p, {"VICTORY_DLSS"})
+    assert q.supports_setting("upscaler") and not q.supports_setting("upscaler_mode")
+    assert status == {"setting:upscaler": "found", "setting:upscaler_mode": "missing"}
+    assert [r["setting"] for r in q.data["map"]] == ["upscaler"]
+    assert map_settings(q, {"upscaler_mode": "quality"}).uncontrolled == ["upscaler_mode"]
+    assert notes and notes[0].startswith("upscaler_mode left to the layer")
+    q, status, _ = _with_capability_evidence(p, None)
+    assert q is p and status["setting:upscaler"] == "not checked"
+    assert "VICTORY_DLSS_MODE" in _all_needles([p])

@@ -61,7 +61,9 @@ pub struct Clues {
     pub folder: String,
     /// paths under the folder, depth <= 4 (contents of .git may be skipped)
     pub entries: Vec<Entry>,
-    /// 1..=3 when a parent folder is the source tree (has Cargo.toml or crates/): how many levels up
+    /// 1..=3 when a parent folder is the source tree (has Cargo.toml or crates/): how many levels up;
+    /// the source tree may also be the `src/` folder of the folder (0) or of a parent (the
+    /// `<layer>/src` + `<layer>/target` layout); only `is_some()` matters to the scoring
     pub source_up: Option<usize>,
     /// that parent's paths, depth <= 4
     pub source_entries: Vec<Entry>,
@@ -73,6 +75,11 @@ pub struct Clues {
     pub git: Option<GitClues>,
     /// [package] version from Cargo.toml / apps/*/Cargo.toml of the source tree
     pub package_version: Option<String>,
+    /// a source tree's builds kept beside it (CARGO_TARGET_DIR = <tree>/../target, as in
+    /// `<layer>/src` + `<layer>/target`): the programs directly in `<tree>/../target/<profile>/`,
+    /// rel paths `../target/<profile>/<name>.exe` (their clues are in `exes` under the same key)
+    #[serde(default)]
+    pub beside: Vec<Entry>,
 }
 
 /// Detection result.
@@ -162,6 +169,9 @@ fn all_needles(profiles: &[Profile]) -> Vec<String> {
         for v in p.data.get("capability_evidence").and_then(|v| v.as_object()).into_iter().flatten().map(|(_, v)| v) {
             out.insert(py_str(v));
         }
+        for v in p.data.get("setting_evidence").and_then(|v| v.as_object()).into_iter().flatten().map(|(_, v)| v) {
+            out.insert(py_str(v));
+        }
     }
     out.into_iter().collect()
 }
@@ -244,6 +254,30 @@ fn built_any(t: &Tree, folder_parts: &[String]) -> Option<String> {
         }
     }
     None
+}
+
+/// The executable names the detectable profiles know (lower case).
+pub fn known_exe_names(src: &Source) -> Vec<String> {
+    detectable(src).map(|ps| ps.iter().flat_map(|p| strs(p.detect().get("exe_names"))).map(|n| n.to_lowercase()).collect()).unwrap_or_default()
+}
+
+/// A build beside a source tree (`../target/<profile>/x.exe`) among `entries`: a name a profile
+/// knows first, then any program that is not a launcher; target/release before other profiles,
+/// then the newest. The clue extractor reads only this one program.
+pub fn pick_beside(entries: &[Entry], names: &[String]) -> Option<String> {
+    let mut exes: Vec<&Entry> = entries.iter()
+        .filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe") && !is_launcher_name(&e.rel)).collect();
+    let key = |e: &Entry| {
+        let known = names.contains(&base(&e.rel).to_lowercase());
+        let release = parent(&e.rel).to_lowercase().ends_with("/release");
+        (known, release, e.mtime)
+    };
+    exes.sort_by(|a, b| key(b).partial_cmp(&key(a)).unwrap());
+    exes.first().map(|e| e.rel.clone())
+}
+
+fn beside_build(c: &Clues, names: &[String]) -> Option<String> {
+    pick_beside(&c.beside, names)
 }
 
 fn built_candidates(t: &Tree, names: &[String], folder_parts: &[String]) -> Vec<String> {
@@ -439,10 +473,17 @@ fn score(p: &Profile, t: &Tree, exe: Option<String>, found: Option<&[String]>, s
     Scored { total: total + content, content, priority: det.get("priority").and_then(|v| v.as_i64()).unwrap_or(0), profile: p.clone(), exe, ev, missed }
 }
 
+/// Enable a capability only when its evidence string is in the executable (when the profile names
+/// one). `[setting_evidence]` does the same for a setting: a fork of the lineage whose executable
+/// lacks the setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED,
+/// never faked). Status keys of settings are `setting:<key>`.
 fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, Map<String, Value>, Vec<String>) {
-    let Some(req) = p.data.get("capability_evidence").and_then(|v| v.as_object()).filter(|o| !o.is_empty()) else {
+    let empty = Map::new();
+    let req = p.data.get("capability_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
+    let sreq = p.data.get("setting_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
+    if req.is_empty() && sreq.is_empty() {
         return (p.clone(), Map::new(), vec![]);
-    };
+    }
     let (mut status, mut notes) = (Map::new(), vec![]);
     let mut caps = p.capabilities().as_object().cloned().unwrap_or_default();
     let orig = caps.clone();
@@ -460,11 +501,36 @@ fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, 
             }
         }
     }
+    let listed: Vec<String> = strs(caps.get("settings"));
+    let mut dropped: Vec<String> = vec![];
+    for (key, s) in sreq {
+        let s = py_str(s);
+        let skey = format!("setting:{key}");
+        match found {
+            None => { status.insert(skey, json!("not checked")); }
+            Some(f) if f.contains(&s) => { status.insert(skey, json!("found")); }
+            Some(_) => {
+                status.insert(skey, json!("missing"));
+                if listed.contains(key) {
+                    dropped.push(key.clone());
+                    notes.push(format!("{key} left to the layer (SETTINGS_UNCONTROLLED): the executable does not contain {s}"));
+                }
+            }
+        }
+    }
+    if !dropped.is_empty() {
+        caps.insert("settings".into(), json!(listed.iter().filter(|k| !dropped.contains(k)).collect::<Vec<_>>()));
+    }
     if caps == orig {
         return (p.clone(), status, notes);
     }
     let mut q = p.clone();
     q.data["capabilities"] = Value::Object(caps);
+    if !dropped.is_empty() {
+        let rules: Vec<Value> = p.data.get("map").and_then(|v| v.as_array()).into_iter().flatten()
+            .filter(|r| !r.get("setting").map(py_str).is_some_and(|s| dropped.contains(&s))).cloned().collect();
+        q.data["map"] = Value::Array(rules);
+    }
     (q, status, notes)
 }
 
@@ -505,8 +571,13 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             // a source tree with a built layer under target/release or target/debug (or build/): that build
             // is the layer; "source code, not a build" only when nothing is built (coordinator, 2026-12-04)
             let built = built_candidates(&t, &all_names, &folder_parts).into_iter().next().or_else(|| built_any(&t, &folder_parts));
+            let beside = if built.is_none() { beside_build(c, &all_names) } else { None };
             if let Some(b) = built {
                 notes.push(format!("source folder: its build {b} is used"));
+                exe = Some(b);
+            } else if let Some(b) = beside {
+                // `<layer>/src` built with its target folder beside it (the owner's layer builds)
+                notes.push(format!("source folder: its build {b} (the target folder beside the source tree) is used"));
                 exe = Some(b);
             } else {
                 kind = "source".into();
@@ -640,7 +711,11 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             if let Some(pe) = &top.exe {
                 let rt = strs(p.detect().get("runtime_files"));
                 let dir = parent(pe);
-                let gone: Vec<String> = rt.into_iter().filter(|r| !t.exists(&if dir.is_empty() { r.clone() } else { format!("{dir}/{r}") })).collect();
+                let here = |r: &String| {
+                    let rel = if dir.is_empty() { r.clone() } else { format!("{dir}/{r}") };
+                    t.exists(&rel) || c.beside.iter().any(|e| e.rel == rel)
+                };
+                let gone: Vec<String> = rt.into_iter().filter(|r| !here(r)).collect();
                 if !gone.is_empty() {
                     d.kind = "incomplete".into();
                     d.notes.push(format!("incomplete build: missing {}", gone.join(", ")));
@@ -663,7 +738,8 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
         let mut st = Map::new();
         st.insert("commit".into(), json!(g.commit));
         st.insert("ref".into(), json!(g.ref_));
-        if let (Some(e), Some(moved)) = (d.exe.as_ref().and_then(|e| t.get(e)), g.moved_s) {
+        let exe_entry = d.exe.as_ref().and_then(|e| t.get(e).or_else(|| c.beside.iter().find(|b| &b.rel == e)));
+        if let (Some(e), Some(moved)) = (exe_entry, g.moved_s) {
             if e.mtime < moved {
                 d.notes.push("the source tree's HEAD moved after this executable was built: the executable is probably not that commit".into());
                 st.insert("exe_older_than_head".into(), json!(true));
@@ -923,5 +999,93 @@ mod release_tests {
         assert_eq!(d.profile.id, "victory-bogdy");
         assert!(d.profile.launchable());
         assert_eq!(d.profile.data["launch"]["argv"][1], "run");
+    }
+}
+
+#[cfg(test)]
+mod layercompat_tests {
+    //! Source builds beside their tree and settings gated on the executable's strings (layercompat,
+    //! 2026-12-04), as synthetic clues: no real binaries.
+    use super::*;
+
+    fn exe(found: &[&str]) -> ExeClues {
+        ExeClues { found: Some(found.iter().map(|s| s.to_string()).collect()), bytes: 1000, ..Default::default() }
+    }
+
+    fn entry(rel: &str, dir: bool, mtime: f64) -> Entry {
+        Entry { rel: rel.into(), dir, mtime }
+    }
+
+    /// A Darner source tree with nothing built inside and its build in ../target/release.
+    fn darner_src(beside: &[(&str, f64)]) -> Clues {
+        let mut c = Clues { exists: true, folder: "C:/owner/darner/src".into(), ..Default::default() };
+        for (rel, dir) in [("Cargo.toml", false), ("crates", true), ("crates/darner-gpu", true), ("crates/darner-gpu/Cargo.toml", false),
+                           ("crates/darner-hle", true), ("crates/darner-hle/Cargo.toml", false), ("crates/darner-loader", true),
+                           ("crates/darner-loader/Cargo.toml", false), ("apps", true), ("apps/darner", true), ("apps/darner/src", true),
+                           ("apps/darner/src/play.rs", false), ("darner.example.toml", false)] {
+            c.entries.push(entry(rel, dir, 0.0));
+        }
+        let strings = ["DARNER_KEYS_FILE", "DARNER_DATA_DIR", "DARNER_HOME", "darner-settings.txt", "DARNER_BENCH_CSV", "Log: "];
+        for (rel, mt) in beside {
+            c.beside.push(entry(rel, false, *mt));
+            c.exes.insert(rel.to_string(), exe(&strings));
+        }
+        c
+    }
+
+    #[test]
+    fn source_folder_uses_the_build_beside_it() {
+        let d = detect(&darner_src(&[("../target/release/darner.exe", 10.0), ("../target/release/xtask.exe", 20.0)]), &Source::embedded()).unwrap();
+        assert_eq!((d.kind.as_str(), d.exe.as_deref(), d.profile.id.as_str()), ("build", Some("../target/release/darner.exe"), "darner"));
+        assert!(d.notes.iter().any(|n| n.contains("the target folder beside the source tree")), "{:?}", d.notes);
+        assert_eq!(d.confidence, "high");
+        // nothing beside: still source code, not a build
+        let d = detect(&darner_src(&[]), &Source::embedded()).unwrap();
+        assert_eq!((d.kind.as_str(), d.exe.as_deref()), ("source", None));
+    }
+
+    #[test]
+    fn beside_pick_prefers_known_names_then_release_then_newest() {
+        let names = vec!["darner.exe".to_string()];
+        let e = |r: &str, t: f64| entry(r, false, t);
+        assert_eq!(pick_beside(&[e("../target/release/xtask.exe", 9.0), e("../target/debug/darner.exe", 1.0)], &names).as_deref(),
+                   Some("../target/debug/darner.exe"));
+        assert_eq!(pick_beside(&[e("../target/debug/darner.exe", 9.0), e("../target/release/darner.exe", 1.0)], &names).as_deref(),
+                   Some("../target/release/darner.exe"));
+        assert_eq!(pick_beside(&[e("../target/release/Launcher.exe", 9.0)], &names), None);
+    }
+
+    fn gated() -> Profile {
+        Profile { id: "t".into(), version: "1".into(), status: "partial".into(), title: "t".into(), file: "t.toml".into(),
+            data: json!({
+                "capabilities": {"settings": ["console_profile", "upscaler", "upscaler_mode"]},
+                "setting_evidence": {"upscaler": "VICTORY_DLSS", "upscaler_mode": "VICTORY_DLSS_MODE"},
+                "map": [{"setting": "console_profile", "channel": "cli", "key": "--console", "value": "series-x"},
+                        {"setting": "upscaler", "channel": "env", "key": "VICTORY_DLSS", "value": "1"},
+                        {"setting": "upscaler_mode", "channel": "env", "key": "VICTORY_DLSS_MODE", "value": "quality"}]}) }
+    }
+
+    #[test]
+    fn a_setting_counts_only_when_the_exe_has_its_switch() {
+        let p = gated();
+        let found = vec!["VICTORY_DLSS".to_string()];
+        let (q, status, notes) = with_capability_evidence(&p, Some(&found));
+        assert!(q.supports_setting("upscaler") && !q.supports_setting("upscaler_mode"));
+        assert_eq!(status["setting:upscaler"], "found");
+        assert_eq!(status["setting:upscaler_mode"], "missing");
+        assert!(notes.iter().any(|n| n.starts_with("upscaler_mode left to the layer")), "{notes:?}");
+        let rules = q.data["map"].as_array().unwrap();
+        assert!(rules.iter().all(|r| r["setting"] != "upscaler_mode") && rules.len() == 2);
+        // the mapping then reports it uncontrolled, never applied
+        let mut s = indexmap::IndexMap::new();
+        s.insert("upscaler_mode".to_string(), json!("quality"));
+        let m = crate::layers::map_settings(&q, &s);
+        assert_eq!(m.uncontrolled, vec!["upscaler_mode".to_string()]);
+        // not checked (no readable exe): the profile is kept as written
+        let (q, status, _) = with_capability_evidence(&p, None);
+        assert!(q.supports_setting("upscaler_mode"));
+        assert_eq!(status["setting:upscaler"], "not checked");
+        // the switch strings are looked for in executables
+        assert!(all_needles(&[p]).contains(&"VICTORY_DLSS_MODE".to_string()));
     }
 }
