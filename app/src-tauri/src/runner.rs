@@ -56,6 +56,16 @@ const PIN_SETTLE: Duration = Duration::from_millis(300);
 /// A warm-up pass has no time limit (owner, 2026-12-04: "manual cancellation only"): its waits use this
 /// stand-in, 30 days, which no pass reaches; only the game exiting or Cancel ends the pass early.
 const WARMUP_NO_LIMIT_S: f64 = 30.0 * 86400.0;
+
+/// A warm-up pass's limit for a wait before the world (window, title screen, world entry): twice
+/// the measured pass's, never unlimited, so a world that is never detected ends the run with a
+/// reason instead of waiting until the game is closed.
+fn warmup_wait_cap_s(measured_s: Option<f64>) -> f64 {
+    match measured_s {
+        Some(s) if s > 0.0 && s < WARMUP_NO_LIMIT_S => 2.0 * s,
+        _ => 1200.0,
+    }
+}
 /// What the whole-run watchdog allows a port's own shader preload (it has no limit of its own).
 const PRELOAD_WATCHDOG_S: f64 = 6.0 * 3600.0;
 /// Wait lengths seen in this session's passes (streaming gates, the camera setup): the next pass's
@@ -2162,11 +2172,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         tmo["ready_s"] = json!(r);
     }
     if warm_phase {
-        // the warm-up pass ends when it is done, when the game exits, or on Cancel: never on a clock
-        for k in ["window_s", "world_entry_s", "ready_s", "warmup_drain_s"] {
+        // the warm-up pass's settle and drain end when it is done, when the game exits, or on
+        // Cancel, not on a clock. The waits before the world keep a cap the user sees, twice the
+        // measured pass's because a cold start loads longer: without one, a port whose world
+        // was never detected sat at "waiting for the world" until the game was closed (owner
+        // run 20261205-002020, 27 minutes)
+        for k in ["ready_s", "warmup_drain_s"] {
             tmo[k] = json!(WARMUP_NO_LIMIT_S);
         }
-        nav["title_timeout_s"] = json!(WARMUP_NO_LIMIT_S);
+        for k in ["window_s", "world_entry_s"] {
+            tmo[k] = json!(warmup_wait_cap_s(tmo[k].as_f64()));
+        }
+        nav["title_timeout_s"] = json!(warmup_wait_cap_s(nav["title_timeout_s"].as_f64()));
         // the world is reached after a few seconds of drawn world, not the measured pass's 15
         // (bench_core::warmskip; owner, 2026-12-04: "improvements on the cache warming run speed")
         if let Some(st) = skip.and_then(|c| c.world_stable(nav["world_stable_s"].as_f64().unwrap_or(15.0))) {
@@ -5281,6 +5298,16 @@ fn clock_pretest_s(pretest_s: f64, warmup_pass: bool) -> f64 {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_warm_up_wait_before_the_world_always_has_a_cap() {
+        assert_eq!(super::warmup_wait_cap_s(Some(600.0)), 1200.0);
+        assert_eq!(super::warmup_wait_cap_s(Some(240.0)), 480.0);
+        // no value, a zero or an already unlimited one: still a finite cap
+        for v in [None, Some(0.0), Some(super::WARMUP_NO_LIMIT_S)] {
+            assert_eq!(super::warmup_wait_cap_s(v), 1200.0);
+        }
+    }
 
     #[test]
     fn a_shot_without_a_still_is_never_silent() {
