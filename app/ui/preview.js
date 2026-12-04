@@ -19,7 +19,7 @@
     const partial = p.includes("xmem");
     return { path: p, kind: "build", exe: p, profileId: partial ? "victory-xmem" : "victory", profileTitle: partial ? "VIctory-xmem (unified-memory build)" : "VIctory (play front-end, F1 settings menu)",
       family: "VIctory", confidence: partial ? "medium" : "high", score: 9, profileStatus: partial ? "partial" : "ready",
-      support: partial ? { level: "partial", reasons: ["No frame log: frame times come from PresentMon only."], suggestion: null } : { level: "supported", reasons: [], suggestion: null },
+      support: partial ? { level: "partial", reasons: ["No frame log: frame times come from PresentMon only."], suggestion: null, elevate: "x" } : { level: "supported", reasons: [], suggestion: null, elevate: mode === "cold" ? "x" : null },
       capabilities: [{ name: "Launch with settings", state: "works", note: "all nine settings applied" }, { name: "Frame log", state: partial ? "missing" : "works", note: partial ? "flagged NO_FRAME_LOG" : "per-frame times from the play log" }],
       facts: ["Executable: victory.exe"], evidence: ["VICTORY_KEYS_FILE in the executable"] };
   };

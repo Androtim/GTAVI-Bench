@@ -50,7 +50,7 @@ body {
 }
 input, select, textarea { user-select: text; }
 .app { display: flex; flex-direction: column; height: 100vh; }
-.view { flex: 1; overflow: auto; padding: 20px 24px 8px; }
+.view { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; padding: 20px 24px 8px; }
 .field { margin-bottom: 18px; }
 .field > label { display: block; font-weight: 600; margin-bottom: 6px; }
 .row { display: flex; gap: 8px; align-items: center; }
@@ -142,9 +142,23 @@ input::placeholder { color: var(--muted); opacity: .8; }
   border: 1px solid var(--line); font-size: 13px; }
 .callout ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 
-.bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 24px 16px;
+.bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 24px 16px;
   border-top: 1px solid var(--line); background: var(--bg); }
-.bottom .left, .bottom .right { display: flex; align-items: center; gap: 8px; }
+.bottom .left, .bottom .right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.bottom .left { flex: 0 1 auto; gap: 4px 8px; }
+.bottom .right { margin-left: auto; justify-content: flex-end; }
+.bottom .right .run-reason { flex: 1 1 100%; max-width: none; text-align: right; }
+#updates { height: auto; padding: 2px 0; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+#updates:hover { background: none; }
+/* Frame times need admin rights: a loud warning under the shader notice, the button inside it */
+.elevate-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding: 12px 14px;
+  border-radius: var(--radius); border: 2px solid #ea580c; background: #ffedd5; color: #7c2d12; font-size: 13px; }
+@media (prefers-color-scheme: dark) { .elevate-banner { background: #431407; color: #fed7aa; border-color: #f97316; } }
+.elevate-icon { flex: none; color: #ea580c; }
+.elevate-body { flex: 1 1 260px; min-width: 0; }
+.elevate-title { font-weight: 700; font-size: 14px; }
+.elevate-text { margin-top: 2px; }
+.elevate-banner .btn { margin-left: auto; }
 
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
