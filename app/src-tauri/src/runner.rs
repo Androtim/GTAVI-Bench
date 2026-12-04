@@ -31,12 +31,22 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const START_NOW: &str = "start.now";
 pub const LAUNCH_OFF: &str = "Launching is off: set [run] allow_launch = true in config.toml (beside the remembered settings) to let Run start the game.";
 const GIB: f64 = (1u64 << 30) as f64;
+/// Seconds allowed past `close_graceful_s` for the steps around the close (camera back, unmute,
+/// the forced stop's own wait).
+const CLOSE_SLACK_S: f64 = 60.0;
+/// The most [`Sampler::stop`] waits for its collector threads.
+const SAMPLER_STOP: Duration = Duration::from_secs(5);
+/// An MP4 the encoder could not finish (no index, it does not play) is kept under this name.
+pub const UNFINISHED_MP4: &str = "video-unfinished.mp4";
+/// Test seam ([`crate::real::TestOptions::fault`]): a post-run call that never returns.
+pub const FAULT_HANG_AFTER_CLOSE: &str = "hang-after-close";
 
 fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
@@ -85,6 +95,8 @@ pub(crate) struct Ctx {
     require_visible: bool,
     skip_system: bool,
     pretest_s: f64,
+    /// Tests only: an injected fault ([`FAULT_HANG_AFTER_CLOSE`]).
+    fault: Option<String>,
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -157,22 +169,31 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         spawn_prefix: svc.opts.spawn_prefix.clone(), require_visible: !svc.opts.allow_hidden_window,
         skip_system: svc.opts.skip_system,
         pretest_s: svc.opts.pretest_seconds.unwrap_or_else(|| cfg["collectors"]["pretest_seconds"].as_f64().unwrap_or(12.0)),
+        fault: svc.opts.fault.clone(),
     };
     let warm_first = cold && req.warmup == WarmupMode::Warm;
     let slot_owner = svc.current.clone();
     let run_dir = ctl.run_dir.to_string_lossy().into_owned();
+    // the result reaches the sink once: from the run thread, or from the watchdog when the run
+    // thread is stuck (the slot is freed either way, so the tool can finish or run again)
+    let delivery = Arc::new(Delivery::new({
+        let sink = sink.clone();
+        move |r: &RunResult| {
+            *slot_owner.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            sink.finished(r);
+        }
+    }));
     std::thread::Builder::new().name("run".into()).spawn(move || {
-        let result = execute(&ctx, &ctl, &sink, &folder, warm_first, cold);
-        *slot_owner.lock().unwrap() = None;
-        sink.finished(&result);
+        let result = execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold);
+        delivery.deliver(&result);
     }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
     Ok(RunHandle { run_id, run_folder: run_dir })
 }
 
-fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
+fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
     let mut warmed = None;
     if warm_first {
-        let w = run_once(ctx, ctl, sink, &format!("{folder}-warmup"), true, None);
+        let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None);
         if !w.graceful || w.failure.is_some() {
             return finish(ctl, w, "The warm-up pass failed; the measured run was skipped.");
         }
@@ -184,7 +205,7 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str, 
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
             report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()] };
     }
-    let r = run_once(ctx, ctl, sink, folder, false, warmed);
+    let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed);
     finish(ctl, r, "")
 }
 
@@ -206,6 +227,129 @@ fn finish(ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         report_path: o.report.map(|p| p.to_string_lossy().into_owned()), shots: o.shots,
         private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
     }
+}
+
+/// The run's answer to its sink, given once (the first caller wins).
+pub(crate) struct Delivery {
+    f: Mutex<Option<Box<dyn FnOnce(&RunResult) + Send>>>,
+}
+
+impl Delivery {
+    fn new(f: impl FnOnce(&RunResult) + Send + 'static) -> Delivery {
+        Delivery { f: Mutex::new(Some(Box::new(f))) }
+    }
+
+    /// Hand `r` over; false when the run was already answered for.
+    fn deliver(&self, r: &RunResult) -> bool {
+        let f = self.f.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match f {
+            Some(f) => {
+                f(r);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// The whole-run watchdog (defect 23: a run hung after the game had closed, 44 minutes, until it
+/// was killed). The runner names the step it is in and how long the run may still take; when that
+/// passes, the handler runs once on the watchdog's own thread: it closes the game if needed, writes
+/// run.json, report.json and summary.md from the run folder and answers for the run.
+struct Watchdog {
+    state: Arc<(Mutex<WdState>, Condvar)>,
+    fired: Arc<AtomicBool>,
+}
+
+struct WdState {
+    step: String,
+    limit_s: f64,
+    deadline: Instant,
+    done: bool,
+}
+
+impl Watchdog {
+    fn start(step: &str, limit_s: f64, on_fire: impl FnOnce(&str, f64) + Send + 'static) -> Watchdog {
+        let state = Arc::new((Mutex::new(WdState { step: step.into(), limit_s, deadline: Instant::now() + Duration::from_secs_f64(limit_s.max(0.0)), done: false }),
+                              Condvar::new()));
+        let fired = Arc::new(AtomicBool::new(false));
+        let (s2, f2) = (state.clone(), fired.clone());
+        let _ = std::thread::Builder::new().name("run-watchdog".into()).spawn(move || {
+            let (m, cv) = &*s2;
+            let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if g.done {
+                    return;
+                }
+                let now = Instant::now();
+                if now >= g.deadline {
+                    break;
+                }
+                let wait = g.deadline - now;
+                g = cv.wait_timeout(g, wait).unwrap_or_else(|e| e.into_inner()).0;
+            }
+            let (step, limit) = (g.step.clone(), g.limit_s);
+            f2.store(true, Ordering::SeqCst);
+            drop(g);
+            on_fire(&step, limit);
+        });
+        Watchdog { state, fired }
+    }
+
+    /// A new step, which (with everything after it) may take `limit_s` from now.
+    fn step(&self, step: &str, limit_s: f64) {
+        let (m, cv) = &*self.state;
+        let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+        g.step = step.into();
+        g.limit_s = limit_s;
+        g.deadline = Instant::now() + Duration::from_secs_f64(limit_s.max(0.0));
+        cv.notify_all();
+    }
+
+    /// Name the current step (for the watchdog's record); the deadline stays.
+    fn note(&self, step: &str) {
+        self.state.0.lock().unwrap_or_else(|e| e.into_inner()).step = step.into();
+    }
+
+    fn fired(&self) -> bool {
+        self.fired.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        let (m, cv) = &*self.state;
+        m.lock().unwrap_or_else(|e| e.into_inner()).done = true;
+        cv.notify_all();
+    }
+}
+
+/// Run `f` on a thread of its own and wait at most `limit`; past it the thread is left behind and
+/// the step is reported as not finished.
+fn bounded<T: Send + 'static>(name: &str, limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = sync_channel(1);
+    if let Err(e) = std::thread::Builder::new().name(format!("bounded-{name}")).spawn(move || {
+        let _ = tx.send(f());
+    }) {
+        return Err(format!("{name}: its thread could not start: {e}"));
+    }
+    match rx.recv_timeout(limit) {
+        Ok(v) => Ok(v),
+        Err(RecvTimeoutError::Timeout) => Err(format!("{name} did not finish within {} s and was left behind", limit.as_secs_f64())),
+        Err(RecvTimeoutError::Disconnected) => Err(format!("{name} failed (its thread panicked)")),
+    }
+}
+
+/// Join `h` within `limit`; None (the thread left behind) when it has not ended by then.
+fn join_bounded<T>(h: std::thread::JoinHandle<T>, limit: Duration) -> Option<std::thread::Result<T>> {
+    let t0 = Instant::now();
+    while !h.is_finished() {
+        if t0.elapsed() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Some(h.join())
 }
 
 #[derive(Default)]
@@ -410,23 +554,31 @@ impl ExtTools {
 /// Per-second collectors of the run (exact PID scope): procmem.csv, gpumem.csv, host.csv. Each
 /// collector has its own thread on a fixed tick schedule, so a slow one (the GPU process-memory
 /// counters can take seconds while a game starts) never delays the others; late ticks are counted.
+/// They stop by themselves when the game exits (defect 23: they kept writing for 44 minutes after
+/// it), when their stop flag is set (the run's close, the watchdog) and when the sampler is dropped.
 struct Sampler {
     stop: Arc<AtomicBool>,
     threads: Vec<(&'static str, std::thread::JoinHandle<Value>)>,
     interval: f64,
 }
 
-/// Run `f` every `interval` until `stop`: ticks stay on the schedule (start + k * interval);
-/// a tick that is missed is skipped and counted, not bunched up.
+/// Run `f` every `interval` until `stop` or until `game` exits: ticks stay on the schedule
+/// (start + k * interval); a tick that is missed is skipped and counted, not bunched up.
 /// `init` runs on the collector's thread (handles that are not `Send` are opened there).
-fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, interval: f64, init: impl FnOnce() -> Option<F> + Send + 'static)
-                              -> Option<std::thread::JoinHandle<Value>> {
+fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, game: Option<Arc<winproc::ProcessWatch>>, interval: f64,
+                              init: impl FnOnce() -> Option<F> + Send + 'static) -> Option<std::thread::JoinHandle<Value>> {
     std::thread::Builder::new().name(format!("sampler-{name}")).spawn(move || {
         let Some(mut f) = init() else { return json!({"ticks": 0, "samples": 0, "error": "the collector could not open"}) };
         let step = Duration::from_secs_f64(interval);
         let mut next = Instant::now();
         let (mut ticks, mut ok, mut late, mut max_ms) = (0u64, 0u64, 0u64, 0f64);
+        let exited = || game.as_ref().is_some_and(|g| g.exited());
+        let mut ended = "stopped";
         while !stop.load(Ordering::SeqCst) {
+            if exited() {
+                ended = "game exited";
+                break;
+            }
             let t0 = Instant::now();
             if f() {
                 ok += 1;
@@ -439,11 +591,11 @@ fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, interva
                 next += step;
                 late += 1;
             }
-            while Instant::now() < next && !stop.load(Ordering::SeqCst) {
+            while Instant::now() < next && !stop.load(Ordering::SeqCst) && !exited() {
                 std::thread::sleep((next - Instant::now()).min(Duration::from_millis(50)));
             }
         }
-        json!({"ticks": ticks, "samples": ok, "late_ticks": late, "max_collect_ms": (max_ms * 10.0).round() / 10.0})
+        json!({"ticks": ticks, "samples": ok, "late_ticks": late, "max_collect_ms": (max_ms * 10.0).round() / 10.0, "ended": ended})
     }).ok()
 }
 
@@ -454,8 +606,9 @@ fn disk_busy_from_idle(idle: f64) -> f64 {
 }
 
 impl Sampler {
-    fn start(run_dir: &Path, pid: u32, coll: &Value, live: Arc<Mutex<Live>>) -> Sampler {
-        let stop = Arc::new(AtomicBool::new(false));
+    fn start(run_dir: &Path, pid: u32, coll: &Value, live: Arc<Mutex<Live>>, stop: Arc<AtomicBool>) -> Sampler {
+        // a handle held from the start: a reused PID never answers for the game
+        let game = winproc::ProcessWatch::open(pid).map(Arc::new);
         let interval = coll["sample_interval_s"].as_f64().unwrap_or(1.0).max(0.2);
         let (pm_on, gpu_on, host_on) = (coll["process_memory"].as_bool().unwrap_or(true), coll["gpu_process_memory"].as_bool().unwrap_or(true),
                                         coll["host_state"].as_bool().unwrap_or(true));
@@ -471,7 +624,7 @@ impl Sampler {
                 let ncores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
                 let mut last_cpu: Option<(f64, f64)> = None;
                 let (live, proc_cpu) = (live.clone(), proc_cpu.clone());
-                threads.extend(ticker("procmem", stop.clone(), interval, move || { let probe = collectors::ProcessProbe::open(pid).ok()?; Some(move || {
+                threads.extend(ticker("procmem", stop.clone(), game.clone(), interval, move || { let probe = collectors::ProcessProbe::open(pid).ok()?; Some(move || {
                     let t = now();
                     let Some(s) = probe.sample() else { return false };
                     let _ = writeln!(f, "{}", s.csv_row());
@@ -498,7 +651,7 @@ impl Sampler {
         }
         if gpu_on {
             if let (Ok(g), Some(mut f)) = (collectors::GpuProcessMemory::new(pid), open("gpumem.csv", "epoch,dedicated_bytes,shared_bytes")) {
-                threads.extend(ticker("gpumem", stop.clone(), interval, move || Some(move || {
+                threads.extend(ticker("gpumem", stop.clone(), game.clone(), interval, move || Some(move || {
                     let t = now();
                     let s = g.sample();
                     let o = |v: Option<f64>| v.map(|x| format!("{x:.0}")).unwrap_or_default();
@@ -513,7 +666,7 @@ impl Sampler {
             if let (Ok(h), Some(mut f)) = (h, open("host.csv", "epoch,host_cpu_pct,busiest_core_pct,disk_busy_pct,process_cpu_pct")) {
                 let proc_cpu = proc_cpu.clone();
                 let mut primed = false;
-                threads.extend(ticker("host", stop.clone(), interval, move || Some(move || {
+                threads.extend(ticker("host", stop.clone(), game.clone(), interval, move || Some(move || {
                     let t = now();
                     let r = h.read();
                     if !primed {
@@ -538,14 +691,28 @@ impl Sampler {
         Sampler { stop, threads, interval }
     }
 
+    /// Stop and collect the per-collector counts; bounded by [`SAMPLER_STOP`] (a collector stuck in
+    /// a counter query is left behind).
     fn stop(&mut self) -> Value {
         self.stop.store(true, Ordering::SeqCst);
+        let t0 = Instant::now();
         let mut per = serde_json::Map::new();
         for (name, t) in self.threads.drain(..) {
-            per.insert(name.into(), t.join().unwrap_or(json!({"error": "collector thread panicked"})));
+            let r = match join_bounded(t, SAMPLER_STOP.saturating_sub(t0.elapsed())) {
+                Some(r) => r.unwrap_or(json!({"error": "collector thread panicked"})),
+                None => json!({"error": format!("did not stop within {} s; left behind", SAMPLER_STOP.as_secs())}),
+            };
+            per.insert(name.into(), r);
         }
         let samples = per.get("procmem").and_then(|v| v["samples"].as_u64()).unwrap_or(0);
         json!({"samples": samples, "interval_s": self.interval, "collectors": per})
+    }
+}
+
+impl Drop for Sampler {
+    fn drop(&mut self) {
+        // every exit path: the collectors stop (never waited for here)
+        self.stop.store(true, Ordering::SeqCst);
     }
 }
 
@@ -737,7 +904,7 @@ impl Progress<'_> {
     }
 }
 
-fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>) -> Outcome {
+fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>) -> Outcome {
     let prof = &ctx.profile;
     let caps = prof.capabilities().clone();
     let shots = defs::path_shots(&ctx.path.data);
@@ -766,7 +933,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
                          "world_draws_window_s": 1.0, "title_draws_min": 9.0, "title_peak_min": 20.0, "title_peak_median_min": 6.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
                          "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
                          "title_max_presses": 3.0, "title_timeout_s": 240.0});
-    let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0});
+    // post_run_s: after the game has closed, the most the rest may take (recorder, collectors,
+    // report) before the watchdog ends the run; run_slack_s: added to the sum of every phase's
+    // limit for the whole run's
+    let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0,
+                         "post_run_s": 240.0, "run_slack_s": 1800.0});
     let merged = |base: &Value, over: Option<&Value>| {
         let mut b = base.as_object().cloned().unwrap_or_default();
         for (k, v) in over.and_then(|o| o.as_object()).into_iter().flatten() {
@@ -1030,6 +1201,53 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         }
     }
     let _disarm = Disarm;
+
+    // ---- the whole-run watchdog (defect 23): when the run stops making progress (a call that
+    // never returns), it closes the game if that is still to do, writes run.json, report.json and
+    // summary.md from the run folder and answers for the run, so the tool always finishes
+    let post_run_s = f(&tmo, "post_run_s").max(5.0);
+    let sampler_stop = Arc::new(AtomicBool::new(false));
+    let wd = {
+        let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
+            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s");
+        let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
+        let (sstop, mstop, rstop) = (sampler_stop.clone(), mute_stop.clone(), readback_stop.clone());
+        Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
+            let reason = format!("the tool made no progress for {limit_s:.0} s ({step}); the watchdog ended the run");
+            ev.ev(json!({"event": "watchdog", "step": step, "limit_s": limit_s, "reason": reason}));
+            sstop.store(true, Ordering::SeqCst);
+            rstop.store(true, Ordering::SeqCst);
+            // stuck before the game was closed: the fatal-error cleanup (camera and clock back,
+            // unmute, close request) runs now; once the run has closed the game it is disarmed
+            bench_win::emergency::run(&reason);
+            mstop.store(true, Ordering::SeqCst);
+            // the latest run.json (interim, provisional or the fatal-error handler's), marked
+            let mut meta: Value = std::fs::read_to_string(dir.join("run.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
+                .filter(|v: &Value| v.is_object()).unwrap_or(json!({}));
+            meta["partial"] = json!(true);
+            meta["status"] = json!("watchdog");
+            meta["watchdog"] = json!({"step": step, "limit_s": limit_s});
+            if meta["failure"].is_null() {
+                meta["failure"] = json!(reason);
+            }
+            if meta["video"]["status"].as_str().is_some_and(|s| s.starts_with("recording")) {
+                meta["video"]["status"] = json!("failed");
+                meta["video"]["error"] = json!(format!("the recorder was not stopped: the watchdog ended the run ({step})"));
+            }
+            let _ = std::fs::write(dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
+            let failure = meta["failure"].as_str().map(String::from).or(Some(reason));
+            let mut out = Outcome { run_dir: dir.clone(), failure: failure.clone(), ..Default::default() };
+            {
+                let l = live.lock().unwrap_or_else(|e| e.into_inner());
+                out.commit_peak = l.commit_peak.map(|v| (v * 100.0).round() / 100.0);
+                out.ws_peak = l.ws_peak.map(|v| (v * 100.0).round() / 100.0);
+            }
+            write_report(&ctx2, &dir, &mut out, failure, warmup_pass);
+            ev.ev(json!({"event": "watchdog-report", "report": out.report.as_ref().map(|_| "report.json"), "reason": out.reason}));
+            let prefix = if warmup_pass { "The warm-up pass failed; the measured run was skipped." } else { "" };
+            delivery.deliver(&finish(&ctl, out, prefix));
+        })
+    };
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
     let mut recorder: Option<bench_win::video::Recorder> = None;
@@ -1098,7 +1316,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             video_error = Some("the game window is hidden: Windows Graphics Capture needs a shown window".into());
             ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
         }
-        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone()));
+        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // the progress overlay on the game window (never on a hidden window)
         if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
@@ -1569,8 +1787,75 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         pr.warnings.push(e);
     }
     ev.ev(json!({"event": "measure-end", "failure": failure}));
+    wd.step("closing the game", f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s);
 
-    // ---- close (always: keep the evidence)
+    // run.json from what is known (written now as an interim record, again after the close, and
+    // final at the end): the watchdog's report reads the latest one
+    let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
+    let make_meta = |video: Value, overlay_status: &str, overlay_error: &Option<String>, external_tools: &Value, present_trace: &Value,
+                     failure: &Option<String>, watch: Option<&Watch>| -> Value {
+        let mut menu = serde_json::Map::new();
+        if let Some(p) = lp.settings_file.get("path").map(vstr).filter(|p| Path::new(p).is_file()) {
+            for line in std::fs::read_to_string(&p).unwrap_or_default().lines() {
+                if let (Some((k, v)), false) = (line.split_once('='), line.starts_with('#')) {
+                    menu.insert(k.trim().into(), json!(runfolder::scrub(v.trim())));
+                }
+            }
+        }
+        let frames_watch = watch.and_then(|w| w.frames.as_ref());
+        let fl = frames_watch.map(|_| json!({"kind": "csv-header", "file": frames_file.clone().unwrap_or_else(|| "frames.csv".into()),
+                                              "columns": prof.data["frame_log"]["columns"].clone()}));
+        let alignment = frames_watch.map(|f| serde_json::to_value(f.alignment()).unwrap_or(json!({}))).unwrap_or(json!({}));
+        let mut clock = alignment.as_object().cloned().unwrap_or_default();
+        clock.insert("t0_s".into(), json!(t0));
+        clock.insert("first_3d_frame_s".into(), json!(world_t));
+        clock.insert("ready_s".into(), json!(ready_t));
+        let has_play = watch.map(|w| w.play.is_some()).unwrap_or(false);
+        let video_recorded = video["status"] == "recorded";
+        let collectors_enabled: Vec<String> = collectors::registry().into_iter().filter(|c| {
+            let on = coll[&c.name].as_bool().unwrap_or(c.default_on);
+            let ext_measured = |k: &str| external_tools[k]["status"] == "measured";
+            c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play)
+                && (c.name != "nvidia_smi" || ext_measured("nvidia_smi")) && (c.name != "presentmon" || ext_measured("presentmon"))
+                && (c.name != "video" || video_recorded)
+        }).map(|c| c.name).collect();
+        json!({
+            "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
+            "harness": {"version": crate::real::VERSION},
+            "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
+            "layer": {"profile": prof.id, "detection": ctx.detection, "version": {}},
+            "provenance": {"layer_exe_sha256": layer_sha, "game_exe_sha256": game_sha},
+            "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id,
+            "overrides": ctx.overrides,
+            "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
+            "menu": menu, "frame_log": fl, "clock": clock,
+            "readiness": if ready_info.as_object().map(|o| o.is_empty()).unwrap_or(true) { Value::Null } else { ready_info.clone() },
+            "overlay": {"enabled": ctx.overlay, "visible_during_measurement": ctx.overlay && !ctx.overlay_hide && overlay_status == "shown"},
+            // outside "overlay", whose report copy has a closed schema; read by the OVERLAY_FAILED flag
+            "overlay_status": {"status": overlay_status, "error": overlay_error},
+            // the recorder (read by the VIDEO_MISSING and VIDEO_COST_HIGH flags)
+            "video": video,
+            "save": save_info, "shader_cache": svc_state,
+            "warmup_pass": warmup_pass, "warmup_before": warmup_before,
+            "collectors_enabled": collectors_enabled,
+            "external_tools": external_tools, "present_trace": present_trace,
+            "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
+                           "title": watch.filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
+                                         .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
+            "failure": failure,
+        })
+    };
+    let interim = |mut meta: Value, stage: &str| {
+        meta["partial"] = json!(true);
+        meta["status"] = json!(stage);
+        let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
+    };
+    let video_now = |status: &str, error: &Option<String>, recorder: &Value| json!({"enabled": ctx.video, "status": status, "error": error, "recorder": recorder});
+    let recording_status = if recorder.is_some() { "recording (not stopped yet)" } else { video_status.as_str() };
+    interim(make_meta(video_now(recording_status, &video_error, &Value::Null), &overlay_status, &overlay_error, &Value::Null, &Value::Null, &failure, watch.as_ref()),
+            "closing");
+
+    // ---- close (always: keep the evidence). Every step is bounded; the watchdog is the last resort.
     {
         let n = pr.shot_count;
         let final_status = match &failure {
@@ -1583,7 +1868,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     }
     let (external_tools, present_trace) = match ext_tools.take() {
         Some(x) => {
-            let (e, t) = x.finish(&run_dir);
+            wd.note("stopping PresentMon and nvidia-smi");
+            let dir = run_dir.clone();
+            let (e, t) = match bounded("external-tools", Duration::from_secs(60), move || x.finish(&dir)) {
+                Ok(r) => r,
+                Err(why) => {
+                    let e = json!({"status": "failed", "reason": why});
+                    (json!({"presentmon": e, "nvidia_smi": e}), Value::Null)
+                }
+            };
             ev.ev(json!({"event": "external-tools", "tools": e}));
             for (k, what) in [("presentmon", "PresentMon (displayed frames)"), ("nvidia_smi", "nvidia-smi (GPU clocks, power, memory)")] {
                 if e[k]["status"] != "measured" && e[k]["status"] != "disabled" {
@@ -1596,13 +1889,23 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     };
     readback_stop.store(true, Ordering::SeqCst);
     if let Some(t) = readback.take() {
-        let r = t.join().unwrap_or(json!({}));
-        ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"],
-                     "player": r}));
+        wd.note("stopping the camera path player");
+        match join_bounded(t, Duration::from_secs(10)) {
+            Some(r) => {
+                let r = r.unwrap_or(json!({}));
+                ev.ev(json!({"event": "camera-readback", "samples": r["samples"], "changed_samples": r["changed_samples"], "max_abs_dev": r["max_abs_dev"],
+                             "player": r}));
+            }
+            None => {
+                ev.ev(json!({"event": "camera-readback", "error": "the camera path player did not stop within 10 s; left behind"}));
+                pr.warnings.push("the camera path player did not stop within 10 s".into());
+            }
+        }
     }
     *undo.lock().unwrap_or_else(|e| e.into_inner()) = bench_win::camera::UndoPlan::default();
     if let Some(mut p) = pin.take() {
         if proc.running() {
+            wd.note("putting the camera and clock back");
             let clock_held = p.clock_before.is_some();
             let r = p.restore();
             if clock_held {
@@ -1610,38 +1913,86 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             }
         }
     }
+    wd.note("unmuting the game");
     mute_stop.store(true, Ordering::SeqCst);
-    let _ = muter.join();
-    let unmute = if proc.running() { audio::set_process_mute(pid, false) } else { audio::MuteResult { error: Some("process gone".into()), ..Default::default() } };
+    if join_bounded(muter, Duration::from_secs(5)).is_none() {
+        pr.warnings.push("the mute keeper did not stop within 5 s".into());
+    }
+    let unmute = if proc.running() {
+        bounded("unmute", Duration::from_secs(10), move || audio::set_process_mute(pid, false))
+            .unwrap_or_else(|why| audio::MuteResult { error: Some(why), ..Default::default() })
+    } else {
+        audio::MuteResult { error: Some("process gone".into()), ..Default::default() }
+    };
     {
-        let m = mute_state.lock().unwrap();
+        let m = mute_state.lock().unwrap_or_else(|e| e.into_inner());
         ev.ev(json!({"event": "mute", "muted_sessions": m.0, "attempts": m.1, "unmuted_sessions": unmute.sessions, "error": m.2.clone().or(unmute.error.clone())}));
     }
+    wd.note("asking the game to close");
+    // bounded inside: the close request, `close_graceful_s`, then the process is stopped
     let close = winproc::close_gracefully(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")));
     // the overlay showed the final message until the game closed
     if let Some(o) = pr.overlay.take() {
+        wd.note("closing the overlay");
         if let Some(e) = o.failure() {
             overlay_status = "failed".into();
             ev.ev(json!({"event": "overlay", "status": "failed", "error": e, "note": "turned off; the run went on without it"}));
             pr.warnings.push(format!("the overlay failed and was turned off: {e}"));
             overlay_error = Some(e);
         }
-        o.close();
+        o.close(); // bounded inside (3 s)
     }
     let mut kill = serde_json::to_value(&close).unwrap_or(json!({}));
     kill["event"] = json!("kill");
     ev.ev(kill);
     bench_win::emergency::disarm();
+    wd.step("after the game closed", post_run_s);
+    if ctx.fault.as_deref() == Some(FAULT_HANG_AFTER_CLOSE) {
+        // tests only: a post-run call that never returns (defect 23); the watchdog ends the run
+        wd.note("test fault: a call that never returns, after the game closed");
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+    }
+    // the collectors stopped by themselves when the game exited; this collects their counts
+    if let Some(mut s) = sampler.take() {
+        wd.note("stopping the collectors");
+        let r = s.stop();
+        ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"], "collectors": r["collectors"]}));
+    }
+    interim(make_meta(video_now(recording_status, &video_error, &Value::Null), &overlay_status, &overlay_error, &external_tools, &present_trace, &failure,
+                      watch.as_ref()), "closed");
     let mut video_result = Value::Null;
     if let Some(r) = recorder.take() {
-        let res = r.stop();
+        wd.note("stopping the video recorder");
+        // bounded inside (`[video]` stop timeout for the MP4, then the stills); the outer bound
+        // covers the stills and a stop that never returned
+        let limit = ctx.video_opt.stop_timeout + Duration::from_secs(90);
+        let res = match bounded("video-stop", limit, move || r.stop()) {
+            Ok(res) => res,
+            Err(why) => bench_win::video::VideoResult { status: "failed".into(), error: Some(why), stuck: Some("the recorder's stop".into()),
+                                                        path: Some("video.mp4".into()), ..Default::default() },
+        };
         video_status = res.status.clone();
         if res.status != "recorded" {
             video_error = res.error.clone().or(Some("recording failed".into()));
+            // an MP4 without its index does not play: kept beside the run under another name, so
+            // the report does not count it as the run's video
+            let mp4 = run_dir.join("video.mp4");
+            if !res.mp4_finished && mp4.is_file() {
+                let kept = match std::fs::rename(&mp4, run_dir.join(UNFINISHED_MP4)) {
+                    Ok(()) => format!(" (the unfinished file is kept as {UNFINISHED_MP4})"),
+                    Err(e) => format!(" (the unfinished video.mp4 could not be renamed: {e})"),
+                };
+                video_error = video_error.map(|e| format!("{e}{kept}"));
+            }
             pr.warnings.push(format!("the video recording failed: {}", video_error.clone().unwrap_or_default()));
         } else if res.cost_high {
             pr.warnings.push(format!("the video recorder cost {:.0} % of a core and dropped {} of {} frames (report flag VIDEO_COST_HIGH)",
                                      res.cpu_core_share * 100.0, res.frames_dropped, res.ticks));
+        }
+        if let (Some(s), "recorded") = (&res.stuck, res.status.as_str()) {
+            pr.warnings.push(format!("the video recorder left a thread behind that did not stop ({s}); the MP4 is complete"));
         }
         if let Some(t) = res.start_epoch {
             let marks: Vec<Value> = std::fs::read_to_string(run_dir.join("markers.jsonl")).unwrap_or_default().lines()
@@ -1652,77 +2003,33 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             let _ = std::fs::write(run_dir.join("video-markers.json"), serde_json::to_string_pretty(&vm).unwrap_or_default());
         }
         video_result = serde_json::to_value(&res).unwrap_or(Value::Null);
-        ev.ev(json!({"event": "recorder-stopped", "status": res.status, "error": res.error, "frames_written": res.frames_written,
-                     "frames_dropped": res.frames_dropped, "cpu_core_share": res.cpu_core_share, "stills": res.stills.len()}));
-    }
-    if let Some(mut s) = sampler.take() {
-        let r = s.stop();
-        ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"], "collectors": r["collectors"]}));
+        ev.ev(json!({"event": "recorder-stopped", "status": res.status, "error": video_error, "frames_written": res.frames_written,
+                     "frames_dropped": res.frames_dropped, "cpu_core_share": res.cpu_core_share, "stills": res.stills.len(),
+                     "stop_s": res.stop_s, "stuck": res.stuck, "mp4_finished": res.mp4_finished}));
     }
     if let Some(w) = watch.as_mut() {
         w.poll();
     }
 
     // ---- collect and record
+    wd.note("writing the report");
     pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None, st::Status { stage: st::Stage::Reporting, ..Default::default() });
     if let Some(p) = play_log.as_ref().filter(|p| p.is_file()) {
         let _ = std::fs::copy(p, run_dir.join("play-log.log"));
     }
-    let mut menu = serde_json::Map::new();
-    if let Some(p) = lp.settings_file.get("path").map(vstr).filter(|p| Path::new(p).is_file()) {
-        for line in std::fs::read_to_string(&p).unwrap_or_default().lines() {
-            if let (Some((k, v)), false) = (line.split_once('='), line.starts_with('#')) {
-                menu.insert(k.trim().into(), json!(runfolder::scrub(v.trim())));
-            }
-        }
+    let meta = make_meta(video_now(&video_status, &video_error, &video_result), &overlay_status, &overlay_error, &external_tools, &present_trace,
+                         &failure, watch.as_ref());
+    if wd.fired() {
+        // the watchdog already wrote the report and answered for this run
+        ev.ev(json!({"event": "late-finish", "note": "the run's own close path finished after the watchdog had ended the run; nothing rewritten"}));
+        out.failure = Some(failure.unwrap_or_else(|| "the watchdog ended the run".into()));
+        return out;
     }
-    let frames_watch = watch.as_ref().and_then(|w| w.frames.as_ref());
-    let fl = frames_watch.map(|_| json!({"kind": "csv-header", "file": frames_file.clone().unwrap_or_else(|| "frames.csv".into()),
-                                          "columns": prof.data["frame_log"]["columns"].clone()}));
-    let alignment = frames_watch.map(|f| serde_json::to_value(f.alignment()).unwrap_or(json!({}))).unwrap_or(json!({}));
-    let mut clock = alignment.as_object().cloned().unwrap_or_default();
-    clock.insert("t0_s".into(), json!(t0));
-    clock.insert("first_3d_frame_s".into(), json!(world_t));
-    clock.insert("ready_s".into(), json!(ready_t));
-    let has_play = watch.as_ref().map(|w| w.play.is_some()).unwrap_or(false);
-    let collectors_enabled: Vec<String> = collectors::registry().into_iter().filter(|c| {
-        let on = coll[&c.name].as_bool().unwrap_or(c.default_on);
-        let ext_measured = |k: &str| external_tools[k]["status"] == "measured";
-        c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play)
-            && (c.name != "nvidia_smi" || ext_measured("nvidia_smi")) && (c.name != "presentmon" || ext_measured("presentmon"))
-            && (c.name != "video" || video_status == "recorded")
-    }).map(|c| c.name).collect();
-    let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
-    let meta = json!({
-        "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
-        "harness": {"version": crate::real::VERSION},
-        "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
-        "layer": {"profile": prof.id, "detection": ctx.detection, "version": {}},
-        "provenance": {"layer_exe_sha256": layer_sha, "game_exe_sha256": game_sha},
-        "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id,
-        "overrides": ctx.overrides,
-        "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
-        "menu": menu, "frame_log": fl, "clock": clock,
-        "readiness": if ready_info.as_object().map(|o| o.is_empty()).unwrap_or(true) { Value::Null } else { ready_info.clone() },
-        "overlay": {"enabled": ctx.overlay, "visible_during_measurement": ctx.overlay && !ctx.overlay_hide && overlay_status == "shown"},
-        // outside "overlay", whose report copy has a closed schema; read by the OVERLAY_FAILED flag
-        "overlay_status": {"status": overlay_status, "error": overlay_error},
-        // the recorder (read by the VIDEO_MISSING and VIDEO_COST_HIGH flags)
-        "video": {"enabled": ctx.video, "status": video_status, "error": video_error, "recorder": video_result},
-        "save": save_info, "shader_cache": svc_state,
-        "warmup_pass": warmup_pass, "warmup_before": warmup_before,
-        "collectors_enabled": collectors_enabled,
-        "external_tools": external_tools, "present_trace": present_trace,
-        "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
-                       "title": watch.as_ref().filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
-                                     .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
-        "failure": failure,
-    });
     let _ = std::fs::write(run_dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
     out.graceful = close.graceful;
     out.failure = failure.clone();
     {
-        let l = live.lock().unwrap();
+        let l = live.lock().unwrap_or_else(|e| e.into_inner());
         out.commit_peak = l.commit_peak.map(|v| (v * 100.0).round() / 100.0);
         out.ws_peak = l.ws_peak.map(|v| (v * 100.0).round() / 100.0);
     }
@@ -1737,9 +2044,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
         out.reason = Some(failure.unwrap_or_else(|| "the path did not start".into()));
         return out;
     }
+    write_report(ctx, &run_dir, &mut out, failure, warmup_pass);
+    out
+}
+
+/// The report from the run folder: report.json and summary.md (and report-problems.txt when it
+/// does not validate), and the outcome's figures from it. Used at the end of a run and by the
+/// watchdog.
+fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<String>, warmup_pass: bool) {
     let built = (|| -> Result<(Value, Vec<String>), String> {
-        let rd = runfolder::load(&run_dir, true)?;
-        let opt = report::BuildOptions { layer: Some(prof.id.clone()), overrides: Some(ctx.overrides.clone()),
+        let rd = runfolder::load(run_dir, true)?;
+        let opt = report::BuildOptions { layer: Some(ctx.profile.id.clone()), overrides: Some(ctx.overrides.clone()),
             output: Some(json!({"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())})),
             git_commit: Some(format!("gtavi-bench {}", crate::real::VERSION)), ..Default::default() };
         let src = bench_core::defs::Source::embedded();
@@ -1749,7 +2064,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
     })();
     match built {
         Err(e) => {
-            out.reason = Some(format!("report not built: {e}"));
+            out.reason = Some(match failure {
+                Some(f) => format!("{f}; report not built: {e}"),
+                None => format!("report not built: {e}"),
+            });
         }
         Ok((rep, problems)) => {
             let _ = std::fs::write(run_dir.join("report.json"), serde_json::to_string_pretty(&rep).unwrap_or_default());
@@ -1777,7 +2095,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, folder: &str,
             }
         }
     }
-    out
 }
 
 /// `[video]` (`[recording] fps` is still read when `[video] fps` is not set).
@@ -2024,20 +2341,86 @@ mod sampler_tests {
     #[test]
     fn a_slow_collector_does_not_slow_the_others() {
         let stop = Arc::new(AtomicBool::new(false));
-        let slow = ticker("slow", stop.clone(), 0.2, || {
+        let slow = ticker("slow", stop.clone(), None, 0.2, || {
             Some(|| {
                 std::thread::sleep(Duration::from_millis(700));
                 true
             })
         })
         .unwrap();
-        let fast = ticker("fast", stop.clone(), 0.2, || Some(|| true)).unwrap();
+        let fast = ticker("fast", stop.clone(), None, 0.2, || Some(|| true)).unwrap();
         std::thread::sleep(Duration::from_millis(1500));
         stop.store(true, Ordering::SeqCst);
         let (s, f) = (slow.join().unwrap(), fast.join().unwrap());
         assert!(f["samples"].as_u64().unwrap() >= 6, "{f}");
         assert!(s["late_ticks"].as_u64().unwrap() >= 3, "{s}");
         assert!(s["max_collect_ms"].as_f64().unwrap() >= 650.0, "{s}");
+    }
+
+    /// bench-win's test-only fake game (hidden window, never shown), built beside the test binary.
+    fn fake_game_exe() -> PathBuf {
+        let exe = std::env::current_exe().unwrap();
+        exe.ancestors().map(|a| a.join("fake_game.exe")).find(|p| p.is_file())
+            .unwrap_or_else(|| panic!("build bench-win's fake_game first (not found above {})", exe.display()))
+    }
+
+    #[test]
+    fn the_collectors_stop_by_themselves_when_the_game_exits() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = winproc::LaunchSpec { exe: fake_game_exe(), args: vec!["--exit-after".into(), "1.5".into()], cwd: Some(dir.path().to_path_buf()),
+                                         stdout_path: Some(dir.path().join("stdout.txt")), ..Default::default() };
+        let p = winproc::launch(&spec).expect("fake game");
+        let game = winproc::ProcessWatch::open(p.pid).map(Arc::new);
+        assert!(game.is_some());
+        let stop = Arc::new(AtomicBool::new(false));
+        let t = ticker("probe", stop.clone(), game, 0.2, || Some(|| true)).unwrap();
+        let t0 = Instant::now();
+        // the stop flag is never set: only the game's exit ends the collector
+        let r = join_bounded(t, Duration::from_secs(20)).expect("the collector stopped after the game exited").unwrap();
+        assert!(!p.running());
+        assert_eq!(r["ended"], "game exited", "{r}");
+        assert!(r["samples"].as_u64().unwrap() >= 3, "{r}");
+        assert!(t0.elapsed() < Duration::from_secs(15), "{:?}", t0.elapsed());
+        assert!(!stop.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_step_that_never_returns_is_bounded() {
+        let t0 = Instant::now();
+        let r: Result<(), String> = bounded("stuck", Duration::from_millis(300), || loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        });
+        assert!(r.unwrap_err().contains("did not finish within 0.3 s"));
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        assert_eq!(bounded("quick", Duration::from_secs(5), || 7), Ok(7));
+        let h = std::thread::spawn(|| loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        });
+        assert!(join_bounded(h, Duration::from_millis(200)).is_none());
+        assert_eq!(join_bounded(std::thread::spawn(|| 3), Duration::from_secs(5)).map(|r| r.unwrap()), Some(3));
+    }
+
+    #[test]
+    fn the_watchdog_fires_once_past_its_step_limit_and_never_after_it_is_dropped() {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, f64)>();
+        let tx2 = tx.clone();
+        let wd = Watchdog::start("starting", 0.3, move |step: &str, limit: f64| {
+            let _ = tx2.send((step.to_string(), limit));
+        });
+        // a new step moves the deadline
+        wd.step("measuring", 1.0);
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!wd.fired());
+        wd.note("measuring, shot 2");
+        let (step, limit) = rx.recv_timeout(Duration::from_secs(5)).expect("fired");
+        assert_eq!((step.as_str(), limit), ("measuring, shot 2", 1.0));
+        assert!(wd.fired());
+        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "once");
+        let wd2 = Watchdog::start("quiet", 0.3, move |s: &str, l: f64| {
+            let _ = tx.send((s.to_string(), l));
+        });
+        drop(wd2);
+        assert!(rx.recv_timeout(Duration::from_millis(800)).is_err(), "a dropped watchdog never fires");
     }
 }
 

@@ -770,7 +770,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("UNGRACEFUL_EXIT", "warn", "no record of how the game was closed", None);
     }
     let vmeta = meta.get("video").cloned().unwrap_or(Value::Null);
-    if !run.video.get("sha256").map(truthy).unwrap_or(false) && !run.video.get("present").map(truthy).unwrap_or(false) {
+    let video_file = run.video.get("sha256").map(truthy).unwrap_or(false) || run.video.get("present").map(truthy).unwrap_or(false);
+    // a file the recorder reports as failed (an MP4 it could not finish) is not the run's video
+    let video_failed = vmeta.get("status").and_then(|v| v.as_str()) == Some("failed");
+    if !video_file || video_failed {
         // the recorder's own reason when it recorded one (off, window hidden, capture refused, ...)
         let why = match (vmeta.get("status").and_then(|v| v.as_str()), vmeta.get("error").and_then(|v| v.as_str())) {
             (Some("off"), _) => " (video recording was turned off for this run)".to_string(),
@@ -778,7 +781,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             (Some(s), None) => format!(" (recorder: {s})"),
             _ => String::new(),
         };
-        flags.add("VIDEO_MISSING", "warn", format!("no recording of the run{why}"), None);
+        let what = if video_file { "no finished recording of the run" } else { "no recording of the run" };
+        flags.add("VIDEO_MISSING", "warn", format!("{what}{why}"), None);
     }
     let rec = vmeta.get("recorder").cloned().unwrap_or(Value::Null);
     if rec.get("cost_high").map(truthy).unwrap_or(false) {

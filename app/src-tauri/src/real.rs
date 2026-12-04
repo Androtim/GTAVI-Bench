@@ -33,6 +33,8 @@ pub struct TestOptions {
     pub scenario: Option<String>,
     pub skip_system: bool,
     pub pretest_seconds: Option<f64>,
+    /// An injected fault (`runner::FAULT_HANG_AFTER_CLOSE`): the watchdog's test.
+    pub fault: Option<String>,
 }
 
 pub struct RealService {

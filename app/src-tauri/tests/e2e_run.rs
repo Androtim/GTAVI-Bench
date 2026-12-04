@@ -38,6 +38,7 @@ fn start_run_end_to_end_against_the_fake_game() {
         scenario: Some("fake-standard".into()),
         skip_system: true,
         pretest_seconds: Some(1.0),
+        ..Default::default()
     });
 
     let det = svc.detect_layer(&layer).unwrap();

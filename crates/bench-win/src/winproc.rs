@@ -46,6 +46,28 @@ pub fn alive(pid: u32) -> bool {
     unsafe { GetExitCodeProcess(h.0, &mut code) }.is_ok() && code == STILL_ACTIVE
 }
 
+/// Has a process exited, by a handle held from the start (a reused PID never answers for it).
+/// Shareable between threads: the samplers stop on it when the game exits.
+pub struct ProcessWatch(OwnedHandle);
+
+unsafe impl Send for ProcessWatch {}
+unsafe impl Sync for ProcessWatch {}
+
+impl ProcessWatch {
+    /// A synchronize handle to `pid`; None when it cannot be opened (already gone, or no access).
+    pub fn open(pid: u32) -> Option<ProcessWatch> {
+        use windows::Win32::System::Threading::PROCESS_SYNCHRONIZE;
+        if pid == 0 {
+            return None;
+        }
+        unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(|h| ProcessWatch(OwnedHandle(h)))
+    }
+
+    pub fn exited(&self) -> bool {
+        unsafe { WaitForSingleObject(self.0 .0, 0) == WAIT_OBJECT_0 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WindowInfo {
     pub hwnd: isize,

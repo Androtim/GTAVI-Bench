@@ -11,10 +11,21 @@
 //! [`QUEUE`] frames; when it is full the frame is dropped (counted), never waited for. Stills are
 //! kept in memory at their requested time and written as JPEG (WIC) with a contact sheet when the
 //! recorder stops, after the game has closed.
+//!
+//! Stopping is bounded (defect 23: a run sat for 44 minutes in the recorder's stop after the game
+//! window had gone, its MP4 never finished). The MP4 no longer depends on the capture: when the
+//! capture loop ends (stop asked, or the window gone) it closes the encoder's queue before any
+//! other call, and the encoder finishes the MP4 at once; Windows Graphics Capture's session and
+//! frame pool are closed only after that. If the capture thread stops answering (a capture call
+//! that never returns), [`Recorder::stop`] tells the encoder to finish the MP4 without it after
+//! [`CAPTURE_GRACE`]. The whole stop waits at most [`VideoOptions::stop_timeout`] for the MP4; a
+//! step that has not finished by then is named in `stuck` and its thread is left behind, the
+//! video is `failed` when the MP4 could not be finished, and the stills (kept in memory) are
+//! written all the same.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -50,6 +61,14 @@ pub const QUEUE: usize = 4;
 pub const COST_HIGH_CORE_SHARE: f64 = 0.25;
 /// Dropped frames above this share of the ticks also flag `VIDEO_COST_HIGH`.
 pub const COST_HIGH_DROP_SHARE: f64 = 0.05;
+/// The default bound of [`Recorder::stop`]: the MP4 finished and the capture ended, or the video is
+/// `failed` and the run goes on.
+pub const STOP_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long [`Recorder::stop`] waits for the capture loop to end before the encoder is told to
+/// finish the MP4 without it (the loop normally ends within one tick).
+pub const CAPTURE_GRACE: Duration = Duration::from_secs(5);
+/// How long [`Recorder::stop`] waits for the capture to close once the MP4 is finished.
+const TEARDOWN_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone)]
 pub struct VideoOptions {
@@ -59,6 +78,31 @@ pub struct VideoOptions {
     pub bitrate: Option<u32>,
     pub source: Source,
     pub cost_high_core_share: f64,
+    /// The most [`Recorder::stop`] waits for the MP4 (default [`STOP_TIMEOUT`]); the stills are
+    /// written after it.
+    pub stop_timeout: Duration,
+    /// Tests only: make one step of the recorder never return.
+    #[doc(hidden)]
+    pub fault: Option<Fault>,
+}
+
+/// A step that never returns, for the tests of the bounded stop.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The encoder's `Finalize` never returns.
+    FinalizeHangs,
+    /// Closing the capture (after the MP4 is finished) never returns.
+    TeardownHangs,
+    /// The capture loop stops answering a few frames in (a capture call that never returns).
+    CaptureHangs,
+}
+
+/// Block this thread for good (a fault under test); the thread is abandoned by its waiter.
+fn hang() -> ! {
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
 }
 
 /// Where the pictures come from.
@@ -74,7 +118,8 @@ pub enum Source {
 
 impl Default for VideoOptions {
     fn default() -> Self {
-        VideoOptions { fps: 10, max_width: 1280, bitrate: None, source: Source::Wgc, cost_high_core_share: COST_HIGH_CORE_SHARE }
+        VideoOptions { fps: 10, max_width: 1280, bitrate: None, source: Source::Wgc, cost_high_core_share: COST_HIGH_CORE_SHARE,
+                       stop_timeout: STOP_TIMEOUT, fault: None }
     }
 }
 
@@ -230,6 +275,13 @@ pub struct VideoResult {
     /// Capture, encoder and worker thread CPU over the recording, as a share of one core.
     pub cpu_core_share: f64,
     pub cost_high: bool,
+    /// Seconds [`Recorder::stop`] took.
+    pub stop_s: f64,
+    /// A recorder step that did not finish within its bound; its thread was left behind. With
+    /// `status` "recorded" the MP4 is still complete (the capture was stuck, not the encoder).
+    pub stuck: Option<String>,
+    /// The MP4's index was written (it plays); false leaves an unfinished file.
+    pub mp4_finished: bool,
     pub stills: Vec<StillFile>,
     pub contact: Option<String>,
     pub still_errors: Vec<String>,
@@ -253,19 +305,66 @@ struct StillReq {
 struct Shared {
     stills: Mutex<Vec<StillReq>>,
     start_epoch: Mutex<Option<f64>>,
+    /// What the capture thread is doing (named in `stuck` when it does not answer).
+    stage: Mutex<&'static str>,
+    /// What the encoder thread is doing.
+    enc_stage: Mutex<&'static str>,
+    /// The output picture size, once known.
+    size: Mutex<(u32, u32)>,
+    ticks: AtomicU64,
+    written: AtomicU64,
+    window_closed: AtomicBool,
+    /// Set by [`Recorder::stop`] when the capture thread does not answer: the encoder finishes the
+    /// MP4 with the frames it has instead of waiting for the capture's queue to close.
+    finish_now: AtomicBool,
 }
 
+impl Shared {
+    fn new() -> Shared {
+        Shared { stills: Mutex::new(vec![]), start_epoch: Mutex::new(None), stage: Mutex::new("starting"), enc_stage: Mutex::new("starting"),
+                 size: Mutex::new((0, 0)), ticks: AtomicU64::new(0), written: AtomicU64::new(0), window_closed: AtomicBool::new(false),
+                 finish_now: AtomicBool::new(false) }
+    }
+    fn set(m: &Mutex<&'static str>, s: &'static str) {
+        *m.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    }
+    fn get(m: &Mutex<&'static str>) -> &'static str {
+        *m.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// What the capture loop measured, handed over when it ends (before the capture is closed).
 struct CaptureEnd {
-    res: VideoResult,
-    size: (u32, u32),
+    ticks: u64,
+    dropped: u64,
+    captured: u64,
+    window_closed: bool,
+    error: Option<String>,
+    capture_cpu_s: f64,
+}
+
+/// The capture thread's answer to [`Recorder::start`].
+struct Ready {
+    encoder: String,
+    border_disabled: bool,
+    out: (u32, u32),
+    /// The encoder's result: the MP4 finished (or not), straight from the encoder thread.
+    enc_done: Receiver<EncodeEnd>,
 }
 
 pub struct Recorder {
     stop: Arc<AtomicBool>,
     shared: Arc<Shared>,
-    thread: Option<std::thread::JoinHandle<CaptureEnd>>,
+    /// The capture loop's figures, sent when it ends.
+    capture_done: Receiver<CaptureEnd>,
+    enc_done: Receiver<EncodeEnd>,
+    thread: Option<std::thread::JoinHandle<()>>,
     dir: PathBuf,
     file: String,
+    opt: VideoOptions,
+    encoder: String,
+    border_disabled: bool,
+    out: (u32, u32),
 }
 
 fn epoch() -> f64 {
@@ -314,12 +413,13 @@ impl Recorder {
     /// desktop (a private test desktop in tests).
     pub fn start(hwnd: isize, dir: &Path, file: &str, opt: VideoOptions) -> Result<Recorder> {
         let stop = Arc::new(AtomicBool::new(false));
-        let shared = Arc::new(Shared { stills: Mutex::new(vec![]), start_epoch: Mutex::new(None) });
-        let (ready_tx, ready_rx) = sync_channel::<std::result::Result<(), String>>(1);
+        let shared = Arc::new(Shared::new());
+        let (ready_tx, ready_rx) = sync_channel::<std::result::Result<Ready, String>>(1);
+        let (done_tx, done_rx) = sync_channel::<CaptureEnd>(1);
         let path = dir.join(file);
         let desk = crate::desktop::current_thread_desktop();
         let before = thread_cpu_map();
-        let (s2, sh2) = (stop.clone(), shared.clone());
+        let (s2, sh2, opt2) = (stop.clone(), shared.clone(), opt.clone());
         let thread = std::thread::Builder::new()
             .name("video-capture".into())
             .spawn(move || {
@@ -328,17 +428,25 @@ impl Recorder {
                         let _ = crate::desktop::attach_thread(d);
                     }
                 }
-                capture_thread(HWND(hwnd as *mut _), path, opt, s2, sh2, ready_tx, before)
+                capture_thread(HWND(hwnd as *mut _), path, opt2, s2, sh2, ready_tx, done_tx, before)
             })
             .map_err(|e| crate::Error(format!("video thread: {e}")))?;
         match ready_rx.recv_timeout(Duration::from_secs(15)) {
-            Ok(Ok(())) => Ok(Recorder { stop, shared, thread: Some(thread), dir: dir.to_path_buf(), file: file.into() }),
+            Ok(Ok(r)) => Ok(Recorder { stop, shared, capture_done: done_rx, enc_done: r.enc_done, thread: Some(thread), dir: dir.to_path_buf(),
+                                       file: file.into(), opt, encoder: r.encoder, border_disabled: r.border_disabled, out: r.out }),
             Ok(Err(e)) => {
-                let _ = thread.join();
+                // the setup failed: the thread is ending (never waited for without a bound)
+                stop.store(true, Ordering::SeqCst);
+                shared.finish_now.store(true, Ordering::SeqCst);
+                let t0 = Instant::now();
+                while !thread.is_finished() && t0.elapsed() < Duration::from_secs(5) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
                 Err(crate::Error(e))
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
+                shared.finish_now.store(true, Ordering::SeqCst);
                 Err(crate::Error("the video recorder did not start within 15 s".into()))
             }
         }
@@ -358,20 +466,79 @@ impl Recorder {
         *self.shared.start_epoch.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Stop, finish the MP4 and write the stills and the contact sheet.
+    /// Stop, finish the MP4 and write the stills and the contact sheet. Bounded: the MP4 is waited
+    /// for at most the recorder's `stop_timeout`, then the stills are written. A capture thread
+    /// that does not answer within [`CAPTURE_GRACE`] is left behind (named in `stuck`) and the
+    /// encoder finishes the MP4 without it; an encoder that does not finish in time leaves the
+    /// video `failed` with an unfinished MP4.
     pub fn stop(mut self) -> VideoResult {
+        let t0 = Instant::now();
+        let limit = self.opt.stop_timeout;
         self.stop.store(true, Ordering::SeqCst);
-        let Some(t) = self.thread.take() else { return VideoResult { status: "failed".into(), error: Some("already stopped".into()), ..Default::default() } };
-        let end = match t.join() {
-            Ok(e) => e,
-            Err(_) => return VideoResult { status: "failed".into(), error: Some("the video thread panicked".into()), ..Default::default() },
+        let mut stuck: Option<String> = None;
+        let cap = match self.capture_done.recv_timeout(CAPTURE_GRACE.min(limit)) {
+            Ok(c) => Some(c),
+            Err(_) => {
+                stuck = Some(format!("the window capture ({})", Shared::get(&self.shared.stage)));
+                self.shared.finish_now.store(true, Ordering::SeqCst);
+                None
+            }
         };
-        let mut res = end.res;
-        res.path = Some(self.file.clone());
+        let enc = match self.enc_done.recv_timeout(limit.saturating_sub(t0.elapsed())) {
+            Ok(e) => Ok(e),
+            Err(RecvTimeoutError::Timeout) => {
+                let step = Shared::get(&self.shared.enc_stage);
+                stuck = Some(match stuck {
+                    Some(s) => format!("{s}; the encoder ({step})"),
+                    None => format!("the encoder ({step})"),
+                });
+                Err(format!("the MP4 was not finished within {} s (the encoder was {step}); the MP4 is unfinished", limit.as_secs_f64()))
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(format!("the encoder thread ended without finishing the MP4 ({})", Shared::get(&self.shared.enc_stage))),
+        };
+        // the capture's teardown (closing the capture session and frame pool) follows the MP4:
+        // waited for briefly, then left behind
+        if let (Some(t), true) = (self.thread.take(), cap.is_some()) {
+            let until = TEARDOWN_WAIT.min(limit.saturating_sub(t0.elapsed()));
+            let t1 = Instant::now();
+            while !t.is_finished() && t1.elapsed() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            } else if stuck.is_none() {
+                stuck = Some(format!("the window capture ({})", Shared::get(&self.shared.stage)));
+            }
+        }
+        let fps = self.opt.fps.clamp(1, 60);
+        let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
+        let (ticks, dropped, captured, window_closed, cap_error, capture_cpu) = match &cap {
+            Some(c) => (c.ticks, c.dropped, c.captured, c.window_closed, c.error.clone(), c.capture_cpu_s),
+            None => (self.shared.ticks.load(Ordering::SeqCst), 0, 0, self.shared.window_closed.load(Ordering::SeqCst), None, 0.0),
+        };
+        let (written, finalized, enc_error, enc_cpu, worker_cpu) = match &enc {
+            Ok(e) => (e.written, e.finalized, e.error.clone(), e.cpu_s, e.worker_cpu_s),
+            Err(why) => (self.shared.written.load(Ordering::SeqCst), false, Some(why.clone()), 0.0, 0.0),
+        };
+        let error = cap_error.or(enc_error).or_else(|| (written == 0).then(|| "no frame was written".into()));
+        // the capture loop's running time: one tick a period (late ticks counted as dropped)
+        let wall = ticks as f64 / fps as f64;
+        let cpu = capture_cpu + enc_cpu + worker_cpu;
+        let share = if wall > 0.0 { cpu / wall } else { 0.0 };
+        let drop_share = if ticks > 0 { dropped as f64 / ticks as f64 } else { 0.0 };
+        let mut res = VideoResult {
+            status: if error.is_none() { "recorded" } else { "failed" }.into(),
+            error, path: Some(self.file.clone()), width: self.out.0, height: self.out.1, fps, encoder: self.encoder.clone(),
+            start_epoch: self.start_epoch(), duration_s: r3(ticks as f64 / fps as f64), ticks, frames_written: written, frames_dropped: dropped,
+            frames_captured: captured, window_closed, border_disabled: self.border_disabled,
+            capture_cpu_s: r3(capture_cpu), encoder_cpu_s: r3(enc_cpu), worker_cpu_s: r3(worker_cpu), cpu_core_share: r3(share),
+            cost_high: share > self.opt.cost_high_core_share || drop_share > COST_HIGH_DROP_SHARE,
+            stop_s: r3(t0.elapsed().as_secs_f64()), stuck, mp4_finished: finalized, stills: vec![], contact: None, still_errors: vec![],
+        };
         let reqs: Vec<StillReq> = std::mem::take(&mut *self.shared.stills.lock().unwrap_or_else(|e| e.into_inner()));
         let taken: Vec<(String, String, Arc<Vec<u8>>, f64)> = reqs.into_iter().filter_map(|r| r.taken.map(|(b, v)| (r.id, r.label, b, v))).collect();
-        if !taken.is_empty() {
-            let (w, h) = end.size;
+        let (w, h) = self.out;
+        if !taken.is_empty() && w > 0 && h > 0 {
             let sdir = self.dir.join("stills");
             let _ = std::fs::create_dir_all(&sdir);
             let _com = ComGuard::init();
@@ -396,10 +563,10 @@ impl Recorder {
 
 impl Drop for Recorder {
     fn drop(&mut self) {
+        // never waits: a recorder dropped without stop() (an error path) is left to end by itself;
+        // the encoder finishes the MP4 even if the capture does not answer
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        self.shared.finish_now.store(true, Ordering::SeqCst);
     }
 }
 
@@ -587,15 +754,17 @@ struct Frame {
 
 struct EncodeEnd {
     written: u64,
+    /// `Finalize` returned: the MP4 has its index.
+    finalized: bool,
     error: Option<String>,
     cpu_s: f64,
     worker_cpu_s: f64,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<AtomicBool>, shared: Arc<Shared>,
-                  ready: SyncSender<std::result::Result<(), String>>, before: std::collections::HashMap<u32, f64>) -> CaptureEnd {
+                  ready: SyncSender<std::result::Result<Ready, String>>, done: SyncSender<CaptureEnd>, before: std::collections::HashMap<u32, f64>) {
     let my_tid = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
-    let failed = |e: String| CaptureEnd { res: VideoResult { status: "failed".into(), error: Some(e), fps: opt.fps, ..Default::default() }, size: (0, 0) };
     let _com = ComGuard::init();
     // ---- setup: any failure here is the start error
     let setup = (|| -> Result<(Grab, Gpu)> {
@@ -631,7 +800,7 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
         Ok(s) => s,
         Err(e) => {
             let _ = ready.send(Err(format!("video capture could not start: {e}")));
-            return failed(e.to_string());
+            return;
         }
     };
     let border_disabled = match &grab {
@@ -641,31 +810,30 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
     let out = gpu.out;
     let fps = opt.fps.clamp(1, 60);
     let bitrate = opt.bitrate.unwrap_or_else(|| ((out.0 as f64 * out.1 as f64 * fps as f64 * 0.12) as u32).clamp(400_000, 4_000_000));
+    *shared.size.lock().unwrap_or_else(|e| e.into_inner()) = out;
     let (tx, rx) = sync_channel::<Frame>(QUEUE);
     let (enc_ready_tx, enc_ready_rx) = sync_channel::<std::result::Result<String, String>>(1);
+    let (enc_done_tx, enc_done_rx) = sync_channel::<EncodeEnd>(1);
     let enc = {
-        let path = path.clone();
-        std::thread::Builder::new().name("video-encode".into()).spawn(move || encode_thread(path, out, fps, bitrate, rx, enc_ready_tx, before, my_tid))
+        let (path, sh, fault) = (path.clone(), shared.clone(), opt.fault);
+        std::thread::Builder::new().name("video-encode".into())
+            .spawn(move || encode_thread(path, out, fps, bitrate, rx, enc_ready_tx, enc_done_tx, sh, fault, before, my_tid))
     };
-    let enc = match enc {
-        Ok(t) => t,
-        Err(e) => {
-            let _ = ready.send(Err(format!("video encoder thread: {e}")));
-            return failed(e.to_string());
-        }
-    };
-    let encoder_name = match enc_ready_rx.recv_timeout(Duration::from_secs(15)) {
+    if let Err(e) = enc {
+        let _ = ready.send(Err(format!("video encoder thread: {e}")));
+        return;
+    }
+    let encoder = match enc_ready_rx.recv_timeout(Duration::from_secs(15)) {
         Ok(Ok(n)) => n,
         Ok(Err(e)) => {
-            drop(tx);
-            let _ = enc.join();
             let _ = ready.send(Err(format!("video encoder could not start: {e}")));
-            return failed(e);
+            return;
         }
         Err(_) => {
             drop(tx);
+            shared.finish_now.store(true, Ordering::SeqCst);
             let _ = ready.send(Err("the video encoder did not start within 15 s".into()));
-            return failed("encoder start timeout".into());
+            return;
         }
     };
     let cpu0 = thread_cpu_s();
@@ -673,7 +841,8 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
     let t_start = Instant::now();
     let start_epoch = epoch();
     *shared.start_epoch.lock().unwrap_or_else(|e| e.into_inner()) = Some(start_epoch);
-    let _ = ready.send(Ok(()));
+    Shared::set(&shared.stage, "capturing frames");
+    let _ = ready.send(Ok(Ready { encoder, border_disabled, out, enc_done: enc_done_rx }));
     let mut current: Arc<Vec<u8>> = Arc::new(black_nv12(out.0, out.1));
     let (mut k, mut dropped, mut captured, mut window_closed) = (0u64, 0u64, 0u64, false);
     let mut error: Option<String> = None;
@@ -698,7 +867,11 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
         }
         if !unsafe { IsWindow(Some(hwnd)).as_bool() } {
             window_closed = true;
+            shared.window_closed.store(true, Ordering::SeqCst);
             break;
+        }
+        if opt.fault == Some(Fault::CaptureHangs) && k >= 3 {
+            hang();
         }
         match grab.next(hwnd, &mut gpu) {
             Ok(Some(b)) => {
@@ -730,32 +903,27 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
             }
         }
         k += 1;
+        shared.ticks.store(k, Ordering::SeqCst);
     }
-    let ticks = k;
-    let capture_cpu = thread_cpu_s() - cpu0;
-    let wall = t_start.elapsed().as_secs_f64();
+    // the MP4 first: closing the queue lets the encoder finish it now, before any capture call
+    // (defect 23: closing the capture of a window that had gone never returned, and the MP4,
+    // finished only after it, was lost)
+    drop(tx);
+    let capture_cpu_s = thread_cpu_s() - cpu0;
+    let _ = done.send(CaptureEnd { ticks: k, dropped, captured, window_closed, error, capture_cpu_s });
+    // then the capture: Windows Graphics Capture's session and frame pool. Its figures are already
+    // with the waiter, which leaves this thread behind if closing them never returns.
+    Shared::set(&shared.stage, "closing the capture session");
+    if opt.fault == Some(Fault::TeardownHangs) {
+        hang();
+    }
     if let Grab::Wgc(w) = &grab {
         let _ = w.session.Close();
         let _ = w.pool.Close();
     }
-    drop(tx);
-    let e = enc.join().unwrap_or(EncodeEnd { written: 0, error: Some("the encoder thread panicked".into()), cpu_s: 0.0, worker_cpu_s: 0.0 });
-    let error = error.or(e.error);
-    let cpu = capture_cpu + e.cpu_s + e.worker_cpu_s;
-    let share = if wall > 0.0 { cpu / wall } else { 0.0 };
-    let drop_share = if ticks > 0 { dropped as f64 / ticks as f64 } else { 0.0 };
-    let r3 = |v: f64| (v * 1000.0).round() / 1000.0;
-    let res = VideoResult {
-        status: if error.is_none() && e.written > 0 { "recorded" } else { "failed" }.into(),
-        error: error.or_else(|| (e.written == 0).then(|| "no frame was written".into())),
-        path: None, width: out.0, height: out.1, fps, encoder: encoder_name,
-        start_epoch: Some(start_epoch), duration_s: r3(ticks as f64 / fps as f64), ticks, frames_written: e.written, frames_dropped: dropped,
-        frames_captured: captured, window_closed, border_disabled,
-        capture_cpu_s: r3(capture_cpu), encoder_cpu_s: r3(e.cpu_s), worker_cpu_s: r3(e.worker_cpu_s), cpu_core_share: r3(share),
-        cost_high: share > opt.cost_high_core_share || drop_share > COST_HIGH_DROP_SHARE,
-        stills: vec![], contact: None, still_errors: vec![],
-    };
-    CaptureEnd { res, size: out }
+    drop(grab);
+    drop(gpu);
+    Shared::set(&shared.stage, "stopped");
 }
 
 fn set_ratio(t: &IMFMediaType, key: &windows::core::GUID, a: u32, b: u32) -> Result<()> {
@@ -763,8 +931,10 @@ fn set_ratio(t: &IMFMediaType, key: &windows::core::GUID, a: u32, b: u32) -> Res
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn encode_thread(path: PathBuf, out: (u32, u32), fps: u32, bitrate: u32, rx: Receiver<Frame>,
-                 ready: SyncSender<std::result::Result<String, String>>, before: std::collections::HashMap<u32, f64>, capture_tid: u32) -> EncodeEnd {
+                 ready: SyncSender<std::result::Result<String, String>>, done: SyncSender<EncodeEnd>, shared: Arc<Shared>, fault: Option<Fault>,
+                 before: std::collections::HashMap<u32, f64>, capture_tid: u32) {
     let own = [capture_tid, unsafe { windows::Win32::System::Threading::GetCurrentThreadId() }];
     let _com = ComGuard::init();
     let cpu0 = thread_cpu_s();
@@ -807,17 +977,26 @@ fn encode_thread(path: PathBuf, out: (u32, u32), fps: u32, bitrate: u32, rx: Rec
             Ok((mf, writer, idx))
         }
     })();
-    let (_mf, writer, idx) = match setup {
+    let (mf, writer, idx) = match setup {
         Ok(s) => s,
         Err(e) => {
             let _ = ready.send(Err(e.to_string()));
-            return EncodeEnd { written: 0, error: Some(e.to_string()), cpu_s: 0.0, worker_cpu_s: 0.0 };
+            return;
         }
     };
     let _ = ready.send(Ok(format!("Media Foundation H.264 (software), {} kbit/s", bitrate / 1000)));
     let dur = 10_000_000i64 / fps as i64;
     let (mut written, mut error) = (0u64, None);
-    for f in rx {
+    Shared::set(&shared.enc_stage, "writing frames");
+    loop {
+        // the queue closes when the capture loop ends; a capture thread that stops answering is
+        // not waited for once the recorder's stop asks the encoder to finish without it
+        let f = match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(f) => f,
+            Err(RecvTimeoutError::Timeout) if shared.finish_now.load(Ordering::SeqCst) => break,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
         let r = (|| -> Result<()> {
             unsafe {
                 let n = f.data.len() as u32;
@@ -836,7 +1015,10 @@ fn encode_thread(path: PathBuf, out: (u32, u32), fps: u32, bitrate: u32, rx: Rec
             Ok(())
         })();
         match r {
-            Ok(()) => written += 1,
+            Ok(()) => {
+                written += 1;
+                shared.written.store(written, Ordering::SeqCst);
+            }
             Err(e) => {
                 error = Some(format!("encoder: {e}"));
                 break;
@@ -845,12 +1027,23 @@ fn encode_thread(path: PathBuf, out: (u32, u32), fps: u32, bitrate: u32, rx: Rec
     }
     // before Finalize, while the encoder's worker threads still exist
     let worker_cpu_s = worker_cpu_since(&before, &own);
+    Shared::set(&shared.enc_stage, "finishing the MP4 (Finalize)");
+    let mut finalized = false;
     if written > 0 {
-        if let Err(e) = unsafe { writer.Finalize() } {
-            error = error.or(Some(format!("finishing the MP4: {e}")));
+        if fault == Some(Fault::FinalizeHangs) {
+            hang();
+        }
+        match unsafe { writer.Finalize() } {
+            Ok(()) => finalized = true,
+            Err(e) => error = error.or(Some(format!("finishing the MP4: {e}"))),
         }
     }
-    EncodeEnd { written, error, cpu_s: thread_cpu_s() - cpu0, worker_cpu_s }
+    // the result before Media Foundation shuts down (MFShutdown waits for its own work queues)
+    let _ = done.send(EncodeEnd { written, finalized, error, cpu_s: thread_cpu_s() - cpu0, worker_cpu_s });
+    Shared::set(&shared.enc_stage, "shutting down Media Foundation (after the MP4)");
+    drop(writer);
+    drop(mf);
+    Shared::set(&shared.enc_stage, "stopped");
 }
 
 /// NV12 (BT.709, studio range) to packed BGR, top-down.
