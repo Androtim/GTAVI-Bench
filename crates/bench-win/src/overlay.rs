@@ -897,6 +897,30 @@ mod tests {
         assert!(wide >= done_alone, "{wide} vs {done_alone}");
     }
 
+    /// The owner, 2026-12-04: the wait's reason after the time ("TOTAL TIME LEFT: 3:08 - Awaiting
+    /// settlement..."). Every reason fits the panel without clipping (two rows at most where it is
+    /// long); the settle's stays on the time's row.
+    #[test]
+    fn the_wait_reason_fits_beside_the_time() {
+        use bench_core::countdown::WaitKind;
+        use bench_core::status as st;
+        let one = render_wide(&[Line::new(Style::Big, "TOTAL TIME LEFT: about 59:59")], 128, 2560, 1440, MAX_TEXT_LOGICAL).unwrap();
+        let row = one.boxes[0].3;
+        for k in WaitKind::ALL {
+            let big: Vec<Line> = st::overlay_lines(&st::Status { stage: st::Stage::Measuring, total_left_s: Some(3599.0), total_estimated: true, wait: Some(k),
+                ..Default::default() }).into_iter().filter(|l| l.style == Style::Big).collect();
+            assert_eq!(big.len(), 1, "{k:?}");
+            let r = render_wide(&big, 128, 2560, 1440, MAX_TEXT_LOGICAL).unwrap();
+            let (_, _, w, h) = r.boxes[0];
+            eprintln!("{k:?}: {:?} is {w} x {h} px at {} dpi (one row: {row} px)", big[0].text, r.dpi);
+            assert!(w <= scaled(MAX_TEXT_LOGICAL, r.dpi), "{k:?}: {w} px");
+            assert!(h <= 2 * row + 2, "{k:?} takes more than two rows: {h} px, a row is {row} px");
+            if k == WaitKind::Settle {
+                assert_eq!(h, row, "\"Settling\u{2026}\" stays on the time's row");
+            }
+        }
+    }
+
     #[test]
     fn rounded_corners() {
         assert!(rounded_dist(0, 0, 100, 40, 8) > 0.0, "the very corner is outside");

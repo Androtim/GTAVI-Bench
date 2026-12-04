@@ -79,8 +79,8 @@ fn rect_of(h: HWND) -> RECT {
     rc
 }
 
-/// The four typical states the owner sees: title screen, waiting for the world, measuring shot 3
-/// of an 18-shot path, scouting.
+/// The typical states the owner sees: title screen, waiting for the world, measuring shot 3 of an
+/// 18-shot path, scouting, a streaming gate (TOTAL TIME LEFT with its reason), done.
 fn states() -> Vec<(&'static str, Vec<Line>)> {
     let shot = st::Segment { shot: Some((3, 18)), shot_name: "Kitchen, slow pan".into(), measured: true, role: "measure".into(), id: "kitchen-pan".into(),
         left_s: 8.4, len_s: 12.0, moving: true, ..Default::default() };
@@ -94,6 +94,11 @@ fn states() -> Vec<(&'static str, Vec<Line>)> {
         ("scouting", st::overlay_lines(&st::Status { stage: st::Stage::Scouting, total_left_s: Some(100.0),
             scout: Some(st::Scout { n: 12, of: 36, what: st::scout_what("scout-d15-az090-back"), left_s: 100.0 }), frame_ms: Some(25.0),
             camera: Some("pinned".into()), time_of_day: Some("12:00 held".into()), ..Default::default() })),
+        // a streaming gate holds the timeline: the total counts on, with its reason after it
+        ("stream-gate", st::overlay_lines(&st::Status { stage: st::Stage::Measuring, total_left_s: Some(260.0), total_estimated: true,
+            wait: Some(bench_core::countdown::WaitKind::Stream), wait_so_far_s: Some(12.0), wait_limit_s: Some(60.0),
+            segment: Some(st::Segment { shot: None, measured: false, role: "settle".into(), id: "house-yard-wide-settle".into(), left_s: 11.0, len_s: 11.0,
+                next_shot: Some((4, 18)), next_name: "House yard, wide".into(), next_in_s: 11.0, ..Default::default() }), ..Default::default() })),
         ("done", st::overlay_lines(&st::Status { stage: st::Stage::Done, result: Some("all 18 shots recorded. The game will close now.".into()), ..Default::default() })),
     ]
 }

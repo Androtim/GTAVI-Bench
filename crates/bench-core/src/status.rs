@@ -45,6 +45,9 @@ pub enum Stage {
     WaitingWorld,
     /// In the world, waiting for the scene to settle (no pipelines made, steady frame time).
     Settling,
+    /// Ready: pinning the camera, the clock and the time of day before the shots (the camera map's
+    /// signature scans can take most of a minute).
+    CameraSetup,
     /// The timed shot timeline.
     Measuring,
     /// The opt-in scouting survey after the shots.
@@ -131,8 +134,12 @@ pub struct Status {
     pub warmup_pass: bool,
     /// Seconds until the game closes on its own.
     pub total_left_s: Option<f64>,
-    /// `total_left_s` is an estimate (before the timed part): shown with "about".
+    /// `total_left_s` is an estimate (it holds waits of unknown length): shown with "about".
     pub total_estimated: bool,
+    /// The wait going on now (the settle, a streaming gate, ...): its reason is shown after TOTAL
+    /// TIME LEFT, "TOTAL TIME LEFT: about 3:08 - Settling…" (the owner, 2026-12-04).
+    #[serde(default)]
+    pub wait: Option<crate::countdown::WaitKind>,
     /// What is being waited on, in plain words ("the world", "the computer to be quiet").
     pub waiting_for: Option<String>,
     pub wait_so_far_s: Option<f64>,
@@ -324,6 +331,7 @@ pub fn stage_title(s: &Status) -> String {
         Stage::Title => "TITLE SCREEN",
         Stage::WaitingWorld => "WAITING FOR THE WORLD",
         Stage::Settling => "SETTLING",
+        Stage::CameraSetup => "SETTING UP THE CAMERA",
         Stage::Measuring => match &s.segment {
             Some(g) if !g.measured => "SETTLING",
             _ => "MEASURING",
@@ -374,7 +382,9 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         _ => {
             if let Some(t) = s.total_left_s {
                 let about = if s.total_estimated { "about " } else { "" };
-                out.push(Line::new(Style::Big, format!("TOTAL TIME LEFT: {about}{}", clock(t))));
+                // the wait going on: why the time may hold (countdown::WaitKind)
+                let why = s.wait.map(|w| format!(" - {}", w.reason())).unwrap_or_default();
+                out.push(Line::new(Style::Big, format!("TOTAL TIME LEFT: {about}{}{why}", clock(t))));
             }
         }
     }
@@ -396,6 +406,7 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
             out.push(Line::new(Style::Normal, wait_line("Waiting for the scene to settle", s)));
             out.push(Line::new(Style::Normal, "Settled = no shaders being made and a steady frame time"));
         }
+        Stage::CameraSetup => out.push(Line::new(Style::Normal, wait_line("Setting up the camera, the clock and the time of day", s))),
         Stage::Measuring => {
             if let Some(g) = &s.segment {
                 match g.shot {
@@ -430,12 +441,20 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         Stage::Reporting => out.push(Line::new(Style::Normal, "Writing the report from the recorded frames")),
         Stage::Done | Stage::Failed => {}
     }
+    // a gate holds the timeline (the segment's time left holds with it): say what it waits for
+    if matches!(s.stage, Stage::Measuring | Stage::Scouting) {
+        match s.wait {
+            Some(crate::countdown::WaitKind::Stream) => out.push(Line::new(Style::Normal, wait_line("Loading the area after the camera's jump", s))),
+            Some(crate::countdown::WaitKind::CameraState) => out.push(Line::new(Style::Normal, wait_line("Waiting for the camera to be ready", s))),
+            _ => {}
+        }
+    }
     // the shader warm-up (a warm-up pass in the world)
-    if let Some(w) = s.warm.as_ref().filter(|_| matches!(s.stage, Stage::Settling | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain)) {
+    if let Some(w) = s.warm.as_ref().filter(|_| matches!(s.stage, Stage::Settling | Stage::CameraSetup | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain)) {
         out.extend(warm_lines(w));
     }
     // live status
-    let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain);
+    let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::CameraSetup | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain);
     if live_stage {
         if let Some(gap) = s.frames_stale_s.filter(|g| g.is_finite()) {
             out.push(Line::new(Style::Normal, format!("Now: no new frames for {:.0} s", gap.floor())));
@@ -543,7 +562,7 @@ pub fn sizing_lines(shot_names: &[String]) -> Vec<Line> {
             next_name: name.clone(), next_in_s: 59.0, ..Default::default() };
         out.extend(overlay_lines(&now(Status { stage: Stage::Measuring, segment: Some(next), ..Default::default() })));
     }
-    for stage in [Stage::WaitingWorld, Stage::Settling, Stage::TitleWait, Stage::Launching] {
+    for stage in [Stage::WaitingWorld, Stage::Settling, Stage::CameraSetup, Stage::TitleWait, Stage::Launching] {
         out.extend(overlay_lines(&now(Status { stage, wait_so_far_s: Some(599.0), wait_limit_s: Some(599.0), total_estimated: true, ..Default::default() })));
     }
     out.extend(overlay_lines(&Status { stage: Stage::Measuring, frames_stale_s: Some(99.0), ..Default::default() }));
@@ -555,6 +574,10 @@ pub fn sizing_lines(shot_names: &[String]) -> Vec<Line> {
     out.sort_by(|a, b| b.text.chars().count().cmp(&a.text.chars().count()).then_with(|| a.text.cmp(&b.text)));
     out.dedup();
     out.truncate(12);
+    // the widest TOTAL TIME LEFT with its reason (Big type)
+    let widest = crate::countdown::WaitKind::ALL.into_iter().max_by_key(|k| k.reason().chars().count());
+    out.extend(overlay_lines(&Status { stage: Stage::Measuring, total_left_s: Some(3599.0), total_estimated: true, wait: widest, ..Default::default() })
+        .into_iter().filter(|l| l.style == Style::Big));
     // the closing lines (Big type, wider than the same text in Normal): the final panel keeps the width
     for result in [format!("all {n} shot{} recorded. The game will close now.", if n == 1 { "" } else { "s" }),
                    "warm-up pass finished. The game closes now and starts again for the measured pass.".to_string()] {
@@ -819,12 +842,65 @@ mod tests {
         let t = texts(&s);
         assert_eq!(&t[t.len() - 3..], ["Warning: a", "Warning: b", "(and 2 more warnings in the launcher)"]);
         // every line has a label: none is just a number or a time
-        for st in [Stage::Preparing, Stage::Launching, Stage::TitleWait, Stage::Title, Stage::WaitingWorld, Stage::Settling, Stage::Measuring, Stage::Scouting, Stage::Closing] {
-            let s = Status { stage: st, total_left_s: Some(61.0), wait_so_far_s: Some(3.0), wait_limit_s: Some(9.0), ..Default::default() };
+        for st in [Stage::Preparing, Stage::Launching, Stage::TitleWait, Stage::Title, Stage::WaitingWorld, Stage::Settling, Stage::CameraSetup, Stage::Measuring,
+                   Stage::Scouting, Stage::Closing] {
+            let s = Status { stage: st, total_left_s: Some(61.0), wait_so_far_s: Some(3.0), wait_limit_s: Some(9.0),
+                wait: crate::countdown::WaitKind::for_stage(st), ..Default::default() };
             for l in overlay_lines(&s) {
                 assert!(l.text.chars().any(|c| c.is_alphabetic()), "{st:?}: {:?}", l.text);
             }
         }
+    }
+
+    #[test]
+    fn the_reason_follows_the_time_on_the_same_line() {
+        use crate::countdown::WaitKind;
+        let s = Status { stage: Stage::Settling, wait_so_far_s: Some(40.0), wait_limit_s: Some(360.0), total_left_s: Some(188.0), total_estimated: true,
+            wait: Some(WaitKind::Settle), ..Default::default() };
+        let l = overlay_lines(&s);
+        assert_eq!(l[1].text, "TOTAL TIME LEFT: about 3:08 - Settling\u{2026}");
+        assert_eq!(l[1].style, Style::Big);
+        assert_eq!(l[2].text, "Waiting for the scene to settle: 0:40 so far (gives up at 6:00)");
+        // the camera setup between ready and the shots
+        let s = Status { stage: Stage::CameraSetup, wait_so_far_s: Some(12.0), total_left_s: Some(400.0), total_estimated: true, wait: Some(WaitKind::Camera),
+            ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  SETTING UP THE CAMERA", "TOTAL TIME LEFT: about 6:40 - Camera setup\u{2026}",
+            "Setting up the camera, the clock and the time of day: 0:12 so far"]);
+        // no wait: no reason
+        let s = Status { stage: Stage::Measuring, total_left_s: Some(125.0), ..Default::default() };
+        assert_eq!(texts(&s)[1], "TOTAL TIME LEFT: 2:05");
+    }
+
+    #[test]
+    fn a_stream_gate_counts_down_and_says_why() {
+        use crate::countdown::{At, Learned, TotalClock, WaitKind};
+        let mut k = TotalClock::new(&serde_json::json!({"typical_stream_s": 30}), 0.0, 60.0, &Learned::default());
+        // a gate before segment 2 (now) and one before segment 4 (ahead)
+        k.gates = vec![false, false, true, false, true];
+        k.gates_from = 3;
+        let seg = Segment { shot: None, measured: false, role: "settle".into(), id: "house-yard-wide-settle".into(), left_s: 11.0, len_s: 11.0,
+            next_shot: Some((4, 12)), next_name: "House yard, wide".into(), next_in_s: 11.0, ..Default::default() };
+        let mut shown = vec![];
+        for (i, so_far) in [0.0, 10.0, 20.0].into_iter().enumerate() {
+            // the timeline is held at 200 s left while the gate waits
+            let (raw, est) = k.raw(At { stage: Stage::Measuring, wait: Some(WaitKind::Stream), so_far_s: so_far, timeline_left_s: Some(200.0) }, 0.0).unwrap();
+            let (v, est) = k.show(raw, est, 1000.0 + so_far);
+            let s = Status { stage: Stage::Measuring, segment: Some(seg.clone()), total_left_s: Some(v), total_estimated: est, wait: Some(WaitKind::Stream),
+                wait_so_far_s: Some(so_far), wait_limit_s: Some(60.0), ..Default::default() };
+            let t = texts(&s);
+            assert!(t[1].starts_with("TOTAL TIME LEFT: about ") && t[1].ends_with(" - Loading area\u{2026}"), "{i}: {t:?}");
+            assert!(t.contains(&format!("Loading the area after the camera's jump: {} so far (gives up at 1:00)", clock(so_far))), "{t:?}");
+            shown.push(t[1].clone());
+        }
+        // 30 s for this gate, 30 s for the next, 200 s of timeline: 4:20, then 4:10, then 4:00
+        assert_eq!(shown, ["TOTAL TIME LEFT: about 4:20 - Loading area\u{2026}", "TOTAL TIME LEFT: about 4:10 - Loading area\u{2026}",
+            "TOTAL TIME LEFT: about 4:00 - Loading area\u{2026}"]);
+    }
+
+    #[test]
+    fn sizing_lines_hold_the_widest_reason() {
+        let l = sizing_lines(&["Shot".to_string()]);
+        assert!(l.iter().any(|l| l.style == Style::Big && l.text.starts_with("TOTAL TIME LEFT: about 59:59 - ")), "{l:?}");
     }
 
     #[test]
