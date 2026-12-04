@@ -509,7 +509,6 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                          "weather_at_pin": wx_ev.map(|e| e["observed"].clone()).unwrap_or(Value::Null),
                          "reason": if set { Value::Null } else { json!(reason(tod_ev)) }});
     }
-    let tod_check = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("time-of-day-check") && e["segment"] == json!(id));
     if clock_needed && tod.is_none() {
         if let Some(e) = run.event("clock-pin", &[("pinned", json!(false))]) {
             flags.add("CLOCK_NOT_PINNED", "warn", format!("the game clock was not paused: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
@@ -531,6 +530,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut windows: Vec<(f64, f64)> = vec![];
     // the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
     let mut steady: Vec<(f64, f64)> = vec![];
+    // 0.6.0: each measured segment's clock (its shot's own time of day, else the path's), by segment id
+    let mut seg_clock: IndexMap<String, Value> = IndexMap::new();
     for seg in &timeline {
         let (a, b) = (t0 + seg.start, t0 + seg.end);
         // without a held pin from `cut` on, the segment's data stop there
@@ -678,6 +679,19 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     sf.push("IMAGE_SOFTENED");
                 }
             }
+            // 0.6.0: the shot's time of day (its own, else the path's): requested, set, read at the start and the end
+            // of the window; a time that was set and then drifted is CLOCK_NOT_HELD (a time that could not be set is
+            // recorded, not flagged)
+            let req = shot.and_then(|s| s.get("time_of_day")).and_then(|v| v.as_str()).filter(|t| !t.trim().is_empty())
+                .map(|t| t.trim().to_string()).or_else(|| tod.as_ref().map(|t| t.0.clone()));
+            if let Some(req) = req {
+                let (c, drift) = shot_clock(run, &timeline, id, &req, tod_ev);
+                if let Some(msg) = drift {
+                    flags.add("CLOCK_NOT_HELD", "warn", msg, Some(id));
+                    sf.push("CLOCK_NOT_HELD");
+                }
+                seg_clock.insert(id.to_string(), c);
+            }
         }
         let mut sfs: Vec<String> = sf.iter().map(|s| s.to_string()).collect();
         sfs.sort();
@@ -743,10 +757,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         if sh.get("hero") == Some(&json!(true)) {
             shot_rows.last_mut().unwrap()["hero"] = json!(true);
         }
-        if tod.is_some() {
-            let c = meas.and_then(|me| tod_check(&me.id));
-            shot_rows.last_mut().unwrap()["time_of_day"] = json!({"observed_at_end": c.map(|c| c["observed"].clone()).unwrap_or(Value::Null),
-                                                                  "weather_at_end": c.map(|c| c["weather"].clone()).unwrap_or(Value::Null)});
+        // 0.6.0: the shot's clock (requested, lighting, set, read at the start and the end of its window)
+        let req = sh.get("time_of_day").and_then(|v| v.as_str()).filter(|t| !t.trim().is_empty()).map(|t| t.trim().to_string())
+            .or_else(|| tod.as_ref().map(|t| t.0.clone()));
+        if let Some(req) = req {
+            let c = meas.and_then(|me| seg_clock.get(&me.id).cloned()).unwrap_or_else(|| json!({
+                "requested": req, "lighting": lighting_of(&req), "set": false, "reason": "the shot has no measured window",
+                "observed_at_start": null, "observed_at_end": null, "weather_at_end": null}));
+            shot_rows.last_mut().unwrap()["time_of_day"] = c;
         }
     }
     let mut summary = json!({
@@ -758,6 +776,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "process_io": io_block(run, wa, wb),
     });
     summary["categories"] = categories(run, &shot_rows, &timeline, t0, pin_cut);
+    if shot_rows.iter().any(|r| r.get("time_of_day").is_some()) {
+        summary["lighting"] = lighting(run, &shot_rows, &timeline, t0, pin_cut);
+    }
     if let Some(p) = presents_block(run, &steady) {
         summary["presents"] = p;
     }
@@ -1072,6 +1093,101 @@ fn is_streaming(shot: &Value) -> bool {
 /// A shot's category: the path's `streaming`, else area x camera.
 fn shot_category(shot: &Value) -> String {
     if is_streaming(shot) { STREAMING.into() } else { format!("{}-{}", py_str(&shot["area"]), py_str(&shot["camera"])) }
+}
+
+/// 0.6.0: the lighting conditions in run order, and how far (game minutes) a held clock may move
+/// before CLOCK_NOT_HELD.
+pub const LIGHTINGS: [&str; 4] = ["dawn", "day", "dusk", "night"];
+pub const CLOCK_HOLD_TOLERANCE_MIN: i64 = 5;
+
+/// "h:m[:s]" -> minutes of the day (seconds dropped); None when it is not a clock reading.
+fn clock_minutes(t: &str) -> Option<i64> {
+    let p: Vec<i64> = t.trim().split(':').map(|x| x.trim().parse::<i64>().ok()).collect::<Option<Vec<_>>>()?;
+    if !(2..=3).contains(&p.len()) || !(0..24).contains(&p[0]) || !(0..60).contains(&p[1]) {
+        return None;
+    }
+    Some(p[0] * 60 + p[1])
+}
+
+/// Minutes between two clock readings, the short way round midnight.
+fn clock_gap(a: i64, b: i64) -> i64 {
+    let d = (a - b).rem_euclid(1440);
+    d.min(1440 - d)
+}
+
+/// The lighting a time of day gives: dawn 05:00-07:59, day 08:00-17:59, dusk 18:00-20:59, night otherwise.
+pub fn lighting_of(t: &str) -> Value {
+    match clock_minutes(t).map(|m| m / 60) {
+        Some(5..=7) => json!("dawn"),
+        Some(8..=17) => json!("day"),
+        Some(18..=20) => json!("dusk"),
+        Some(_) => json!("night"),
+        None => Value::Null,
+    }
+}
+
+/// A measured segment's clock: the time requested, its lighting, whether it was set (the last clock change at or
+/// before the segment in the timeline, else the run's own setting), the clock read at the start and at the end of
+/// the window, and a CLOCK_NOT_HELD message when a time that was set moved more than CLOCK_HOLD_TOLERANCE_MIN
+/// (start or end against the request, or start against end).
+fn shot_clock(run: &RunData, timeline: &[defs::TimelineEntry], id: &str, req: &str, run_set: Option<&Value>) -> (Value, Option<String>) {
+    let ev = |name: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some(name) && e["segment"] == json!(id));
+    let pos = |s: &str| timeline.iter().position(|x| x.id == s);
+    let here = pos(id).unwrap_or(usize::MAX);
+    let change = run.events.iter()
+        .filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("shot-time-of-day"))
+        .filter(|e| e["segment"].as_str().and_then(pos).map(|p| p <= here).unwrap_or(false))
+        .last();
+    let (set, reason) = match change.or(run_set) {
+        None => (false, json!("the run recorded no attempt to set it")),
+        Some(e) if e["requested"].as_str().map(str::trim) != Some(req) =>
+            (false, json!(format!("the clock in force was {}", e["requested"].as_str().unwrap_or("not set")))),
+        Some(e) if e["set"] == json!(true) => (true, Value::Null),
+        Some(e) => (false, json!(e["reason"].as_str().unwrap_or("no reason recorded"))),
+    };
+    let (start, end) = (ev("time-of-day-start"), ev("time-of-day-check"));
+    let obs = |e: Option<&Value>| e.map(|e| e["observed"].clone()).unwrap_or(Value::Null);
+    let mins = |e: Option<&Value>| e.and_then(|e| e["observed"].as_str()).and_then(clock_minutes);
+    let (ms, me, mr) = (mins(start), mins(end), clock_minutes(req));
+    let worst = [(ms, mr), (me, mr), (ms, me)].iter().filter_map(|(a, b)| Some(clock_gap((*a)?, (*b)?))).max();
+    let drift = match worst {
+        Some(w) if set && w > CLOCK_HOLD_TOLERANCE_MIN => Some(format!(
+            "the clock was not held at {req}: {} at the start of the window, {} at the end ({w} game minutes off; tolerance {CLOCK_HOLD_TOLERANCE_MIN})",
+            obs(start).as_str().unwrap_or("not read"), obs(end).as_str().unwrap_or("not read"))),
+        _ => None,
+    };
+    (json!({"requested": req, "lighting": lighting_of(req), "set": set, "reason": reason,
+            "observed_at_start": obs(start), "observed_at_end": obs(end),
+            "weather_at_end": end.map(|e| e["weather"].clone()).unwrap_or(Value::Null)}), drift)
+}
+
+/// 0.6.0: the shots summarised by lighting (from each shot's time of day): ids, counts, the times requested,
+/// and the steady-state shots' measured time and frames pooled over their windows (streaming shots are listed
+/// but not pooled, as in the run's frame_time). Only the conditions the path has, in run order.
+fn lighting(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntry], t0: f64, cut: Option<f64>) -> Value {
+    let mut out = Map::new();
+    for l in LIGHTINGS {
+        let rows: Vec<&Value> = shot_rows.iter().filter(|r| r.pointer("/time_of_day/lighting") == Some(&json!(l))).collect();
+        if rows.is_empty() {
+            continue;
+        }
+        let mut times: Vec<String> = rows.iter().filter_map(|r| r.pointer("/time_of_day/requested").and_then(|v| v.as_str()).map(String::from)).collect();
+        times.sort();
+        times.dedup();
+        let windows: Vec<(f64, f64)> = rows.iter().filter(|r| r["category"] != json!(STREAMING))
+            .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))
+            .map(|x| (t0 + x.start, cut.map(|c| c.max(t0 + x.start)).unwrap_or(f64::MAX).min(t0 + x.end))).collect();
+        out.insert(l.into(), json!({
+            "shots": rows.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
+            "shots_total": rows.len(),
+            "shots_valid": rows.iter().filter(|r| r["valid"] == json!(true)).count(),
+            "times": times,
+            "streaming_shots": rows.iter().filter(|r| r["category"] == json!(STREAMING)).map(|r| r["id"].clone()).collect::<Vec<_>>(),
+            "measured_s": num(round(pysum(windows.iter().map(|(a, b)| b - a)), 3)),
+            "frame_time": pooled_frame_time(run, &windows),
+        }));
+    }
+    Value::Object(out)
 }
 
 /// The shots summarised by category (area x camera): ids, counts, measured time and frames pooled

@@ -768,6 +768,9 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
+| `CLOCK_NOT_HELD` | warn | a shot's time of day was set but the clock read at the start or end of its window is more than 5 game minutes off the request (or start and end differ by that much); a time that could not be set is recorded in the shot's `time_of_day`, not flagged |
+| `IDLE_CAMERA_ACTIVE` | invalid | picture check: letterbox bars on the shot's stills, so the title's idle camera was running |
+| `IMAGE_SOFTENED` | warn | picture check: the stills lost most of their sharpness after the first one |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
@@ -831,6 +834,15 @@ Described, not copied; the earlier tooling stays where it is.
   effect on validity, and no `CLOCK_NOT_PINNED` when the path names a time (the earlier
   `TIME_OF_DAY_NOT_SET` warning was removed on the owner's request, 2026-12-04). Everything written is restored on every exit. The Python engine reports these fields but
   does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
+  **0.6.0 paths** (additive): a shot may name its own `time_of_day`; the runner sets it with
+  the clock still paused at the start of the first segment that needs it (the transition or settle
+  before the shot), records `shot-time-of-day` (requested, set, observed or reason) and reads the
+  clock at the start (`time-of-day-start`) and end (`time-of-day-check`) of each measured window.
+  Each shot's `time_of_day` gives requested, lighting (dawn 05:00-07:59, day 08:00-17:59, dusk
+  18:00-20:59, night otherwise), set, reason, observed_at_start, observed_at_end and
+  weather_at_end; `run_summary.lighting` pools the steady-state shots per lighting (frames,
+  `mean_fps`, valid counts). `CLOCK_NOT_HELD` (warn) marks a set time that moved. Every sample's
+  clock stays in `camera-hold.csv` (`clock_hms`).
   Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS framegen,
   else info). The harness gives the layer its own home, which has no NVIDIA runtime; a profile's
   `[launch.runtime]` names the switch (`VICTORY_STREAMLINE_DIR`), the file (`sl.interposer.dll`) and

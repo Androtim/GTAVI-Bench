@@ -1094,6 +1094,201 @@
               }
             }
           }
+        },
+        "lighting": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "0.6.0 paths (additive): the shots summarised by lighting (from each shot's time_of_day.lighting): ids, counts, the times requested, and the steady-state shots' measured time and frames pooled over their windows (frame_time.mean_fps is the lighting's fps). Streaming shots are listed in streaming_shots but not pooled, as in the run's frame_time. Present when any shot has a time_of_day; only the conditions the path has.",
+          "properties": {
+            "dawn": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "times",
+                "streaming_shots",
+                "measured_s",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "streaming_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "day": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "times",
+                "streaming_shots",
+                "measured_s",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "streaming_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "dusk": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "times",
+                "streaming_shots",
+                "measured_s",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "streaming_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "night": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "times",
+                "streaming_shots",
+                "measured_s",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "times": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "streaming_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2176,7 +2371,8 @@
             "IDLE_CAMERA_ACTIVE",
             "IMAGE_SOFTENED",
             "PORTWATCH_OUTPUT_NOT_4K",
-            "PORTWATCH_NO_EVIDENCE"
+            "PORTWATCH_NO_EVIDENCE",
+            "CLOCK_NOT_HELD"
           ]
         },
         "severity": {
@@ -2461,8 +2657,41 @@
         "time_of_day": {
           "type": "object",
           "additionalProperties": false,
-          "description": "1.4.0: the clock (h:m:s) and weather read at the end of the shot's measured segment; present only when the path names a time.",
+          "description": "1.4.0: the clock (h:m:s) and weather read at the end of the shot's measured segment; present only when the path names a time. 0.6.0 paths (additive): present when the shot or the path names a time; `requested` is the shot's own time_of_day, else the path's; `lighting` follows from it (dawn 05:00-07:59, day 08:00-17:59, dusk 18:00-20:59, night otherwise); `set` says whether that time was in force (the last clock change at or before the shot, else the run's own setting), `reason` why not; `observed_at_start` is the clock read at the start of the measured window. A time that was set and moved more than 5 game minutes is CLOCK_NOT_HELD. Each sample's clock is also in camera-hold.csv (`clock_hms`).",
           "properties": {
+            "requested": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lighting": {
+              "enum": [
+                "dawn",
+                "day",
+                "dusk",
+                "night",
+                null
+              ]
+            },
+            "set": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "observed_at_start": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "observed_at_end": {
               "type": [
                 "string",

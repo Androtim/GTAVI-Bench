@@ -265,6 +265,45 @@ def test_time_of_day_is_data_without_a_flag():
     assert not any(f["code"] == "TIME_OF_DAY_NOT_SET" for f in r["validity"]["flags"])
 
 
+def test_shot_time_of_day_lighting_and_clock_not_held():
+    """0.6.0: a shot's own time of day: requested, lighting, set and the clock at the start and end of its window;
+    CLOCK_NOT_HELD when a set time moved more than 5 game minutes; a later shot asking for the run's time while
+    another is in force records why; run_summary.lighting splits the shots by lighting."""
+    from gtavi_bench.definitions import path_shots, plan
+    from gtavi_bench.report import lighting_of
+    sc = load_scenario("indoor", FIX)
+    path = load_path(sc.data["path"], FIX)
+    path.data["clock"]["time_of_day"] = "12:00"
+    shots = [dict(s) for s in path_shots(path.data)]
+    shots[0]["time_of_day"] = "23:00"
+    for seg in path.data["segments"]:
+        if seg["measured"]:
+            seg["shot"] = seg["id"]
+    path.data["shots"] = shots
+    measured = [s["id"] for s in plan(path.data) if s["measured"]]
+    assert measured == [s["id"] for s in shots]
+    run = load(LEGACY)
+    run.events += [{"event": "time-of-day", "requested": "12:00", "set": True, "observed": "12:0:0"},
+                   {"event": "shot-time-of-day", "segment": "warmup", "shot": None, "requested": "23:00", "set": True, "observed": "23:0:0"},
+                   {"event": "time-of-day-start", "segment": measured[0], "requested": "23:00", "observed": "23:0:0", "weather": None},
+                   {"event": "time-of-day-check", "segment": measured[0], "requested": "23:00", "observed": "23:9:0", "weather": None},
+                   {"event": "time-of-day-start", "segment": measured[1], "requested": "12:00", "observed": "23:9:0", "weather": None},
+                   {"event": "time-of-day-check", "segment": measured[1], "requested": "12:00", "observed": "23:9:0", "weather": None}]
+    r = build(run, sc, path, load_preset(sc.data["preset"]))
+    assert validate(r) == []
+    a, b = r["shots"]
+    assert (a["time_of_day"]["requested"], a["time_of_day"]["lighting"], a["time_of_day"]["set"]) == ("23:00", "night", True)
+    assert (a["time_of_day"]["observed_at_start"], a["time_of_day"]["observed_at_end"]) == ("23:0:0", "23:9:0")
+    assert "CLOCK_NOT_HELD" in a["flags"]
+    f = next(f for f in r["validity"]["flags"] if f["code"] == "CLOCK_NOT_HELD")
+    assert f["severity"] == "warn" and f["segments"] == [measured[0]] and "9 game minutes" in f["detail"]
+    assert b["time_of_day"]["set"] is False and "23:00" in b["time_of_day"]["reason"] and "CLOCK_NOT_HELD" not in b["flags"]
+    light = r["run_summary"]["lighting"]
+    assert list(light) == ["day", "night"] and light["night"]["shots"] == [a["id"]] and light["day"]["times"] == ["12:00"]
+    assert light["night"]["measured_s"] > 0 and light["night"]["frame_time"]["mean_fps"] is not None
+    assert [lighting_of(t) for t in ("06:15", "12:00", "19:45", "23:00", "4:59:0", "bad")] == ["dawn", "day", "dusk", "night", "night", None]
+
+
 def test_dlss_unavailable_flag():
     """A layer runtime (DLSS) the harness could not find: warn when the settings ask for it, else info."""
     sc = load_scenario("indoor", FIX)
