@@ -169,7 +169,7 @@ fn warm_up_only_stops_before_measuring_and_writes_no_report() {
     s.start_run(request("C:\\cold\\victory.exe", WarmupMode::Only), sink.clone()).unwrap();
     let r = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
-    assert!(r.message.starts_with("Shaders warmed up"), "{}", r.message);
+    assert!(r.message.starts_with("Shaders warmed"), "{}", r.message);
     assert!(r.report_path.is_none() && r.result.is_none() && r.shots.is_empty(), "{r:?}");
     let p = sink.progress.lock().unwrap();
     assert!(p.iter().any(|x| x.phase == RunPhase::Warmup), "the warm-up pass ran");

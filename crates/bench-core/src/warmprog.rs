@@ -671,7 +671,7 @@ mod tests {
         let a = f.activity();
         assert_eq!((a.last_seen_s, a.last_active_s), (Some(4.5), Some(2.0)));
         assert!(still_quiet(&a, 1.5, 4.5, 2.0));
-        assert!(!still_quiet(&a, 1.5, 3.5, 2.5));
+        assert!(!still_quiet(&a, 1.5, 4.5, 3.0), "2.5 s quiet since the frame at 2.0: not yet 3 s");
         // running totals: only an increase is activity
         let mut t = WarmEstimator::new(true);
         t.start(0.0);
