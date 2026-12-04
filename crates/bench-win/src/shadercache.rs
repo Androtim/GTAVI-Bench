@@ -315,12 +315,17 @@ pub struct PlayCopy {
     pub seconds: f64,
     /// files left out (relative path, why): unreadable, or changed while being copied
     pub skipped: Vec<(String, String)>,
+    /// files the Bench cache already had: kept as they were, never overwritten
+    #[serde(default)]
+    pub kept: u64,
 }
 
 /// Copies `files` (from [`play_files`]) of the play cache `src` into a folder beside `target`,
 /// writes the stamp `stamp_for` builds from what was copied, then puts the folder in place of
-/// `target` (an existing Bench cache there is moved aside and removed: only a Bench cache that is
-/// not warm is ever seeded). A cancelled or failed copy removes its own folder and leaves
+/// `target` when there is no Bench cache there yet. An existing Bench cache with any content is
+/// never renamed, replaced or deleted: only the files it lacks are moved into it, and its stamp
+/// stays `seeded_only` only if it was (owner/coordinator, 2026-12-04, after a seed wiped
+/// longroad's translated shaders). A cancelled or failed copy removes its own folder and leaves
 /// `target` as it was, so nothing half-copied ever looks warm. `progress(done, total)` is called
 /// as bytes go by. The source is only read.
 pub fn copy_play_seed(src: &Path, files: &[(String, u64, u64)], target: &Path, stamp_for: &dyn Fn(&PlayCopy) -> serde_json::Value,
@@ -331,8 +336,19 @@ pub fn copy_play_seed(src: &Path, files: &[(String, u64, u64)], target: &Path, s
         std::fs::remove_dir_all(&part)?; // a copy that was cut short earlier (the tool's own folder)
     }
     std::fs::create_dir_all(&part)?;
-    let total: u64 = files.iter().map(|f| f.1).sum();
+    // an existing Bench cache with content is never replaced: only its missing files are added
+    // (2026-12-04 15:48:57: a seed replaced longroad's cache and its 25,776 translated shaders)
+    let merge = has_content(target);
+    let old_stamp = read_stamp(target);
     let mut out = PlayCopy::default();
+    let files: Vec<(String, u64, u64)> = files.iter().filter(|f| {
+        let there = merge && target.join(&f.0).exists();
+        if there {
+            out.kept += 1;
+        }
+        !there
+    }).cloned().collect();
+    let total: u64 = files.iter().map(|f| f.1).sum();
     let mut done = 0u64;
     let mut buf = vec![0u8; 1 << 20];
     progress(0, total);
@@ -340,7 +356,7 @@ pub fn copy_play_seed(src: &Path, files: &[(String, u64, u64)], target: &Path, s
         let _ = std::fs::remove_dir_all(part);
         Err(e)
     };
-    for (rel, bytes, mtime) in files {
+    for (rel, bytes, mtime) in &files {
         if cancelled() {
             return fail(&part, "cancelled".into());
         }
@@ -371,38 +387,72 @@ pub fn copy_play_seed(src: &Path, files: &[(String, u64, u64)], target: &Path, s
         done += bytes;
         progress(done.min(total), total);
     }
-    if out.files == 0 {
+    if out.files == 0 && out.kept == 0 {
         return fail(&part, "no file of the play cache could be read".into());
     }
     if cancelled() {
         return fail(&part, "cancelled".into());
     }
     out.seconds = t0.elapsed().as_secs_f64();
+    if merge {
+        // into the existing cache: each new file moved in beside what is there (nothing of it is
+        // renamed, replaced or deleted); a file that appeared meanwhile is kept as it is
+        let mut moved = PlayCopy { kept: out.kept, skipped: out.skipped.clone(), ..Default::default() };
+        for (rel, bytes, _) in &files {
+            let (from, to) = (part.join(rel), target.join(rel));
+            if !from.is_file() {
+                continue;
+            }
+            if to.exists() {
+                moved.kept += 1;
+                continue;
+            }
+            if let Some(d) = to.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            match std::fs::rename(&from, &to) {
+                Ok(()) => {
+                    moved.files += 1;
+                    moved.bytes += *bytes;
+                }
+                Err(e) => moved.skipped.push((rel.clone(), format!("not moved into the cache: {e}"))),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&part);
+        moved.seconds = t0.elapsed().as_secs_f64();
+        let mut st = stamp_for(&moved);
+        // the cache keeps content of its own: only a cache that was nothing but a seed stays one
+        let was_seed_only = old_stamp.as_ref().is_some_and(|s| s["seeded_only"] == true);
+        st["seeded_only"] = serde_json::json!(was_seed_only);
+        st["seed_merged"] = serde_json::json!(true);
+        write_stamp(target, &st)?;
+        return Ok(moved);
+    }
     if let Err(e) = write_stamp(&part, &stamp_for(&out)) {
         return fail(&part, e);
     }
-    // into place: the old Bench cache aside first, back again if the swap fails
-    let old = beside(target, PLAY_OLD);
-    if old.exists() {
-        let _ = std::fs::remove_dir_all(&old);
-    }
-    let had_old = target.exists();
-    if had_old {
-        if let Err(e) = std::fs::rename(target, &old) {
+    // into place: `target` is absent, or an empty folder or one holding only a stamp (removed
+    // first: nothing else is ever deleted, owner 2026-12-04)
+    if target.exists() {
+        let _ = std::fs::remove_file(target.join(STAMP));
+        if let Err(e) = std::fs::remove_dir(target) {
             return fail(&part, format!("the GTAVI-Bench cache {} could not be replaced (in use?): {e}", target.display()).into());
         }
     }
     if let Err(e) = std::fs::rename(&part, target) {
-        if had_old {
-            let _ = std::fs::rename(&old, target);
+        if let Some(st) = &old_stamp {
+            let _ = std::fs::create_dir_all(target);
+            let _ = write_stamp(target, st);
         }
         return fail(&part, e.into());
     }
-    if had_old {
-        let _ = std::fs::remove_dir_all(&old);
-    }
     out.seconds = t0.elapsed().as_secs_f64();
     Ok(out)
+}
+
+/// `target` holds anything beside the tool's stamp (a file or a folder, even an empty one).
+fn has_content(target: &Path) -> bool {
+    std::fs::read_dir(target).into_iter().flatten().flatten().any(|e| e.file_name() != STAMP)
 }
 
 #[cfg(test)]
@@ -496,7 +546,7 @@ mod tests {
         std::fs::write(src.join("shaders/ab/x.dxil"), [3u8; 50]).unwrap();
         std::fs::write(src.join("translator.txt"), "id").unwrap();
         std::fs::write(src.join("cpu-mirrors/big.bin"), [4u8; 5000]).unwrap();
-        // an old Bench cache that is not warm, replaced by the seed
+        // an old Bench cache that is not warm: the seed is added to it, nothing of it goes
         std::fs::create_dir_all(target.join("pipelines")).unwrap();
         std::fs::write(target.join("pipelines/stale.bin"), b"old").unwrap();
         let before = tree_state(&src);
@@ -513,7 +563,8 @@ mod tests {
         assert_eq!(seen.last(), Some(&(3158, 3158)));
         assert!(target.join("pipelines/adapters/hw-10de/host-pipelines.bin").is_file());
         assert!(target.join("translator.txt").is_file());
-        assert!(!target.join("pipelines/stale.bin").exists(), "the old Bench cache was replaced");
+        assert_eq!(std::fs::read(target.join("pipelines/stale.bin")).unwrap(), b"old", "the old Bench cache's files are never deleted");
+        assert_eq!(read_stamp(&target).unwrap()["seeded_only"], false, "the cache has content of its own");
         assert!(!target.join("cpu-mirrors").exists() && !target.join("pipelines/host-pipelines.lock").exists());
         assert_eq!(read_stamp(&target).unwrap()["files"], 5);
         assert!(!beside(&target, PLAY_PART).exists() && !beside(&target, PLAY_OLD).exists());
@@ -540,6 +591,42 @@ mod tests {
         assert_eq!(r.skipped[0].1, "changed while it was copied");
         assert!(!root.join("third").join(&changed[1].0).exists());
         assert_eq!(tree_state(&src), before);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_seed_never_replaces_a_bench_cache_with_shaders_of_its_own() {
+        // 2026-12-04 15:48:57: longroad's Bench cache held the 25,776 shaders a run had translated;
+        // the play seed (the pipeline book only) moved it aside and deleted it
+        let d = std::env::temp_dir().join(format!("bench-win-playseed-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (src, target) = (d.join("play"), d.join("bench").join("standard-longroad"));
+        std::fs::create_dir_all(src.join("pipelines")).unwrap();
+        std::fs::write(src.join("pipelines/known-pipelines.bin"), [1u8; 100]).unwrap();
+        std::fs::write(src.join("pipelines/early-pipelines.txt"), "k1\n").unwrap();
+        std::fs::create_dir_all(target.join("shaders/ab")).unwrap();
+        std::fs::create_dir_all(target.join("pipelines")).unwrap();
+        std::fs::write(target.join("shaders/ab/x.dxil"), b"translated by a run").unwrap();
+        std::fs::write(target.join("pipelines/known-pipelines.bin"), b"the run's own book").unwrap();
+        write_stamp(&target, &serde_json::json!({"schema": "gtavi-bench/cache-stamp/1", "warmup": {"complete": false}})).unwrap();
+        let files = play_files(&src, &["pipelines/known-pipelines.bin".to_string(), "pipelines/early-pipelines.txt".to_string()]);
+        assert_eq!(files.len(), 2);
+        let r = copy_play_seed(&src, &files, &target, &|c| serde_json::json!({"schema": "gtavi-bench/cache-stamp/1", "seeded_only": true, "files": c.files}),
+                               &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!((r.files, r.kept), (1, 1), "only the missing list was added");
+        assert_eq!(std::fs::read(target.join("shaders/ab/x.dxil")).unwrap(), b"translated by a run");
+        assert_eq!(std::fs::read(target.join("pipelines/known-pipelines.bin")).unwrap(), b"the run's own book", "never overwritten");
+        assert_eq!(std::fs::read_to_string(target.join("pipelines/early-pipelines.txt")).unwrap(), "k1\n");
+        let st = read_stamp(&target).unwrap();
+        assert_eq!((st["seeded_only"].as_bool(), st["seed_merged"].as_bool()), (Some(false), Some(true)));
+        assert!(!beside(&target, PLAY_PART).exists() && !beside(&target, PLAY_OLD).exists());
+        // a folder holding only a stamp is replaced by the seed (nothing else was there)
+        let empty = d.join("bench").join("standard-other");
+        std::fs::create_dir_all(&empty).unwrap();
+        write_stamp(&empty, &serde_json::json!({"old": true})).unwrap();
+        let r = copy_play_seed(&src, &files, &empty, &|c| serde_json::json!({"seeded_only": true, "files": c.files}), &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!((r.files, r.kept), (2, 0));
+        assert_eq!(read_stamp(&empty).unwrap()["seeded_only"], true);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -608,7 +608,10 @@ pub(crate) fn play_offer(cfg: &Value, profile: &layers::Profile, layer_exe: &Pat
         return Err(format!("the play cache {} has nothing to copy", src.dir));
     }
     let signature = ps::signature(&files);
-    ps::should_seed(state, bench_win::shadercache::read_stamp(cache_dir).as_ref(), &signature)?;
+    let stamp = bench_win::shadercache::read_stamp(cache_dir);
+    ps::should_seed(state, stamp.as_ref(), &signature)?;
+    // never over shaders or pipelines a run put there (the 2026-12-04 15:48:57 wipe)
+    ps::own_content(stamp.as_ref(), count_shader_files(cache_dir), bench_win::shadercache::census(&cache_dir.join(&pipes)).files)?;
     let bytes = files.iter().map(|f| f.1).sum();
     Ok(PlayOffer { source: src, what, translator_match: tr, files, bytes, signature, record: json!({"candidates": seen}) })
 }
