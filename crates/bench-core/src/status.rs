@@ -172,25 +172,35 @@ pub struct Status {
 
 /// The shader warm-up's progress (owner, 2026-12-04: "when the tool warms shaders i want a progress
 /// % (or progress bar) and a time estimate on how much it's remaining"), from
-/// [`crate::warmprog::WarmEstimator`]. Never a made-up number: no time left while the compile rate
-/// is not known yet ("estimating"), route progress only for a layer without compile counts.
+/// [`crate::warmprog::WarmEstimator`]: a stable time left (learned from earlier warm-ups, smoothed
+/// and clamped), shown rounded and labelled on a layer's first warm-up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WarmProgress {
-    /// 0..1 of the warm-up done: elapsed / (elapsed + time left) once the time left is known, the
-    /// route's share before (and always for a layer without compile counts).
+    /// 0..1 of the warm-up done: elapsed / (elapsed + time left shown); never goes backwards.
     pub fraction: f64,
-    /// Seconds left: the route still to play plus the pipelines being made over the recent compile
-    /// rate. None while estimating.
+    /// Seconds left, smoothed and clamped ([`crate::warmprog`]): the learned (or default) length
+    /// of the warm-up, the route still to play and the backlog at a robust compile rate. None
+    /// before the first world frame.
     pub left_s: Option<f64>,
-    /// The layer logs no compile counts: progress and time left are the route's only.
+    /// The layer logs no compile counts: the estimate is the learned length and the route's.
     pub route_only: bool,
     /// Pipelines being made (the newest stats line or frame row).
     pub queue: Option<f64>,
-    /// Pipelines made per second, smoothed over the last ~20 s.
+    /// Pipelines made per second: the median of the newest rates, each over up to 90 s.
     pub rate_per_s: Option<f64>,
     /// After the route: waiting for the queue to drain.
     pub draining: bool,
+    /// What the estimate starts from: this layer's earlier warm-ups, other layers', or the shipped
+    /// default (then the time left is shown rounded, with a note that it improves as it goes).
+    #[serde(default)]
+    pub basis: crate::warmstats::Basis,
+    /// Pipelines made since the first world frame, where the layer counts them.
+    #[serde(default)]
+    pub made: Option<f64>,
+    /// Pipelines made over earlier warm-ups (learned), where known.
+    #[serde(default)]
+    pub made_expected: Option<f64>,
 }
 
 /// The "Now" value of the status line, fed while the game runs: the median frame time of the last
@@ -297,19 +307,37 @@ pub fn min_s(s: f64) -> String {
     }
 }
 
-/// The warm-up's lines: "Warming shaders: 42 % · about 3 min 10 s left", a bar, and what the
-/// compile count says (or that the layer has none).
+/// A time left without false precision, for a first warm-up of a layer: "about 15 min" in 5-minute
+/// steps from 10 min, whole minutes from 2 min, then "about 1 to 2 min" and "under a minute".
+pub fn about_coarse(s: f64) -> String {
+    let s = if s.is_finite() { s.max(0.0) } else { 0.0 };
+    if s >= 600.0 {
+        format!("about {} min", ((s / 300.0).round() * 5.0) as u64)
+    } else if s >= 120.0 {
+        format!("about {} min", (s / 60.0).round() as u64)
+    } else if s >= 60.0 {
+        "about 1 to 2 min".into()
+    } else {
+        "under a minute".into()
+    }
+}
+
+/// The warm-up's lines: "Warming shaders: 42 % · about 3 min 10 s left", a bar, what the compile
+/// count says (or that the layer has none), the pipelines made, and on a layer's first warm-up a
+/// note that the (rounded) estimate improves as it goes.
 pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
+    use crate::warmstats::Basis;
     let pct = (w.fraction.clamp(0.0, 1.0) * 100.0).floor();
-    let left = match (w.left_s, w.route_only) {
-        (Some(l), true) => format!("about {} left on the route (compile count not available for this layer)", min_s(l)),
-        (Some(l), false) => format!("about {} left", min_s(l)),
-        (None, _) => "time left: estimating\u{2026}".into(),
+    let learned = w.basis == Basis::ThisLayer;
+    let left = match w.left_s {
+        Some(l) if learned => format!("about {} left", min_s(l)),
+        Some(l) => format!("{} left", about_coarse(l)),
+        None => "time left: estimating\u{2026}".into(),
     };
     let filled = ((w.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
     let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
     let compiles = if w.route_only {
-        "Compiles: count not available for this layer (progress is the route's only)".to_string()
+        "Compiles: count not available for this layer (the estimate is the route and earlier warm-ups)".to_string()
     } else {
         match (w.queue, w.rate_per_s) {
             (None, _) => "Compiles: no recent count from the layer yet".into(),
@@ -320,6 +348,17 @@ pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
     };
     let mut out = vec![Line::new(Style::Big, format!("Warming shaders: {pct:.0} % \u{b7} {left}")), Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %"))];
     out.push(Line::new(Style::Normal, compiles));
+    if let Some(m) = w.made {
+        out.push(Line::new(Style::Normal, match w.made_expected {
+            Some(e) => format!("Shaders made so far: {m:.0} (about {e:.0} in earlier warm-ups)"),
+            None => format!("Shaders made so far: {m:.0}"),
+        }));
+    }
+    match w.basis {
+        Basis::ThisLayer => {}
+        Basis::OtherLayers => out.push(Line::new(Style::Normal, "First warm-up for this layer: estimate from other layers, improves as it goes")),
+        Basis::Default => out.push(Line::new(Style::Normal, "First warm-up for this layer: estimate improves as it goes")),
+    }
     out
 }
 
@@ -566,8 +605,9 @@ pub fn sizing_lines(shot_names: &[String]) -> Vec<Line> {
         out.extend(overlay_lines(&now(Status { stage, wait_so_far_s: Some(599.0), wait_limit_s: Some(599.0), total_estimated: true, ..Default::default() })));
     }
     out.extend(overlay_lines(&Status { stage: Stage::Measuring, frames_stale_s: Some(99.0), ..Default::default() }));
-    for w in [WarmProgress { fraction: 0.99, left_s: Some(3599.0), route_only: true, ..Default::default() },
-              WarmProgress { fraction: 0.99, left_s: Some(3599.0), queue: Some(9999.0), rate_per_s: Some(99.9), ..Default::default() }] {
+    for w in [WarmProgress { fraction: 0.99, left_s: Some(3599.0), route_only: true, basis: crate::warmstats::Basis::OtherLayers, ..Default::default() },
+              WarmProgress { fraction: 0.99, left_s: Some(3599.0), queue: Some(9999.0), rate_per_s: Some(99.9), made: Some(99999.0),
+                             made_expected: Some(99999.0), basis: crate::warmstats::Basis::ThisLayer, ..Default::default() }] {
         out.extend(warm_lines(&w));
     }
     out.extend(overlay_lines(&Status { stage: Stage::WarmupDrain, warmup_pass: true, wait_so_far_s: Some(599.0), wait_limit_s: Some(599.0), ..Default::default() }));
@@ -632,24 +672,43 @@ mod tests {
 
     #[test]
     fn warm_up_lines_are_labelled_and_never_made_up() {
-        let w = WarmProgress { fraction: 0.42, left_s: Some(190.0), queue: Some(120.0), rate_per_s: Some(4.2), ..Default::default() };
+        use crate::warmstats::Basis;
+        // this layer warmed up before: the time left to the second, no note
+        let w = WarmProgress { fraction: 0.42, left_s: Some(190.0), queue: Some(120.0), rate_per_s: Some(4.2), basis: Basis::ThisLayer, ..Default::default() };
         let s = Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(w), ..Default::default() };
         let t = texts(&s);
         assert!(t.contains(&"Warming shaders: 42 % \u{b7} about 3 min 10 s left".to_string()), "{t:?}");
         assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 42 %")), "{t:?}");
         assert!(t.contains(&"Compiles: 120 shaders being made, about 4.2 made per second".to_string()), "{t:?}");
-        let est = WarmProgress { fraction: 0.1, left_s: None, queue: Some(800.0), ..Default::default() };
-        let t = texts(&Status { stage: Stage::Settling, warmup_pass: true, warm: Some(est), ..Default::default() });
-        assert!(t.contains(&"Warming shaders: 10 % \u{b7} time left: estimating\u{2026}".to_string()), "{t:?}");
+        assert!(!t.iter().any(|l| l.starts_with("First warm-up")), "{t:?}");
+        // a layer's first warm-up: rounded, and said so
+        let first = WarmProgress { fraction: 0.1, left_s: Some(13.0 * 60.0), queue: Some(800.0), made: Some(2890.0), ..Default::default() };
+        let t = texts(&Status { stage: Stage::Settling, warmup_pass: true, warm: Some(first), ..Default::default() });
+        assert!(t.contains(&"Warming shaders: 10 % \u{b7} about 15 min left".to_string()), "{t:?}");
         assert!(t.contains(&"Compiles: 800 shaders being made, compile rate not known yet".to_string()), "{t:?}");
-        let ro = WarmProgress { fraction: 0.5, left_s: Some(45.0), route_only: true, ..Default::default() };
+        assert!(t.contains(&"Shaders made so far: 2890".to_string()), "{t:?}");
+        assert!(t.contains(&"First warm-up for this layer: estimate improves as it goes".to_string()), "{t:?}");
+        // before the first world frame: no number
+        let est = WarmProgress { fraction: 0.0, left_s: None, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Settling, warmup_pass: true, warm: Some(est), ..Default::default() });
+        assert!(t.contains(&"Warming shaders: 0 % \u{b7} time left: estimating\u{2026}".to_string()), "{t:?}");
+        // no compile counts, other layers' warm-ups
+        let ro = WarmProgress { fraction: 0.5, left_s: Some(45.0), route_only: true, basis: Basis::OtherLayers, ..Default::default() };
         let t = texts(&Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(ro), ..Default::default() });
-        assert!(t.iter().any(|l| l.contains("about 45 s left on the route (compile count not available for this layer)")), "{t:?}");
+        assert!(t.contains(&"Warming shaders: 50 % \u{b7} under a minute left".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Compiles: count not available for this layer")), "{t:?}");
+        assert!(t.contains(&"First warm-up for this layer: estimate from other layers, improves as it goes".to_string()), "{t:?}");
         // the measured pass shows none of it
         assert!(!texts(&Status { stage: Stage::Measuring, ..Default::default() }).iter().any(|l| l.starts_with("Warming")));
         assert_eq!(min_s(190.0), "3 min 10 s");
         assert_eq!(min_s(120.0), "2 min");
         assert_eq!(min_s(4.2), "5 s");
+        assert_eq!(about_coarse(13.0 * 60.0), "about 15 min");
+        assert_eq!(about_coarse(12.0 * 60.0), "about 10 min");
+        assert_eq!(about_coarse(599.0), "about 10 min");
+        assert_eq!(about_coarse(250.0), "about 4 min");
+        assert_eq!(about_coarse(90.0), "about 1 to 2 min");
+        assert_eq!(about_coarse(10.0), "under a minute");
     }
 
     #[test]

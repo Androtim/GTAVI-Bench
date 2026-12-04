@@ -71,8 +71,9 @@ pub struct FrameRow {
     pub elapsed_ms: f64,
     pub frame_ms: Option<f64>,
     pub draws: Option<f64>,
-    /// Running totals of pipelines queued and made, from `pipe_queued`/`pipe_made` columns when the
-    /// log has them (the warm-up's progress; no layer writes them as of 2026-12-04).
+    /// Pipelines queued and made, from `pipe_queued`/`pipe_made` columns when the log has them (the
+    /// warm-up's progress). Darner writes `pipe_queued` as the pipelines waiting and `pipe_made` per
+    /// frame; bench-core's `warmprog` tells per-frame counts from running totals.
     pub pipe_queued: Option<f64>,
     pub pipe_made: Option<f64>,
     /// Host epoch of the row when the log has an epoch column, else from the alignment so far.

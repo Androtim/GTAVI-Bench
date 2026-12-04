@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Learned shader warm-up lengths (owner, 2026-12-04: the "warming shaders" estimate swung from
+//! 9 min to 15, 30, 1 h, 17, 25 and 5 min: "you need to work on a good estimation"). Every warm-up
+//! pass records how long it took, per game build and path, with the layer's name, in
+//! `<tool home>\cache\warmup-stats.json`. The next warm-up's estimate starts from this layer's own
+//! record (the median of its last [`KEEP`]), or from other layers' records for the same game build
+//! and path, or from the shipped default ([`DEFAULT_SETTLE_S`], [`DEFAULT_AFTER_EXTRA_S`]).
+//!
+//! A warm-up is split where its length varies for different reasons: the settle (first world frame
+//! to ready: the compile backlog of the first view, by far the most variable part, 18 s to 368 s in
+//! the 2026-12-04 runs) and after ready (the camera setup, streaming gates, the route and the wait
+//! for the last compiles). The route's own length is known from the path, so what is learned after
+//! ready is what came on top of it ([`Expectation::after_extra_s`]): a path that changes length
+//! keeps a valid record.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub const SCHEMA: &str = "gtavi-bench/warmup-stats/1";
+/// Records kept per game build and path (all layers together; newest last).
+pub const KEEP: usize = 24;
+/// Of one layer, at most this many of its newest records make its median.
+pub const LAYER_RUNS: usize = 5;
+/// The shipped settle (first world frame to ready) for a warm-up never seen: the median of the
+/// 2026-12-04 measured warm-ups of game build 1.0.2.1 on the standard path (longroad 18 s,
+/// HITMAN-V7 110 s, ReVIctory 282 s, Darner 368 s: median 196 s), rounded.
+pub const DEFAULT_SETTLE_S: f64 = 200.0;
+/// The shipped time on top of the route after ready (the camera setup: Darner's took 45 s on
+/// 2026-12-04; streaming gates; the last compiles).
+pub const DEFAULT_AFTER_EXTRA_S: f64 = 60.0;
+
+/// One finished warm-up pass.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct WarmRecord {
+    /// Host epoch of its end.
+    pub at: f64,
+    /// The layer's profile id ("darner", "victory", ...).
+    pub layer: String,
+    /// First world frame to ready.
+    pub settle_s: f64,
+    /// Ready to the end (camera setup, gates, route, drain).
+    pub after_ready_s: f64,
+    /// The route's planned length (pin offset and timeline) in that pass.
+    pub route_s: f64,
+    /// First world frame to the end.
+    pub duration_s: f64,
+    /// The wait for the last compiles after the route.
+    #[serde(default)]
+    pub drain_s: Option<f64>,
+    #[serde(default)]
+    pub drained: Option<bool>,
+    /// Pipelines made from the first world frame to the end, where the layer counts them.
+    #[serde(default)]
+    pub made: Option<f64>,
+    /// The most pipelines being made at once.
+    #[serde(default)]
+    pub max_queue: Option<f64>,
+}
+
+/// Where an expectation comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Basis {
+    /// No warm-up of this game build and path recorded: the shipped default.
+    #[default]
+    Default,
+    /// Other layers' warm-ups of this game build and path.
+    OtherLayers,
+    /// This layer's own earlier warm-ups.
+    ThisLayer,
+}
+
+/// What a warm-up is expected to take.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Expectation {
+    /// First world frame to ready.
+    pub settle_s: f64,
+    /// After ready, on top of the route.
+    pub after_extra_s: f64,
+    /// Pipelines made over the warm-up, where known.
+    pub made: Option<f64>,
+    pub basis: Basis,
+    /// Records behind it.
+    pub runs: usize,
+}
+
+impl Default for Expectation {
+    fn default() -> Self {
+        Expectation { settle_s: DEFAULT_SETTLE_S, after_extra_s: DEFAULT_AFTER_EXTRA_S, made: None, basis: Basis::Default, runs: 0 }
+    }
+}
+
+impl Expectation {
+    /// Ready to the end, for a route of `route_s`.
+    pub fn after_ready_s(&self, route_s: f64) -> f64 {
+        route_s.max(0.0) + self.after_extra_s.max(0.0)
+    }
+
+    /// First world frame to the end, for a route of `route_s`.
+    pub fn total_s(&self, route_s: f64) -> f64 {
+        self.settle_s.max(0.0) + self.after_ready_s(route_s)
+    }
+}
+
+fn median(mut v: Vec<f64>) -> Option<f64> {
+    v.retain(|x| x.is_finite());
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = v.len();
+    Some(if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) })
+}
+
+/// The learned warm-ups (`warmup-stats.json`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WarmStats {
+    #[serde(default)]
+    pub schema: String,
+    /// `"<game build>|<path id>"` to its records, newest last.
+    #[serde(default)]
+    pub warmups: BTreeMap<String, Vec<WarmRecord>>,
+}
+
+impl WarmStats {
+    pub fn key(game_build: &str, path_id: &str) -> String {
+        format!("{}|{}", if game_build.is_empty() { "unknown" } else { game_build }, if path_id.is_empty() { "unknown" } else { path_id })
+    }
+
+    /// The file's records; empty when it is missing or unreadable (a warm-up never fails for it).
+    pub fn load(path: &Path) -> WarmStats {
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<WarmStats>(&t).ok()).unwrap_or_default()
+    }
+
+    /// Write the file (through a temporary file in the same folder, then a rename).
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let mut me = self.clone();
+        me.schema = SCHEMA.into();
+        let text = serde_json::to_string_pretty(&me).map_err(std::io::Error::other)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, path)
+    }
+
+    /// Add a finished warm-up (the oldest beyond [`KEEP`] are dropped).
+    pub fn add(&mut self, game_build: &str, path_id: &str, rec: WarmRecord) {
+        let v = self.warmups.entry(Self::key(game_build, path_id)).or_default();
+        v.push(rec);
+        if v.len() > KEEP {
+            let extra = v.len() - KEEP;
+            v.drain(..extra);
+        }
+    }
+
+    /// What a warm-up of `layer` on this game build and path is expected to take: this layer's
+    /// newest records, else every layer's, else the shipped default.
+    pub fn expect(&self, game_build: &str, path_id: &str, layer: &str) -> Expectation {
+        let Some(all) = self.warmups.get(&Self::key(game_build, path_id)).filter(|v| !v.is_empty()) else {
+            return Expectation::default();
+        };
+        let mine: Vec<&WarmRecord> = all.iter().filter(|r| r.layer == layer).collect();
+        let (recs, basis): (Vec<&WarmRecord>, Basis) = if mine.is_empty() {
+            (all.iter().collect(), Basis::OtherLayers)
+        } else {
+            (mine[mine.len().saturating_sub(LAYER_RUNS)..].to_vec(), Basis::ThisLayer)
+        };
+        let d = Expectation::default();
+        Expectation {
+            settle_s: median(recs.iter().map(|r| r.settle_s).collect()).unwrap_or(d.settle_s),
+            after_extra_s: median(recs.iter().map(|r| (r.after_ready_s - r.route_s).max(0.0)).collect()).unwrap_or(d.after_extra_s),
+            made: median(recs.iter().filter_map(|r| r.made).collect()),
+            basis,
+            runs: recs.len(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(layer: &str, settle: f64, after: f64, route: f64) -> WarmRecord {
+        WarmRecord { at: 1.0, layer: layer.into(), settle_s: settle, after_ready_s: after, route_s: route, duration_s: settle + after, made: Some(2000.0),
+                     ..Default::default() }
+    }
+
+    #[test]
+    fn the_learned_stats_round_trip_and_prefer_this_layer() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-warmstats-{}", std::process::id()));
+        let path = dir.join("cache").join("warmup-stats.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        // nothing recorded: the shipped default, and a missing file is no error
+        let s = WarmStats::load(&path);
+        assert_eq!(s.expect("1.0.2.1", "standard", "darner"), Expectation::default());
+        let mut s = s;
+        s.add("1.0.2.1", "standard", rec("longroad", 18.0, 330.0, 303.0));
+        s.add("1.0.2.1", "standard", rec("revictory", 282.0, 340.0, 303.0));
+        s.save(&path).unwrap();
+        let back = WarmStats::load(&path);
+        assert_eq!(back.schema, SCHEMA);
+        assert_eq!(back.warmups, s.warmups);
+        // another layer's first warm-up: the other layers' median
+        let e = back.expect("1.0.2.1", "standard", "darner");
+        assert_eq!(e.basis, Basis::OtherLayers);
+        assert_eq!(e.runs, 2);
+        assert_eq!(e.settle_s, 150.0);
+        assert_eq!(e.after_extra_s, 32.0);
+        assert_eq!(e.after_ready_s(300.0), 332.0, "what came on top of the route, on this path's route");
+        // this layer's own record wins
+        let mut s = back;
+        s.add("1.0.2.1", "standard", rec("darner", 368.0, 350.0, 303.0));
+        let e = s.expect("1.0.2.1", "standard", "darner");
+        assert_eq!((e.basis, e.runs, e.settle_s, e.after_extra_s, e.made), (Basis::ThisLayer, 1, 368.0, 47.0, Some(2000.0)));
+        // another game build or path: nothing learned
+        assert_eq!(s.expect("1.0.2.2", "standard", "darner").basis, Basis::Default);
+        assert_eq!(s.expect("1.0.2.1", "other", "darner").basis, Basis::Default);
+        // at most KEEP records; a layer's median is over its newest LAYER_RUNS
+        for i in 0..40 {
+            s.add("1.0.2.1", "standard", rec("darner", 100.0 + i as f64, 340.0, 303.0));
+        }
+        assert_eq!(s.warmups[&WarmStats::key("1.0.2.1", "standard")].len(), KEEP);
+        assert_eq!(s.expect("1.0.2.1", "standard", "darner").settle_s, 137.0);
+        // an unreadable file is an empty record
+        std::fs::write(&path, "not json").unwrap();
+        assert_eq!(WarmStats::load(&path), WarmStats::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
