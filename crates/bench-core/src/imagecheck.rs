@@ -5,16 +5,17 @@
 //! pinned camera the bars and the softened picture still reach the rendered frame, so a measured
 //! shot can silently show (and cost) something else than its pose.
 //!
-//! The recorder reduces each new captured frame (at most [`SAMPLE_HZ`] a second) to a
-//! [`GRID_W`] x [`GRID_H`] luma grid and writes one row of `image.csv` per sample:
-//! `t,bar_top,bar_bottom,sharpness,hud_map,hud_text`. Bars are the fractions of the height that are
-//! wholly dark from the top and from the bottom (judged on the middle half of each row, clear of the
-//! layer's FPS box and the title's prompts); sharpness is the variance of a 4-neighbour Laplacian over
-//! the rows between them (a depth-of-field picture loses most of it). The HUD is found on the full
-//! picture: `hud_map` scores the minimap's straight panel edges (bottom left), `hud_text` the outlined
-//! white money text (top right). [`judge`] reduces a measured window; the tool writes one
+//! Each shot still (bench-win `stills`: grabs of the game window in the middle of each measured
+//! segment and 1.5 s before its end, independent of the video) is reduced to a [`Sample`]: the
+//! luma picture to a [`GRID_W`] x [`GRID_H`] grid for the bars (the fractions of the height wholly
+//! dark from the top and from the bottom, judged on the middle half of each row, clear of the
+//! layer's FPS box and the title's prompts) and the sharpness (the variance of a 4-neighbour
+//! Laplacian between them; a depth-of-field picture loses most of it); the HUD on the full picture:
+//! `hud_map` scores the minimap's straight panel edges (bottom left), `hud_text` the outlined white
+//! money text (top right). [`judge_stills`] reduces a segment's stills ([`judge`] a sampled stream,
+//! `image.csv` rows `t,bar_top,bar_bottom,sharpness,hud_map,hud_text`); the tool writes one
 //! `image-check` event per measured segment from it: letterbox bars (the idle camera) make the shot
-//! invalid (IDLE_CAMERA_ACTIVE), a sharpness well below the window's own first second is a warning
+//! invalid (IDLE_CAMERA_ACTIVE), a sharpness well below the first still's is a warning
 //! (IMAGE_SOFTENED), and `hud_visible` says whether the HUD was on screen.
 
 use std::fmt::Write as _;
