@@ -631,6 +631,16 @@
     const measuring = s.phase === "measuring";
     return { width: measuring && has(s.progress) ? `${(s.progress * 100).toFixed(1)}%` : "", indeterminate: !measuring };
   }
+  /** The run screen's detail lines (the overlay's, after its header): without the "Warning: …"
+   *  lines the warnings list under the bar already shows as amber bullets (the 2026-12-04 16:45
+   *  run showed the PortWatch closest warning twice, once red). The in-game overlay, which has no
+   *  list, keeps them. */
+  function detailLines(lines, warnings) {
+    const listed = new Set((warnings || []).map((w) => `Warning: ${w}`));
+    const shown = (warnings || []).length > 0;
+    return (lines || []).filter((l) => !(l.style === "warn" && (listed.has(l.text) || (shown && /^\(and \d+ more warnings? in the launcher\)$/.test(l.text)))));
+  }
+  Object.assign(api, { detailLines });
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });

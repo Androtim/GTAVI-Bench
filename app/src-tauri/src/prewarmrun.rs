@@ -333,6 +333,9 @@ pub(crate) struct CmdEnv {
     pub vals: IndexMap<String, String>,
     /// the game build's shader total and this port's earlier curve, where known
     pub expect: Option<bench_core::shadertotals::Expect>,
+    /// The shader files already in the cache can be reused (bench_core::prewarm::shader_files_reusable):
+    /// they are the count's base. Otherwise only the files written since a command began count.
+    pub reusable: bool,
 }
 
 /// The sub-steps a pre-launch command goes through, by its name: `shaders` translates only;
@@ -359,6 +362,29 @@ pub(crate) fn count_shader_files(cache_dir: &Path) -> u64 {
     n
 }
 
+/// Files in the cache's shader folders written (created or modified) at or after `since`: the
+/// progress of a translation over a cache whose files cannot be reused (one directory read per
+/// shard; on Windows the entry's times come with the listing, no open per file).
+pub(crate) fn count_shader_files_since(cache_dir: &Path, since: std::time::SystemTime) -> u64 {
+    let fresh = |e: &std::fs::DirEntry| e.metadata().ok().and_then(|m| m.modified().ok()).is_some_and(|t| t >= since);
+    let mut n = 0u64;
+    for shard in std::fs::read_dir(cache_dir.join("shaders")).into_iter().flatten().flatten() {
+        if shard.file_type().is_ok_and(|t| t.is_dir()) {
+            n += std::fs::read_dir(shard.path()).map(|d| d.flatten().filter(|e| fresh(e)).count() as u64).unwrap_or(0);
+        } else if fresh(&shard) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// The shader files in the cache this run's translation can reuse: all of them, or none for a
+/// cache another translator made (`state`: the cache's classification, its evidence read by
+/// bench_core::prewarm::shader_files_reusable).
+pub(crate) fn reusable_shader_files(cache_dir: &Path, state: &Value) -> u64 {
+    if prewarm::shader_files_reusable(state).0 { count_shader_files(cache_dir) } else { 0 }
+}
+
 fn totals_path() -> PathBuf {
     crate::platform::user_dir().join("cache").join("shader-totals.json")
 }
@@ -376,13 +402,15 @@ pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str, cached: u64) -> O
 }
 
 /// What translating the shaders this cache lacks is expected to take (event `eta-plan`): this
-/// port's own cold translation, else other ports' cold ones scaled, else the shipped pace. None:
-/// the game build's total is not known.
-pub(crate) fn precompile_prior(game_sha: Option<&str>, layer: &str, cache_dir: &Path) -> Option<bench_core::shadertotals::Prior> {
+/// port's own cold translation, else other ports' cold ones scaled, else the shipped pace, plus
+/// the time this port reads the game first. `cached`: the reusable shader files
+/// ([`reusable_shader_files`]: none for another translator's cache, so the whole translation).
+/// None: the game build's total is not known.
+pub(crate) fn precompile_prior(game_sha: Option<&str>, layer: &str, cached: u64) -> Option<bench_core::shadertotals::Prior> {
     let sha = game_sha?;
     let store = bench_core::shadertotals::Store::parse(&std::fs::read_to_string(totals_path()).unwrap_or_default());
     let e = store.expect(sha, layer)?;
-    Some(store.prior(sha, layer, e.translatable().saturating_sub(count_shader_files(cache_dir))))
+    Some(store.prior(sha, layer, e.translatable().saturating_sub(cached)))
 }
 
 /// Keeps what finished precompiles found (their `watch` records) for the next one.
@@ -468,8 +496,13 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
                 continue;
             }
         }
+        // the count's base: the reusable files; for a cache another translator made, only the files
+        // written from now on count (the 2026-12-04 16:45 run showed 25,771 at once)
+        let since = std::time::SystemTime::now() - Duration::from_secs(2);
+        let at_start = count_shader_files(cache_dir);
+        let count_now = || if ce.reusable { count_shader_files(cache_dir) } else { count_shader_files_since(cache_dir, since) };
         let t0 = now();
-        ev(json!({"event": "prewarm-command-start", "name": c.name, "args": args, "t": t0}));
+        ev(json!({"event": "prewarm-command-start", "name": c.name, "args": args, "t": t0, "files": at_start, "files_reusable": ce.reusable}));
         let p = match winproc::launch(&spec) {
             Ok(p) => p,
             Err(e) => {
@@ -483,13 +516,15 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         tail.watch.expect = ce.expect.clone();
         tail.watch.origin_s = Some(t0);
         tail.watch.steps = command_steps(&c.name);
+        tail.watch.files_at_start = Some(at_start);
+        tail.watch.files_base = Some(if ce.reusable { at_start } else { 0 });
         let mut last_tick = Instant::now() - Duration::from_secs(2);
         let mut last_count = Instant::now() - Duration::from_secs(2);
         let outcome = loop {
             // the port prints nothing while it reads the game: count what it has written, about once a second
             if last_count.elapsed() >= Duration::from_secs(1) {
                 last_count = Instant::now();
-                tail.watch.observe_files(count_shader_files(cache_dir), now());
+                tail.watch.observe_files(count_now(), now());
                 tail.poll_pipelines(now());
             }
             for e in tail.poll(now()) {
@@ -686,5 +721,37 @@ pub(crate) fn seed_from_play(offer: &PlayOffer, profile: &layers::Profile, layer
         }
         Err(e) => json!({"event": "play-seed", "ok": false, "source": offer.source.dir, "what": offer.what, "error": e.to_string(),
                          "candidates": offer.record["candidates"]}),
+    }
+}
+
+#[cfg(test)]
+mod precount_tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    /// A stale cache of another translator: the files there before the command are no progress;
+    /// only those written (or written again) since it began count (the 2026-12-04 16:45 run showed
+    /// 25,771 at once).
+    #[test]
+    fn only_files_written_since_the_command_began_count_for_another_translators_cache() {
+        let d = tempfile::tempdir().unwrap();
+        let shard = d.path().join("shaders").join("0a");
+        std::fs::create_dir_all(&shard).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        for i in 0..5 {
+            let f = std::fs::File::create(shard.join(format!("old{i}"))).unwrap();
+            f.set_modified(old).unwrap();
+        }
+        let since = SystemTime::now() - Duration::from_secs(2);
+        assert_eq!((count_shader_files(d.path()), count_shader_files_since(d.path(), since)), (5, 0));
+        // two new files and one translated again
+        std::fs::write(shard.join("new0"), b"x").unwrap();
+        std::fs::write(shard.join("new1"), b"x").unwrap();
+        std::fs::write(shard.join("old0"), b"again").unwrap();
+        assert_eq!((count_shader_files(d.path()), count_shader_files_since(d.path(), since)), (7, 3));
+        // the base: all of them when reusable, none for another translator's
+        let other = json!({"state": "stale", "evidence": {"translator_match": "mismatch", "build_match": "mismatch"}});
+        let settings = json!({"state": "stale", "evidence": {"translator_match": "unknown", "build_match": "match", "settings_match": "mismatch"}});
+        assert_eq!((reusable_shader_files(d.path(), &other), reusable_shader_files(d.path(), &settings)), (0, 7));
     }
 }

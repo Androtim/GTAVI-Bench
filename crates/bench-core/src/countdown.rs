@@ -425,6 +425,14 @@ impl TotalClock {
         Some((v, true))
     }
 
+    /// The run's plan is known (the precompile's prior, the warm-up, the gates): what is shown
+    /// starts again from the realistic total and counts down from there. Without it, a total shown
+    /// before the plan (no precompile, no warm-up) could only rise at [`Countdown::RISE`] (the
+    /// 2026-12-04 16:45 run showed 8:28 at the start where its estimate was 13:42).
+    pub fn replan(&mut self) {
+        self.countdown.reset();
+    }
+
     /// The precompile ended (or was skipped: the cache already held every shader).
     pub fn precompile_done(&mut self) {
         self.precompile_seen = true;
@@ -669,6 +677,26 @@ mod tests {
         // a skipped precompile (the cache already held every shader) is no longer counted
         h.precompile_done();
         assert_eq!(h.raw(at0, timed).unwrap().0, vh - 145.0);
+    }
+
+    #[test]
+    fn the_shown_total_starts_at_the_planned_total() {
+        let warm = WarmPart { settle_s: 10.0, after_ready_s: 299.8, load_s: None };
+        let mut k = TotalClock::new(&serde_json::json!({}), 12.0, 20.0, &Learned::new());
+        let at0 = At { stage: Stage::Preparing, ..Default::default() };
+        // shown before the plan: no precompile, no warm-up
+        let early = k.raw(at0, 256.0).unwrap().0;
+        k.show(early, true, 0.0);
+        k.expect_precompile(78.0);
+        k.warm = Some(warm);
+        k.replan();
+        let planned = k.raw(at0, 256.0).unwrap().0;
+        assert!(planned > early + 300.0, "{early} {planned}");
+        let (shown, _) = k.show(planned, true, 1.0);
+        assert_eq!(shown, planned, "the shown total starts at the realistic total");
+        // and counts down from it
+        let (later, _) = k.show(planned, true, 11.0);
+        assert!(later <= planned);
     }
 
     #[test]

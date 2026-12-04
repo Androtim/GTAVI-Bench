@@ -408,6 +408,22 @@ pub fn skip_shaders_command(files: u64, translatable: u64, translator: &str) -> 
     Some(format!("the cache already holds {files} shader files (the game has {translatable} to translate) from this port's translator"))
 }
 
+/// Can the shader files already in the cache be reused by this run's translation? `state`: the
+/// cache's classification (`shadercache::classify` after [`apply_translator_rule`]). Another
+/// translator's files are translated again, so they are no progress of this run; a cache that is
+/// stale only for other settings or missing pipelines keeps its shaders (the 2026-12-04 16:45
+/// hitman-v7 run: stale for other settings, all 25,771 files read back, none written again).
+/// Returns (reusable, why).
+pub fn shader_files_reusable(state: &Value) -> (bool, &'static str) {
+    let ev = &state["evidence"];
+    match ev["translator_match"].as_str() {
+        Some("mismatch") => (false, "the cache's shaders were translated by another translator"),
+        Some("match") => (true, "the cache's shaders were translated by this port's translator"),
+        _ if ev["build_match"] == "mismatch" => (false, "the cache was made by another port executable and its translator is not known"),
+        _ => (true, "the cache was made by this port executable"),
+    }
+}
+
 // ---- the preload's progress, from the port's lines -------------------------------------------
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -500,10 +516,15 @@ pub struct PreloadWatch {
     pub origin_s: Option<f64>,
     /// Files in the cache's shader folders, counted by the caller (the port prints nothing for a
     /// minute or more while it reads the game): the count now, and the count when the command began.
+    /// For a cache whose files cannot be reused ([`shader_files_reusable`]) the caller counts only
+    /// the files written since the command began, from a base of 0.
     #[serde(default)]
     pub files: Option<u64>,
     #[serde(default)]
     pub files_base: Option<u64>,
+    /// All the files in the shader folders when the command began, reusable or not (the record).
+    #[serde(default)]
+    pub files_at_start: Option<u64>,
     /// (layer seconds, shaders counted) as printed, for the next run's ETA.
     #[serde(default)]
     pub curve: Vec<(f64, u64)>,
@@ -922,12 +943,43 @@ impl PreloadWatch {
         // is not linear (longroad, 2026-12-04: 22,000 shaders in 55 s, the last 3,776 in 90 s), so
         // the time left does not start low and then climb
         let prior_left = self.expect.as_ref().and_then(|e| e.prior_s).filter(|p| p.is_finite() && *p > 0.0).map(|p| p - el);
-        let Some(tl) = tl.filter(|t| *t >= 5.0 && n > base) else {
-            return prior_left.map(|l| (l.max(1.0), true));
+        let by_pace = tl.filter(|t| *t >= 5.0 && n > base).map(|tl| {
+            let rate = n.saturating_sub(base).max(1) as f64 / tl;
+            // a count at a read's pace (cached files, thousands a second) is no translation: the
+            // cold prior is no floor under it
+            ((total.saturating_sub(n)) as f64 / rate - (el - tl), rate >= crate::shadertotals::CACHED_RATE)
+        });
+        let est = match by_pace {
+            Some((p, true)) => Some(p),
+            Some((p, false)) => Some(p.max(prior_left.unwrap_or(f64::MIN))),
+            None => prior_left,
         };
-        let rate = n.saturating_sub(base).max(1) as f64 / tl;
-        let by_pace = (total.saturating_sub(n)) as f64 / rate - (el - tl);
-        Some((by_pace.max(prior_left.unwrap_or(f64::MIN)).max(1.0), true))
+        match est {
+            Some(e) if e >= 1.0 => Some((e, true)),
+            // every estimate is used up and the command still runs (the count stalled, or the port
+            // still reads the game): never "about 1 s left" for minutes (the 2026-12-04 16:45
+            // hitman-v7 run). Near the total it is finishing; else the time left is not known
+            // (the step's time so far is shown)
+            _ if n as f64 >= 0.97 * total as f64 && (n > base || prior_left.is_some()) => Some((0.5, true)),
+            _ => None,
+        }
+    }
+
+    /// The share of the current step by time: its time so far over that and its time left (None:
+    /// neither is known). Keeps the bar moving while the port reads the game and nothing is
+    /// counted yet (the 2026-12-04 16:45 run sat at 0 % for 78 s).
+    fn time_share(&self, now_s: f64) -> Option<f64> {
+        let el = self.step_elapsed_s(now_s);
+        // over, or not begun (the port's first line may come a minute after the command began)
+        if self.outcome.is_some() || el <= 0.0 {
+            return None;
+        }
+        let whole = match self.step_left_s(now_s) {
+            Some(l) => el + l.max(0.0),
+            // no time left: by the prior, while the command runs past it
+            None => self.expect.as_ref().and_then(|e| e.prior_s).filter(|p| p.is_finite() && *p > 0.0)?.max(el),
+        };
+        Some((el / whole.max(1e-9)).clamp(0.0, 0.95))
     }
 
     /// Fraction of the whole preload done: the steps before the current one in full, the current
@@ -1032,7 +1084,12 @@ impl PreloadWatch {
             },
             Some(Phase::Translate) | None if self.counting_to_total().is_some() => {
                 let total = self.counting_to_total().unwrap_or(0);
+                let base = self.files_base.unwrap_or(0);
                 match self.shaders {
+                    // nothing new yet over files already in the cache: never a count near the total
+                    // in the first seconds (the 2026-12-04 16:45 run: "25,771 of about 25,776" while
+                    // the port read the game for 78 s)
+                    Some(n) if base > 0 && n <= base => format!("translating shaders: reading the game's shaders ({} already in the cache)", th(base)),
                     // never more done than the total shown (longroad translates 25,776 where another
                     // layer's run left 25,769 as the total)
                     Some(n) if n >= total => format!("translating shaders: {} so far, the last ones", th(n)),
@@ -1058,18 +1115,32 @@ impl PreloadWatch {
 
     /// What the status shows of it (the runner's tick, about once a second).
     pub fn progress(&self, now_s: f64) -> crate::status::PreloadProgress {
-        let rough = self.counting_to_total().is_some() && self.count_eta(now_s).is_some_and(|e| e.1);
+        let counting = self.counting_to_total().is_some();
+        let rough = counting && self.count_eta(now_s).is_some_and(|e| e.1);
         let (_, part, parts) = self.part();
-        let shown = self.started_s.is_some() || self.counting_to_total().is_some();
+        let shown = self.started_s.is_some() || counting;
+        // counting against a total: the count's share, or the time's while nothing new is counted
+        // (the precompile's part of the overall bar and the headline's "N % of the test" follow it)
+        let time_share = if counting { self.time_share(now_s) } else { None };
+        let fraction = match time_share {
+            Some(t) => {
+                let (plan, i) = self.cur();
+                let by_time = self.base + (1.0 - self.base) * self.weights(&plan[i..])[0] * t;
+                self.fraction().max(by_time.min(0.99))
+            }
+            None => self.fraction(),
+        };
         crate::status::PreloadProgress {
-            fraction: self.fraction(),
+            fraction,
             left_s: self.left_s(now_s),
             eta_rough: rough,
             step: self.step(),
             elapsed_s: self.origin_s.or(self.started_s).map(|s| (now_s - s).max(0.0)).unwrap_or(0.0),
             indeterminate: self.indeterminate(),
             count: self.shaders,
-            starting: self.counting_to_total().is_some() && self.shaders.unwrap_or(0) <= self.files_base.unwrap_or(0),
+            // nothing counted and no time to go by: "starting" (with an expected length the bar
+            // moves by time instead)
+            starting: counting && self.shaders.unwrap_or(0) <= self.files_base.unwrap_or(0) && time_share.is_none(),
             part: part as u8,
             parts: if shown { parts as u8 } else { 0 },
             step_elapsed_s: self.step_elapsed_s(now_s),
@@ -1089,7 +1160,7 @@ impl PreloadWatch {
                "pipelines_known": self.pipelines_known, "pipelines_before": self.pipelines_before,
                "pipelines_to_warm": self.pipelines_to_warm, "pipelines_made": self.pipelines_made, "pipelines_now": self.pipelines_now(),
                "warm_s": self.warm_s, "library_s": self.library_s, "translate_total": self.translate_total(), "curve": self.curve,
-               "files_before": self.files_base, "files_after": self.files,
+               "files_before": self.files_base, "files_after": self.files, "files_at_start": self.files_at_start,
                "steps": self.plan(), "step_seconds": {"translate": span(Phase::Translate), "warm": span(Phase::Warm), "library": span(Phase::Library)}})
     }
 }
@@ -1146,6 +1217,124 @@ mod tests {
         assert!((w.fraction() - 0.5).abs() < 0.001, "{}", w.fraction());
         let (left, _) = w.count_eta(121.0).unwrap();
         assert!((left - 20.0).abs() < 3.0, "{left}");
+    }
+
+    /// The 2026-12-04 16:45 hitman-v7 "Warm shaders and run": a stale cache (other settings) of
+    /// 25,771 files, all reusable; `shaders <game folder>` read the game for 78 s, then printed its
+    /// counts (prewarm-1-shaders.txt) up to 25,769 at 88 s. Prior: its earlier full-cache run read
+    /// for 65 s (shadertotals::Prior::read_s) plus 5 shaders.
+    fn hitman_full_cache_watch() -> PreloadWatch {
+        let mut w = PreloadWatch { files_base: Some(25771), files_at_start: Some(25771), steps: vec![Phase::Translate], ..Default::default() };
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 209, prior_s: Some(65.03), ..Default::default() });
+        w.origin_s = Some(0.0);
+        w
+    }
+
+    fn hitman_count_lines() -> Vec<(f64, String)> {
+        let mut v: Vec<(f64, String)> = (1..=25u64).map(|k| (78.0 + k as f64 * 0.4, format!("{} shaders in the cache, {} s", k * 1000, 78 + k * 2 / 5))).collect();
+        v.push((88.2, "25769 shaders in the cache, 216 do not translate, 88 s".into()));
+        v
+    }
+
+    #[test]
+    fn a_stale_cache_read_back_never_says_1_s_left_or_0_percent() {
+        let mut w = hitman_full_cache_watch();
+        let lines = hitman_count_lines();
+        let mut li = 0;
+        let mut one_s = 0;
+        for t in 1..=90u32 {
+            let t = t as f64;
+            w.observe_files(25771, t);
+            while li < lines.len() && lines[li].0 <= t {
+                w.feed(&lines[li].1, lines[li].0);
+                li += 1;
+            }
+            let p = w.progress(t);
+            if t <= 88.0 {
+                // never a count near the total while nothing new is written
+                assert!(!p.step.contains("of about"), "{t}: {}", p.step);
+                // "about 1 s left" for one tick at most: the prior's rest, then "finishing" (under 1 s)
+                if p.step_left_s.is_some_and(|l| (1.0..2.0).contains(&l)) {
+                    one_s += 1;
+                }
+                assert!(one_s <= 1, "{t}: {p:?}");
+            }
+            if t == 40.0 {
+                assert_eq!(p.step, "translating shaders: reading the game's shaders (25,771 already in the cache)");
+                let l = p.step_left_s.unwrap();
+                assert!((l - 25.0).abs() < 1.0, "{l}");
+                // the bar moves by time: 40 of 65 s
+                assert!(!p.starting && (p.fraction - 40.0 / 65.03).abs() < 0.02, "{p:?}");
+            }
+            if t == 70.0 {
+                // the prior is used up, the port still reads: finishing, the bar under its end
+                assert!(p.step_left_s.unwrap() < 1.0 && p.left_s.unwrap() < 1.0, "{p:?}");
+                assert!(p.fraction > 0.9 && p.fraction < 1.0, "{p:?}");
+                let lines = crate::status::preload_lines(&p);
+                assert!(lines[2].text.ends_with("finishing"), "{:?}", lines[2].text);
+            }
+        }
+        assert_eq!(w.translate_s, Some(88.0));
+    }
+
+    #[test]
+    fn a_cache_of_another_translator_counts_from_0_with_the_whole_prior() {
+        // the caller counts only the files written since the command began, from a base of 0
+        let mut w = PreloadWatch { files_base: Some(0), files_at_start: Some(25771), steps: vec![Phase::Translate], ..Default::default() };
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, prior_s: Some(150.0), ..Default::default() });
+        w.origin_s = Some(0.0);
+        w.observe_files(0, 1.0);
+        let p = w.progress(1.0);
+        assert_eq!(p.step, "translating shaders: 0 of about 25,769");
+        assert!((p.step_left_s.unwrap() - 149.0).abs() < 0.5, "{p:?}");
+        // half of them written at 60 s: half done, the time left never under the prior's rest
+        w.observe_files(12884, 60.0);
+        let p = w.progress(60.0);
+        assert_eq!(p.step, "translating shaders: 12,884 of about 25,769");
+        assert!((p.fraction - 0.5).abs() < 0.01, "{p:?}");
+        assert!(p.step_left_s.unwrap() >= 90.0 - 1e-6, "{p:?}");
+    }
+
+    #[test]
+    fn a_stalled_count_is_never_1_s_left_for_minutes() {
+        let mut w = PreloadWatch { files_base: Some(0), steps: vec![Phase::Translate], ..Default::default() };
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, prior_s: Some(60.0), ..Default::default() });
+        w.origin_s = Some(0.0);
+        for t in 1..=40u32 {
+            w.observe_files(t as u64 * 300, t as f64);
+        }
+        // 12,000 counted at 40 s, then nothing new while the command runs
+        for t in 41..=400u32 {
+            w.observe_files(12000, t as f64);
+            let p = w.progress(t as f64);
+            if let Some(l) = p.step_left_s {
+                assert!(l >= 1.5 || l < 1.0, "{t}: {l}");
+            }
+            if t >= 100 {
+                // far from the total: not "finishing", the time left not known, the time so far shown
+                assert_eq!(p.step_left_s, None, "{t}");
+                assert!(p.left_unknown, "{t}");
+                let lines = crate::status::preload_lines(&p);
+                assert!(lines[2].text.contains(&format!("{} so far", crate::status::clock(t as f64))) && lines[2].text.ends_with("time left unknown"),
+                        "{:?}", lines[2].text);
+                assert!(p.fraction >= 12000.0 / 25769.0 - 1e-9, "{p:?}");
+            }
+        }
+        // near the total and stalled: finishing
+        w.observe_files(25600, 401.0);
+        let p = w.progress(460.0);
+        assert!(p.step_left_s.unwrap() < 1.0, "{p:?}");
+    }
+
+    #[test]
+    fn shader_files_are_reusable_unless_another_translator_made_them() {
+        let st = |tr: &str, build: &str| json!({"state": "stale", "evidence": {"translator_match": tr, "build_match": build}});
+        assert!(!shader_files_reusable(&st("mismatch", "match")).0);
+        assert!(shader_files_reusable(&st("match", "mismatch")).0);
+        assert!(!shader_files_reusable(&st("unknown", "mismatch")).0);
+        // the 16:45 run: stale for other settings, the same port executable
+        assert!(shader_files_reusable(&st("unknown", "match")).0);
+        assert!(shader_files_reusable(&json!({"state": "cold"})).0);
     }
 
     #[test]
