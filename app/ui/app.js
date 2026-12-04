@@ -216,16 +216,9 @@
       // no "Run anyway" here: Run itself asks (owner, 2026-12-04)
       $("cache-choice").replaceChildren(b.choiceText);
     }
-    const wb = L.warmButton(st, b);
-    // the notice's action is Warm shaders and run (owner, 2026-12-04: no standalone Warm up shaders)
-    $("warm-up").hidden = !wb.shown;
-    $("warm-up").disabled = !wb.enabled || !!st.seeding;
     const wr = L.warmRunButton(st);
     $("warm-run").hidden = !wr.shown;
     $("warm-run").disabled = !wr.enabled;
-    const sb = L.seedButton(st, b);
-    $("play-seed").hidden = !sb.shown;
-    $("play-seed").disabled = !sb.enabled;
     if (!$("missing").hidden) {
       const m = L.missing(st);
       if (m.length) showMissing(m); else $("missing").hidden = true;
@@ -838,10 +831,8 @@
     bindAdvanced("adv-channel", "updateChannel", (e) => e.value);
     bindAdvanced("adv-repo", "updateRepo", (e) => e.value.trim());
     $("run").addEventListener("click", () => run());
-    // both are "Warm shaders and run": the notice's button and the footer's (owner, 2026-12-04)
-    $("warm-up").addEventListener("click", () => run("warm-then-measure"));
+    // the footer's Warm shaders and run is the only warm action (owner, 2026-12-04: no buttons in the notice)
     $("warm-run").addEventListener("click", () => run("warm-then-measure"));
-    $("play-seed").addEventListener("click", () => { seedPlay(); });
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("copy-error").addEventListener("click", () => { try { navigator.clipboard.writeText($("copy-error").dataset.text || ""); } catch (e) { /* no clipboard */ } });

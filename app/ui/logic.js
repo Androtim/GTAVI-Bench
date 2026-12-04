@@ -108,15 +108,15 @@
 
   // owner, 2026-12-04: a Bench cache that is not warm is copied from the play cache of the same
   // layer first (a few seconds instead of a long warm-up); short words only
-  const PLAY_LEAD = { cold: "Shaders not warmed for GTAVI-Bench yet", stale: "Shaders not warmed for this build in GTAVI-Bench",
-    partial: "Shaders partly warmed for GTAVI-Bench", unknown: "Shaders not warmed for GTAVI-Bench yet" };
-  const PLAY_FIRST_TEXT = "Run copies them first.";
+  const PLAY_LEAD = { cold: "Shaders aren't warmed for this layer yet", stale: "Shaders aren't warmed for this build yet",
+    partial: "Shaders are only partly warmed for this layer", unknown: "Shaders aren't warmed for this layer yet" };
 
-  /** The notice's text when the owner's play cache can be copied (cache.play: PlayCacheOffer). */
+  /** The notice's text when the owner's play cache can be copied (cache.play: PlayCacheOffer).
+   *  Informational only: Run does the copy (owner, 2026-12-04: no buttons in the notice). */
   function playOfferText(cache) {
     const p = cache.play;
     const other = p.sameBuild === false ? " Another layer build made them, so this one recompiles them." : "";
-    return `${PLAY_LEAD[cache.state] || PLAY_LEAD.cold} — copy them from your play cache (${mb(p.bytes)}, a few seconds)?${other}`;
+    return `${PLAY_LEAD[cache.state] || PLAY_LEAD.cold}. Run copies them from your play cache first (${mb(p.bytes)}, a few seconds).${other}`;
   }
 
   /** The line while the play cache is copied (seeding: {done, total} bytes). */
@@ -127,9 +127,8 @@
   }
 
   /** The shader notice, or null. cache: ShaderCacheCheck or null (check not run yet). Amber while
-   *  the cache is not warm, with the "Warm up shaders" button (canWarm: the warm-up pass alone,
-   *  nothing measured) and, when the owner's play cache for this layer can be copied (cache.play),
-   *  the "Copy from play cache" button (canSeed); green "Shaders warmed up" once a warm-up from the
+   *  the cache is not warm, informational only (no buttons: Run copies from the play cache when it
+   *  can be copied, cache.play, and the footer's Warm shaders and run warms); green "Shaders warmed up" once a warm-up from the
    *  launcher has finished and the cache reads warm (warmedUp), green "Shaders copied from your
    *  play cache" while a cache copied from it reads warm (cache.fromPlay). seeding: the copy's
    *  progress while it runs ({done, total} bytes), else null. */
@@ -138,41 +137,23 @@
     if (seeding) {
       const t = seedingText(seeding);
       return { state: "seeding", ok: false, message: t.message, detail: t.detail, forced: true, choice: null, choiceText: t.detail,
-        canWarm: false, canSeed: false, busy: true };
+        busy: true };
     }
     if (cache.state === "warm") {
       if (warmedUp) return { state: "warmed", ok: true, message: "Shaders warmed up", detail: cache.message, forced: false, choice: null,
-        choiceText: "The next run measures without compiling shaders first.", canWarm: false, canSeed: false };
+        choiceText: "The next run measures without compiling shaders first." };
       return cache.fromPlay ? { state: "copied", ok: true, message: "Shaders copied from your play cache", detail: cache.message, forced: false,
-        choice: null, choiceText: "The next run measures without compiling shaders first.", canWarm: false, canSeed: false } : null;
+        choice: null, choiceText: "The next run measures without compiling shaders first." } : null;
     }
     // nothing is forced and nothing is chosen ahead (warmupChoice is ignored): Run asks
     if (cache.play) {
       return { state: cache.state, ok: false, message: playOfferText(cache), detail: cache.message, forced: false,
-        choice: "ask", choiceText: PLAY_FIRST_TEXT, canWarm: true, canSeed: true };
+        choice: "ask", choiceText: "" };
     }
     return {
       state: cache.state, ok: false, message: cacheText(cache), detail: cache.message, forced: false,
-      choice: "ask", choiceText: NOT_WARM_CHOICE, canWarm: true, canSeed: false,
+      choice: "ask", choiceText: NOT_WARM_CHOICE,
     };
-  }
-
-  /** The "Copy from play cache" button: shown with an offer; usable when nothing is running or
-   *  being checked (no game folder needed: only the cache is touched). */
-  function seedButton(st, banner) {
-    if (!banner || !banner.canSeed) return { shown: false, enabled: false };
-    const rs = runState(st);
-    return { shown: true, enabled: !rs.loading && !st.running && !st.seeding };
-  }
-
-  /** The notice's "Warm shaders and run" button (owner, 2026-12-04: no standalone "Warm up shaders"
-   *  in the launcher): shown with a not-warm notice; usable when Run would be (no check running, no
-   *  blocker, game folder ok) and nothing is running. */
-  function warmButton(st, banner) {
-    if (!banner || !banner.canWarm) return { shown: false, enabled: false };
-    const rs = runState(st);
-    const gv = gameView(st.gamePath, st.game, st.gameErr);
-    return { shown: true, enabled: rs.enabled && gv.state === "ok" && !st.running };
   }
 
   /** The one-line settings summary under the preset. eff: EffectiveSettings or null.
@@ -585,6 +566,6 @@
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
-  Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
+  Object.assign(api, { runState, presetBlocker, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

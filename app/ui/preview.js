@@ -98,7 +98,7 @@
     if (mode === "details") document.querySelector("#layer-status .link").click();
     if (mode === "missing") { document.getElementById("game").value = ""; }
     if (mode === "warmup" || mode === "warmed") {
-      document.getElementById("warm-up").click();
+      document.getElementById("warm-run").click();
       await new Promise((r) => setTimeout(r, 50));
       listeners["run-progress"]({ payload: { runId: "r1", phase: "warmup", phaseLabel: "Warming up shaders", detail: null, shotIndex: null, shotCount: 4,
         progress: null, endsInS: null, waitLeftS: null, elapsedS: 214, frameTimeMs: 31.2, privateCommitGib: 18.1, workingSetGib: 10.9, warnings: [],
