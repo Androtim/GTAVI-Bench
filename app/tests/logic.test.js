@@ -291,3 +291,8 @@ test("Layer name: the detected name is the field's value; an edit for this exe w
   assert.equal(L.layerNameToSave("", "kilo-nvidia \u00b7 landing13"), null);
   assert.equal(L.layerNameToSave("kilo-nvidia \u00b7 landing13", "kilo-nvidia \u00b7 landing13"), null);
 });
+
+test("the hands-off card is for a Run, never for a warm-up-only job", () => {
+  assert.equal(L.handsOffShown(false), true);   // Run (with or without its own warm-up pass)
+  assert.equal(L.handsOffShown(true), false);   // the Warm up shaders button
+});

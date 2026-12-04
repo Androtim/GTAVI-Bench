@@ -419,7 +419,7 @@ pub fn stage_title(s: &Status) -> String {
     };
     let before_world = matches!(s.stage, Stage::Preparing | Stage::Launching | Stage::TitleWait | Stage::Title | Stage::WaitingWorld);
     if s.warmup_pass && !before_world && !matches!(s.stage, Stage::Closing | Stage::Reporting | Stage::Done | Stage::Failed) {
-        "WARM-UP PASS (not measured)".into()
+        "WARMING UP SHADERS".into()
     } else if s.warmup_pass {
         format!("{t} (warm-up pass)")
     } else {
@@ -906,7 +906,7 @@ mod tests {
         let s = Status { stage: Stage::Measuring, warmup_pass: true, total_left_s: Some(60.0),
             segment: Some(Segment { shot: Some((1, 4)), measured: true, shot_name: "Indoor, static camera".into(), left_s: 5.0, len_s: 10.0, ..Default::default() }),
             ..Default::default() };
-        assert_eq!(texts(&s)[0], "GTAVI-Bench  WARM-UP PASS (not measured)");
+        assert_eq!(texts(&s)[0], "GTAVI-Bench  WARMING UP SHADERS");
         let s = Status { stage: Stage::WaitingWorld, ..s };
         assert_eq!(texts(&s)[0], "GTAVI-Bench  WAITING FOR THE WORLD (warm-up pass)");
     }

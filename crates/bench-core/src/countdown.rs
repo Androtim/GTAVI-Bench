@@ -7,7 +7,7 @@
 //!
 //! The total is every wait still ahead plus the timed part:
 //!
-//! - the waits before the shots (the quiet PC, the measurement of the PC, the game starting, the
+//! - the waits before the shots (the measurement of the PC, the game starting, the
 //!   title screen, the world, the scene settling, the camera setup) at their typical lengths
 //!   (`[overlay] typical_*_s`), the current one at what is typically left of it;
 //! - every streaming gate still ahead in the timeline ([`stream_gates`]: the same rule the path
@@ -35,8 +35,6 @@ pub const HOLD_FLOOR_S: f64 = 5.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WaitKind {
-    /// The quiet gate: the PC's CPU and disk are still busy.
-    Quiet,
     /// The measurement of the PC before the test (a fixed length).
     Pretest,
     /// The game process starting, until its window.
@@ -60,13 +58,12 @@ pub enum WaitKind {
 }
 
 impl WaitKind {
-    pub const ALL: [WaitKind; 11] = [WaitKind::Quiet, WaitKind::Pretest, WaitKind::Window, WaitKind::Title, WaitKind::World, WaitKind::Settle,
+    pub const ALL: [WaitKind; 10] = [WaitKind::Pretest, WaitKind::Window, WaitKind::Title, WaitKind::World, WaitKind::Settle,
         WaitKind::Camera, WaitKind::Stream, WaitKind::CameraState, WaitKind::Shaders, WaitKind::Precompile];
 
     /// "Settling…": what is shown after the time.
     pub fn reason(self) -> &'static str {
         match self {
-            WaitKind::Quiet => "PC busy\u{2026}",
             WaitKind::Pretest => "Measuring PC\u{2026}",
             WaitKind::Window => "Starting game\u{2026}",
             WaitKind::Title => "Title screen\u{2026}",
@@ -80,8 +77,8 @@ impl WaitKind {
         }
     }
 
-    /// The wait a stage is, when the stage itself is one (the runner names the others: the quiet
-    /// gate and the PC measurement while preparing, a gate while measuring).
+    /// The wait a stage is, when the stage itself is one (the runner names the others: the PC
+    /// measurement while preparing, a gate while measuring).
     pub fn for_stage(stage: Stage) -> Option<WaitKind> {
         match stage {
             Stage::Launching => Some(WaitKind::Window),
@@ -236,7 +233,6 @@ impl Countdown {
 pub struct TotalClock {
     /// The waits before the world and the settle (`[overlay] typical_*_s`).
     pub typical: Typical,
-    pub quiet: WaitStats,
     /// The measurement of the PC before the test (fixed length).
     pub pretest_s: f64,
     /// Ready to the shots' start (the camera pin, focus, clock, time of day, external tools).
@@ -252,14 +248,14 @@ pub struct TotalClock {
     /// The preload's own time left, from its progress lines (None: not known yet, the typical
     /// length is used).
     pub preload_left_s: Option<f64>,
-    /// Preparing: 0 before the quiet gate, 1 after it, 2 after the PC measurement.
+    /// Preparing: 0 before the PC measurement, 2 after it.
     prep_done: u8,
     countdown: Countdown,
 }
 
 impl TotalClock {
     /// `cfg`: the config's `[overlay]` table (`typical_title_s`, `typical_world_s`,
-    /// `typical_settle_s`, `typical_quiet_s`, `typical_camera_s`, `typical_stream_s`);
+    /// `typical_settle_s`, `typical_camera_s`, `typical_stream_s`);
     /// `stream_limit_s`: the gate's timeout; `learned`: earlier passes of this session.
     pub fn new(cfg: &serde_json::Value, pretest_s: f64, stream_limit_s: f64, learned: &Learned) -> TotalClock {
         let g = |k: &str, def: f64| cfg.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(def);
@@ -272,7 +268,6 @@ impl TotalClock {
         let camera = WaitStats::new(learned.camera_s.unwrap_or_else(|| g("typical_camera_s", 60.0)), f64::INFINITY);
         TotalClock {
             typical: Typical::from_config(cfg),
-            quiet: WaitStats::new(g("typical_quiet_s", 15.0), f64::INFINITY),
             pretest_s: if pretest_s.is_finite() { pretest_s.max(0.0) } else { 0.0 },
             camera,
             stream,
@@ -305,24 +300,21 @@ impl TotalClock {
         let after_launch = t.title_s + after_title;
         let v = match at.stage {
             Stage::Preparing => match at.wait {
-                Some(WaitKind::Quiet) => self.quiet.left(so_far) + self.pretest_s + after_launch,
                 Some(WaitKind::Pretest) => {
                     self.prep_done = self.prep_done.max(1);
                     (self.pretest_s - so_far).max(0.0) + after_launch
                 }
                 _ => match self.prep_done {
-                    0 => self.quiet.estimate() + self.pretest_s + after_launch,
-                    1 => self.pretest_s + after_launch,
+                    0 | 1 => self.pretest_s + after_launch,
                     _ => after_launch,
                 },
             },
             Stage::Launching if at.wait == Some(WaitKind::Precompile) => {
                 // the preload, then the whole start to the title screen (pre-launch commands run
-                // before the quiet gate and the PC measurement: those still count then)
+                // before the PC measurement: it still counts then)
                 let left = self.preload_left_s.filter(|x| x.is_finite()).map(|x| x.max(HOLD_FLOOR_S)).unwrap_or_else(|| self.preload.left(so_far));
                 let prep = match self.prep_done {
-                    0 => self.quiet.estimate() + self.pretest_s,
-                    1 => self.pretest_s,
+                    0 | 1 => self.pretest_s,
                     _ => 0.0,
                 };
                 left + prep + after_launch
@@ -346,11 +338,6 @@ impl TotalClock {
             _ => return None,
         };
         Some((v, true))
-    }
-
-    /// The quiet gate ended: the PC measurement is next.
-    pub fn quiet_done(&mut self) {
-        self.prep_done = self.prep_done.max(1);
     }
 
     /// The PC measurement ended.
@@ -494,15 +481,13 @@ mod tests {
 
     #[test]
     fn every_wait_before_the_shots_is_in_the_total() {
-        let mut k = TotalClock::new(&serde_json::json!({"typical_title_s": 30, "typical_world_s": 40, "typical_settle_s": 20, "typical_quiet_s": 15,
+        let mut k = TotalClock::new(&serde_json::json!({"typical_title_s": 30, "typical_world_s": 40, "typical_settle_s": 20,
             "typical_camera_s": 10, "typical_stream_s": 25}), 30.0, 60.0, &Learned::default());
         k.gates = vec![false, true, true];
         let timed = 300.0;
         let after_launch = 30.0 + 40.0 + 20.0 + 10.0 + 2.0 * 25.0 + timed;
         let at = |stage: Stage, wait: Option<WaitKind>, so_far: f64| At { stage, wait, so_far_s: so_far, timeline_left_s: None };
-        assert_eq!(k.raw(at(Stage::Preparing, None, 0.0), timed), Some((15.0 + 30.0 + after_launch, true)));
-        assert_eq!(k.raw(at(Stage::Preparing, Some(WaitKind::Quiet), 4.0), timed).unwrap().0, 11.0 + 30.0 + after_launch);
-        k.quiet_done();
+        assert_eq!(k.raw(at(Stage::Preparing, None, 0.0), timed), Some((30.0 + after_launch, true)));
         assert_eq!(k.raw(at(Stage::Preparing, Some(WaitKind::Pretest), 10.0), timed).unwrap().0, 20.0 + after_launch);
         k.pretest_done();
         // "reading the system specs" after the measurement: neither wait counted again

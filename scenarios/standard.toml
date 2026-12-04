@@ -53,7 +53,7 @@ close_graceful_s = 90        # close request to process exit before a forced sto
 [gates]                      # preflight: all must hold before launch, else the run is refused
 min_available_physical_gib = 11.0
 min_commit_headroom_gib = 32.0
-disk_quiet_s = 15            # seconds of < disk_busy_max_pct busy on the run and cache volumes
+disk_quiet_s = 15            # deprecated, ignored: nothing waits for a quiet PC any more
 disk_busy_max_pct = 10.0
 max_host_cpu_pct = 25.0      # whole-machine CPU, averaged over the disk-quiet window
 quiet_timeout_s = 600        # no quiet window within this time: the test starts anyway, flagged HOST_NOT_QUIET

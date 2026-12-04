@@ -513,7 +513,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; a failure refuses the run (except the quiet window, below):
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
    - available physical memory and commit headroom above the floors;
-   - disk quiet: the run and cache volumes under `disk_busy_max_pct` busy (PDH `% Idle Time`) for `disk_quiet_s`, with the host CPU under `max_host_cpu_pct` over the same window, within `quiet_timeout_s` (600 s by default). This one never refuses: when no quiet window comes in time, the test starts anyway, flagged `HOST_NOT_QUIET` (warn) with the CPU and disk averages over the wait (the owner's PC is never fully quiet). While it waits, a progress line every second ("waiting for a quiet PC: CPU 52 %, disk 14 % ...") and a `quiet-wait` event every 5 s; the pretest window (`pretest.json`) likewise shows a line every second and writes `pretest-progress` every 5 s;
+   - no wait for a quiet PC (owner, 2026-12-04: "never ever, not for cache warming and not for runs"): nothing waits on CPU or disk load before or between passes, for a Run and for "Warm up shaders" alike. The host CPU and the volumes' busy time are still sampled during the test (and `pretest.json` records the PC before it), so `HOST_LOAD` and `DISK_ACTIVITY` still flag a loaded machine. The `[gates]` keys `disk_quiet_s`, `disk_busy_max_pct`, `max_host_cpu_pct` and `quiet_timeout_s` are still parsed (old configs and scenarios load) but ignored; `HOST_NOT_QUIET` is no longer raised (old reports keep it);
    - the layer and game executables hashed (SHA-256, memoised by size and time) into `run.json`.
 5. **Host context.** `system.json` and `pretest.json` (the host before the test).
 6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
@@ -536,13 +536,13 @@ failure turns it off (`OVERLAY_FAILED`). It is one dark, rounded, 86 %-opaque pa
 border and a header band (per-pixel alpha, grayscale-antialiased text), and it shows the lines of
 `bench_core::status::overlay_lines`, the same lines the launcher's run view shows: a header with the
 phase in capitals (PREPARING, LOADING, TITLE SCREEN, WAITING FOR THE WORLD, SETTLING, MEASURING,
-SCOUTING, WARM-UP PASS (not measured), CLOSING, WRITING REPORT), then **TOTAL TIME LEFT: m:ss**, the
+SCOUTING, WARMING UP SHADERS, CLOSING, WRITING REPORT), then **TOTAL TIME LEFT: m:ss**, the
 time until the game closes on its own (before the timed part an estimate shown as "about", from the
 typical waits in `[overlay] typical_title_s / typical_world_s / typical_settle_s`, defaults 60/90/30 s,
 plus the pin offset, the timeline and the scouting survey). Since 2026-12-04 (the owner: "total time left
 doesnt try to estimate settling so it just pauses ... make it estimate & count down ... when it is paused
 i want the reason mentioned after") `bench_core::countdown` keeps it counting through every wait: the
-quiet PC, the PC measurement, the camera setup (`typical_quiet_s` / `typical_camera_s`, 15/60 s) and
+PC measurement, the camera setup (`typical_camera_s`, 60 s) and
 every streaming gate still ahead in the timeline (planned by the path loop's own rule from the camera
 plan; each at the median of `typical_stream_s`, 10 s, and the gate lengths seen in this run and earlier
 passes of the session, never past `[stream] timeout_s`). A wait past its estimate holds at 5 s left
@@ -1067,7 +1067,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
-| `HOST_NOT_QUIET` | warn | no quiet window (`[gates]` disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct) came within `quiet_timeout_s` (600 s by default): the test started anyway; the flag gives the CPU and disk averages over the wait (`host-not-quiet` event) |
+| `HOST_NOT_QUIET` | warn | (no longer raised: nothing waits for a quiet PC; old reports keep it) no quiet window (`[gates]` disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct) came within `quiet_timeout_s` (600 s by default): the test started anyway; the flag gives the CPU and disk averages over the wait (`host-not-quiet` event) |
 | `HOST_LOAD`, `DISK_ACTIVITY` | warn | host CPU median over 90 %, or a volume's busy median over 50 % in a segment |
 | `LAYER_MEMORY_PRESSURE` | warn | the layer reported host memory pressure (it then limits streaming) |
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |

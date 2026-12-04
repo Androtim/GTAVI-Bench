@@ -525,12 +525,12 @@ impl RunThread {
     fn run(mut self) {
         // (phase, label, detail, simulated seconds)
         let mut plan: Vec<(RunPhase, &str, &str, f64)> = vec![
-            (RunPhase::Preflight, "Preparing", "checking the computer is quiet", 15.0),
+            (RunPhase::Preflight, "Preparing", "checking memory and other layers", 15.0),
             (RunPhase::Launching, "Starting the game", "waiting for the game window", 20.0),
             (RunPhase::Loading, "Loading into the world", "one A press on the title screen", 60.0),
         ];
         if self.warm_up {
-            plan.push((RunPhase::Warmup, "Warming up shaders", "this pass is not measured", 90.0));
+            plan.push((RunPhase::Warmup, "Warming up shaders", "this pass makes no report", 90.0));
         }
         if self.warm_only {
             plan.push((RunPhase::Closing, "Closing the game", "", 15.0));

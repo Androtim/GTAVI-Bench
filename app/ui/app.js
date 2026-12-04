@@ -477,7 +477,7 @@
   function enterRun() {
     st.running = true;
     $("view-setup").hidden = true; $("view-run").hidden = false;
-    $("hands-off").hidden = false;
+    $("hands-off").hidden = !BenchLogic.handsOffShown(warmOnly);   // a warm-up-only job has no shots and no flagged input: the card is for a Run
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
     $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true;
     $("run-result").hidden = true;

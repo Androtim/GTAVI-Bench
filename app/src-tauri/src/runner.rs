@@ -3,7 +3,7 @@
 //! from preflight to report.
 //!
 //!   preflight  refuse a cold cache without a decision; gates (RAM
-//!              and commit headroom, no other layer process, quiet disks and CPU); host state before
+//!              and commit headroom, no other layer process); host state before
 //!              the test; system specs
 //!   start      the layer with the profile's command line, environment and settings file, in the
 //!              background (no console, first window not activated, a kill-on-close Job), muted;
@@ -1082,7 +1082,7 @@ fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, game: O
 }
 
 /// `% Disk Time` overshoots 100 (it is a queue-length based ratio); busy = 100 - `% Idle Time`,
-/// clamped, is what the quiet gate means by busy.
+/// clamped, is what the disk-activity sample means by busy.
 fn disk_busy_from_idle(idle: f64) -> f64 {
     (100.0 - idle).clamp(0.0, 100.0)
 }
@@ -1636,7 +1636,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         };
         pr.timed_s.set(ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0) + fixed + scout_s);
     }
-    let warm_label = if warmup_pass { " (warm-up pass, not measured)" } else { "" };
+    let warm_label = if warmup_pass { " (warm-up pass)" } else { "" };
     let prep = |what: &str| st::Status { stage: st::Stage::Preparing, waiting_for: Some(what.into()), ..Default::default() };
     pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("the run folder and the save".into()), None, None, None, None, prep("the run folder and the save"));
 
@@ -1892,8 +1892,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
 
     // ---- preflight: gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking the computer is quiet".into()), None, None, None, None,
-        prep("checking the computer is quiet"));
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking memory and other layers".into()), None, None, None, None,
+        prep("checking memory and other layers"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let mut image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
     // the layer's own file name too: a renamed release exe (MiniVI.exe) is a layer process as well
@@ -1910,33 +1910,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         checks.push(gates::Check { gate: "game_build".into(), ok: got == want_sha, checked: true, values: Default::default(),
             note: (got != want_sha).then(|| "the game executable is not the configured build".into()) });
     }
-    if checks.iter().all(|c| c.ok) {
-        let vols = gates::volumes(&[&run_dir, &ctx.cache_dir]);
-        // a line every second while waiting (overlay, launcher), an event every 5 s: never silent
-        let mut last_ev = -10.0;
-        let q = gates::quiet_gate_with(&g, &vols, &mut |t: &gates::QuietTick| {
-            let pct = |x: Option<f64>| x.map(|v| format!("{v:.0} %")).unwrap_or_else(|| "?".into());
-            let what = format!("waiting for a quiet PC: CPU {}, disk {} (quiet {:.0} of {:.0} s; {:.0} of {:.0} s, then the test starts anyway)",
-                pct(t.cpu_pct), pct(t.disk_busy_pct), t.quiet_s, t.need_s, t.waited_s, t.limit_s);
-            pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((t.limit_s - t.waited_s).max(0.0)),
-                st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(t.waited_s), wait_limit_s: Some(t.limit_s),
-                    wait: Some(countdown::WaitKind::Quiet), ..Default::default() });
-            if t.waited_s - last_ev >= 5.0 {
-                last_ev = t.waited_s;
-                ev.ev(json!({"event": "quiet-wait", "waited_s": t.waited_s, "cpu_pct": t.cpu_pct, "disk_busy_pct": t.disk_busy_pct,
-                             "quiet_s": t.quiet_s, "need_s": t.need_s, "limit_s": t.limit_s}));
-            }
-            !ctl.cancel.load(Ordering::SeqCst)
-        });
-        if q.values.get("quiet") == Some(&json!(false)) {
-            // the owner's PC is never fully quiet: the run goes on, the report says how busy it was
-            ev.ev(json!({"event": "host-not-quiet", "waited_s": q.values["waited_s"], "cpu_avg_pct": q.values["cpu_avg_pct"],
-                         "disk_busy_avg_pct": q.values["disk_busy_avg_pct"], "disk_busy_max_pct_seen": q.values["disk_busy_max_pct_seen"],
-                         "window_s": g.disk_quiet_s, "disk_busy_max_pct": g.disk_busy_max_pct, "max_host_cpu_pct": g.max_host_cpu_pct}));
-        }
-        checks.push(q);
-    }
-    pr.clock.borrow_mut().quiet_done();
     let gate_ok = checks.iter().all(|c| c.ok);
     let _ = std::fs::write(run_dir.join("gate.json"), serde_json::to_string_pretty(&json!({"ok": gate_ok, "gates": g, "checks": checks})).unwrap_or_default());
     if ctl.cancel.load(Ordering::SeqCst) {
@@ -2601,7 +2574,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // 20261204-093709, with nothing sent meanwhile)
         let t_cam = now();
         let cam_phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
-        let cam_label = if warmup_pass { "Warm-up pass (not measured)" } else { "Setting up the camera" };
+        let cam_label = if warmup_pass { "Warming up shaders" } else { "Setting up the camera" };
         pr.send(cam_phase, cam_label, Some("pinning the camera at the first shot".into()), None, None, None, None, camera_setup_status(t_cam));
         sleep_until(t_pin, &proc, &cancelled).map_err(|_| "the process exited before the path started".to_string())?;
         let mut timeline = defs::plan(&ctx.path.data);
@@ -3034,7 +3007,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     };
                     // the timeline is held: the total counts this gate (and the ones ahead) down, with its reason
                     let (kind, limit) = if streaming { (countdown::WaitKind::Stream, stream_params.timeout_s) } else { (countdown::WaitKind::CameraState, state_timeout) };
-                    pr.send(RunPhase::Measuring, if warmup_pass { "Warm-up pass (not measured)" } else { "Getting the scene ready" },
+                    pr.send(RunPhase::Measuring, if warmup_pass { "Warming up shaders" } else { "Getting the scene ready" },
                         Some(format!("{} ({what})", seg.id)), shot, Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)),
                         Some((fixed_end - el).max(0.0)), None,
                         st::Status { wait: Some(kind), wait_so_far_s: Some(t - t_move), wait_limit_s: Some(limit),
@@ -3775,7 +3748,7 @@ fn wait_with_progress(until: f64, proc: &winproc::Launched, cancelled: &dyn Fn()
             let el = now() - t0;
             let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
             let status = segment_status(el, fixed_end, seg, shot, shot_ids, timeline, &pr.shot_names);
-            pr.send(RunPhase::Measuring, if warmup { "Warm-up pass (not measured)" } else { "Measuring" },
+            pr.send(RunPhase::Measuring, if warmup { "Warming up shaders" } else { "Measuring" },
                 Some(format!("{} ({})", seg.id, if seg.measured { "measured" } else { seg.role.as_str() })), shot,
                 Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)), Some((fixed_end - el).max(0.0)), None, status);
         }

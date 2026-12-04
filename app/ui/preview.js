@@ -102,7 +102,7 @@
       await new Promise((r) => setTimeout(r, 50));
       listeners["run-progress"]({ payload: { runId: "r1", phase: "warmup", phaseLabel: "Warming up shaders", detail: null, shotIndex: null, shotCount: 4,
         progress: null, endsInS: null, waitLeftS: null, elapsedS: 214, frameTimeMs: 31.2, privateCommitGib: 18.1, workingSetGib: 10.9, warnings: [],
-        warmupFraction: 0.42, lines: [{ text: "GTAVI-Bench  WARMING UP SHADERS (not measured)", style: "header" }, { text: "TOTAL TIME LEFT: about 7:40", style: "big" },
+        warmupFraction: 0.42, lines: [{ text: "GTAVI-Bench  WARMING UP SHADERS", style: "header" }, { text: "TOTAL TIME LEFT: about 7:40", style: "big" },
           { text: "Shader warm-up: 42 % compiled", style: "normal" }, { text: "Only the warm-up pass: the game closes after it, nothing is measured", style: "normal" }] } });
       if (mode === "warmed") {
         warmedNow = true;

@@ -355,7 +355,10 @@
     presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt, streamShotAt, shotBadgesAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
+  // The "Hands off the game" card is for a Run (its own warm-up pass included): a warm-up-only job
+  // (the Warm up shaders button) has no shots to flag input on, so it never shows it.
+  function handsOffShown(warmOnly) { return !warmOnly; }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave });
+  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown });
 })(typeof self !== "undefined" ? self : this);
