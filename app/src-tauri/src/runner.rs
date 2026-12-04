@@ -1484,6 +1484,9 @@ struct Progress<'a> {
     overlay_target: Option<(winproc::WindowInfo, std::cell::Cell<Instant>)>,
     /// The unmeasured warm-up pass.
     warmup: bool,
+    /// A precompile step was shown in this warm-up: one overall progress (precompile 0-50 %, the
+    /// game route 50-100 %) from then on.
+    precompiled: std::cell::Cell<bool>,
     /// TOTAL TIME LEFT: the waits still ahead (typical, then as seen), the gates, the smoothing.
     clock: std::cell::RefCell<countdown::TotalClock>,
     /// Seconds from ready to the game closing on its own: pin offset plus the timeline (scouting included).
@@ -1593,6 +1596,16 @@ impl Progress<'_> {
         }
         let mut warm_fraction = None;
         let mut warm_left = None;
+        // a warm-up with a precompile step: one overall progress over both steps
+        if self.warmup {
+            if let Some(p) = s.preload.as_ref().filter(|p| !p.indeterminate) {
+                self.precompiled.set(true);
+                let what = if p.starting { "starting".to_string() } else if p.step.is_empty() { "precompiling".to_string() } else { format!("precompiling, {}", p.step) };
+                let o = st::Overall::precompile(p.fraction, &what);
+                warm_fraction = Some(o.fraction);
+                s.overall = Some(o);
+            }
+        }
         if let Some(wt) = self.warm.borrow_mut().as_mut().filter(|w| w.est.started_s.is_some()) {
             wt.poll();
             if matches!(s.stage, st::Stage::Settling | st::Stage::CameraSetup | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
@@ -1601,6 +1614,11 @@ impl Progress<'_> {
                 // smoothed, clamped estimate before ready as after)
                 warm_left = w.left_s;
                 warm_fraction = Some(w.fraction);
+                if self.warmup && self.precompiled.get() {
+                    let o = st::Overall::in_game(w.fraction);
+                    warm_fraction = Some(o.fraction);
+                    s.overall = Some(o);
+                }
                 s.warm = Some(w);
             }
         }
@@ -1618,7 +1636,7 @@ impl Progress<'_> {
             let mut clock = self.clock.borrow_mut();
             // a precompile whose layer gives no total: no time left is invented (the owner, 2026-12-04)
             let unknown_precompile = s.stage == st::Stage::Launching && s.wait == Some(countdown::WaitKind::Precompile)
-                && s.preload.as_ref().is_some_and(|p| p.indeterminate);
+                && s.preload.as_ref().is_some_and(|p| p.indeterminate || (p.starting && p.left_s.is_none()));
             let raw = if unknown_precompile { None } else { match warm_left {
                 Some(left) => Some((left, true)),
                 None => clock.raw(countdown::At { stage: s.stage, wait: s.wait, so_far_s: s.wait_so_far_s.unwrap_or(0.0), timeline_left_s: s.total_left_s },
@@ -1647,6 +1665,10 @@ impl Progress<'_> {
             s.time_of_day = self.time_of_day.borrow().clone();
         }
         s.ram = Some(st::LiveRam { working_set_gib: l.ws_gib, private_ws_gib: l.pws_gib, commit_gib: l.commit_gib, vram_gib: l.vram_gib });
+        // between the precompile and the route (window, title, world): the bar stays at the half
+        if self.warmup && self.precompiled.get() && warm_fraction.is_none() {
+            warm_fraction = Some(0.5);
+        }
         let lines = st::overlay_lines(&s);
         self.sink.progress(&RunProgress {
             run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
@@ -1726,7 +1748,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
-        warmup: warmup_pass, timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
+        warmup: warmup_pass, precompiled: std::cell::Cell::new(false), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
         clock: std::cell::RefCell::new(countdown::TotalClock::new(&ctx.cfg["overlay"], clock_pretest_s(ctx.pretest_s, warmup_pass),
             bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s, &LEARNED.lock().unwrap_or_else(|e| e.into_inner()))),
         time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
@@ -2304,6 +2326,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // a warm-up pass's record (duration, route, drain wait, compile totals): run.json's warmup_summary
     let warm_sum: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
 
+    let window_opened_t: std::cell::Cell<Option<f64>> = std::cell::Cell::new(None);
     let body = (|| -> Result<(), String> {
         // the collectors from the launch on (loading is measured too: the owner, 2026-12-04), not
         // from the window or the recorder's start (val9: the recorder started 18 s after launch)
@@ -2376,6 +2399,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             crate::prewarmrun::remember_totals(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id, &[&rec]);
             pw_rec.borrow_mut()["preload"] = rec;
         }
+        window_opened_t.set(Some(now()));
         ev.ev(json!({"event": "window", "after_s": ((now() - t_launch) * 1000.0).round() / 1000.0, "info": win}));
         let hwnd = winproc::hwnd_of(&win);
         if win.visible {
@@ -3429,6 +3453,23 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             pr.warnings.push(format!("{} shot still(s) could not be taken: {}", errors.len(), errors.join("; ")));
         }
     }
+    let body = body.map_err(|e| {
+        // the process ended on its own: a crash (NTSTATUS exit code or an "unhandled exception" line) is said so
+        if !e.contains("process exited") && !e.contains("(the process exited)") {
+            return e;
+        }
+        let log_path = run_dir.join("stdout.txt");
+        let text = std::fs::read(&log_path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        match bench_core::crash::detect(proc.exit_code(), &text) {
+            Some(c) => {
+                let after = window_opened_t.get().map(|w| (now() - w).max(0.0));
+                let msg = c.message(after, if e.contains("world") || e.contains("title") || e.contains("window") { "loading" } else { "running" });
+                ev.ev(c.record(Some(&log_path.to_string_lossy())));
+                format!("{msg} Crash log: {}", log_path.to_string_lossy())
+            }
+            None => e,
+        }
+    });
     if let Err(e) = body {
         failure = Some(e.clone());
         ev.ev(json!({"event": "failed", "reason": e}));

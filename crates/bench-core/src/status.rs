@@ -152,6 +152,10 @@ pub struct Status {
     /// pre-warm"): shown instead of the window wait while it runs.
     #[serde(default)]
     pub preload: Option<PreloadProgress>,
+    /// A warm-up with a precompile step: one overall percentage and bar for the whole warm-up
+    /// (the precompile 0-50 %, the game route 50-100 %), from the precompile into the game.
+    #[serde(default)]
+    pub overall: Option<Overall>,
     pub title_presses: u32,
     pub title_max_presses: u32,
     pub segment: Option<Segment>,
@@ -238,6 +242,53 @@ pub struct PreloadProgress {
     /// `left_s` is a rough estimate (no earlier run of this layer to go by).
     #[serde(default)]
     pub eta_rough: bool,
+    /// Counting against a known total and nothing is in the cache yet (the layer is still reading
+    /// the game): "starting, 0:07" instead of a percentage.
+    #[serde(default)]
+    pub starting: bool,
+}
+
+/// The warm-up's one overall progress when it has a precompile step before the game route.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Overall {
+    /// 0..1 over both steps: the precompile is the first half, the game route the second.
+    pub fraction: f64,
+    /// 1 (precompiling) or 2 (in game)
+    pub step: u8,
+    /// "precompiling, 23,000 of about 25,985 shaders" / "in game"
+    pub what: String,
+}
+
+impl Overall {
+    /// Overall fraction from the precompile's own (0..1): the first half.
+    pub fn precompile(pre: f64, what: &str) -> Overall {
+        Overall { fraction: (pre.clamp(0.0, 1.0) * 0.5).min(0.499_999), step: 1, what: what.to_string() }
+    }
+
+    /// Overall fraction from the game route's own (0..1): the second half.
+    pub fn in_game(game: f64) -> Overall {
+        Overall { fraction: 0.5 + game.clamp(0.0, 1.0) * 0.5, step: 2, what: "in game".into() }
+    }
+
+    fn pct(&self) -> f64 {
+        if self.fraction >= 1.0 { 100.0 } else { (self.fraction.clamp(0.0, 1.0) * 100.0 + 1e-9).floor().min(99.0) }
+    }
+
+    /// The headline and the bar line replacing a step's own two; the step's own headline stays as a small line.
+    fn apply(&self, lines: &mut Vec<Line>) {
+        if lines.len() < 2 || lines[0].style != Style::Big {
+            return;
+        }
+        let pct = self.pct();
+        let filled = ((self.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
+        let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
+        let detail = Line::new(Style::Normal, format!("Step {} of 2: {}", self.step, lines[0].text));
+        let head = Line::new(Style::Big, format!("Warming up shaders: {pct:.0} % (step {} of 2: {})", self.step, self.what));
+        lines[0] = head;
+        lines[1] = Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %"));
+        lines.insert(2, detail);
+    }
 }
 
 /// 12000 -> "12,000".
@@ -270,13 +321,17 @@ pub fn preload_lines(p: &PreloadProgress) -> Vec<Line> {
     let left = match p.left_s {
         Some(l) if p.eta_rough => format!("about {} left (rough estimate)", min_s(l)),
         Some(l) => format!("about {} left", min_s(l)),
+        None if p.starting => "time left: not known yet".into(),
         None => "time left: estimating\u{2026}".into(),
     };
     let filled = ((p.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
     let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
     let step = if p.step.is_empty() { "Starting".to_string() } else { p.step.clone() };
-    vec![Line::new(Style::Big, format!("Precompiling shaders before the game starts: {pct:.0} % \u{b7} {left}")),
-         Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %")),
+    // one set of numbers for the headline and the bar line: before the first shader there is no
+    // percentage, only "starting" and the time since the command began
+    let share = if p.starting { format!("starting, {}", clock(p.elapsed_s)) } else { format!("{pct:.0} %") };
+    vec![Line::new(Style::Big, format!("Precompiling shaders before the game starts: {share} \u{b7} {left}")),
+         Line::new(Style::Normal, format!("Progress: {bar} {share}")),
          Line::new(Style::Normal, format!("{step}: {} so far (the game window opens after it)", clock(p.elapsed_s)))]
 }
 
@@ -516,7 +571,13 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
     match s.stage {
         Stage::Preparing => out.push(Line::new(Style::Normal, format!("Preparing: {}", s.waiting_for.as_deref().unwrap_or("the run folder and the save")))),
         Stage::Launching => match &s.preload {
-            Some(p) => out.extend(preload_lines(p)),
+            Some(p) => {
+                let mut l = preload_lines(p);
+                if let Some(o) = s.overall.as_ref().filter(|_| !p.indeterminate) {
+                    o.apply(&mut l);
+                }
+                out.extend(l)
+            }
             None => out.push(Line::new(Style::Normal, wait_line("Starting the game, waiting for its window", s))),
         },
         Stage::TitleWait => out.push(Line::new(Style::Normal, wait_line("Waiting for the title screen", s))),
@@ -582,7 +643,11 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
     }
     // the shader warm-up (a warm-up pass in the world)
     if let Some(w) = s.warm.as_ref().filter(|_| matches!(s.stage, Stage::Settling | Stage::CameraSetup | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain)) {
-        out.extend(warm_lines(w));
+        let mut l = warm_lines(w);
+        if let Some(o) = &s.overall {
+            o.apply(&mut l);
+        }
+        out.extend(l);
     }
     // live status
     let live_stage = matches!(s.stage, Stage::WaitingWorld | Stage::Settling | Stage::CameraSetup | Stage::Measuring | Stage::Scouting | Stage::WarmupDrain);
@@ -847,6 +912,25 @@ mod tests {
         assert_eq!(about_coarse(250.0), "about 4 min");
         assert_eq!(about_coarse(90.0), "about 1 to 2 min");
         assert_eq!(about_coarse(10.0), "under a minute");
+    }
+
+    #[test]
+    fn the_headline_and_the_progress_line_agree() {
+        let p = PreloadProgress { fraction: 0.5, left_s: Some(75.0), eta_rough: true, step: "12,900 of about 25,769 shaders".into(), elapsed_s: 80.0, count: Some(12900), ..Default::default() };
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), ..Default::default() });
+        assert!(t.contains(&"Precompiling shaders before the game starts: 50 % \u{b7} about 1 min 15 s left (rough estimate)".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 50 %")), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains("estimating")), "{t:?}");
+        // before the first file: "starting, 0:SS" on both lines
+        let p = PreloadProgress { starting: true, left_s: Some(170.0), elapsed_s: 7.0, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), ..Default::default() });
+        assert!(t.contains(&"Precompiling shaders before the game starts: starting, 0:07 \u{b7} about 2 min 50 s left".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" starting, 0:07")), "{t:?}");
+        let p = PreloadProgress { starting: true, elapsed_s: 7.0, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), total_unknown: true, ..Default::default() });
+        assert!(t.iter().any(|l| l.ends_with("starting, 0:07 \u{b7} time left: not known yet")), "{t:?}");
+        assert!(t.contains(&"TOTAL TIME LEFT: unknown (the precompile has no known length)".to_string()), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains("0 %") || l.contains("estimating")), "{t:?}");
     }
 
     #[test]
@@ -1184,5 +1268,43 @@ mod tests {
     fn serde_shape() {
         let l = Line::new(Style::Big, "x");
         assert_eq!(serde_json::to_value(&l).unwrap(), serde_json::json!({"text": "x", "style": "big"}));
+    }
+}
+
+#[cfg(test)]
+mod overall_tests {
+    use super::*;
+
+    fn texts(s: &Status) -> Vec<String> {
+        overlay_lines(s).into_iter().map(|l| l.text).collect()
+    }
+
+    #[test]
+    fn the_precompile_is_the_first_half_and_the_route_the_second() {
+        assert!((Overall::precompile(0.88, "x").fraction - 0.44).abs() < 1e-9);
+        assert!(Overall::precompile(1.0, "x").fraction < 0.5);
+        assert_eq!(Overall::in_game(0.0).fraction, 0.5);
+        assert!((Overall::in_game(0.5).fraction - 0.75).abs() < 1e-9);
+        assert_eq!(Overall::in_game(1.0).fraction, 1.0);
+    }
+
+    #[test]
+    fn one_headline_and_one_bar_over_both_steps() {
+        let p = PreloadProgress { fraction: 0.88, left_s: Some(1.0), step: "23,000 of about 25,985 shaders".into(), elapsed_s: 170.0, count: Some(23000), ..Default::default() };
+        let o = Overall::precompile(p.fraction, &format!("precompiling, {}", p.step));
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), overall: Some(o), ..Default::default() });
+        assert!(t.contains(&"Warming up shaders: 44 % (step 1 of 2: precompiling, 23,000 of about 25,985 shaders)".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 44 %")), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Step 1 of 2: Precompiling shaders before the game starts: 88 %")), "{t:?}");
+        // the game: the same headline form, the second half
+        let o = Overall::in_game(0.28);
+        let w = WarmProgress { fraction: 0.28, left_s: Some(120.0), ..Default::default() };
+        let t = texts(&Status { stage: Stage::Measuring, warm: Some(w), overall: Some(o), ..Default::default() });
+        assert!(t.contains(&"Warming up shaders: 64 % (step 2 of 2: in game)".to_string()), "{t:?}");
+        assert!(t.iter().any(|l| l.starts_with("Progress: ") && l.ends_with(" 64 %")), "{t:?}");
+        // no precompile step: the game route keeps its own 0-100 %
+        let w = WarmProgress { fraction: 0.28, left_s: Some(120.0), ..Default::default() };
+        let t = texts(&Status { stage: Stage::Measuring, warm: Some(w), ..Default::default() });
+        assert!(t.iter().any(|l| l.starts_with("Warming shaders: 28 %")), "{t:?}");
     }
 }

@@ -282,6 +282,7 @@ impl Tail {
             elapsed_s: self.watch.origin_s.or(self.watch.started_s).map(|s| (now_s - s).max(0.0)).unwrap_or(0.0),
             indeterminate: self.watch.indeterminate(),
             count: self.watch.shaders,
+            starting: self.watch.counting_to_total().is_some() && self.watch.shaders.unwrap_or(0) <= self.watch.files_base.unwrap_or(0),
         }
     }
 }
@@ -297,6 +298,20 @@ pub(crate) struct CmdEnv {
     pub vals: IndexMap<String, String>,
     /// the game build's shader total and this layer's earlier curve, where known
     pub expect: Option<bench_core::shadertotals::Expect>,
+}
+
+/// Files in the cache's shader folders (`<cache>/shaders/<2 hex>/<file>`): directory entries only,
+/// no stat per file (one `read_dir` per shard).
+pub(crate) fn count_shader_files(cache_dir: &Path) -> u64 {
+    let mut n = 0u64;
+    for shard in std::fs::read_dir(cache_dir.join("shaders")).into_iter().flatten().flatten() {
+        if shard.file_type().is_ok_and(|t| t.is_dir()) {
+            n += std::fs::read_dir(shard.path()).map(|d| d.count() as u64).unwrap_or(0);
+        } else {
+            n += 1;
+        }
+    }
+    n
 }
 
 fn totals_path() -> PathBuf {
@@ -320,6 +335,9 @@ pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&V
         let (Some(total), Some(secs)) = (w["translate_total"].as_u64(), w["translate_s"].as_f64()) else { continue };
         let curve: Vec<(f64, u64)> = serde_json::from_value(w["curve"].clone()).unwrap_or_default();
         store.record(sha, layer, total, secs, curve);
+        if let Some(u) = w["shaders_untranslated"].as_u64() {
+            store.set_untranslated(sha, u);
+        }
         changed = true;
     }
     if changed {
@@ -357,6 +375,21 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         let out_file = run_dir.join(format!("prewarm-{}-{}.txt", n + 1, if c.name.is_empty() { "command" } else { &c.name }));
         let spec = winproc::LaunchSpec { exe: ce.exe.clone(), args: args.clone(), cwd: ce.cwd.clone(), env: ce.env.clone(), env_clear: ce.env_clear,
                                          stdout_path: Some(out_file.clone()), desktop: ce.desktop.clone() };
+        // a cache that already holds every shader the game translates, from this translator: the
+        // `shaders` command would only read the whole game again
+        if c.name == "shaders" {
+            let files = count_shader_files(cache_dir);
+            let stamp = bench_win::shadercache::read_stamp(cache_dir);
+            let stamp_tokens: Option<Vec<String>> = stamp.as_ref().and_then(|s| s.get("translator_tokens")).and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+            let tr = prewarm::translator_match(bench_win::shadercache::translator_txt(cache_dir).as_deref(), stamp_tokens.as_deref(), plan.translator_tokens.as_deref());
+            if let Some(why) = ce.expect.as_ref().and_then(|e| prewarm::skip_shaders_command(files, e.translatable(), tr)) {
+                let r = json!({"name": c.name, "args": args, "outcome": "skipped", "why": why, "files": files});
+                ev(json!({"event": "prewarm-command", "record": r}));
+                recs.push(r);
+                continue;
+            }
+        }
         let t0 = now();
         ev(json!({"event": "prewarm-command-start", "name": c.name, "args": args, "t": t0}));
         let p = match winproc::launch(&spec) {
@@ -372,7 +405,13 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         tail.watch.expect = ce.expect.clone();
         tail.watch.origin_s = Some(t0);
         let mut last_tick = Instant::now() - Duration::from_secs(2);
+        let mut last_count = Instant::now() - Duration::from_secs(2);
         let outcome = loop {
+            // the layer prints nothing while it reads the game: count what it has written, about once a second
+            if last_count.elapsed() >= Duration::from_secs(1) {
+                last_count = Instant::now();
+                tail.watch.observe_files(count_shader_files(cache_dir), now());
+            }
             for e in tail.poll(now()) {
                 ev(e);
             }

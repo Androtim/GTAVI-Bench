@@ -557,7 +557,7 @@
     $("hands-off").hidden = !BenchLogic.handsOffShown(warmOnly);   // a warm-up-only job has no shots and no flagged input: the card is for a Run
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
     $("update-bar").hidden = true;   // no update check on the benchmark screen (launcher only)
-    $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true; $("run-now").hidden = true; $("back").textContent = "Done";
+    $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("copy-error").hidden = true; $("back").hidden = true; $("run-now").hidden = true; $("back").textContent = "Done";
     $("run-result").hidden = true;
     lastResult = null;
     $("result-figure").hidden = true; $("copy-image").hidden = true; $("result-card").removeAttribute("src");
@@ -676,8 +676,11 @@
     bar.classList.remove("indeterminate");
     if (ok) $("run-bar").style.width = "100%";
     $("start-now").hidden = true; $("cancel-run").hidden = true;
-    $("open-results").hidden = !r.runFolder;
+    // a warm-up has no results folder to offer: Back, and Copy error details on a failure
+    $("open-results").hidden = !card.openResults || !r.runFolder;
     $("open-results").dataset.path = r.runFolder || "";
+    $("copy-error").hidden = !card.copyError;
+    $("copy-error").dataset.text = card.errorText || "";
     $("back").hidden = false; $("back").textContent = "Back";
     $("run-now").hidden = !card.runNow;
     call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
@@ -805,6 +808,7 @@
     $("play-seed").addEventListener("click", () => { seedPlay(); });
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
+    $("copy-error").addEventListener("click", () => { try { navigator.clipboard.writeText($("copy-error").dataset.text || ""); } catch (e) { /* no clipboard */ } });
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
     $("back").addEventListener("click", leaveRun);
     $("run-now").addEventListener("click", () => { leaveRun(); run(); });

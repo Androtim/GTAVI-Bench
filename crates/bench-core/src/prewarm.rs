@@ -350,6 +350,19 @@ pub fn covers_route(book: &Value, game_exe_sha256: Option<&str>) -> (bool, Strin
     }
 }
 
+/// The `shaders` command is pointless when the cache already holds every shader the game
+/// translates, written by this translator: `files` counted in the shader folders against the
+/// game's translatable total. Returns why it is skipped (None: run it).
+pub fn skip_shaders_command(files: u64, translatable: u64, translator: &str) -> Option<String> {
+    if translatable == 0 || files < translatable {
+        return None;
+    }
+    if translator != "match" {
+        return None;
+    }
+    Some(format!("the cache already holds {files} shader files (the game has {translatable} to translate) from this layer's translator"))
+}
+
 // ---- the preload's progress, from the layer's lines -------------------------------------------
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -410,6 +423,12 @@ pub struct PreloadWatch {
     /// game folder: its first count comes late); `started_s` is the first line otherwise.
     #[serde(default)]
     pub origin_s: Option<f64>,
+    /// Files in the cache's shader folders, counted by the caller (the layer prints nothing for a
+    /// minute or more while it reads the game): the count now, and the count when the command began.
+    #[serde(default)]
+    pub files: Option<u64>,
+    #[serde(default)]
+    pub files_base: Option<u64>,
     /// (layer seconds, shaders counted) as printed, for the next run's ETA.
     #[serde(default)]
     pub curve: Vec<(f64, u64)>,
@@ -480,10 +499,8 @@ impl PreloadWatch {
             if let (Some(n), Some(t)) = (self.shaders, num(&c, 2)) {
                 self.curve.push((t, n));
             }
-            // a known total gives a share, never 100 % before the final line
-            if let Some(t) = self.expect.as_ref().map(|e| e.total).filter(|t| *t > 0) {
-                self.done[0] = (self.shaders.unwrap_or(0) as f64 / t as f64).clamp(0.0, 0.99);
-            }
+            self.shaders = self.shaders.max(self.files);
+            self.update_translate_share();
         } else if l.contains("Pipeline warm-up") {
             ev = ev.or(set_phase(self, Phase::Warm));
         } else if let Some(c) = p.warm_plan.captures(l) {
@@ -557,7 +574,38 @@ impl PreloadWatch {
         if self.translate_pct_seen || !matches!(self.phase, None | Some(Phase::Translate)) {
             return None;
         }
-        self.expect.as_ref().map(|e| e.total).filter(|t| *t > 0)
+        // the shaders that write a file (the ones that never translate leave none)
+        self.expect.as_ref().map(|e| e.translatable()).filter(|t| *t > 0)
+    }
+
+    /// The caller counted the files in the cache's shader folders. Progress is the new files over
+    /// the ones still to come (all of them for a cold cache); the layer's own count counts when it
+    /// is higher. Never 100 % before the command ends.
+    pub fn observe_files(&mut self, count: u64, now_s: f64) {
+        if self.outcome.is_some() {
+            return;
+        }
+        self.files_base.get_or_insert(count);
+        if self.files.is_none_or(|f| count > f) {
+            self.last_count_s = Some(now_s);
+        }
+        self.files = Some(count);
+        if self.shaders.is_none_or(|n| count > n) && self.translate_s.is_none() {
+            self.shaders = Some(count);
+        }
+        self.update_translate_share();
+    }
+
+    /// done[0] from the best count (files or the layer's line) against the translation's total.
+    fn update_translate_share(&mut self) {
+        let Some(total) = self.counting_to_total() else { return };
+        if self.translate_s.is_some() {
+            return;
+        }
+        let base = self.files_base.unwrap_or(0).min(total);
+        let n = self.shaders.unwrap_or(0).max(self.files.unwrap_or(0));
+        let left = total.saturating_sub(base).max(1) as f64;
+        self.done[0] = (n.saturating_sub(base) as f64 / left).clamp(0.0, 0.99);
     }
 
     /// The total the translation reached (translated + untranslated), once its final line is in.
@@ -575,6 +623,7 @@ impl PreloadWatch {
         }
         let origin = self.origin_s.or(self.started_s)?;
         let el = (now_s - origin).max(0.0);
+        let base = self.files_base.unwrap_or(0).min(total);
         let n = self.shaders.unwrap_or(0);
         let (tl, curve) = (self.last_count_s.map(|t| (t - origin).max(0.0)), self.expect.as_ref().map(|e| e.curve.as_slice()).unwrap_or(&[]));
         if curve.len() >= 2 {
@@ -586,8 +635,8 @@ impl PreloadWatch {
             };
             return Some(((d * scale - el).max(1.0), false));
         }
-        let tl = tl.filter(|t| *t >= 5.0 && n > 0)?;
-        let rate = n as f64 / tl;
+        let tl = tl.filter(|t| *t >= 5.0 && n > base)?;
+        let rate = n.saturating_sub(base).max(1) as f64 / tl;
         Some((((total.saturating_sub(n)) as f64 / rate - (el - tl)).max(1.0), true))
     }
 
@@ -649,6 +698,60 @@ mod tests {
     fn spec_play() -> Spec {
         Spec::from_profile(&json!({"prewarm": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"],
                                                "set": {"DARNER_FIRST_START_PRELOAD": "1"}, "requires_exe_string": "has no pipelines"}})).unwrap()
+    }
+
+    fn counted_watch(untranslated: u64) -> PreloadWatch {
+        let mut w = PreloadWatch::default();
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated, curve: vec![], seconds: None });
+        w.origin_s = Some(100.0);
+        w
+    }
+
+    #[test]
+    fn files_in_the_cache_give_the_progress_before_the_layer_prints() {
+        let mut w = counted_watch(216);
+        // nothing yet: no share, no time
+        w.observe_files(0, 101.0);
+        assert_eq!(w.fraction(), 0.0);
+        assert!(w.left_s(101.0).is_none());
+        // 12,884 of 25,769 translatable files after 40 s, the layer still silent
+        w.observe_files(12884, 140.0);
+        assert!((w.fraction() - 0.5).abs() < 0.001, "{}", w.fraction());
+        assert_eq!(w.step(), "12,884 of about 25,769 shaders");
+        let (left, rough) = w.count_eta(140.0).unwrap();
+        assert!(rough && (left - 40.0).abs() < 3.0, "{left}");
+        // all of them: held under 100 % until the command ends
+        w.observe_files(25769, 180.0);
+        assert!((w.fraction() - 0.99).abs() < 1e-9);
+        // the layer's own count counts when it is higher
+        let mut w = counted_watch(216);
+        w.observe_files(0, 101.0);
+        w.observe_files(1000, 110.0);
+        w.feed("5000 shaders in the cache, 31.0 s", 131.0);
+        assert!(w.fraction() > 0.19 && w.fraction() < 0.2, "{}", w.fraction());
+        w.observe_files(2000, 132.0);
+        assert!(w.fraction() > 0.19 && w.fraction() < 0.2, "{}", w.fraction());
+    }
+
+    #[test]
+    fn a_partly_full_cache_counts_only_the_new_files() {
+        let mut w = counted_watch(216);
+        w.observe_files(20000, 101.0); // already there at the start
+        assert_eq!(w.fraction(), 0.0);
+        w.observe_files(22884, 121.0); // 2,884 of the 5,769 still missing
+        assert!((w.fraction() - 0.5).abs() < 0.001, "{}", w.fraction());
+        let (left, _) = w.count_eta(121.0).unwrap();
+        assert!((left - 20.0).abs() < 3.0, "{left}");
+    }
+
+    #[test]
+    fn a_full_cache_of_the_same_translator_skips_the_shaders_command() {
+        assert!(skip_shaders_command(25769, 25769, "match").unwrap().contains("25769"));
+        assert!(skip_shaders_command(26000, 25769, "match").is_some());
+        assert!(skip_shaders_command(25768, 25769, "match").is_none());
+        assert!(skip_shaders_command(25769, 25769, "mismatch").is_none());
+        assert!(skip_shaders_command(25769, 25769, "unknown").is_none());
+        assert!(skip_shaders_command(100, 0, "match").is_none());
     }
 
     #[test]
@@ -857,7 +960,7 @@ mod tests {
     #[test]
     fn a_known_total_gives_a_percent_and_a_rough_eta_without_a_curve() {
         let mut w = PreloadWatch::default();
-        w.expect = Some(crate::shadertotals::Expect { total: 25985, curve: vec![], seconds: None });
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, curve: vec![], seconds: None });
         w.origin_s = Some(0.0);
         assert!(!w.indeterminate());
         assert!(w.counting_to_total().is_some());
@@ -867,10 +970,10 @@ mod tests {
         let l = hitman_lines();
         w.feed(l[0].1, l[0].0);
         w.feed(l[1].1, l[1].0);
-        assert!((w.fraction() - 2000.0 / 25985.0).abs() < 1e-9);
+        assert!((w.fraction() - 2000.0 / 25769.0).abs() < 1e-9);
         let (left, rough) = w.count_eta(79.0).unwrap();
         assert!(rough && left > 1.0);
-        assert!(w.step().contains("2,000 of about 25,985 shaders"), "{}", w.step());
+        assert!(w.step().contains("2,000 of about 25,769 shaders"), "{}", w.step());
         w.feed(l[3].1, l[3].0);
         w.feed(l[4].1, l[4].0);
         // 25,000 of 25,985 is under 100 %, and the last line before the final one never reads 100 %
@@ -892,7 +995,7 @@ mod tests {
             (l.rsplit(' ').nth(1).unwrap().parse::<f64>().unwrap(), n)
         }).collect();
         let mut w = PreloadWatch::default();
-        w.expect = Some(crate::shadertotals::Expect { total: 25985, curve: prev, seconds: Some(174.0) });
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, curve: prev, seconds: Some(174.0) });
         w.origin_s = Some(0.0);
         // from the start the earlier run's length is the ETA
         let (left, rough) = w.count_eta(30.0).unwrap();

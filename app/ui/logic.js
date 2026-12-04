@@ -471,11 +471,19 @@
    * ("Shaders warmed · 563 shaders · 9 min 24 s", the runner's message) with Run now; a failure or a
    * cancel is the reason in one line. The page stays until the user leaves.
    */
+  // A warm-up-only run has no results to open: Back, plus "Copy error details" on a failure.
+  // The details are the failure reason (a crash names its log) and the run folder.
+  function errorDetails(r) {
+    const msg = String((r && r.message) || "").trim();
+    const parts = [msg || "The warm-up did not complete."];
+    if (r && r.runFolder) parts.push(`Run folder: ${r.runFolder}`);
+    return parts.join("\n");
+  }
   function warmCard(r, ok) {
     const msg = String((r && r.message) || "").split(/\r?\n/)[0].trim();
-    if (ok) return { title: msg || "Shaders warmed", phase: "Shaders warmed", runNow: true };
+    if (ok) return { title: msg || "Shaders warmed", phase: "Shaders warmed", runNow: true, openResults: false, copyError: false };
     const cancelled = r && r.status === "cancelled";
-    return { title: msg || (cancelled ? "The warm-up was cancelled" : "The warm-up did not complete"), phase: cancelled ? "Cancelled" : "Stopped", runNow: false };
+    return { title: msg || (cancelled ? "The warm-up was cancelled" : "The warm-up did not complete"), phase: cancelled ? "Cancelled" : "Stopped", runNow: false, openResults: false, copyError: !cancelled, errorText: errorDetails(r) };
   }
 
   // With the result image shown, the screen keeps one short line above it: why a run did not
@@ -502,6 +510,6 @@
   }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard,
+  Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);
