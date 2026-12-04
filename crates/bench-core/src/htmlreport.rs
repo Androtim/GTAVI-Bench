@@ -354,8 +354,8 @@ fn memory_html(rep: &Value) -> String {
     };
     format!("<table><tr><th>Game process (PID scope: {})</th><th></th></tr>{}{}{}{}{}{}</table>",
         esc(rep.pointer("/process_scope/label").and_then(Value::as_str).unwrap_or("not recorded")),
-        row("Private commit", "private_commit_gib", "GiB"), row("Working set", "working_set_gib", "GiB"),
-        row("Private working set", "private_working_set_gib", "GiB"), row("Hard faults (pages read from disk)", "hard_faults", ""),
+        row("Working set (resident in RAM)", "working_set_gib", "GiB"), row("Private working set (excludes shared and mapped pages)", "private_working_set_gib", "GiB"),
+        row("Private commit (backing guarantee, not resident)", "private_commit_gib", "GiB"), row("Hard faults (pages read from disk)", "hard_faults", ""),
         row("Video memory, dedicated", "gpu_dedicated_gib", "GiB"), row("Video memory, shared", "gpu_shared_gib", "GiB"))
         + &pc_ram_html(rep)
 }

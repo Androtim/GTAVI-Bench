@@ -235,8 +235,10 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
             c.text(r, ns, x + 12.0, ty + 70.0, &nt, solid(DIM), 0.0);
         }
     }
-    // Game RAM: the exact game process (its private working set median, big), with its working
-    // set, private commit and dedicated VRAM (median / peak) underneath; never the PC's free RAM
+    // Game RAM: the exact game process (its working set median, big: what is resident in RAM),
+    // with its private working set, private commit and dedicated VRAM (median / peak) underneath;
+    // never the PC's free RAM. The private working set alone leaves out shared and mapped pages
+    // and reads far too low, so it is never the headline.
     {
         let x = tx0 + 3.0 * (tw + gap);
         c.rounded_rect(x, ty, rw, th, 12.0, Paint::Solid(tile));
@@ -244,15 +246,16 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         match &d.game_ram {
             Some(g) => {
                 let (vs, vt) = c.fit(dp, 21.0, 12.0, &g.value, -0.6, iw);
-                c.text(dp, vs, x + 12.0, ty + 28.0, &vt, solid(if g.private_ws_median.is_some() { WHITE } else { DIM }), -0.6);
-                let (ls, lt) = c.fit(r, 9.5, 7.5, "Game RAM \u{00b7} game process, private working set median", 0.0, iw);
+                c.text(dp, vs, x + 12.0, ty + 28.0, &vt, solid(if g.ws_median.is_some() { WHITE } else { DIM }), -0.6);
+                let lab = match g.ws_peak { Some(p) if g.ws_median.is_some() => format!("RAM used \u{00b7} game process \u{00b7} peak {p:.1}"), _ => "RAM used \u{00b7} game process".to_string() };
+                let (ls, lt) = c.fit(r, 9.5, 7.5, &lab, 0.0, iw);
                 c.text(r, ls, x + 12.0, ty + 43.0, &lt, solid(GREY), 0.0);
                 let pair = |a: Option<f64>, b: Option<f64>| match (a, b) {
                     (Some(a), Some(b)) => format!("{a:.1} / {b:.1}"),
                     (Some(a), None) | (None, Some(a)) => format!("{a:.1}"),
                     _ => "not measured".into(),
                 };
-                let l1 = format!("Working set {} GiB  \u{00b7}  commit {} GiB", pair(g.ws_median, g.ws_peak), pair(g.commit_median, g.commit_peak));
+                let l1 = format!("Private working set {}  \u{00b7}  commit {} GiB", pair(g.private_ws_median, g.private_ws_peak), pair(g.commit_median, g.commit_peak));
                 let l2 = format!("Dedicated VRAM {} GiB  (median / peak)", pair(g.vram_median, g.vram_peak));
                 let (s1, t1) = c.fit(r, 8.5, 7.0, &l1, 0.0, iw);
                 c.text(r, s1, x + 12.0, ty + 57.0, &t1, solid(GREY), 0.0);
@@ -261,7 +264,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
             }
             None => {
                 c.text(dp, 15.0, x + 12.0, ty + 34.0, "not measured", solid(DIM), 0.0);
-                c.text(r, 9.5, x + 12.0, ty + 54.0, "Game RAM \u{00b7} game process", solid(GREY), 0.0);
+                c.text(r, 9.5, x + 12.0, ty + 54.0, "RAM used \u{00b7} game process", solid(GREY), 0.0);
             }
         }
     }
@@ -761,7 +764,8 @@ mod tests {
             "host_context": {"available_physical_mib": {"median": 524.0}, "available_physical_lowest_mib": 400.0},
             "system": {"ram": {"total_gib": 31.9}}});
         let d = score::display(&rep);
-        assert_eq!(d.game_ram.as_ref().unwrap().value, "6.6 GiB");
+        assert_eq!(d.game_ram.as_ref().unwrap().value, "16.1 GiB");
+        assert!(d.game_ram.as_ref().unwrap().detail.contains("private working set 6.6 / 6.8 GiB"));
         assert!(d.pc_ram.as_ref().unwrap().low);
         let png = render(&rep, Some(&img), &[], "GTAVI-Bench test").unwrap();
         assert_eq!(crate::canvas::decode_png_rgba(&png).unwrap().0, W * 2);
