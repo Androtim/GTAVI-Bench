@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.5.18] - Unreleased
 
+### Changed
+
+- Everything the tool shows now says "port" instead of "layer" or "compat layer" (launcher, overlay, result image, report, summary, CLI messages). `--layer` still works and `--port` is an alias; `GTAVI-Bench ports` is an alias of `layers`. Saved configs, run folders and file names are unchanged.
+
 ### Fixed
 
 - The elevated restart stayed on "checking": a layer prefilled at start (the elevated relaunch) now goes through the normal layer check.

@@ -44,7 +44,7 @@ make_dirs = ["{home}/localappdata"]
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
 "{P}_KEYS_FILE" = "{run}/keys.txt"
-"LOCALAPPDATA" = "{home}/localappdata"   # the layer's other defaults (%LOCALAPPDATA%\victory logs, menus) land in the tool's home
+"LOCALAPPDATA" = "{home}/localappdata"   # the port's other defaults (%LOCALAPPDATA%\victory logs, menus) land in the tool's home
 "{P}_STATS_LOG" = "1"           # forks that keep the 5 s stats line off unless asked (ReVIctory); ignored elsewhere
 "{P}_LOG" = "info"              # the 5 s stats line is info level
 "NO_COLOR" = "1"
@@ -475,7 +475,7 @@ note = "FSR is AMD's PC FidelityFX upscaler from the FidelityFX SDK 2.4.0 files 
 [variant.notes]
 title_press = "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)"
 log = "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local"
-upscaler = "FSR mapped (VICTORY_FSR_4K=<quality|balanced|performance>, VICTORY_DLSS=0, AMD's DLLs named through VICTORY_FIDELITYFX_DIR); DLSS is left to the layer (its 4K DLSS shares the FSR 4K profile and falls back to FSR 3.1 when DLSS fails to start, which the tool could not tell apart): flagged SETTINGS_UNCONTROLLED"
+upscaler = "FSR mapped (VICTORY_FSR_4K=<quality|balanced|performance>, VICTORY_DLSS=0, AMD's DLLs named through VICTORY_FIDELITYFX_DIR); DLSS is left to the port (its 4K DLSS shares the FSR 4K profile and falls back to FSR 3.1 when DLSS fails to start, which the tool could not tell apart): flagged SETTINGS_UNCONTROLLED"
 [variant.launch]
 cwd = "{run}"                   # it reads a config file from its current folder: never the user's
 play_log = "stdout"             # logs to stderr only: the run folder's stdout.txt is the play log
@@ -508,12 +508,12 @@ settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode",
 camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
 clock_pin = "external: the title's clock-pause flag (same map)"
 key_file_input = ""
-title_press = "the layer's own VICTORY_BENCH wait_world step"
+title_press = "the port's own VICTORY_BENCH wait_world step"
 [[variant.map]]
 setting = "output_resolution"
 channel = "env"
 key = "{P}_OUTPUT"
-values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }   # with FSR the layer itself draws 3840x2160
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }   # with FSR the port itself draws 3840x2160
 [[variant.map]]
 setting = "upscaler"
 when = { upscaler = "fsr" }
@@ -653,7 +653,7 @@ settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode",
 setting = "output_resolution"
 channel = "env"
 key = "{P}_OUTPUT"
-values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }   # with FSR the layer itself draws 3840x2160
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }   # with FSR the port itself draws 3840x2160
 [[variant.map]]
 setting = "upscaler"
 when = { upscaler = ["fsr", "title"] }
@@ -752,7 +752,7 @@ files = ["runtime/Cargo.toml", "scripts/PLAY_AMD.ps1"]
 "Log: " = -6                       # the `play` front-end's log line: another lineage (renamed play exes)
 [variant.notes]
 launcher = "the release's PLAY_AMD*.cmd need PowerShell 7, ask for the game folder and keep their own home; the tool runs victory-amd.exe itself (run <game> --execute --console)"
-settings = "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture 'best' sets, FSR upscaling and frame generation are not (left at the layer's defaults)"
+settings = "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture 'best' sets, FSR upscaling and frame generation are not (left at the port's defaults)"
 [variant.launch.env]               # PLAY_AMD.ps1's defaults for every start (VICTORY_BVH_SKIP only without the structure builder: ray tracing off)
 "{P}_BVH_SKIP" = "1"
 "{P}_ASK_FIRST" = "1"
@@ -763,7 +763,7 @@ settings = "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture '
 [variant.upscaling]
 vendors = ["amd"]
 upscalers = { dlss = [], fsr = ["quality", "balanced", "performance"], xess = [] }
-note = "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool does not map FSR for this layer yet, so its upscaler stays at the layer default"
+note = "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool does not map FSR for this port yet, so its upscaler stays at the port default"
 [[variant.constraint]]
 forbid = { ray_tracing = "software" }
 message = "victory-bogdy: ray tracing is not mapped yet (its launcher drops VICTORY_BVH_SKIP and adds its own set)"
@@ -781,7 +781,7 @@ exe_names = ["RAZDA4A_XEN.exe"]
 files = ["RAZDA4A XEN.bat", "WAVE.json", "warm_shaders.bat"]
 priority = 4                       # the release folder has no victory.exe: its own exe name and launcher files only
 [variant.notes]
-launcher = "the release's 'RAZDA4A XEN.bat' clears every VICTORY_* switch, sets its own large set (FidelityFX folder, VICTORY_FSR_PC=1, pacing, streaming, pipeline waits) and starts RAZDA4A_XEN.exe run --console series-s <game> --execute; the tool runs the exe itself with the lineage's switches only, so those tunings are left at the layer's defaults"
+launcher = "the release's 'RAZDA4A XEN.bat' clears every VICTORY_* switch, sets its own large set (FidelityFX folder, VICTORY_FSR_PC=1, pacing, streaming, pipeline waits) and starts RAZDA4A_XEN.exe run --console series-s <game> --execute; the tool runs the exe itself with the lineage's switches only, so those tunings are left at the port's defaults"
 settings = "frame generation off is driven by VICTORY_FIDELITYFX_FRAMEGEN=0 (the .bat's own switch, 0 or 1); its FSR (VICTORY_FSR_PC) is not driven: what the value selects is not readable without the source"
 [variant.capabilities]
 settings = ["console_profile", "framegen", "ray_tracing"]

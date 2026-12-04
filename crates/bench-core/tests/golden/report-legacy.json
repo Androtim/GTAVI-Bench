@@ -138,7 +138,7 @@
      "stats": {
       "frame_time": {
        "status": "not_measured",
-       "reason": "the layer logs no per-frame times (only interval averages)"
+       "reason": "the port logs no per-frame times (only interval averages)"
       },
       "memory": {
        "private_commit_gib": {
@@ -203,7 +203,7 @@
      "label": "Game window to title screen shown",
      "status": "not_measured",
      "s": null,
-     "reason": "no title_detected event (no title gate: the layer has no draw counts, or the world came first)"
+     "reason": "no title_detected event (no title gate: the port has no draw counts, or the world came first)"
     },
     {
      "id": "press_to_first_world_frame",
@@ -213,7 +213,7 @@
      "stats": {
       "frame_time": {
        "status": "not_measured",
-       "reason": "the layer logs no per-frame times (only interval averages)"
+       "reason": "the port logs no per-frame times (only interval averages)"
       },
       "memory": {
        "private_commit_gib": {
@@ -304,7 +304,7 @@
      "label": "Launch to title screen shown",
      "status": "not_measured",
      "s": null,
-     "reason": "no title_detected event (no title gate: the layer has no draw counts, or the world came first)"
+     "reason": "no title_detected event (no title gate: the port has no draw counts, or the world came first)"
     },
     {
      "id": "launch_to_first_world_frame",
@@ -540,7 +540,7 @@
    "name": "layer_frame_log",
    "implementation": "implemented",
    "status": "measured",
-   "source": "layer per-frame CSV (adapter profile frame_log)",
+   "source": "port per-frame CSV (adapter profile frame_log)",
    "interval_s": null,
    "external_tool": null
   },
@@ -564,7 +564,7 @@
    "name": "shader_compiles",
    "implementation": "stub",
    "status": "not_measured",
-   "source": "layer log pattern",
+   "source": "port log pattern",
    "interval_s": null,
    "external_tool": null
   },
@@ -640,21 +640,21 @@
      "max_being_made": 0
     }
    ],
-   "definition": "lines of the layer's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"
+   "definition": "lines of the port's 5 s stats line ending inside the segment; 'being made' is the number of pipelines compiling at that moment (a line covers about the 5 s before its stamp)"
   }
  },
  "frame_time_source": {
   "kind": "per_second_log_summary",
-  "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
+  "clock": "port log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
   "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment",
   "exact": false,
   "by": "layer",
-  "label": "from the layer's log (per-second summaries: approximate)"
+  "label": "from the port's log (per-second summaries: approximate)"
  },
  "process_scope": {
   "pid": 17384,
   "process_name": "victory.exe",
-  "label": "combined game+layer (the title runs inside the layer's process)",
+  "label": "combined game+port (the title runs inside the port's process)",
   "auxiliary_processes": []
  },
  "segments": [
@@ -2499,7 +2499,7 @@
    {
     "code": "LAYER_COMMIT_UNKNOWN",
     "severity": "info",
-    "detail": "the run folder does not record the layer's source commit"
+    "detail": "the run folder does not record the port's source commit"
    },
    {
     "code": "LOAD_CACHE_NOT_WARM",

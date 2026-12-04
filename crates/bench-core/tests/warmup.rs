@@ -161,7 +161,7 @@ fn steadiness(out: &[(f64, f64, f64)], from: f64) -> (f64, f64, f64) {
 
 #[test]
 fn the_owners_darner_warm_up_gets_a_steady_estimate_and_teaches_the_next() {
-    // the first warm-up of this layer: the shipped default (200 s settle + the route + 60 s)
+    // the first warm-up of this port: the shipped default (200 s settle + the route + 60 s)
     let (out, e) = replay_darner(Expectation::default());
     assert_eq!(out[0].1, Expectation::default().total_s(D_ROUTE), "the first value is the expected length");
     let (dev, rise, err_after_ready) = steadiness(&out, D_READY);
@@ -174,7 +174,7 @@ fn the_owners_darner_warm_up_gets_a_steady_estimate_and_teaches_the_next() {
     // per-frame counts summed: about 2179 pipelines made from the first world frame
     let made = e.summary(end.0, D_ROUTE, Some(0.0), Some(true))["compiles"]["made_total"].as_f64().unwrap();
     assert!((2000.0..2400.0).contains(&made), "{made}");
-    // the warm-up is recorded, and the next one of this layer starts from it
+    // the warm-up is recorded, and the next one of this port starts from it
     let rec = e.record("darner", end.0, D_ROUTE, Some(0.0), Some(true)).unwrap();
     assert!((rec.settle_s - D_READY).abs() < 1e-9 && (rec.duration_s - end.0).abs() < 1e-9, "{rec:?}");
     let mut stats = WarmStats::default();

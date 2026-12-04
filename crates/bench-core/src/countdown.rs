@@ -53,7 +53,7 @@ pub enum WaitKind {
     CameraState,
     /// A warm-up pass waiting for the shaders still being made.
     Shaders,
-    /// The layer precompiling the title's shaders before its window (docs/DESIGN.md, "Shader pre-warm").
+    /// The port precompiling the title's shaders before its window (docs/DESIGN.md, "Shader pre-warm").
     Precompile,
 }
 
@@ -242,7 +242,7 @@ pub struct TotalClock {
     pub gates: Vec<bool>,
     /// Gates of segments from this index on are still ahead.
     pub gates_from: usize,
-    /// The layer's shader preload before its window (`typical_preload_s`, no limit: it ends when
+    /// The port's shader preload before its window (`typical_preload_s`, no limit: it ends when
     /// the preload is done).
     pub preload: WaitStats,
     /// The preload's own time left, from its progress lines (None: not known yet, the typical
@@ -261,7 +261,7 @@ impl TotalClock {
         let g = |k: &str, def: f64| cfg.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(def);
         // 10 s typical (the gate times out at 20 s, the owner, 2026-12-04); never past the gate's timeout
         let mut stream = WaitStats::new(g("typical_stream_s", 10.0), stream_limit_s);
-        // the latest few only: the path or the layer may differ from the earlier pass's
+        // the latest few only: the path or the port may differ from the earlier pass's
         for s in learned.stream_s.iter().rev().take(5) {
             stream.observe(*s);
         }

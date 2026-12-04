@@ -263,7 +263,7 @@
    "title": "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages only",
    "reasons": [
     "unverified profile: never validated by this tool",
-    "no key file: the layer presses A on the title screen itself (its own automation, unverified in game)"
+    "no key file: the port presses A on the title screen itself (its own automation, unverified in game)"
    ],
    "suggestion": null,
    "details": [
@@ -359,7 +359,7 @@
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
     "unverified profile: never validated by this tool",
-    "no key file: the layer presses A on the title screen itself (its own automation, unverified in game)"
+    "no key file: the port presses A on the title screen itself (its own automation, unverified in game)"
    ],
    "suggestion": null,
    "details": [
@@ -1065,7 +1065,7 @@
    "profile": "revictory",
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
-    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."
+    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the port's README."
    ],
    "suggestion": null,
    "details": [
@@ -1259,7 +1259,7 @@
     "unverified profile: never validated by this tool",
     "low-confidence detection",
     "conflicting clues: the executable also contains VICTORY_KEYS_FILE, VICTORY_HOME",
-    "no key file: the layer presses A on the title screen itself (its own automation, unverified in game)"
+    "no key file: the port presses A on the title screen itself (its own automation, unverified in game)"
    ],
    "suggestion": null,
    "details": [
@@ -1331,9 +1331,9 @@
    "color": "red",
    "word": "UNSUPPORTED",
    "profile": "unknown",
-   "title": "Unknown layer (no profile matched)",
+   "title": "Unknown port (no profile matched)",
    "reasons": [
-    "not a known compatibility layer (notepad.exe)"
+    "not a known port (notepad.exe)"
    ],
    "suggestion": null,
    "details": [
@@ -1406,9 +1406,9 @@
    "color": "red",
    "word": "UNSUPPORTED",
    "profile": "unknown",
-   "title": "Unknown layer (no profile matched)",
+   "title": "Unknown port (no profile matched)",
    "reasons": [
-    "This is source code, not a build: pick the built exe (usually target\\release\\<name>.exe) or a release folder. To build it, see the layer's README."
+    "This is source code, not a build: pick the built exe (usually target\\release\\<name>.exe) or a release folder. To build it, see the port's README."
    ],
    "suggestion": null,
    "details": [
@@ -1661,9 +1661,9 @@
    "color": "red",
    "word": "UNSUPPORTED",
    "profile": "unknown",
-   "title": "Unknown layer (no profile matched)",
+   "title": "Unknown port (no profile matched)",
    "reasons": [
-    "this executable is a build helper or test binary, not the layer"
+    "this executable is a build helper or test binary, not the port"
    ],
    "suggestion": null,
    "details": [
@@ -1950,7 +1950,7 @@
    "profile": "victory-menu",
    "title": "VIctory, play front-end without a per-frame log (F1b): frame times measured by Bench",
    "reasons": [
-    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."
+    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the port's README."
    ],
    "suggestion": null,
    "details": [
@@ -2007,7 +2007,7 @@
    "color": "red",
    "word": "UNSUPPORTED",
    "profile": "unknown",
-   "title": "Unknown layer (no profile matched)",
+   "title": "Unknown port (no profile matched)",
    "reasons": [
     "the path does not exist"
    ],
@@ -2066,9 +2066,9 @@
    "color": "red",
    "word": "UNSUPPORTED",
    "profile": "unknown",
-   "title": "Unknown layer (no profile matched)",
+   "title": "Unknown port (no profile matched)",
    "reasons": [
-    "no layer executable in this folder"
+    "no port executable in this folder"
    ],
    "suggestion": null,
    "details": [

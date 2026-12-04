@@ -67,7 +67,7 @@ fn ipc_commands_answer_with_camel_case_json() {
     // PortWatch is the default (owner, 2026-12-04), listed first
     assert_eq!((presets[0]["id"].as_str(), presets[0]["default"].as_bool()), (Some("portwatch"), Some(true)));
     // its refusal is known before Run: the line under the preset (the mock's 1440p layer stands for a
-    // 2560x1440 desktop and a layer that cannot set the resolution); other presets and layers: none
+    // 2560x1440 desktop and a port that cannot set the resolution); other presets and layers: none
     let pw = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory-1440p\\victory.exe"})).unwrap();
     assert!(pw["runBlocker"].as_str().unwrap().starts_with("PortWatch needs a 3840x2160 desktop"), "{pw}");
     let ok = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory\\victory.exe"})).unwrap();

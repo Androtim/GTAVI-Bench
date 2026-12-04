@@ -4,15 +4,15 @@
 //!
 //! - **Seed** a cold cache with the translator-independent pipeline list (the "book") of the same
 //!   layer's most recent previous GTAVI-Bench cache. Never from the owner's own caches.
-//! - **Let the layer preload** (`[prewarm] mode`):
-//!   - `play-preload`: the layer's `play` preloads by itself when its book exists and no compiled
+//! - **Let the port preload** (`[prewarm] mode`):
+//!   - `play-preload`: the port's `play` preloads by itself when its book exists and no compiled
 //!     pipelines do, once `omit_set` (the timed warm-up restart) is no longer sent;
 //!   - `explicit-preload`: a variable (`cold_env`) asks for the preload, set only when the cache is
 //!     not warm;
 //!   - `commands`: `run --execute` layers get their `shaders` / `warm --used` commands run before
 //!     the launch, with exactly the launch environment.
 //! - **Skip the warm-up pass** when the seeded book was written by a run that finished the route.
-//! - Read the layer's preload lines to show the wait with its own reason and to time it.
+//! - Read the port's preload lines to show the wait with its own reason and to time it.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -40,7 +40,7 @@ pub enum Mode {
     Commands,
 }
 
-/// One command run before the launch: the layer executable with these arguments.
+/// One command run before the launch: the port executable with these arguments.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Command {
     pub name: String,
@@ -65,20 +65,20 @@ pub struct Spec {
     /// environment pairs added only when the cache is not warm
     pub cold_env: Vec<(String, String)>,
     pub commands: Vec<Command>,
-    /// seed a cold cache's book from the same layer's previous Bench cache (default true)
+    /// seed a cold cache's book from the same port's previous Bench cache (default true)
     pub seed: bool,
     /// also copy `shaders/` when the source's translator matches this executable (default true)
     pub seed_shaders: bool,
-    /// the layer executable must contain this text for `play-preload` (otherwise the old behaviour)
+    /// the port executable must contain this text for `play-preload` (otherwise the old behaviour)
     pub requires_exe_string: Option<String>,
-    /// The profile has a `[prewarm.full]` table: the layer's full preload (every shader, then every
+    /// The profile has a `[prewarm.full]` table: the port's full preload (every shader, then every
     /// pipeline ever recorded), opt-in only (`[prewarm] full_preload`, the launcher setting).
     #[serde(default)]
     pub full_available: bool,
     /// The full preload is what this spec does (the opt-in was on and the profile has one).
     #[serde(default)]
     pub full: bool,
-    /// The sub-steps the layer's own preload goes through, in order (`steps`; the play preloads of
+    /// The sub-steps the port's own preload goes through, in order (`steps`; the play preloads of
     /// the VIctory family translate, make pipelines, then fill the pipeline library).
     #[serde(default)]
     pub steps: Vec<Phase>,
@@ -158,7 +158,7 @@ pub fn adjust_launch(argv: &mut Vec<String>, env: &mut indexmap::IndexMap<String
     let mut added_set = vec![];
     let mut added_env = vec![];
     if !gate_ok {
-        return json!({"applied": false, "why": "the layer executable lacks the text this pre-warm needs: old behaviour kept",
+        return json!({"applied": false, "why": "the port executable lacks the text this pre-warm needs: old behaviour kept",
                       "omitted_set": [], "added_set": [], "added_env": []});
     }
     if cache_warm {
@@ -244,7 +244,7 @@ pub fn translator_match(cache_translator: Option<&str>, stamp_tokens: Option<&[S
     }
 }
 
-/// F: a cache classified stale only because another layer executable made it stays warm when its
+/// F: a cache classified stale only because another port executable made it stays warm when its
 /// translator matches. Anything else (other settings, no compiled pipelines, a missing warm mark
 /// with no stamp) keeps the classification. Returns the (possibly) changed state.
 pub fn apply_translator_rule(state: &Value, translator: &str) -> Value {
@@ -256,13 +256,13 @@ pub fn apply_translator_rule(state: &Value, translator: &str) -> Value {
     let ev = &s["evidence"];
     let notes: Vec<String> = ev["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
     let only_build = ev["build_match"] == "mismatch" && ev["settings_match"] != "mismatch"
-        && notes.iter().all(|n| n == "made by another layer executable" || n.starts_with("warm mark missing") || n == "unreadable harness stamp");
+        && notes.iter().all(|n| n == "made by another port executable" || n.starts_with("warm mark missing") || n == "unreadable harness stamp");
     let compiled = ev["layer_files"].get("compiled_pipeline_files").and_then(|v| v.as_u64()).map(|n| n > 0).unwrap_or(true);
     if !only_build || !compiled {
         return s;
     }
     let mut notes = notes;
-    notes.push("made by another layer executable with the same shader translator: translated shaders and compiled pipelines kept".into());
+    notes.push("made by another port executable with the same shader translator: translated shaders and compiled pipelines kept".into());
     // a cache only seeded from the play cache so far stays partial unless that seed reads warm
     // (bench_core::playseed: the whole state copied and the route covered)
     if s["evidence"]["seeded_only"] == true && !crate::playseed::warm_from_play(&s["evidence"]["seeded_from"]) {
@@ -328,7 +328,7 @@ pub fn choose_seed(target: &Target, cands: &[Candidate]) -> (Option<usize>, Valu
         } else if let Some(r) = target.owner_roots.iter().find(|r| under(&c.dir, r)) {
             Some(format!("the owner's own cache ({r}): never read"))
         } else if norm(&c.dir).contains("gtavi-owner-layers") {
-            Some("an owner layer folder: never read".into())
+            Some("an owner port folder: never read".into())
         } else if c.stamp.as_ref().and_then(|s| s.get("schema")).and_then(|v| v.as_str()) != Some(crate::shadercache::STAMP_SCHEMA) {
             Some("no GTAVI-Bench stamp: not a Bench cache".into())
         } else if c.stamp.as_ref().and_then(|s| s.get("profile")).and_then(|v| v.as_str()) != Some(target.profile.as_str()) {
@@ -405,10 +405,10 @@ pub fn skip_shaders_command(files: u64, translatable: u64, translator: &str) -> 
     if translator != "match" {
         return None;
     }
-    Some(format!("the cache already holds {files} shader files (the game has {translatable} to translate) from this layer's translator"))
+    Some(format!("the cache already holds {files} shader files (the game has {translatable} to translate) from this port's translator"))
 }
 
-// ---- the preload's progress, from the layer's lines -------------------------------------------
+// ---- the preload's progress, from the port's lines -------------------------------------------
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -418,7 +418,7 @@ pub enum Phase {
     Library,
 }
 
-/// The share of each sub-step when no earlier run of this layer says how long they take: making
+/// The share of each sub-step when no earlier run of this port says how long they take: making
 /// the pipelines is the long part (longroad's full preload, 2026-12-04: 156 s translating 25,776
 /// shaders, then about 35 min for 83,553 pipelines in 16 processes).
 const SPLIT: [(Phase, f64); 3] = [(Phase::Translate, 0.25), (Phase::Warm, 0.65), (Phase::Library, 0.10)];
@@ -445,7 +445,7 @@ fn patterns() -> &'static Patterns {
     P.get_or_init(|| Patterns {
         translate: Regex::new(r"(\d+) shaders in the cache, file (\d+) of (\d+) \((\d+(?:\.\d+)?) %").unwrap(),
         translate_done: Regex::new(r"(\d+) shaders in the cache, (\d+) do not translate, (\d+(?:\.\d+)?) s").unwrap(),
-        // a layer that counts without a total ("12000 shaders in the cache, 31 s", every 1000 shaders)
+        // a port that counts without a total ("12000 shaders in the cache, 31 s", every 1000 shaders)
         translate_count: Regex::new(r"(\d+) shaders in the cache, (\d+(?:\.\d+)?) s\b").unwrap(),
         // the VIctory family's `warm` plan line, whatever comes before the count to make:
         // longroad "83553 pipelines known, 0 made before (ea09..., on NVIDIA ...), 0 bad; 83553 to make, 16 processes",
@@ -461,12 +461,12 @@ fn patterns() -> &'static Patterns {
     })
 }
 
-/// Follows a preload through the layer's console lines (`play`'s own preload, or the `shaders` and
+/// Follows a preload through the port's console lines (`play`'s own preload, or the `shaders` and
 /// `warm` commands). Times are seconds on the caller's clock.
 ///
 /// A preload has sub-steps (`steps`, from the profile: translating the shaders, making the
 /// pipelines, filling the pipeline library). Each takes its share of the bar by its expected
-/// length (this layer's previous run, else [`SPLIT`]); the steps already done are frozen in
+/// length (this port's previous run, else [`SPLIT`]); the steps already done are frozen in
 /// `base`, so the bar never goes back. A step is never at 100 % and the time left never 0 s while
 /// a later step is still to come.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -479,7 +479,7 @@ pub struct PreloadWatch {
     /// A translate line gave a percentage: the translation's total is known.
     #[serde(default)]
     pub translate_pct_seen: bool,
-    /// What this game build is known to hold (its total) and how this layer ran before; set by the
+    /// What this game build is known to hold (its total) and how this port ran before; set by the
     /// caller before the lines are fed.
     #[serde(default)]
     pub expect: Option<crate::shadertotals::Expect>,
@@ -494,11 +494,11 @@ pub struct PreloadWatch {
     pub step_started: [Option<f64>; 3],
     #[serde(default)]
     pub step_ended: [Option<f64>; 3],
-    /// When the command started on the caller's clock (the layer prints nothing while it walks the
+    /// When the command started on the caller's clock (the port prints nothing while it walks the
     /// game folder: its first count comes late); `started_s` is the first line otherwise.
     #[serde(default)]
     pub origin_s: Option<f64>,
-    /// Files in the cache's shader folders, counted by the caller (the layer prints nothing for a
+    /// Files in the cache's shader folders, counted by the caller (the port prints nothing for a
     /// minute or more while it reads the game): the count now, and the count when the command began.
     #[serde(default)]
     pub files: Option<u64>,
@@ -519,11 +519,11 @@ pub struct PreloadWatch {
     pub pipelines_known: Option<u64>,
     #[serde(default)]
     pub pipelines_before: Option<u64>,
-    /// Pipelines tried so far by the layer's own count ("1000 of 83553, 63 s", every 1000).
+    /// Pipelines tried so far by the port's own count ("1000 of 83553, 63 s", every 1000).
     #[serde(default)]
     pub pipelines_counted: Option<u64>,
     /// Lines the caller counted in the cache's `pipelines/warm-done.txt` (one per pipeline made),
-    /// in all and when the pipeline step began: the count between the layer's lines.
+    /// in all and when the pipeline step began: the count between the port's lines.
     #[serde(default)]
     pub pipe_file_lines: Option<u64>,
     #[serde(default)]
@@ -739,7 +739,7 @@ impl PreloadWatch {
         Some(())
     }
 
-    /// The expected seconds of a sub-step from this layer's previous run (the pipelines scaled by
+    /// The expected seconds of a sub-step from this port's previous run (the pipelines scaled by
     /// how many are to make this time).
     pub fn expected_s(&self, p: Phase) -> Option<f64> {
         let e = self.expect.as_ref()?;
@@ -791,13 +791,13 @@ impl PreloadWatch {
     }
 
     /// The preload gives no total (so no percentage and no time left can be told): it is still
-    /// translating (or has shown nothing yet) and never printed a percentage. A layer such as
+    /// translating (or has shown nothing yet) and never printed a percentage. A port such as
     /// hitman-v7's `shaders <game folder>` prints only "N shaders in the cache, S s".
     pub fn indeterminate(&self) -> bool {
         self.expect.is_none() && !self.translate_pct_seen && matches!(self.phase, None | Some(Phase::Translate))
     }
 
-    /// Counting against a known total: the count is the share of the translation (a layer that
+    /// Counting against a known total: the count is the share of the translation (a port that
     /// gives a total of its own, a percentage, is read as before).
     pub fn counting_to_total(&self) -> Option<u64> {
         if self.translate_pct_seen || !matches!(self.phase, None | Some(Phase::Translate)) {
@@ -808,7 +808,7 @@ impl PreloadWatch {
     }
 
     /// The caller counted the files in the cache's shader folders. Progress is the new files over
-    /// the ones still to come (all of them for a cold cache); the layer's own count counts when it
+    /// the ones still to come (all of them for a cold cache); the port's own count counts when it
     /// is higher. Never 100 % before the command ends.
     pub fn observe_files(&mut self, count: u64, now_s: f64) {
         if self.outcome.is_some() {
@@ -826,7 +826,7 @@ impl PreloadWatch {
     }
 
     /// The caller counted the lines added to the cache's `pipelines/warm-done.txt` since it began
-    /// watching (one per pipeline made): between the layer's own counts (every 1000).
+    /// watching (one per pipeline made): between the port's own counts (every 1000).
     pub fn observe_pipeline_file(&mut self, lines: u64, now_s: f64) {
         if self.outcome.is_some() {
             return;
@@ -838,7 +838,7 @@ impl PreloadWatch {
         }
     }
 
-    /// Pipelines made so far in this step: the layer's count or the file's, whichever is higher,
+    /// Pipelines made so far in this step: the port's count or the file's, whichever is higher,
     /// never above the number to make.
     pub fn pipelines_now(&self) -> u64 {
         let file = match (self.pipe_file_lines, self.pipe_file_base) {
@@ -877,7 +877,7 @@ impl PreloadWatch {
         (dt >= 20.0 && dn > 0).then(|| dn as f64 / dt)
     }
 
-    /// done[0] from the best count (files or the layer's line) against the translation's total.
+    /// done[0] from the best count (files or the port's line) against the translation's total.
     fn update_translate_share(&mut self) {
         let Some(total) = self.counting_to_total() else { return };
         if self.translate_s.is_some() {
@@ -896,7 +896,7 @@ impl PreloadWatch {
     }
 
     /// Seconds left while counting against a known total, and whether it is only a rough estimate
-    /// (no earlier curve of this layer: the rate so far, which is not linear).
+    /// (no earlier curve of this port: the rate so far, which is not linear).
     pub fn count_eta(&self, now_s: f64) -> Option<(f64, bool)> {
         let total = self.counting_to_total()?;
         if self.translate_s.is_some() {
@@ -958,7 +958,7 @@ impl PreloadWatch {
         let el = self.step_elapsed_s(now_s);
         // by the step's own fraction and the time it has taken
         let pace = |d: f64| (self.active() && d >= 0.03 && el >= 10.0).then(|| el * (1.0 - d) / d);
-        // by this layer's previous run, while there is still time in it
+        // by this port's previous run, while there is still time in it
         let learned = || self.expected_s(p).filter(|x| *x > el).map(|x| x - el);
         let floor = |x: f64| if later { x.max(1.0) } else { x };
         match p {
@@ -1109,7 +1109,7 @@ mod tests {
         w.observe_files(0, 101.0);
         assert_eq!(w.fraction(), 0.0);
         assert!(w.left_s(101.0).is_none());
-        // 12,884 of 25,769 translatable files after 40 s, the layer still silent
+        // 12,884 of 25,769 translatable files after 40 s, the port still silent
         w.observe_files(12884, 140.0);
         assert!((w.fraction() - 0.5).abs() < 0.001, "{}", w.fraction());
         assert_eq!(w.step(), "translating shaders: 12,884 of about 25,769");
@@ -1118,7 +1118,7 @@ mod tests {
         // all of them: held under 100 % until the command ends
         w.observe_files(25769, 180.0);
         assert!((w.fraction() - 0.99).abs() < 1e-9);
-        // the layer's own count counts when it is higher
+        // the port's own count counts when it is higher
         let mut w = counted_watch(216);
         w.observe_files(0, 101.0);
         w.observe_files(1000, 110.0);
@@ -1213,7 +1213,7 @@ mod tests {
         assert_eq!(translator_match(Some(id.as_str()), None, Some(&[][..])), "unknown");
 
         let stale = json!({"state": "stale", "evidence": {"build_match": "mismatch", "settings_match": "match",
-            "layer_files": {"compiled_pipeline_files": 3}, "notes": ["made by another layer executable"]}});
+            "layer_files": {"compiled_pipeline_files": 3}, "notes": ["made by another port executable"]}});
         assert_eq!(apply_translator_rule(&stale, "match")["state"], "warm");
         assert_eq!(apply_translator_rule(&stale, "mismatch")["state"], "stale");
         assert_eq!(apply_translator_rule(&stale, "unknown")["evidence"]["translator_match"], "unknown");
@@ -1420,7 +1420,7 @@ mod tests {
     }
 
     /// longroad's own lines (owner's run 20261204-151841, `longroad.exe play ... --dlss dlaa` with
-    /// LONGROAD_PRELOAD=1): times on the caller's clock are the layer's seconds plus 2.
+    /// LONGROAD_PRELOAD=1): times on the caller's clock are the port's seconds plus 2.
     fn longroad_translate() -> Vec<(f64, &'static str)> {
         vec![(1.0, "Preloading shaders: every shader of the title is translated, then the pipelines the game"),
              (9.0, "1000 shaders in the cache, 7 s"), (68.0, "22000 shaders in the cache, 66 s"), (112.0, "23000 shaders in the cache, 110 s"),
@@ -1467,7 +1467,7 @@ mod tests {
             assert_eq!(t[2], format!("Making pipelines: 0 of 83,553 (part 2 of 3) \u{b7} {} so far \u{b7} time left unknown",
                                      crate::status::clock(now - 158.0)), "{t:?}");
         }
-        // the cache's warm-done.txt grows between the layer's counts (every 1000)
+        // the cache's warm-done.txt grows between the port's counts (every 1000)
         w.observe_pipeline_file(0, 158.0); // taken as the base only if none was set at the step's start
         w.observe_pipeline_file(400, 200.0);
         assert_eq!(w.pipelines_now(), 400);
@@ -1490,7 +1490,7 @@ mod tests {
         assert!(t[2].starts_with("Making pipelines: 5,000 of 83,553 (part 2 of 3) \u{b7} 3:02 so far \u{b7} about "), "{t:?}");
         assert!(!t.iter().any(|l| l.contains("0 s left")), "{t:?}");
         assert!(p.fraction > 0.25 && p.fraction < 0.35, "{}", p.fraction);
-        // all made: held under 100 % until the layer's own line, then the library
+        // all made: held under 100 % until the port's own line, then the library
         w.observe_pipeline_file(83553, 2400.0);
         assert!(w.fraction() < 0.99 && w.done[1] <= 0.99);
         w.feed("83553 made in 2240 s (12 have no host pipeline, 0 ended their process); ms each: median 300.0, p90 900.0, p99 2000.0, most 9000, sum 30000 s", 2402.0);
@@ -1500,7 +1500,7 @@ mod tests {
         assert_eq!(w.step(), "saving the pipeline library: 500 of 2,400");
         w.feed("2400 of 2400 in the pipeline library in 40 s", 2442.0);
         assert_eq!(w.feed("Shaders preloaded in 40.7 min. Starting the game.", 2443.0).unwrap()["outcome"], "ok");
-        // what the next preload of this layer goes by
+        // what the next preload of this port goes by
         let r = w.record();
         assert_eq!((r["warm_s"].as_f64(), r["pipelines_made"].as_u64(), r["library_s"].as_f64()), (Some(2240.0), Some(83553), Some(40.0)));
         assert_eq!(r["steps"], json!(["translate", "warm", "library"]));
@@ -1510,11 +1510,11 @@ mod tests {
     #[test]
     fn earlier_durations_weight_the_sub_steps() {
         let mut w = PreloadWatch { steps: three_steps(), ..Default::default() };
-        // this layer's previous preload: 156 s translating, 2240 s for 83,553 pipelines, 40 s library
+        // this port's previous preload: 156 s translating, 2240 s for 83,553 pipelines, 40 s library
         w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, layer_untranslated: Some(209), seconds: Some(156.0),
             curve: vec![(7.0, 1000), (152.0, 25000)], pipelines_s: Some(2240.0), pipelines: Some(83553), library_s: Some(40.0) });
         w.origin_s = Some(0.0);
-        // the layer's own total: 25,776 files, not the 25,769 another layer left
+        // the port's own total: 25,776 files, not the 25,769 another port left
         assert_eq!(w.counting_to_total(), Some(25776));
         w.feed("Preloading shaders: every shader of the title is translated", 0.0);
         w.feed("25000 shaders in the cache, 152 s", 152.0);
@@ -1578,7 +1578,7 @@ mod tests {
         let mut argv: Vec<String> = vec!["longroad.exe".into(), "play".into()];
         adjust_launch(&mut argv, &mut env, Some("--set"), &s, false, true);
         assert!(!env.contains_key("LONGROAD_PRELOAD"));
-        // opted in: the layer's own full preload, no commands
+        // opted in: the port's own full preload, no commands
         let f = Spec::from_profile_with(&prof, true).unwrap();
         assert_eq!(f.mode, Mode::ExplicitPreload);
         assert!(f.full && f.commands.is_empty());

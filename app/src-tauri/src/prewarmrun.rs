@@ -27,7 +27,7 @@ struct SeedPlan {
 /// What the pre-warm does for one run (both passes).
 pub(crate) struct Plan {
     pub spec: prewarm::Spec,
-    /// `requires_exe_string` found in the layer executable (or none asked)
+    /// `requires_exe_string` found in the port executable (or none asked)
     pub gate_ok: bool,
     /// B: why the warm-up pass can be skipped (None: it cannot). Recorded in the plan record only:
     /// Run never schedules a warm-up pass by itself any more (owner, 2026-12-04)
@@ -36,7 +36,7 @@ pub(crate) struct Plan {
     /// the plan record (event `prewarm-plan`, run.json `prewarm.plan`)
     pub record: Value,
     pub registry: PathBuf,
-    /// the layer executable's 64-hex tokens (the translator id), for the stamp
+    /// the port executable's 64-hex tokens (the translator id), for the stamp
     pub translator_tokens: Option<Vec<String>>,
     seed: Mutex<Option<SeedPlan>>,
     seed_result: Mutex<Option<Value>>,
@@ -97,7 +97,7 @@ fn owner_roots(profile: &layers::Profile) -> Vec<String> {
     names.into_iter().map(|n| Path::new(&local).join(n).to_string_lossy().into_owned()).collect()
 }
 
-/// The translator of a cache folder against this executable (F), "unknown" for a layer whose
+/// The translator of a cache folder against this executable (F), "unknown" for a port whose
 /// cache is not the VIctory family's.
 pub(crate) fn translator_of(profile: &layers::Profile, exe_tokens: Option<&[String]>, cache_translator: Option<&str>, stamp: Option<&Value>) -> &'static str {
     if profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) != Some("victory-pipelines") {
@@ -137,7 +137,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
     let exe_tokens = bench_win::shadercache::exe_hex64_tokens(layer_exe);
     let kind_victory = profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) == Some("victory-pipelines");
     let cold = cache_state != "warm";
-    // something precompiles before the game: the layer's own preload (with its text), the
+    // something precompiles before the game: the port's own preload (with its text), the
     // explicit switch, or the commands
     let preloads = gate_ok && (!spec.commands.is_empty() || spec.mode != prewarm::Mode::Commands);
     let mut rec = json!({"mode": spec.mode, "full_preload": {"asked": full_preload, "available": spec.full_available, "used": spec.full}, "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
@@ -185,7 +185,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
             let record = prewarm::seed_record(c, &files, shaders, "");
             seed = Some(SeedPlan { from: PathBuf::from(&c.dir), files, shaders, record });
         }
-        // a play seed of the list only (another layer build) whose used list covers the route: the
+        // a play seed of the list only (another port build) whose used list covers the route: the
         // layer precompiles from it before the game, as from a Bench seed (B)
         if skip_warmup_why.is_none() && pc["skip_warmup"].as_str() != Some("never") {
             let st = bench_win::shadercache::read_stamp(cache_dir);
@@ -199,7 +199,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
         let why = if !cold {
             "the shader cache is warm"
         } else if !preloads {
-            "nothing precompiles for this layer build: no seed"
+            "nothing precompiles for this port build: no seed"
         } else {
             "seeding is off for this profile"
         };
@@ -235,7 +235,7 @@ impl Plan {
         self.seed_result().filter(|r| r["ok"] == true).and_then(|r| r["from"].as_str().map(String::from))
     }
 
-    /// The layer preloads during this launch's start (its own preload or the explicit switch).
+    /// The port preloads during this launch's start (its own preload or the explicit switch).
     pub(crate) fn preload_expected(&self, cache_warm: bool) -> bool {
         !cache_warm && self.gate_ok && self.spec.mode != prewarm::Mode::Commands
     }
@@ -248,7 +248,7 @@ pub(crate) struct Tail {
     pos: u64,
     part: String,
     pub watch: prewarm::PreloadWatch,
-    /// The cache's `pipelines/warm-done.txt` (one line per pipeline made, appended by the layer's
+    /// The cache's `pipelines/warm-done.txt` (one line per pipeline made, appended by the port's
     /// pipeline processes): read from where it was when the watch began, newlines counted.
     done_file: Option<PathBuf>,
     done_pos: u64,
@@ -263,7 +263,7 @@ impl Tail {
         Tail { path, pos: 0, part: String::new(), watch: prewarm::PreloadWatch::default(), done_file: None, done_pos: 0, done_lines: 0 }
     }
 
-    /// Also counts the pipelines the layer writes into `<cache>/pipelines/warm-done.txt` (the
+    /// Also counts the pipelines the port writes into `<cache>/pipelines/warm-done.txt` (the
     /// cheapest live count between its lines, which come every 1000 pipelines).
     pub(crate) fn with_pipelines(mut self, cache_dir: &Path) -> Tail {
         let f = cache_dir.join(prewarm::PIPELINES).join(WARM_DONE);
@@ -331,7 +331,7 @@ pub(crate) struct CmdEnv {
     pub desktop: Option<String>,
     /// `{game_dir}`, `{game_exe}`, `{cache}`, `{run}`, `{home}`
     pub vals: IndexMap<String, String>,
-    /// the game build's shader total and this layer's earlier curve, where known
+    /// the game build's shader total and this port's earlier curve, where known
     pub expect: Option<bench_core::shadertotals::Expect>,
 }
 
@@ -363,7 +363,7 @@ fn totals_path() -> PathBuf {
     crate::platform::user_dir().join("cache").join("shader-totals.json")
 }
 
-/// The shader total of this game build (and the layer's earlier curve): the app cache, then the seed.
+/// The shader total of this game build (and the port's earlier curve): the app cache, then the seed.
 pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str) -> Option<bench_core::shadertotals::Expect> {
     let sha = game_sha?;
     let text = std::fs::read_to_string(totals_path()).unwrap_or_default();
@@ -377,7 +377,7 @@ pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&V
     let mut store = bench_core::shadertotals::Store::parse(&std::fs::read_to_string(&path).unwrap_or_default());
     let mut changed = false;
     for w in watches {
-        // the sub-steps' own lengths (the pipelines only from the layer's own "N made in S s")
+        // the sub-steps' own lengths (the pipelines only from the port's own "N made in S s")
         let untranslated = w["shaders_untranslated"].as_u64().filter(|_| w["translate_s"].as_f64().is_some());
         let (pipes_s, pipes) = (w["warm_s"].as_f64(), w["pipelines_made"].as_u64());
         if untranslated.is_some() || pipes_s.is_some() || w["library_s"].as_f64().is_some() {
@@ -464,7 +464,7 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         let mut last_tick = Instant::now() - Duration::from_secs(2);
         let mut last_count = Instant::now() - Duration::from_secs(2);
         let outcome = loop {
-            // the layer prints nothing while it reads the game: count what it has written, about once a second
+            // the port prints nothing while it reads the game: count what it has written, about once a second
             if last_count.elapsed() >= Duration::from_secs(1) {
                 last_count = Instant::now();
                 tail.watch.observe_files(count_shader_files(cache_dir), now());
@@ -570,7 +570,7 @@ pub(crate) fn play_offer(cfg: &Value, profile: &layers::Profile, layer_exe: &Pat
     if cfg["prewarm"]["play_seed"].as_bool() == Some(false) || cfg["prewarm"]["enabled"].as_bool() == Some(false) {
         return Err("seeding from the play cache is off ([prewarm] play_seed = false)".into());
     }
-    let spec = ps::Spec::from_profile(&profile.data).ok_or("the profile does not say where this layer keeps its play cache")?;
+    let spec = ps::Spec::from_profile(&profile.data).ok_or("the profile does not say where this port keeps its play cache")?;
     if state == "warm" {
         return Err("the GTAVI-Bench cache is warm: never seeded over".into());
     }
@@ -596,8 +596,8 @@ pub(crate) fn play_offer(cfg: &Value, profile: &layers::Profile, layer_exe: &Pat
         a.extend(refused);
     }
     let Some(i) = chosen else {
-        return Err(if sources.is_empty() { "no play cache folder for this layer (none of the profile's places is set)".into() }
-                   else { "no play cache with shaders for this layer was found".into() });
+        return Err(if sources.is_empty() { "no play cache folder for this port (none of the profile's places is set)".into() }
+                   else { "no play cache with shaders for this port was found".into() });
     };
     let src = sources[i].clone();
     let tokens = bench_win::shadercache::exe_hex64_tokens(layer_exe);

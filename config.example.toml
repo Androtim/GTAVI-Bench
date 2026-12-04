@@ -3,10 +3,10 @@
 # a machine or a drive. Every key is optional: missing keys take the defaults in gtavi_bench/config.py.
 
 [layer]
-path = ""                     # layer folder or executable (the launcher remembers its own choice too)
+path = ""                     # port folder or executable (the launcher remembers its own choice too)
 profile = ""                  # empty: detected; or an id from `python -m gtavi_bench layers`, e.g. "generic"
 generic_args = []             # the generic profile's argument list, e.g. ["{layer_exe}", "run", "{game_exe}", "--execute"]
-build_manifests = ""          # optional: a folder of <build>/MANIFEST.md files (exe SHA-256 + source commit) naming the layer commit in run.json
+build_manifests = ""          # optional: a folder of <build>/MANIFEST.md files (exe SHA-256 + source commit) naming the port commit in run.json
 
 [game]
 path = ""                     # game folder or executable
@@ -19,7 +19,7 @@ keep_raw = false              # keep the raw files in <run>/data/ after <run>.ht
 stills_mosaic = false         # also write <run>-mosaic.jpg of the shots' stills (about 3840 px wide)
 
 [cache]
-root = ""                     # empty: <output>/cache. Shader/pipeline caches and the layer's harness-owned home:
+root = ""                     # empty: <output>/cache. Shader/pipeline caches and the port's harness-owned home:
                               # keep them on an SSD. One cache folder per scenario.
 
 [saves]
@@ -68,17 +68,17 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 
 [prewarm]                     # shader pre-warm (docs/DESIGN.md, "Shader pre-warm"), for profiles with a [prewarm] table
 # enabled = true              # false: every launch as before (no seed, no launch change, no pre-launch commands)
-# full_preload = false       # true: a layer with a full preload ([prewarm.full], e.g. longroad's LONGROAD_PRELOAD=1) builds every
+# full_preload = false       # true: a port with a full preload ([prewarm.full], e.g. longroad's LONGROAD_PRELOAD=1) builds every
 #                             # pipeline ever recorded before the game (slow, tens of minutes; only needed for free play). Off:
 #                             # "Warm shaders and run" translates the game's shaders only and the warm-up route makes what it uses
 # seed_from = []              # more GTAVI-Bench cache folders (or folders holding them) to seed a cold cache from, e.g.
 #                             # ['%LOCALAPPDATA%\GTAVI-bench\gtavibench-val1\cache']; besides the cache root's own folders and
 #                             # the tool's cache registry. Only stamped Bench caches of the same profile (the play cache is play_seed's)
-# play_seed = true            # false: never seed a Bench cache that is not warm from your own play cache for the layer
+# play_seed = true            # false: never seed a Bench cache that is not warm from your own play cache for the port
 #                             # (docs/DESIGN.md, "Seed from the play cache"; the play cache is only ever read)
 # skip_warmup = "route"       # skip the separate warm-up pass when the seeded list came from a run that finished the route;
 #                             # "always": whenever a list was seeded (a cold-launch test); "never": keep the warm-up pass
-# preload_max_s = 1800        # RETIRED: read and ignored. The layer's preload and the pre-launch commands have no time limit
+# preload_max_s = 1800        # RETIRED: read and ignored. The port's preload and the pre-launch commands have no time limit
 #                             # (shader warm-up never gives up: it ends when it is done, when the game exits, or on Cancel)
 
 [overlay]                     # the in-game status panel's "TOTAL TIME LEFT: about m:ss - <wait>": every wait still ahead, at:
@@ -87,7 +87,7 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # typical_settle_s = 30       # from world entry to settled
 # typical_camera_s = 60       # ready to the shots' start (camera pin, clock, tools); then as seen in this session
 # typical_stream_s = 10       # one streaming gate; then the median with the gates seen (this run and earlier passes), at most [stream] timeout_s
-# typical_preload_s = 300     # the layer precompiling its shaders before its window ([prewarm]), until its own progress lines give the time left
+# typical_preload_s = 300     # the port precompiling its shaders before its window ([prewarm]), until its own progress lines give the time left
 
 [video]                       # the game window's video (Windows Graphics Capture, Media Foundation H.264 MP4)
 enabled = false               # off by default: the launcher's "Record a video" checkbox (or --video) records one run; true records every run
@@ -113,7 +113,7 @@ presentmon = true             # used when installed (displayed frames, framegen)
 presentmon_path = ""          # your PresentMon exe or its folder; empty: PATH. Needs admin or Performance Log Users
 gpu_engine = true             # PDH "GPU Engine" utilisation of the game PID (3D, compute, copy, video)
 present_etw = "auto"          # the tool's own present capture (ETW) when PresentMon is not used: displayed
-                              # frames and present modes, and the frame times of a layer that logs none
+                              # frames and present modes, and the frame times of a port that logs none
                               # (it then runs beside PresentMon too). "auto" tries it on every run; true/false force it.
                               # Windows lets only administrators and members of Performance Log Users start
                               # the session; without that it is skipped (reason in the report), no elevation prompt
@@ -125,5 +125,5 @@ repo = ""                     # "owner/name" of the GitHub repository whose Rele
 channel = "stable"            # stable | prerelease
 check_on_startup = false      # the launcher checks once at start when true; nothing is ever installed without asking
 
-[layer_names]                 # your own name for a layer build, by its exe's sha-256 (the launcher's "Layer name" field)
+[layer_names]                 # your own name for a port build, by its exe's sha-256 (the launcher's "Port name" field)
 # "2899fece...full sha-256..." = "kilo-nvidia landing13"

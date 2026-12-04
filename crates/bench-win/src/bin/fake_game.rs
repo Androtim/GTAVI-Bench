@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A stand-in for a layer process, for end-to-end tests of launch, close, tailing, mute and the
+//! A stand-in for a port process, for end-to-end tests of launch, close, tailing, mute and the
 //! camera pin. It opens a hidden top-level window (never shown), writes a VIctory-format per-frame
 //! CSV (`frame_ms,elapsed_ms,draws`) about 60 times a second, and exits with code 0 on WM_CLOSE.
 //!
@@ -30,9 +30,9 @@
 //! `title_after_s` (a boot screen at 1 draw for this long after the first frame, where an Enter is
 //! lost, then the title; default 0), `ignore_presses` (the title ignores this many Enter lines;
 //! default 0), `world_low_every` (in the world every Nth frame draws 95: the interleaved low-draw
-//! frames of a real layer; 0 = none), `visible` (1: show a 640x360 window, honoured only on a
+//! frames of a real port; 0 = none), `visible` (1: show a 640x360 window, honoured only on a
 //! private test desktop, so a run takes its visible-window paths; default hidden). The stats line
-//! keeps the world's level, like the layer's.
+//! keeps the world's level, like the port's.
 //! `loading_s` (defect 30: after the 0.5 s load, a loading screen this long that draws the world's
 //! 3000 a frame while pipelines are made in bursts, 40 being made on two stats lines in three, like
 //! longroad's; default 0), `stats_wording = host-pipeline` (longroad's / HITMAN-V7's "dropped N

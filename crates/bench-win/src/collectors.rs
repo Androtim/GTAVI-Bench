@@ -44,12 +44,12 @@ pub fn registry() -> Vec<CollectorInfo> {
         c("host_state", "implemented", "GlobalMemoryStatusEx + PDH counters", Some(1.0), None, true),
         c("process_memory", "implemented", "GetProcessMemoryInfo + system process list + GetProcessIoCounters", Some(1.0), None, true),
         c("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None, true),
-        c("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None, None, true),
+        c("layer_frame_log", "implemented", "port per-frame CSV (adapter profile frame_log)", None, None, true),
         c("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi"), false),
         c("gpu_engine", "implemented", "PDH GPU Engine utilisation of the game PID", Some(1.0), None, true),
         c("presentmon", "implemented", "PresentMon CSV (runner only; the CSV is read by bench-core)", None, Some("PresentMon"), false),
         c("present_etw", "implemented", "ETW real-time session: DXGI, DxgKrnl and Win32k present events of the game PID", None, None, false),
-        c("shader_compiles", "stub", "layer log pattern", None, None, true),
+        c("shader_compiles", "stub", "port log pattern", None, None, true),
         c("video", "implemented", "Windows Graphics Capture of the game window, Media Foundation H.264", None, None, true),
     ]
 }

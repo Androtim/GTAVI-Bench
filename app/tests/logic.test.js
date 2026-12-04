@@ -21,10 +21,10 @@ const base = () => ({ layerPath: "", det: null, detErr: null, gamePath: "", game
 
 test("empty form: one friendly prompt, nothing about the other fields", () => {
   const s = base();
-  assert.deepEqual(L.layerView(s.layerPath, null, null), { state: "empty", hint: "Pick your compat layer to start" });
+  assert.deepEqual(L.layerView(s.layerPath, null, null), { state: "empty", hint: "Pick your port to start" });
   assert.deepEqual(L.gameView("", null, null), { state: "empty" });
   assert.equal(L.cacheBanner(L.layerView("", null, null), L.gameView("", null, null), { state: "cold" }, "ask"), null);
-  assert.deepEqual(L.runDecision(s).items, ["Pick your compat layer.", "Pick the game folder."]);
+  assert.deepEqual(L.runDecision(s).items, ["Pick your port.", "Pick the game folder."]);
 });
 
 test("layer pill words and colours", () => {
@@ -40,7 +40,7 @@ test("layer pill words and colours", () => {
   assert.equal(L.layerView("x", null, { code: "io", message: "boom" }).message, "boom");
 });
 
-test("no cache banner until a usable layer, a valid game folder and a finished check", () => {
+test("no cache banner until a usable port, a valid game folder and a finished check", () => {
   const ok = L.layerView("x", det("supported"), null);
   const bad = L.layerView("x", det("unsupported"), null);
   const g = L.gameView("F:\g", { ok: true, message: "found" }, null);
@@ -73,7 +73,7 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
   assert.ok(L.cacheBanner(L.layerView("x", det("partial"), null), g, { state: "cold", message: "" }, "warm"));
 });
 
-test("cache notice shows with a usable layer and an empty or invalid game folder", () => {
+test("cache notice shows with a usable port and an empty or invalid game folder", () => {
   const ok = L.layerView("x", det("supported"), null);
   const none = L.gameView("", null, null), bad = L.gameView("F:\g", { ok: false, message: "No game" }, null);
   for (const gv of [none, bad]) {
@@ -84,7 +84,7 @@ test("cache notice shows with a usable layer and an empty or invalid game folder
     }
     assert.equal(L.cacheBanner(ok, gv, { state: "warm", message: "" }, "ask"), null);
   }
-  assert.equal(L.cacheBanner(L.layerView("", null, null), none, { state: "cold", message: "" }, "ask"), null, "no layer, no notice");
+  assert.equal(L.cacheBanner(L.layerView("", null, null), none, { state: "cold", message: "" }, "ask"), null, "no port, no notice");
   assert.equal(L.cacheBanner(L.layerView("x", det("unsupported"), null), none, { state: "cold", message: "" }, "ask"), null);
 });
 
@@ -111,7 +111,7 @@ test("Run explains what is missing, never warms by itself: a cache that is not w
     s.cache = { state, message: "" };
     const d = L.runDecision(s);
     assert.equal(d.action, "ask", `${state}: Run asks, it never starts a warm-up`);
-    assert.equal(d.title, "Shaders aren't warmed for this layer");
+    assert.equal(d.title, "Shaders aren't warmed for this port");
     assert.equal(d.message, L.WARM_DIALOG.text);
     assert.deepEqual(d.buttons.map((b) => [b.label, b.value]), [["Warm shaders and run", "warm-then-measure"], ["Run anyway", "anyway"], ["Cancel", null]]);
     assert.deepEqual(L.runDecision(s, "warm-then-measure"), { action: "start", warmup: "warm-then-measure" });
@@ -205,12 +205,12 @@ test("preset list: base presets locked and first, custom ones editable", () => {
   assert.equal(cust.sub, "Custom · revision 3 · from series-x-default 1.0.0");
 });
 
-test("runState: greyed out while checking and for an unsupported layer; clickable otherwise", () => {
+test("runState: greyed out while checking and for an unsupported port; clickable otherwise", () => {
   const s = base();
   assert.deepEqual(L.runState(s), { enabled: true, loading: false, reason: null }, "nothing picked: Run stays clickable and lists what is missing");
   assert.equal(L.runDecision(s).action, "missing");
   s.layerPath = "C:/v/victory.exe"; s.layerBusy = true;
-  assert.deepEqual(L.runState(s), { enabled: false, loading: true, reason: "Checking the compat layer…" });
+  assert.deepEqual(L.runState(s), { enabled: false, loading: true, reason: "Checking the port…" });
   assert.equal(L.runDecision(s).action, "blocked");
   s.layerBusy = false;
   assert.equal(L.runState(s).loading, true, "a set path without an answer yet is still being checked");
@@ -227,7 +227,7 @@ test("runState: greyed out while checking and for an unsupported layer; clickabl
   s.det = null; s.detErr = { code: "io", message: "denied" };
   assert.equal(L.runState(s).enabled, true, "a detection error keeps Run clickable (the click lists it)");
   s.layerPath = ""; s.detErr = null; s.gamePath = "F:/g";
-  assert.equal(L.runState(s).enabled, true, "no layer yet: clickable");
+  assert.equal(L.runState(s).enabled, true, "no port yet: clickable");
 });
 
 test("latest(): answers to superseded questions are dropped", async () => {
@@ -243,14 +243,14 @@ test("latest(): answers to superseded questions are dropped", async () => {
   assert.equal(other.isLatest(other.begin()), true, "each kind of question has its own ids");
 });
 
-test("startup: a saved layer is not filled in, but stays in the config file until one is picked", () => {
+test("startup: a saved port is not filled in, but stays in the config file until one is picked", () => {
   const saved = { layerPath: "C:/v/victory.exe", gamePath: "F:/GTAVI-Game", presetId: "series-s", overrides: {}, outputDir: "", overlay: true, video: false, advanced: { warmup: "ask" } };
   const { cfg, keptLayer } = L.startupConfig(saved);
-  assert.equal(cfg.layerPath, "", "the layer field starts empty");
+  assert.equal(cfg.layerPath, "", "the port field starts empty");
   assert.equal(cfg.gamePath, "F:/GTAVI-Game", "the game folder is kept");
   assert.equal(cfg.presetId, "series-s", "the preset is kept");
   assert.equal(saved.layerPath, "C:/v/victory.exe", "the loaded object is not changed");
-  assert.equal(L.configToSave(cfg, keptLayer).layerPath, "C:/v/victory.exe", "saving before a pick keeps the saved layer for the CLI");
+  assert.equal(L.configToSave(cfg, keptLayer).layerPath, "C:/v/victory.exe", "saving before a pick keeps the saved port for the CLI");
   cfg.layerPath = "D:/other/victory.exe";
   assert.equal(L.configToSave(cfg, keptLayer).layerPath, "D:/other/victory.exe");
   assert.equal(L.startupConfig(null).cfg.layerPath, "");
@@ -259,7 +259,7 @@ test("startup: a saved layer is not filled in, but stays in the config file unti
 
 test("PortWatch refusal before Run: shown under the preset, Run greyed out", () => {
   const s = base();
-  const msg = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this layer draws at the desktop's size. GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n1. In the NVIDIA Control Panel, turn on DSR.\n2. Set the display resolution to 3840x2160.\n3. Click Run.";
+  const msg = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this port draws at the desktop's size. GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n1. In the NVIDIA Control Panel, turn on DSR.\n2. Set the display resolution to 3840x2160.\n3. Click Run.";
   s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
   s.eff = { ...eff(), presetId: "portwatch", runBlocker: msg };
   const pb = L.presetBlocker(s);
@@ -273,7 +273,7 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
   s.eff = { ...eff(), runBlocker: "PortWatch picks the upscaler by the graphics card's maker, and the tool could not tell which one this computer has." };
   assert.equal(L.presetBlocker(s).short, "PortWatch picks the upscaler by the graphics card's maker, and the tool could not tell which one this computer has (see under the preset)");
   s.det = det("unsupported");
-  assert.equal(L.presetBlocker(s), null, "an unsupported layer says its own reason");
+  assert.equal(L.presetBlocker(s), null, "an unsupported port says its own reason");
   assert.equal(L.runState(s).reason, "Can't run: reason one");
 });
 
@@ -292,7 +292,7 @@ test("the shader notice has no action buttons: only informational text, the foot
   assert.equal("canSeed" in b || "canWarm" in b, false);
 });
 
-test("Layer name: the detected name is the field's value; an edit for this exe wins; clearing brings the detected name back", () => {
+test("Port name: the detected name is the field's value; an edit for this exe wins; clearing brings the detected name back", () => {
   const sha = "AB" + "0".repeat(62), key = sha.toLowerCase();
   const id = { name: "kilo-nvidia", name_source: "folder_name", sha256: sha, git: { release: "landing13" } };
   assert.equal(L.detectedLayerName(id), "kilo-nvidia \u00b7 landing13");
@@ -304,7 +304,7 @@ test("Layer name: the detected name is the field's value; an edit for this exe w
   assert.deepEqual(L.layerNameField(id, {}), { shown: true, value: "kilo-nvidia \u00b7 landing13", detected: "kilo-nvidia \u00b7 landing13", saved: false });
   // the user's name for this sha wins
   assert.deepEqual(L.layerNameField(id, { [key]: "my build" }), { shown: true, value: "my build", detected: "kilo-nvidia \u00b7 landing13", saved: true });
-  // another layer: its own detected name unless a name is saved for its sha
+  // another port: its own detected name unless a name is saved for its sha
   const other = { name: "darner", sha256: "cd" + "0".repeat(62) };
   assert.equal(L.layerNameField(other, { [key]: "my build" }).value, "darner");
   assert.equal(L.layerNameField({ name: "x" }, {}).shown, false, "no sha: no field");
@@ -339,11 +339,11 @@ test("Warm shaders and run: the footer button, the dialog's order, one overall b
   assert.deepEqual(L.warmRunButton(s), { shown: true, enabled: false }, "not while a run goes");
   s.running = false; s.det = det("unsupported");
   assert.equal(L.warmRunButton(s).enabled, false);
-  assert.equal(L.warmRunButton(Object.assign(base(), { layerPath: "" })).shown, false, "no layer: hidden like Run's notice");
+  assert.equal(L.warmRunButton(Object.assign(base(), { layerPath: "" })).shown, false, "no port: hidden like Run's notice");
   // the dialog: Warm shaders and run first and primary, then Run anyway, then Cancel
   assert.deepEqual(L.WARM_DIALOG.buttons.map((b) => b.label), ["Warm shaders and run", "Run anyway", "Cancel"]);
   assert.equal(L.WARM_DIALOG.buttons[0].primary, true);
-  assert.match(L.WARM_DIALOG.text, /^Shaders aren't warmed for this layer\. The run will stutter while shaders compile, and the frame times and score will be wrong\./);
+  assert.match(L.WARM_DIALOG.text, /^Shaders aren't warmed for this port\. The run will stutter while shaders compile, and the frame times and score will be wrong\./);
   // the bar: overall fraction wins over the warm-up's and the timeline's
   assert.deepEqual(L.runBar({ overallFraction: 0.5, warmupFraction: 0.9, phase: "warmup", progress: 0.1 }), { width: "50.0%", indeterminate: false });
   assert.deepEqual(L.runBar({ overallFraction: null, warmupFraction: 0.42, phase: "warmup" }), { width: "42.0%", indeterminate: false });
@@ -365,7 +365,7 @@ test("busy lines say what is being read once a check takes a while", () => {
   assert.equal(L.busyText("Loading the preset", 0.5, null), "Loading the preset…");
   assert.equal(L.busyText("Loading the preset", 12.7, { what: "reading target/release/victory.exe (21 MB)", seconds: 3 }),
     "Still loading the preset… 12 s (reading target/release/victory.exe (21 MB))");
-  assert.equal(L.busyText("Checking the compat layer", 5, null), "Still checking the compat layer… 5 s");
+  assert.equal(L.busyText("Checking the port", 5, null), "Still checking the port… 5 s");
   assert.ok(L.CHECK_LIMIT_S >= 30 && L.CHECK_LIMIT_S <= 180, "bounded, but long enough for a cold hard disk");
   const e = L.timeoutError("Loading the preset", 90, { what: "hashing victory.exe" });
   assert.equal(e.code, "timeout");
@@ -433,14 +433,14 @@ test("play cache: a not-warm notice offers the copy (short words), Run copies fi
   const play = { source: "C:/U/AppData/Local/victory/cache", files: 25000, bytes: 1480e6, sameBuild: true, what: "all" };
   s.cache = { state: "cold", message: "m", play };
   const b = L.cacheBanner(lv, gv, s.cache, "ask");
-  assert.equal(b.message, "Shaders aren't warmed for this layer yet. Run copies them from your play cache first (1480 MB, a few seconds).");
+  assert.equal(b.message, "Shaders aren't warmed for this port yet. Run copies them from your play cache first (1480 MB, a few seconds).");
   assert.deepEqual(L.runDecision(s), { action: "seed" }, "Run copies before deciding on a warm-up");
   assert.equal(L.runDecision(Object.assign({}, s, { seedTried: true })).action, "ask", "after the copy: the usual decision (Run asks)");
   assert.deepEqual(L.runDecision(s, "anyway"), { action: "start", warmup: "anyway" }, "Run anyway measures the cache as it is, no copy");
-  // another layer build: said so
+  // another port build: said so
   const other = L.cacheBanner(lv, gv, { state: "stale", message: "m", play: Object.assign({}, play, { sameBuild: false, bytes: 12e6 }) }, "ask");
-  assert.equal(other.message, "Shaders aren't warmed for this build yet. Run copies them from your play cache first (12 MB, a few seconds). Another layer build made them, so this one recompiles them.");
-  assert.match(L.cacheBanner(lv, gv, { state: "partial", message: "m", play }, "ask").message, /^Shaders are only partly warmed for this layer. Run copies them/);
+  assert.equal(other.message, "Shaders aren't warmed for this build yet. Run copies them from your play cache first (12 MB, a few seconds). Another port build made them, so this one recompiles them.");
+  assert.match(L.cacheBanner(lv, gv, { state: "partial", message: "m", play }, "ask").message, /^Shaders are only partly warmed for this port. Run copies them/);
   // copying: progress in the notice, Run and the buttons greyed out
   s.seeding = { done: 740e6, total: 1480e6 };
   const c = L.cacheBanner(lv, gv, s.cache, "ask", false, s.seeding);
@@ -456,7 +456,7 @@ test("play cache: a not-warm notice offers the copy (short words), Run copies fi
   assert.equal(g.ok, true);
   assert.equal(L.cacheBanner(lv, gv, { state: "warm", message: "" }, "ask"), null);
   const none = L.cacheBanner(lv, gv, { state: "cold", message: "m" }, "ask");
-  assert.equal(none.message, "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.");
+  assert.equal(none.message, "Shaders are not warmed up for this port yet. The first run would compile them while measuring.");
   assert.equal(L.runDecision(Object.assign({}, s, { cache: { state: "cold", message: "m" } })).action, "ask");
 });
 
@@ -491,7 +491,7 @@ test("the end of a warm-up-only job is a short card that stays: good line and Ru
 });
 
 test("a warm-up job offers no results folder; a failure offers Copy error details with the reason and the folder", () => {
-  const crash = "The game crashed while loading (exception 0x80000003 at victory-image-b99f876b74d4a77f.dll+0x2219650, 9 s after its window opened). This is a crash in the layer or game, not in Bench. Crash log: C:\run\stdout.txt";
+  const crash = "The game crashed while loading (exception 0x80000003 at victory-image-b99f876b74d4a77f.dll+0x2219650, 9 s after its window opened). This is a crash in the port or game, not in Bench. Crash log: C:\run\stdout.txt";
   assert.equal(L.warmCard({ status: "completed", message: "ok", runFolder: "C:\run" }, true).openResults, false);
   const f = L.warmCard({ status: "failed", message: crash, runFolder: "C:\run" }, false);
   assert.equal(f.openResults, false);
@@ -528,7 +528,7 @@ test("shot bars: done full with final fps, current partial and live, upcoming em
   assert.deepEqual(L.shotBars(2, { phase: "warmup", shotIndex: null, shotFps: [] }, [], null, null).map((x) => x.label), ["–", "–"]);
 });
 
-test("shot bars: a value from the layer's 5 s averages reads ≈, and a finished shot keeps it (and the mark) through the run", () => {
+test("shot bars: a value from the port's 5 s averages reads ≈, and a finished shot keeps it (and the mark) through the run", () => {
   // longroad (no per-frame log, no present capture): Warm shaders and run, the measured pass at shot 7 of 10
   const fps = [61.2, 58.04, 70, 66.6, 40.1, 55.5, 52, null, null, null];
   const approx = [true, true, true, true, true, true, true, false, false, false];
@@ -537,7 +537,7 @@ test("shot bars: a value from the layer's 5 s averages reads ≈, and a finished
   assert.deepEqual(b.slice(0, 7).map((x) => x.state), ["done", "done", "done", "done", "done", "done", "now"]);
   assert.deepEqual(b.map((x) => x.label), ["≈ 61.2", "≈ 58.0", "≈ 70.0", "≈ 66.6", "≈ 40.1", "≈ 55.5", "≈ 52.0", "–", "–", "–"]);
   assert.ok(b.slice(0, 6).every((x) => x.state === "done" && x.label !== "–"), "no finished shot shows a dash");
-  assert.match(b[0].title, /about 61\.2 fps \(from the layer's 5 s averages\)/);
+  assert.match(b[0].title, /about 61\.2 fps \(from the port's 5 s averages\)/);
   // an event that misses the finals keeps them, mark included; exact values have no mark
   const b2 = L.shotBars(10, { phase: "measuring", shotIndex: 7, shotFps: [null, 59, null, null, null, null, null, 80.25], shotFpsApprox: [false, false, false, false, false, false, false, false], shotLenS: [], shotProgress: 0.1 }, [], b, null);
   assert.equal(b2[0].label, "≈ 61.2");
@@ -549,11 +549,11 @@ test("shot bars: a value from the layer's 5 s averages reads ≈, and a finished
   assert.equal(L.shotBars(1, { phase: "measuring", shotIndex: 0, shotFps: [33.33] }, [], null, null)[0].label, "33.3");
 });
 
-test("the elevation button follows the service's offer, never for an unsupported layer", () => {
+test("the elevation button follows the service's offer, never for an unsupported port", () => {
   const withOffer = (level, elevate) => L.layerView("x", { ...det(level), support: { ...det(level).support, elevate } }, null).elevate;
-  assert.equal(withOffer("partial", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");
-  assert.equal(withOffer("supported", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");
-  assert.equal(withOffer("unsupported", "needed to measure frame times for this layer"), null);
+  assert.equal(withOffer("partial", "needed to measure frame times for this port"), "needed to measure frame times for this port");
+  assert.equal(withOffer("supported", "needed to measure frame times for this port"), "needed to measure frame times for this port");
+  assert.equal(withOffer("unsupported", "needed to measure frame times for this port"), null);
   assert.equal(withOffer("partial", null), null);
   assert.equal(L.layerView("x", det("partial"), null).elevate, null, "no offer from the service: no button");
 });
@@ -570,16 +570,16 @@ test("the elevated button lives in a banner under the shader notice, never in th
   assert.match(banner, /Frame times won't be precise/);
   assert.ok(banner.indexOf('id="elevate-note"') < banner.indexOf('id="elevate"'), "button on the right of the text");
   assert.ok(html.indexOf('id="cache-banner"') < html.indexOf('id="elevate-banner"') && html.indexOf('id="elevate-banner"') < html.indexOf('id="missing"'), "directly under the shader notice");
-  const lv = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this layer" } }, null);
-  const text = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this layer gives 5-second averages only, no per-frame times or stutter.";
+  const lv = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this port" } }, null);
+  const text = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this port gives 5-second averages only, no per-frame times or stutter.";
   assert.deepEqual(L.elevateButton(lv, ""), { shown: true, soft: false, title: "Frame times won't be precise", note: text });
   assert.equal(L.elevateButton(lv, "Not elevated: frame times will be 5 s averages").note, "Not elevated: frame times will be 5 s averages");
   assert.deepEqual(L.elevateButton(L.layerView("x", det("unsupported"), null), ""), { shown: false, soft: false, title: "", note: "" });
   assert.deepEqual(L.elevateButton(L.layerView("x", det("partial"), null), ""), { shown: false, soft: false, title: "", note: "" });
   // the strong banner can't be hidden, even with the preference set
   assert.equal(L.elevateButton(lv, "", true).shown, true);
-  // the layer section does not repeat it
-  const dup = "Bench can't measure frame times for this layer: Windows only lets elevated programs read present events (frame times will be 5 s averages)";
+  // the port section does not repeat it
+  const dup = "Bench can't measure frame times for this port: Windows only lets elevated programs read present events (frame times will be 5 s averages)";
   const withDup = (elevate) => L.layerView("x", { ...det("partial"), support: { ...det("partial").support, reasons: [dup, "other"], elevate } }, null).reasons;
   assert.deepEqual(withDup("x"), ["other"]);
   assert.deepEqual(withDup(null), [dup, "other"]);
@@ -601,7 +601,7 @@ test("a port with its own frame log gets the soft 'more data' banner, which can 
   // hidden through advanced.hideElevateOffer
   assert.deepEqual(L.elevateButton(soft, "", true), { shown: false, soft: true, title: "", note: "" });
   // a partial port (no log) with the strong marker is never soft
-  const strong = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this layer" } }, null);
+  const strong = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this port" } }, null);
   assert.equal(L.elevateButton(strong, "", true).soft, false);
   // not shown for an unsupported port or when the service offers nothing (elevated / has rights)
   assert.equal(L.elevateButton(L.layerView("x", { ...det("unsupported"), support: { ...det("unsupported").support, elevate: "more-data" } }, null), "").shown, false);
@@ -619,7 +619,7 @@ test("an elevated relaunch's layer, preset and game round-trip into the launcher
   assert.equal(r.cfg.presetId, "series-x");
   assert.equal(r.cfg.gamePath, "F:/GTAVI-Game");
   assert.equal(r.keptLayer, "C:/Layers/longroad");
-  // a normal start still has no layer filled in
+  // a normal start still has no port filled in
   assert.equal(L.startupConfig({ layerPath: "C:/L" }, null).cfg.layerPath, "");
   assert.deepEqual(L.elevateArgs({ layerPath: "", presetId: "", gamePath: "" }), { layer: null, preset: null, game: null });
 });
@@ -682,7 +682,7 @@ test("Copy results image is hidden unless the image file was read back", () => {
   assert.equal(L.copyImageVisible(null), false);
 });
 
-test("a layer prefilled by the elevated relaunch runs detection, and the status leaves checking", () => {
+test("a port prefilled by the elevated relaunch runs detection, and the status leaves checking", () => {
   const { cfg } = L.startupConfig({ layerPath: "", gamePath: "", presetId: "" }, { layer: "C:/Layers/longroad", preset: "series-x", game: "F:/g" });
   assert.deepEqual(L.startupChecks(cfg), { layer: true, settings: false, game: true });
   assert.deepEqual(L.startupChecks({ layerPath: "  ", gamePath: "" }), { layer: false, settings: true, game: false });

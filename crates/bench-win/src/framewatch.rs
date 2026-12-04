@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tailing the layer's logs while the game runs. `Tail` returns the complete new lines of a growing
+//! Tailing the port's logs while the game runs. `Tail` returns the complete new lines of a growing
 //! file; `FrameTail` parses a `csv-header` per-frame log into rows and keeps the clock alignment
 //! (port of `framewatch.FrameWatch` without the ready detector, which lives in bench-core):
 //! each time a row is seen the harness notes `seen_at - elapsed_ms / 1000`, an upper bound of the
@@ -46,7 +46,7 @@ trait ShareAll {
 impl ShareAll for std::fs::OpenOptions {
     fn share_mode_all(&mut self) -> &mut Self {
         use std::os::windows::fs::OpenOptionsExt;
-        self.share_mode(0x7) // read | write | delete: never block the layer's writer
+        self.share_mode(0x7) // read | write | delete: never block the port's writer
     }
 }
 
@@ -67,7 +67,7 @@ impl Default for FrameColumns {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FrameRow {
-    /// Layer clock, ms.
+    /// Port clock, ms.
     pub elapsed_ms: f64,
     pub frame_ms: Option<f64>,
     pub draws: Option<f64>,
@@ -123,7 +123,7 @@ impl FrameTail {
                 continue;
             }
             let get = |name: &str| h.iter().position(|c| c == name).map(|i| vals[i].as_str()).filter(|v| !v.is_empty());
-            // the layer clock in ms (an `elapsed_s` column is seconds: jaxe-amd)
+            // the port clock in ms (an `elapsed_s` column is seconds: jaxe-amd)
             let el = get(&self.cols.elapsed_ms).and_then(|v| v.parse::<f64>().ok())
                 .map(|v| v * bench_core::framelogs::elapsed_ms_per_unit(&self.cols.elapsed_ms));
             let ep = self.cols.epoch_us.as_deref().and_then(get).and_then(|v| v.parse::<i64>().ok()).map(|u| u as f64 / 1e6);

@@ -13,9 +13,9 @@
   <!-- ===================== setup view ===================== -->
   <section id="view-setup" class="view">
     <div class="field">
-      <label for="layer">Compat layer</label>
+      <label for="layer">Port</label>
       <div class="row">
-        <input id="layer" type="text" spellcheck="false" placeholder="Folder or .exe of the compatibility layer">
+        <input id="layer" type="text" spellcheck="false" placeholder="Folder or .exe of the port">
         <div class="split">
           <button id="browse-layer" class="btn">Browse</button>
           <button id="browse-layer-more" class="btn btn-icon" aria-label="More browse options" title="Pick a folder instead">&#x25BE;</button>
@@ -27,7 +27,7 @@
       </div>
       <div id="layer-status" class="status"></div>
       <div id="layer-name-row" class="row layer-name" hidden>
-        <label for="layer-name" class="small muted">Layer name</label>
+        <label for="layer-name" class="small muted">Port name</label>
         <input id="layer-name" type="text" spellcheck="false" maxlength="60" placeholder="">
         <span id="layer-name-source" class="muted small"></span>
       </div>
@@ -88,7 +88,7 @@
         <div id="elevate-note" class="elevate-text"></div>
         <button id="elevate-hide" class="link small" hidden>Don't show again</button>
       </div>
-      <button id="elevate" class="btn btn-elevate" title="Starts GTAVI-Bench again with administrator rights (Windows asks first); the layer, preset and game are kept">Restart GTAVI-Bench as administrator</button>
+      <button id="elevate" class="btn btn-elevate" title="Starts GTAVI-Bench again with administrator rights (Windows asks first); the port, preset and game are kept">Restart GTAVI-Bench as administrator</button>
     </div>
 
     <div id="missing" class="callout" hidden></div>
@@ -219,7 +219,7 @@
 <!-- ===================== details sheet ===================== -->
 <div id="sheet-details" class="scrim" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="details-title">
-    <div class="sheet-head"><div id="details-title" class="h1">Compat layer</div></div>
+    <div class="sheet-head"><div id="details-title" class="h1">Port</div></div>
     <div class="sheet-body" id="details-body"></div>
     <div class="sheet-foot"><span></span><button id="close-details" class="btn btn-primary">Close</button></div>
   </div>

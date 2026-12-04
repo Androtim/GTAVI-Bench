@@ -14,7 +14,7 @@ pub struct StatsLine {
     pub fps: f64,
     pub ms: f64,
     pub draws: f64,
-    /// pipelines being made at that moment, where the layer prints it
+    /// pipelines being made at that moment, where the port prints it
     pub making: Option<i64>,
 }
 
@@ -73,7 +73,7 @@ pub fn strip_ansi(line: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
-/// How a layer's local-time log stamps ('HH:MM:SS.mmm', no date: ReVIctory) map to epoch seconds:
+/// How a port's local-time log stamps ('HH:MM:SS.mmm', no date: ReVIctory) map to epoch seconds:
 /// the local clock's offset from UTC and a moment near the log's start (the launch).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct LocalClock {

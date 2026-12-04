@@ -13,7 +13,7 @@ pub const CAPABILITY_KEYS: [&str; 13] = ["key_file_input", "live_settings", "cam
     "teleport", "camera_path_player", "frame_log", "frame_log_summary", "graceful_close", "effective_settings_readback",
     "shader_compile_log"];
 /// `supported`: the launch and settings interface was validated in game on its family's reference
-/// profile and the frame times are per frame (the layer's log, or Bench's present capture); this
+/// profile and the frame times are per frame (the port's log, or Bench's present capture); this
 /// exact layer was not itself run by Bench (`reference` is).
 pub const STATUSES: [&str; 8] = ["reference", "supported", "unverified", "partial", "stub", "unsupported", "generic", "fallback"];
 const APPENDED: [&str; 3] = ["map", "constraint", "evidence"];
@@ -163,7 +163,7 @@ pub fn get_profile(name: &str, src: &Source) -> Result<Profile> {
     all.get(name).cloned().ok_or_else(|| {
         let mut k: Vec<&String> = all.keys().collect();
         k.sort();
-        DefError(format!("no layer profile '{name}' (known: {})", k.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")))
+        DefError(format!("no port profile '{name}' (known: {})", k.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")))
     })
 }
 
@@ -192,7 +192,7 @@ pub fn infer_fork(prefix: &str, exe_name: &str, src: &Source) -> Option<Profile>
 pub const SETTINGS: [(&str, Option<&[&str]>, &str); 9] = [
     ("console_profile", Some(&["series-x", "series-s"]), "console profile the title runs as"),
     ("output_resolution", Some(&["1920x1080", "2560x1440", "3840x2160"]), "presented picture, WIDTHxHEIGHT"),
-    ("upscaler", Some(&["dlss", "title", "none", "fsr", "xess"]), "dlss, the title's own path, none, or fsr / xess (a layer must offer them)"),
+    ("upscaler", Some(&["dlss", "title", "none", "fsr", "xess"]), "dlss, the title's own path, none, or fsr / xess (a port must offer them)"),
     ("upscaler_mode", Some(&["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"]), "upscaler quality mode (ultraquality: XeSS)"),
     ("framegen", Some(&["off", "2x", "3x", "4x", "5x", "6x"]), "presented frames per rendered frame"),
     ("framegen_type", Some(&["auto", "dlss", "fsr", "fsr4"]), "framegen implementation"),
@@ -343,7 +343,7 @@ pub struct Mapping {
     pub applied: IndexMap<String, String>,
     /// "setting=value: why" (blocks the run)
     pub unsupported: Vec<String>,
-    /// settings the layer cannot set (left at its own default, flagged)
+    /// settings the port cannot set (left at its own default, flagged)
     pub uncontrolled: Vec<String>,
 }
 
@@ -417,7 +417,7 @@ pub fn map_settings(profile: &Profile, settings: &IndexMap<String, Value>) -> Ma
         };
         covered.insert(setting.to_string());
         let ch = str_of(rule, "channel").unwrap_or("none");
-        // "uncontrolled": this value is left to the layer (no switch the tool can set), flagged
+        // "uncontrolled": this value is left to the port (no switch the tool can set), flagged
         // SETTINGS_UNCONTROLLED like a setting the profile does not list at all
         if ch == "uncontrolled" {
             if !m.uncontrolled.iter().any(|u| u == setting) {
@@ -524,7 +524,7 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
                            "entries": Value::Object(mapping.channels["menu"].iter().map(|(k, v)| (k.clone(), v.clone())).collect())}),
         None => json!({}),
     };
-    // files the harness creates or reads, whether the layer takes them through `--set` or its environment
+    // files the harness creates or reads, whether the port takes them through `--set` or its environment
     let is_file = |k: &str| k.ends_with("_FILE") || k.ends_with("_CSV") || k.ends_with("_TIMES");
     let mut files: IndexMap<String, String> = sets.iter().filter(|(k, _)| is_file(k)).map(|(k, v)| (k.to_lowercase(), v.clone())).collect();
     for (k, v) in env.iter().filter(|(k, _)| is_file(k)) {
@@ -536,7 +536,7 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
 /// How the process is started beyond argv and the variables (`[launch]` keys, placeholders expanded).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct LaunchExtras {
-    /// `cwd`: the folder the layer starts in (None: the layer's own folder). `{run}` keeps a layer
+    /// `cwd`: the folder the port starts in (None: the port's own folder). `{run}` keeps a port
     /// that reads a config file from its current folder (victory.toml, leonida.toml) away from the
     /// user's.
     pub cwd: Option<String>,
@@ -545,9 +545,9 @@ pub struct LaunchExtras {
     pub scrub_env: Vec<String>,
     /// `make_dirs`: folders created before the start (a redirected LOCALAPPDATA).
     pub make_dirs: Vec<String>,
-    /// `[[launch.write_file]]` path + text, written before the start (e.g. a layer's own automation script).
+    /// `[[launch.write_file]]` path + text, written before the start (e.g. a port's own automation script).
     pub write_files: Vec<(String, String)>,
-    /// `play_log = "stdout"`: the layer logs to stderr only, so the run folder's stdout.txt (stdout
+    /// `play_log = "stdout"`: the port logs to stderr only, so the run folder's stdout.txt (stdout
     /// and stderr together) is the play log.
     pub play_log_is_stdout: bool,
 }
@@ -590,8 +590,8 @@ pub fn scrubbed_env(parent: impl IntoIterator<Item = (String, String)>, scrub: &
     Some(out)
 }
 
-/// A runtime the layer loads from its home (`[launch.runtime]`: NVIDIA's DLSS files for VIctory),
-/// looked for where the user keeps it, because the harness gives the layer its own empty home.
+/// A runtime the port loads from its home (`[launch.runtime]`: NVIDIA's DLSS files for VIctory),
+/// looked for where the user keeps it, because the harness gives the port its own empty home.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeLookup {
     /// The switch that names the folder (e.g. `VICTORY_STREAMLINE_DIR`).
@@ -607,7 +607,7 @@ pub struct RuntimeLookup {
     pub flag: String,
 }
 
-/// `[launch.runtime]` against the settings, the layer exe and the environment. `getenv` reads the
+/// `[launch.runtime]` against the settings, the port exe and the environment. `getenv` reads the
 /// harness's environment; `is_file` checks a path (tests use fakes). None: the profile has no such runtime.
 pub fn find_runtime(p: &Profile, settings: &IndexMap<String, Value>, layer_exe: &str, getenv: &dyn Fn(&str) -> Option<String>,
                     is_file: &dyn Fn(&std::path::Path) -> bool) -> Option<RuntimeLookup> {
@@ -643,7 +643,7 @@ pub fn find_runtime(p: &Profile, settings: &IndexMap<String, Value>, layer_exe: 
     Some(RuntimeLookup { env, dir: None, how: None, reason: Some(reason), wanted, flag })
 }
 
-/// The switch through which the layer reads its save folder, if known.
+/// The switch through which the port reads its save folder, if known.
 pub fn save_env(p: &Profile) -> Option<String> {
     if let Some(s) = p.data.get("save").and_then(|s| str_of(s, "data_env")).filter(|s| !s.is_empty()) {
         return Some(s.into());
@@ -676,7 +676,7 @@ pub fn capability_lines(p: &Profile) -> Vec<String> {
 
 // ---------------------------------------------------------------- read-back
 
-/// What a run recorded about the layer's switches and menu file (input to the read-back).
+/// What a run recorded about the port's switches and menu file (input to the read-back).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct ReadbackInput {
     pub switches: IndexMap<String, String>,

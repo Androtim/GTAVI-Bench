@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Layer detection scoring and the support indicator (port of layers.detect / layers.support).
+//! Layer detection scoring and the support indicator (port of ports.detect / layers.support).
 //!
 //! Clue *extraction* (walking the folder, reading the executable's bytes, Git files) is the
 //! platform crate's job: it fills a [`Clues`] (see `tests/golden/gen_golden.py`, `clues_for`, for
@@ -227,7 +227,7 @@ impl Tree<'_> {
     }
 }
 
-/// A build-helper or test binary (target/*/deps, build-script outputs, examples), not the layer.
+/// A build-helper or test binary (target/*/deps, build-script outputs, examples), not the port.
 pub fn is_helper(path_parts: &[String]) -> bool {
     let parts: Vec<String> = path_parts.iter().map(|p| p.to_lowercase()).collect();
     if let Some(i) = parts.iter().position(|p| p == "target") {
@@ -329,15 +329,15 @@ fn find_exe(t: &Tree, names: &[String], extra: &[String], folder_parts: &[String
 }
 
 // ---------------------------------------------------------------- release folders
-// A release is an extracted archive or an installed folder, not a source tree: the layer's exe can
+// A release is an extracted archive or an installed folder, not a source tree: the port's exe can
 // sit in a wrapper folder (VIctory-Fire-1.1/victory.exe), in bin/, runner/ or target/<profile>/,
 // beside a launcher of its own (Foxhound.exe, VesperLauncher.exe) and under another name
-// (MiniVI.exe, LinkoArts-VI.exe). Static only: names and strings (port of layers._release_exes).
+// (MiniVI.exe, LinkoArts-VI.exe). Static only: names and strings (port of ports._release_exes).
 
 pub const LAUNCHER_WORDS: [&str; 5] = ["launcher", "setup", "install", "updater", "uninst"];
 pub const INSTALLER_WORDS: [&str; 2] = ["setup", "install"];
 pub const ARCHIVE_SUFFIXES: [&str; 3] = [".zip", ".7z", ".rar"];
-/// a layer's switch interface: <P>_KEYS_FILE, <P>_DATA_DIR, ...
+/// a port's switch interface: <P>_KEYS_FILE, <P>_DATA_DIR, ...
 pub const LAYER_SUFFIXES: [&str; 5] = ["_KEYS_FILE", "_DATA_DIR", "_CACHE_DIR", "_HOME", "_KEYS"];
 /// path parts of a release's layer exe: wrapper/bin/x.exe at most
 pub const RELEASE_DEPTH: usize = 3;
@@ -350,7 +350,7 @@ fn stem_lower(name: &str) -> String {
     }
 }
 
-/// A launcher, installer or updater by its file name: never taken for the layer itself.
+/// A launcher, installer or updater by its file name: never taken for the port itself.
 pub fn is_launcher_name(name: &str) -> bool {
     let s = stem_lower(name);
     LAUNCHER_WORDS.iter().any(|w| s.contains(w))
@@ -361,13 +361,13 @@ pub fn is_installer_name(name: &str) -> bool {
     INSTALLER_WORDS.iter().any(|w| s.contains(w))
 }
 
-/// The executable carries a layer's switch interface (<P>_KEYS_FILE, <P>_DATA_DIR, ...).
+/// The executable carries a port's switch interface (<P>_KEYS_FILE, <P>_DATA_DIR, ...).
 pub fn is_layer_like(x: &ExeClues) -> bool {
     !x.env_prefixes.is_empty() || x.found.iter().flatten().any(|s| LAYER_SUFFIXES.iter().any(|suf| s.ends_with(suf)))
 }
 
-/// The layer executables of a release folder, best first: names a profile knows, then exes carrying
-/// a layer's switch strings; launchers, installers and build helpers are skipped; each group
+/// The port executables of a release folder, best first: names a profile knows, then exes carrying
+/// a port's switch strings; launchers, installers and build helpers are skipped; each group
 /// shallower first, then a `release` folder before other ones (`target/release` before
 /// `target/debug`), then by path (case-insensitive).
 fn release_exes(c: &Clues, names: &[String], folder_parts: &[String], skip: Option<&str>) -> Vec<String> {
@@ -534,7 +534,7 @@ fn score(p: &Profile, t: &Tree, exe: Option<String>, found: Option<&[String]>, s
 /// lacks the setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED,
 /// never faked). A `[[map]]` rule with `requires = "<string>"` counts only when the executable
 /// contains the string: a fork without that switch does not offer the rule's values (a run asking
-/// for them is refused), and a setting left with no rule at all is left to the layer. Status keys:
+/// for them is refused), and a setting left with no rule at all is left to the port. Status keys:
 /// `setting:<key>` and `requires:<string>`.
 fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, Map<String, Value>, Vec<String>) {
     let empty = Map::new();
@@ -574,7 +574,7 @@ fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, 
                 status.insert(skey, json!("missing"));
                 if listed.contains(key) {
                     dropped.push(key.clone());
-                    notes.push(format!("{key} left to the layer (SETTINGS_UNCONTROLLED): the executable does not contain {s}"));
+                    notes.push(format!("{key} left to the port (SETTINGS_UNCONTROLLED): the executable does not contain {s}"));
                 }
             }
         }
@@ -609,7 +609,7 @@ fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, 
         }
         for key in strs(caps.get("settings")) {
             if !dropped.contains(&key) && before.iter().any(|r| setting_of(r) == key) && !kept.iter().any(|r| setting_of(r) == key) {
-                notes.push(format!("{key} left to the layer (SETTINGS_UNCONTROLLED): no switch for it in the executable"));
+                notes.push(format!("{key} left to the port (SETTINGS_UNCONTROLLED): no switch for it in the executable"));
                 dropped.push(key);
             }
         }
@@ -656,7 +656,7 @@ fn rule_requires(r: &Value) -> Option<String> {
     r.get("requires").map(py_str).filter(|s| !s.is_empty())
 }
 
-/// Identify the layer family from extracted clues. Static only.
+/// Identify the port family from extracted clues. Static only.
 pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
     let mut profiles = detectable(src)?;
     let all_names: Vec<String> = profiles.iter().flat_map(|p| strs(p.detect().get("exe_names"))).map(|n| n.to_lowercase()).collect();
@@ -691,27 +691,27 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             exe = Some(e.rel.clone());
         } else if is_source_tree(&t) {
             // a source tree with a built layer under target/release or target/debug (or build/): that build
-            // is the layer; "source code, not a build" only when nothing is built (coordinator, 2026-12-04)
+            // is the port; "source code, not a build" only when nothing is built (coordinator, 2026-12-04)
             let built = built_candidates(&t, &all_names, &folder_parts).into_iter().next().or_else(|| built_any(&t, &folder_parts));
             let beside = if built.is_none() { beside_build(c, &all_names) } else { None };
             if let Some(b) = built {
                 notes.push(format!("source folder: its build {b} is used"));
                 exe = Some(b);
             } else if let Some(b) = beside {
-                // `<layer>/src` built with its target folder beside it (the owner's layer builds)
+                // `<layer>/src` built with its target folder beside it (the owner's port builds)
                 notes.push(format!("source folder: its build {b} (the target folder beside the source tree) is used"));
                 exe = Some(b);
             } else {
                 kind = "source".into();
             }
         } else if let Some(first) = release.first() {
-            // a release folder: the layer in a wrapper folder, bin/, runner/ or target/<profile>/
+            // a release folder: the port in a wrapper folder, bin/, runner/ or target/<profile>/
             exe = Some(first.clone());
             if first.contains('/') {
-                notes.push(format!("release layout: the layer executable is {first}"));
+                notes.push(format!("release layout: the port executable is {first}"));
             }
             if release.len() > 1 {
-                notes.push(format!("several layer executables: {}; {first} is used (choose the file itself for another)", release.join(", ")));
+                notes.push(format!("several port executables: {}; {first} is used (choose the file itself for another)", release.join(", ")));
             }
         } else if let Some(e) = top.first() {
             exe = Some(e.rel.clone());
@@ -775,7 +775,7 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             k = "installer".into();
         }
         if k == "unrelated" && c.is_file {
-            // a launcher or another program picked by hand: point at the layer beside it
+            // a launcher or another program picked by hand: point at the port beside it
             if let Some(b) = release_exes(c, &all_names, &folder_parts, exe.as_deref()).into_iter().next() {
                 suggestion = Some(b);
             }
@@ -885,7 +885,7 @@ pub struct Host {
     /// "nvidia" | "amd" | "intel"; empty when unknown
     pub gpu_vendors: Vec<String>,
     /// The tool can capture the game's present events here (an elevated session or a member of
-    /// Performance Log Users): a layer without a per-frame log still gets per-frame times, measured
+    /// Performance Log Users): a port without a per-frame log still gets per-frame times, measured
     /// by the tool. false: unknown or refused.
     #[serde(default)]
     pub present_capture: bool,
@@ -921,9 +921,9 @@ pub struct Support {
     pub details: Vec<String>,
 }
 
-/// The amber reason of a layer without a per-frame log on a host where the tool may not capture
+/// The amber reason of a port without a per-frame log on a host where the tool may not capture
 /// present events.
-pub const NO_PRESENT_CAPTURE: &str = "Bench can't measure frame times for this layer: Windows only lets elevated programs or members of Performance Log Users read present events (frame times will be 5 s averages)";
+pub const NO_PRESENT_CAPTURE: &str = "Bench can't measure frame times for this port: Windows only lets elevated programs or members of Performance Log Users read present events (frame times will be 5 s averages)";
 
 /// `exe_sha256`: the executable's hash when the profile lists verified builds (None: not hashed).
 pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Option<&str>) -> Support {
@@ -933,21 +933,21 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
     match d.kind.as_str() {
         "missing" => red.push("the path does not exist".into()),
         // only when nothing is built under the folder (a built layer there is picked instead)
-        "source" => red.push(format!("This is source code, not a build: pick the built exe (usually target\\release\\{}) or a release folder. To build it, see the layer's README.",
+        "source" => red.push(format!("This is source code, not a build: pick the built exe (usually target\\release\\{}) or a release folder. To build it, see the port's README.",
             strs(p.detect().get("exe_names")).first().cloned().unwrap_or_else(|| "<name>.exe".into()))),
-        "helper" => red.push("this executable is a build helper or test binary, not the layer".into()),
+        "helper" => red.push("this executable is a build helper or test binary, not the port".into()),
         "incomplete" => red.push(d.notes.iter().find(|n| n.starts_with("incomplete build")).cloned().unwrap_or_else(|| "incomplete build".into())),
-        "no-exe" => red.push(format!("no layer executable in this folder{}", sugg.as_ref().map(|s| format!(": use {s} instead")).unwrap_or_default())),
+        "no-exe" => red.push(format!("no port executable in this folder{}", sugg.as_ref().map(|s| format!(": use {s} instead")).unwrap_or_default())),
         "archive" => red.push("this is an archive: extract it, then choose the extracted folder".into()),
-        "installer" => red.push(format!("this is an installer, not the layer{}: install it, then choose the installed folder",
+        "installer" => red.push(format!("this is an installer, not the port{}: install it, then choose the installed folder",
             d.exe.as_ref().map(|e| format!(" ({})", base(e))).unwrap_or_default())),
-        k if k == "unrelated" || p.status == "fallback" => red.push(format!("not a known compatibility layer{}{}",
+        k if k == "unrelated" || p.status == "fallback" => red.push(format!("not a known port{}{}",
             d.exe.as_ref().map(|e| format!(" ({})", base(e))).unwrap_or_default(),
             sugg.as_ref().map(|s| format!(": use {s} instead")).unwrap_or_default())),
         _ => {}
     }
     if p.status == "unsupported" {
-        red.push(p.data.get("reason").map(py_str).unwrap_or_else(|| "this layer cannot reach gameplay".into()));
+        red.push(p.data.get("reason").map(py_str).unwrap_or_else(|| "this port cannot reach gameplay".into()));
     } else if p.status == "stub" || (p.status != "fallback" && !p.launchable()) {
         let todo = p.data.get("todo").filter(|t| truthy(t)).map(|t| format!(": {}", py_str(t))).unwrap_or_default();
         red.push(format!("recognised, but the tool cannot drive it yet{todo}"));
@@ -981,23 +981,23 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         }
         let ver = strs(p.detect().get("verified_sha256"));
         if !ver.is_empty() && d.exe.is_some() && !exe_sha256.map(|h| ver.iter().any(|v| v == h)).unwrap_or(false) {
-            amber.push("untested build of this layer".into());
+            amber.push("untested build of this port".into());
         }
         // no per-frame log: the tool measures frame times from the game's present events when this
-        // account may capture them; only without that are they the layer's approximate 5 s averages
+        // account may capture them; only without that are they the port's approximate 5 s averages
         let fl = p.cap("frame_log").map(truthy).unwrap_or(false);
         if !fl && !host.present_capture && p.cap("frame_log_summary").map(truthy).unwrap_or(false) {
             amber.push(NO_PRESENT_CAPTURE.into());
         }
         if !p.has("key_file_input") {
             if p.data.pointer("/launch/self_title_press").map(truthy).unwrap_or(false) {
-                amber.push("no key file: the layer presses A on the title screen itself (its own automation, unverified in game)".into());
+                amber.push("no key file: the port presses A on the title screen itself (its own automation, unverified in game)".into());
             } else {
                 amber.push("no key file: press A on the title screen yourself (or use Start test now)".into());
             }
         }
         if save_env(p).is_none() && p.status != "generic" {
-            amber.push("can't place the benchmark save: this layer's save folder switch is unknown".into());
+            amber.push("can't place the benchmark save: this port's save folder switch is unknown".into());
         }
     }
     let level = if !red.is_empty() { "unsupported" } else if !amber.is_empty() { "partial" } else { "ok" };
@@ -1072,7 +1072,7 @@ mod release_tests {
     fn layer_in_a_wrapper_bin_or_target_folder() {
         let d = det(&clues("C:/r/fire", &[("VIctory-Fire-1.1/victory.exe", PLAY, &["VICTORY"]), ("VIctory-Fire-1.1/fire/fire-version.txt", NONE, NONE)], None));
         assert_eq!((d.kind.as_str(), d.exe.as_deref(), d.profile.id.as_str()), ("build", Some("VIctory-Fire-1.1/victory.exe"), "victory-menu"));
-        assert!(d.notes.iter().any(|n| n.starts_with("release layout: the layer executable is VIctory-Fire-1.1/victory.exe")), "{:?}", d.notes);
+        assert!(d.notes.iter().any(|n| n.starts_with("release layout: the port executable is VIctory-Fire-1.1/victory.exe")), "{:?}", d.notes);
         let d = det(&clues("C:/r/pw", &[("Project-Wanted/bin/victory.exe", ENV, NONE)], None));
         assert_eq!((d.exe.as_deref(), d.profile.id.as_str()), (Some("Project-Wanted/bin/victory.exe"), "victory-env"));
         // a release zip with target/release/, not a source tree
@@ -1086,10 +1086,10 @@ mod release_tests {
         assert_eq!(d.exe.as_deref(), Some("momsbisburi/victory.exe"));
         let d = det(&clues("C:/r/v", &[("VesperLauncher.exe", NONE, NONE), ("vesper/vesper.exe", &["VESPER_CACHE_DIR"], NONE)], None));
         assert_eq!(d.exe.as_deref(), Some("vesper/vesper.exe"));
-        // a launcher for other layers: no layer here
+        // a launcher for other ports: no port here
         let d = det(&clues("C:/r/x", &[("XSEmuLauncher/bin/XSEmuLauncher.exe", &["VICTORY_DATA_DIR", "DARNER_DATA_DIR"], NONE)], None));
         assert_eq!(d.kind, "no-exe");
-        // the launcher picked by hand: red, and the layer beside it is named
+        // the launcher picked by hand: red, and the port beside it is named
         let d = det(&clues("C:/r/f", &[("Foxhound.exe", NONE, NONE), ("victory.exe", ENV, NONE)], Some("Foxhound.exe")));
         assert_eq!((d.kind.as_str(), d.suggestion.as_deref()), ("unrelated", Some("victory.exe")));
         let s = support(&d, &host(), "C:/r/f", None);
@@ -1216,7 +1216,7 @@ mod layercompat_tests {
         assert!(q.supports_setting("upscaler") && !q.supports_setting("upscaler_mode"));
         assert_eq!(status["setting:upscaler"], "found");
         assert_eq!(status["setting:upscaler_mode"], "missing");
-        assert!(notes.iter().any(|n| n.starts_with("upscaler_mode left to the layer")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.starts_with("upscaler_mode left to the port")), "{notes:?}");
         let rules = q.data["map"].as_array().unwrap();
         assert!(rules.iter().all(|r| r["setting"] != "upscaler_mode") && rules.len() == 2);
         // the mapping then reports it uncontrolled, never applied

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pure view logic: what the window says, computed from the service's answers. No DOM, no IPC, so
 // app/tests/logic.test.js checks it with plain Node. Messages are state-aware: nothing is said
-// about a field until it is set, and the shader-cache banner needs a usable layer, a valid game
+// about a field until it is set, and the shader-cache banner needs a usable port, a valid game
 // folder and a finished check.
 "use strict";
 (function (root) {
@@ -29,9 +29,9 @@
 
   const PILL = { supported: ["green", "Supported"], partial: ["amber", "Partial"], unsupported: ["red", "Unsupported"] };
 
-  /** Layer field status. det: LayerDetection or null (not checked yet); err: {code, message} or null. */
+  /** Port field status. det: LayerDetection or null (not checked yet); err: {code, message} or null. */
   function layerView(path, det, err) {
-    if (blank(path)) return { state: "empty", hint: "Pick your compat layer to start" };
+    if (blank(path)) return { state: "empty", hint: "Pick your port to start" };
     if (err) return { state: "error", message: err.message || String(err) };
     if (!det) return { state: "checking" };
     const level = det.support.level;
@@ -45,7 +45,7 @@
         .filter((r) => !(det.support.elevate && /present events/i.test(r) && /frame times/i.test(r))),
       suggestion: det.support.suggestion || null,
       // "Run with elevated privileges" and its one line: this account may not read present events
-      // and the layer logs no frames (the service decides; null: no button)
+      // and the port logs no frames (the service decides; null: no button)
       elevate: level === "unsupported" ? null : det.support.elevate || null,
       capabilities: (det.capabilities || []).map((c) => `${c.name}: ${c.note}`),
       facts: det.facts || [], evidence: det.evidence || [],
@@ -62,7 +62,7 @@
     return { state: check.ok ? "ok" : "error", message: check.message };
   }
 
-  /** Should the shader cache be checked now? With a usable layer: the cache's state is read from the
+  /** Should the shader cache be checked now? With a usable port: the cache's state is read from the
    *  layer, the preset and the cache folder, never from the game folder (owner, 2026-12-04: no notice
    *  at all while the game folder was empty). gv is kept for callers; it plays no part. */
   function shouldCheckCache(lv, _gv) {
@@ -70,10 +70,10 @@
   }
 
   const CACHE_TEXT = {
-    cold: "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.",
+    cold: "Shaders are not warmed up for this port yet. The first run would compile them while measuring.",
     partial: "Shaders partly warmed. The last warm-up was stopped.",
     stale: "The shaders were warmed up by a different build or with other settings, so they must be rebuilt by this build.",
-    unknown: "This layer's shader cache can't be checked.",
+    unknown: "This port's shader cache can't be checked.",
   };
   // owner, 2026-12-04: Run never warms shaders by itself. A cache that is not warm is warmed only
   // by "Warm shaders and run" (the warm-up, then the measured pass in the same game, not closed);
@@ -93,8 +93,8 @@
    *  warning and three answers, Warm shaders and run first (the default). value: the run request's
    *  warmup ("warm-then-measure" | "anyway") or null for Cancel. */
   const WARM_DIALOG = {
-    title: "Shaders aren't warmed for this layer",
-    text: "Shaders aren't warmed for this layer. The run will stutter while shaders compile, and the frame times and score will be wrong. " +
+    title: "Shaders aren't warmed for this port",
+    text: "Shaders aren't warmed for this port. The run will stutter while shaders compile, and the frame times and score will be wrong. " +
       "Warm shaders and run warms them first (not measured), then measures in the same game without closing it.",
     buttons: [
       { label: "Warm shaders and run", value: "warm-then-measure", primary: true },
@@ -110,14 +110,14 @@
 
   // owner, 2026-12-04: a Bench cache that is not warm is copied from the play cache of the same
   // layer first (a few seconds instead of a long warm-up); short words only
-  const PLAY_LEAD = { cold: "Shaders aren't warmed for this layer yet", stale: "Shaders aren't warmed for this build yet",
-    partial: "Shaders are only partly warmed for this layer", unknown: "Shaders aren't warmed for this layer yet" };
+  const PLAY_LEAD = { cold: "Shaders aren't warmed for this port yet", stale: "Shaders aren't warmed for this build yet",
+    partial: "Shaders are only partly warmed for this port", unknown: "Shaders aren't warmed for this port yet" };
 
   /** The notice's text when the owner's play cache can be copied (cache.play: PlayCacheOffer).
    *  Informational only: Run does the copy (owner, 2026-12-04: no buttons in the notice). */
   function playOfferText(cache) {
     const p = cache.play;
-    const other = p.sameBuild === false ? " Another layer build made them, so this one recompiles them." : "";
+    const other = p.sameBuild === false ? " Another port build made them, so this one recompiles them." : "";
     return `${PLAY_LEAD[cache.state] || PLAY_LEAD.cold}. Run copies them from your play cache first (${mb(p.bytes)}, a few seconds).${other}`;
   }
 
@@ -169,7 +169,7 @@
     if (!custom) line = "Base preset, locked";
     else if (eff.basedOn) line = `Custom, from ${eff.basedOn.name} ${eff.basedOn.version}` + (changed.length ? ": " + changed.join(", ") : ": same settings");
     else line = "Preset from the definitions folder";
-    if (unsupported.length) line += ` · not applied by this layer: ${unsupported.join(", ")}`;
+    if (unsupported.length) line += ` · not applied by this port: ${unsupported.join(", ")}`;
     return { custom, locked: !custom, line };
   }
 
@@ -221,10 +221,10 @@
     const out = [];
     const lv = layerView(st.layerPath, st.det, st.detErr);
     const gv = gameView(st.gamePath, st.game, st.gameErr);
-    if (lv.state === "empty") out.push("Pick your compat layer.");
-    else if (lv.state === "error") out.push("The compat layer can't be checked: " + lv.message);
-    else if (lv.state === "checking") out.push("The compat layer is still being checked.");
-    else if (lv.state === "unsupported") out.push("The compat layer can't be used: " + (lv.reasons[0] || lv.label));
+    if (lv.state === "empty") out.push("Pick your port.");
+    else if (lv.state === "error") out.push("The port can't be checked: " + lv.message);
+    else if (lv.state === "checking") out.push("The port is still being checked.");
+    else if (lv.state === "unsupported") out.push("The port can't be used: " + (lv.reasons[0] || lv.label));
     if (gv.state === "empty") out.push("Pick the game folder.");
     else if (gv.state === "error") out.push(gv.message);
     else if (gv.state === "checking") out.push("The game folder is still being checked.");
@@ -232,15 +232,15 @@
     return out;
   }
 
-  /** The Run button. Greyed out (enabled: false) while the compat layer or the preset is being
-   *  checked (loading: true) and when the layer is unsupported ("Can't run: <reason>"). Anything
-   *  else missing (no layer picked yet, no game folder) keeps Run clickable: the click lists it.
+  /** The Run button. Greyed out (enabled: false) while the port or the preset is being
+   *  checked (loading: true) and when the port is unsupported ("Can't run: <reason>"). Anything
+   *  else missing (no port picked yet, no game folder) keeps Run clickable: the click lists it.
    *  st.layerBusy: detect_layer is running; st.settingsBusy: effective_settings and the cache
    *  check after it are running (owner, 2026-12-04). */
   function runState(st) {
     const lv = layerView(st.layerPath, st.det, st.detErr);
     if (st.layerBusy || (lv.state === "checking" && !blank(st.layerPath))) {
-      return { enabled: false, loading: true, reason: "Checking the compat layer…" };
+      return { enabled: false, loading: true, reason: "Checking the port…" };
     }
     if (st.settingsBusy) return { enabled: false, loading: true, reason: "Loading the preset…" };
     if (st.seeding) return { enabled: false, loading: true, reason: "Copying shaders from your play cache…" };
@@ -251,10 +251,10 @@
   }
 
   /** The preset's refusal known before Run (EffectiveSettings.runBlocker: the PortWatch checks for
-   *  this layer and desktop), or null. text: the full message with its steps, shown under the
-   *  preset; short: its first clause, for the line by Run. Only with a usable layer (the check
+   *  this port and desktop), or null. text: the full message with its steps, shown under the
+   *  preset; short: its first clause, for the line by Run. Only with a usable port (the check
    *  depends on it). */
-  /** The detected layer name as the tool would print it: the identity's name and its release (a
+  /** The detected port name as the tool would print it: the identity's name and its release (a
    *  tag, a release from the commit subject, else the product/file version), as on the result card
    *  (bench_core::layerid::card_lines): "kilo-nvidia · landing13". */
   function detectedLayerName(id) {
@@ -266,7 +266,7 @@
     return rel && !name.toLowerCase().includes(rel.toLowerCase()) ? `${name} · ${rel}` : name;
   }
 
-  /** The Layer name field: the user's saved name for this exe's sha-256, else the detected name as
+  /** The Port name field: the user's saved name for this exe's sha-256, else the detected name as
    *  the real value (autofilled, not saved). */
   function layerNameField(id, names) {
     if (!id || !id.sha256) return { shown: false, value: "", detected: "", saved: false };
@@ -300,7 +300,7 @@
     return { begin: () => ++n, isLatest: (id) => id === n };
   }
 
-  /** How long a check (layer detection, the preset's settings, the shader cache) may take before
+  /** How long a check (port detection, the preset's settings, the shader cache) may take before
    *  the launcher gives up on it and says so, instead of an endless spinner (owner, 2026-12-04:
    *  "never completes the preset thing"). The service may still answer later: a late answer to the
    *  latest question is still used. */
@@ -338,8 +338,8 @@
     return { busy: false, error: false, text: settingsLine(st.eff).line };
   }
 
-  /** The choices the launcher starts with: the saved ones, but never a compat layer (owner,
-   *  2026-12-04: "no compat layer should be filled in by default"). The saved layer stays in the
+  /** The choices the launcher starts with: the saved ones, but never a port (owner,
+   *  2026-12-04: "no port should be filled in by default"). The saved port stays in the
    *  config file (the CLI uses it) until the user picks one here: keptLayer. */
   function startupConfig(saved, start) {
     const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} }, saved || {});
@@ -357,7 +357,7 @@
 
   /** Which checks the first screen runs: a filled-in layer (elevated relaunch) goes through the
    *  same detect path as a typed or pasted one (checkLayer, which also checks the preset); only an
-   *  empty layer field leaves the preset check on its own. */
+   *  empty port field leaves the preset check on its own. */
   function startupChecks(cfg) {
     const layer = !!(cfg && cfg.layerPath && String(cfg.layerPath).trim());
     return { layer, settings: !layer, game: !!(cfg && cfg.gamePath) };
@@ -369,9 +369,9 @@
   }
 
   /** The bottom bar's "Run with elevated privileges" button and its one short line. Shown under
-   *  the service's rule (lv.elevate: this account may not capture, the layer logs no frames, the
+   *  the service's rule (lv.elevate: this account may not capture, the port logs no frames, the
    *  layer isn't unsupported); a message from a declined or failed relaunch replaces the line. */
-  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this layer gives 5-second averages only, no per-frame times or stutter.";
+  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this port gives 5-second averages only, no per-frame times or stutter.";
   // the soft offer: the port logs its own frames (the service sends the marker "more-data")
   const ELEVATE_SOFT = "more-data";
   const ELEVATE_SOFT_TITLE = "More data with administrator rights";
@@ -386,13 +386,13 @@
     return { shown: true, soft: false, title: "Frame times won't be precise", note: msg || ELEVATE_TEXT };
   }
 
-  /** What save_config writes: the launcher's choices, with the kept layer while the field is empty
+  /** What save_config writes: the launcher's choices, with the kept port while the field is empty
    *  and untouched. */
   function configToSave(cfg, keptLayer) {
     return keptLayer && !cfg.layerPath ? Object.assign({}, cfg, { layerPath: keptLayer }) : cfg;
   }
 
-  /** "Warm shaders and run" button (footer): shown with a usable layer; usable when Run would be
+  /** "Warm shaders and run" button (footer): shown with a usable port; usable when Run would be
    *  and nothing is running. Clicking it is runDecision(st, "warm-then-measure"). */
   function warmRunButton(st) {
     const lv = layerView(st.layerPath, st.det, st.detErr);
@@ -487,7 +487,7 @@
    *  planned length, with its average fps under it. A done shot is full and keeps its final fps for
    *  the rest of the run, the current one fills as it plays (live fps), upcoming ones are empty with
    *  "–". `prev` (the bars of the last event) keeps a finished shot's value if an event misses it.
-   *  A value from the layer's 5 s averages only (shotFpsApprox, no per-frame times) reads "≈ 59.3".
+   *  A value from the port's 5 s averages only (shotFpsApprox, no per-frame times) reads "≈ 59.3".
    *  p: {shotIndex, phase, shotFps[], shotFpsApprox[], shotLenS[], shotProgress}; finished: the run ended (ok: all full). */
   function shotBars(count, p, names, prev, finished) {
     const fps = (p && p.shotFps) || [];
@@ -507,7 +507,7 @@
       const name = (names && names[i]) || `Shot ${i + 1}`;
       const at = shotCell(i);
       const shown = v === null ? "–" : (ap ? "≈ " : "") + v.toFixed(1);
-      const what = v === null ? "no average fps yet" : ap ? `about ${v.toFixed(1)} fps (from the layer's 5 s averages)` : v.toFixed(1) + " fps";
+      const what = v === null ? "no average fps yet" : ap ? `about ${v.toFixed(1)} fps (from the port's 5 s averages)` : v.toFixed(1) + " fps";
       out.push({ state, fill, len, fps: v, approx: ap, label: shown, title: `${name}: ${what} (avg fps)`,
         name, row: at.row, col: at.col });
     }

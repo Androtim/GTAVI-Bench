@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Input without focus, mouse or desktop input: the layer's scripted-key file. Layers that offer it
+//! Input without focus, mouse or desktop input: the port's scripted-key file. Ports that offer it
 //! poll a text file; each appended line `<key> [<hold s> [<after s>]]` is held for `hold` seconds.
-//! Pad button names map onto the layer's keys as its stand-in pad does (A=Enter, B=Back, ...).
+//! Pad button names map onto the port's keys as its stand-in pad does (A=Enter, B=Back, ...).
 //!
 //! Two formats ([`KeyFormat`], the profile's `[launch] keys_file_format`): the VIctory family's
 //! queue (appended lines) and Leonida's held state (defect 33, Run 15: `LEONIDA_KEYS_FILE` holds
@@ -21,7 +21,7 @@ const PAD: &[(&str, &str)] = &[
 ];
 const LAYER_KEYS: &[&str] = &["Enter", "Esc", "Tab", "Back", "Up", "Down", "Left", "Right"];
 
-/// A pad button name (a, b, menu, ...) or a layer key name -> the layer's key name.
+/// A pad button name (a, b, menu, ...) or a port key name -> the port's key name.
 pub fn key_name(name: &str) -> crate::Result<String> {
     let n = name.trim();
     let l = n.to_lowercase();
@@ -37,7 +37,7 @@ pub fn key_name(name: &str) -> crate::Result<String> {
             return Ok(c.to_ascii_uppercase().to_string());
         }
     }
-    Err(format!("not a key the layer's scripted input knows: {name:?}").into())
+    Err(format!("not a key the port's scripted input knows: {name:?}").into())
 }
 
 fn fmt_g(v: f64) -> String {
@@ -45,7 +45,7 @@ fn fmt_g(v: f64) -> String {
     s.strip_suffix(".0").map(|x| x.to_string()).unwrap_or(s)
 }
 
-/// How the layer reads its key file.
+/// How the port reads its key file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum KeyFormat {
     /// `<key> [<hold s> [<after s>]]` lines appended, each held for its hold (the VIctory family).
@@ -62,11 +62,11 @@ impl KeyFormat {
     }
 }
 
-/// The layer's longest gap between two reads of a held-state file is 50 ms: a hold shorter than
+/// The port's longest gap between two reads of a held-state file is 50 ms: a hold shorter than
 /// a few reads could be missed.
 pub const HELD_MIN_S: f64 = 0.2;
 
-/// Writes key presses to the run's key file in the layer's format.
+/// Writes key presses to the run's key file in the port's format.
 pub struct KeyFile {
     pub path: PathBuf,
     pub format: KeyFormat,
@@ -209,7 +209,7 @@ mod tests {
         let v = seen.lock().unwrap().clone();
         assert!(v.contains(&"Enter\n".to_string()), "Enter was named during the hold: {v:?}");
         assert!(!v.iter().any(|t| t.contains("0.2")), "no queue line: {v:?}");
-        // a short hold is lengthened to a few of the layer's 50 ms reads
+        // a short hold is lengthened to a few of the port's 50 ms reads
         assert_eq!(k.press(&["b"], 0.0, 0.0).unwrap(), vec!["Back held 0.2 s".to_string()]);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
         let _ = std::fs::remove_file(&p);

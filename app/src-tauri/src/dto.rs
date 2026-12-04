@@ -31,7 +31,7 @@ impl std::error::Error for ServiceError {}
 
 pub type ServiceResult<T> = Result<T, ServiceError>;
 
-// ---------------------------------------------------------------- compat layer detection
+// ---------------------------------------------------------------- port detection
 
 /// What the picked path is: a built layer, a source tree, or nothing usable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +67,7 @@ pub enum CapabilityState {
     Missing,
 }
 
-/// One row of the layer's capability list (the Details disclosure).
+/// One row of the port's capability list (the Details disclosure).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capability {
@@ -77,7 +77,7 @@ pub struct Capability {
     pub note: String,
 }
 
-/// The indicator under the layer field. `reasons` holds one-line reasons (first one shown inline).
+/// The indicator under the port field. `reasons` holds one-line reasons (first one shown inline).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Support {
@@ -86,12 +86,12 @@ pub struct Support {
     /// A built executable to use instead (source trees): shown as "Use <path> instead".
     pub suggestion: Option<String>,
     /// Shown with a "Run with elevated privileges" button beside the reasons (the one-line why):
-    /// this account may not read present events and the layer logs no frames. None: no button.
+    /// this account may not read present events and the port logs no frames. None: no button.
     #[serde(default)]
     pub elevate: Option<String>,
 }
 
-/// The detected layer profile. Read-only: the user never picks a profile.
+/// The detected port profile. Read-only: the user never picks a profile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayerDetection {
@@ -195,7 +195,7 @@ pub struct EffectiveSetting {
     pub preset_value: String,
     pub value: String,
     pub overridden: bool,
-    /// False when the detected layer cannot apply this setting (the run flags it).
+    /// False when the detected port cannot apply this setting (the run flags it).
     pub supported_by_layer: bool,
 }
 
@@ -218,9 +218,9 @@ pub struct EffectiveSettings {
     /// One line: "Series X profile, 2560x1440, DLSS quality" plus overridden values.
     pub summary: String,
     /// Why a run with this preset on the given layer can't start, known before Run (the PortWatch
-    /// checks: the desktop must be 3840x2160 unless the layer sets the resolution, the layer must
+    /// checks: the desktop must be 3840x2160 unless the port sets the resolution, the port must
     /// set the upscaler asked for). The launcher shows it under the preset and greys Run out.
-    /// None: nothing found, or no layer given.
+    /// None: nothing found, or no port given.
     #[serde(default)]
     pub run_blocker: Option<String>,
 }
@@ -270,8 +270,8 @@ pub struct PlayCacheOffer {
     pub source: String,
     pub files: u64,
     pub bytes: u64,
-    /// true: same shader translator, everything is copied; false: another layer build, only the
-    /// pipeline list is copied (the layer recompiles from it); None: not known (the list only)
+    /// true: same shader translator, everything is copied; false: another port build, only the
+    /// pipeline list is copied (the port recompiles from it); None: not known (the list only)
     pub same_build: Option<bool>,
     /// "all" or "book"
     pub what: String,
@@ -320,7 +320,7 @@ pub enum WarmupMode {
     /// choice, not a saved setting.
     Only,
     /// "Warm shaders and run" (owner, 2026-12-04; the launcher's button, the not-warm warning's
-    /// first answer, `--warm-and-run` in the CLI): the warm-up (the layer's precompile when it has
+    /// first answer, `--warm-and-run` in the CLI): the warm-up (the port's precompile when it has
     /// one, then the route through every shot, not measured), then, in the same game process
     /// without closing or relaunching it, back to the route's start and the measured pass. Whatever
     /// the cache state. The report says the measured pass followed a warm-up in the same process.
@@ -411,7 +411,7 @@ pub struct RunProgress {
     /// not reached. The run screen's bars show them under each shot.
     #[serde(default)]
     pub shot_fps: Vec<Option<f64>>,
-    /// Per shot, with `shot_fps`: true when its value comes from the layer's 5 s averages only
+    /// Per shot, with `shot_fps`: true when its value comes from the port's 5 s averages only
     /// (no frame times of the shot's own frames): the run screen shows it with "≈".
     #[serde(default)]
     pub shot_fps_approx: Vec<bool>,
@@ -585,11 +585,11 @@ pub struct AdvancedSettings {
     /// shaders only and the warm-up route makes the pipelines it uses (owner, 2026-12-04).
     #[serde(default)]
     pub full_preload: bool,
-    /// "Don't show again" on the soft administrator banner (a layer with its own frame log):
+    /// "Don't show again" on the soft administrator banner (a port with its own frame log):
     /// the launcher stops offering it. The strong banner (no frame log) can't be hidden.
     #[serde(default)]
     pub hide_elevate_offer: bool,
-    /// The user's own layer names, by exe sha-256 (the launcher's "Layer name" field; also
+    /// The user's own layer names, by exe sha-256 (the launcher's "Port name" field; also
     /// `[layer_names]` in config.toml). The result image and the report show it first.
     #[serde(default)]
     pub layer_names: std::collections::BTreeMap<String, String>,

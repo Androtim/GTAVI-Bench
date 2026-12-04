@@ -255,7 +255,7 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .layer-name { margin-top: 6px; gap: 8px; align-items: center; }
 .layer-name input { flex: 1; }
 
-/* Loading states: the layer check and the preset switch run in the background; their field is
+/* Loading states: the port check and the preset switch run in the background; their field is
    locked and Run greyed out until they answer (app.js renderRunState). */
 .spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 2px solid var(--muted);
   border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }

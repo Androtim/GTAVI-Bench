@@ -7,12 +7,12 @@
 //!   the game window coming to the front is recorded as a `focus` event;
 //! - the session's last-input tick (`GetLastInputInfo`): a change while the game window is in
 //!   front means a key, mouse or touch input that the game could read (`keyboard-mouse` input);
-//! - the XInput pads (`XInputGetState`, read only): every layer reads pads even when its window is
+//! - the XInput pads (`XInputGetState`, read only): every port reads pads even when its window is
 //!   in the background, so a pad that moves counts whatever has the focus (`pad` input). A pad
 //!   resting off-centre (stick drift) is its baseline and does not count.
 //!
 //! It installs no hook, takes no focus, blocks no input and injects nothing. The game's own scripted
-//! input (the layer's key file) never goes through Windows input, so it is never counted.
+//! input (the port's key file) never goes through Windows input, so it is never counted.
 //!
 //! Events are handed to the caller as JSON (`{"event": "input-guard", "kind": ...}`), with the
 //! caller's clock in `t`: `start` (the state when the guard started), `focus` (the game window came
@@ -174,9 +174,9 @@ pub struct Options {
     pub interval: Duration,
     /// While input goes on, at most one `input` event per source this often (seconds).
     pub repeat_s: f64,
-    /// Count pads. Off when the layer leaves physical pads out (it cannot read them then).
+    /// Count pads. Off when the port leaves physical pads out (it cannot read them then).
     pub pads: bool,
-    /// Copied into the `start` event: what the layer was told to do about real input
+    /// Copied into the `start` event: what the port was told to do about real input
     /// (e.g. `"VICTORY_SCRIPTED_INPUT_ONLY=1"`), None when it has no such switch.
     pub real_input_ignored: Option<String>,
 }
@@ -355,7 +355,7 @@ mod tests {
         p.fg = Some(42);
         p.tick = Some(330);
         assert_eq!(kinds(&s.poll(&mut p, 1.0)), ["focus:back", "input:keyboard-mouse"]);
-        // a pad press with the game in the background: the layer reads pads anyway
+        // a pad press with the game in the background: the port reads pads anyway
         p.pad = Some(PadState { lx: 9000, buttons: 0x1000, ..Default::default() });
         assert_eq!(kinds(&s.poll(&mut p, 1.1)), ["input:pad"]);
         let stop = s.stop_event(2.0);

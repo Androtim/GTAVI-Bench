@@ -2,7 +2,7 @@
 //! Pin the rendered camera of the process we started, in its memory only (the file on disk is
 //! never changed). Sites are found by address (a local camera map for one game build, rebased on
 //! the title image's actual base) or by byte signature in the map's module, else the title image,
-//! else every committed executable region (places cached per game and layer build, see [`SigCache`]).
+//! else every committed executable region (places cached per game and port build, see [`SigCache`]).
 //! Original bytes are verified exactly before patching (a mismatch refuses
 //! the pin); the process is suspended only for the writes; `restore` puts the originals back.
 
@@ -776,11 +776,11 @@ impl ScanReport {
     }
 }
 
-/// The signature scans' results for one game build and one layer build (both SHA-256), as
+/// The signature scans' results for one game build and one port build (both SHA-256), as
 /// offsets from the title image's base: the image moves between runs, its bytes do not. A cached
 /// place is used only after its bytes match the signature again in the running process (the
 /// check a scan hit gets); otherwise the signature is scanned for and the entry replaced. Kept in
-/// the tool's own folder (`<tool home>\cache\camera-scan\`), never in a layer's or the owner's data.
+/// the tool's own folder (`<tool home>\cache\camera-scan\`), never in a port's or the owner's data.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SigCache {
     pub schema: String,
@@ -807,7 +807,7 @@ pub enum CacheLookup {
 impl SigCache {
     pub const SCHEMA: &'static str = "gtavi-bench/camera-scan-cache/1";
 
-    /// The cache key of a game build and a layer build; None when either hash is unknown.
+    /// The cache key of a game build and a port build; None when either hash is unknown.
     pub fn key(game_sha256: &str, layer_sha256: &str) -> Option<String> {
         let (g, l) = (game_sha256.trim().to_ascii_lowercase(), layer_sha256.trim().to_ascii_lowercase());
         (!g.is_empty() && !l.is_empty()).then(|| format!("game={g};layer={l}"))
@@ -1005,7 +1005,7 @@ pub struct CameraPin {
 /// Why the clock could not be paused (the report's `CLOCK_NOT_PINNED` reason).
 pub fn clock_unavailable_reason(map: Option<&CameraMap>, profile_has_clock_pin: bool, camera_pinned: bool) -> Option<String> {
     if !profile_has_clock_pin {
-        return Some("the layer profile has no clock pin".into());
+        return Some("the port profile has no clock pin".into());
     }
     let Some(m) = map else { return Some("no camera map is configured ([camera] map), and the clock flag is in it".into()) };
     if m.clock.as_ref().and_then(|c| c.paused_flag_va.as_ref()).is_none() {
@@ -1047,7 +1047,7 @@ pub fn site_probes(map: &CameraMap) -> crate::Result<Vec<(u64, Vec<u8>)>> {
 }
 
 /// Pick the title image among candidate bases (in order) by the map's own original bytes: every
-/// address site must hold its original bytes at `base + offset`. Layer-independent: no log line,
+/// address site must hold its original bytes at `base + offset`. Port-independent: no log line,
 /// module name or layer switch is needed. Several distinct matches are refused (ambiguous).
 pub fn pick_image_base(candidates: &[(u64, String)], probes: &[(u64, Vec<u8>)], read: &dyn Fn(u64, usize) -> Option<Vec<u8>>)
     -> crate::Result<ImageLocation> {
@@ -1063,7 +1063,7 @@ pub fn pick_image_base(candidates: &[(u64, String)], probes: &[(u64, Vec<u8>)], 
     }
     match hits.as_slice() {
         [(base, how)] => Ok(ImageLocation { base: *base, how: how.clone(), examined: seen.len(), matches: 1 }),
-        [] => Err(format!("no mapped image holds the camera map's original bytes ({} examined): wrong game build, the layer changed                            those bytes, or the title is not mapped yet", seen.len()).into()),
+        [] => Err(format!("no mapped image holds the camera map's original bytes ({} examined): wrong game build, the port changed                            those bytes, or the title is not mapped yet", seen.len()).into()),
         many => Err(format!("{} mapped images hold the camera map's original bytes: ambiguous; not patching", many.len()).into()),
     }
 }
@@ -1077,7 +1077,7 @@ pub fn is_pe64_header(hdr: &[u8]) -> bool {
     lfanew + 26 <= hdr.len() && &hdr[lfanew..lfanew + 4] == b"PE\0\0" && hdr[lfanew + 24..lfanew + 26] == [0x0b, 0x02]
 }
 
-/// Find the title image in the process we started, whatever the layer: its loaded modules first
+/// Find the title image in the process we started, whatever the port: its loaded modules first
 /// (names with "-image-" before the rest: every VIctory-family layer and Leonida map the title as
 /// `<prefix>-image-<hash>.dll`), then every committed region that starts with a 64-bit PE header.
 /// The base is the candidate holding the map's original bytes at every address site.
@@ -2112,7 +2112,7 @@ mod tests {
         assert_eq!(loc.base, 0x2_4000_0000);
         assert!(loc.how.contains("darner-image"));
         assert_eq!((loc.examined, loc.matches), (2, 1));
-        // a layer that changed a site's bytes: no match, refused
+        // a port that changed a site's bytes: no match, refused
         let mut changed = image_with_sites();
         changed[0x1010] = 0x90;
         let images2 = vec![(0x2_4000_0000u64, changed)];
@@ -2403,12 +2403,12 @@ mod tests {
     fn scan_cache_is_invalidated_by_another_build_or_image() {
         let dir = scan_dir("inv");
         assert_eq!(SigCache::key("", "bb"), None, "an unknown game hash: no cache");
-        assert_eq!(SigCache::key("aa", " "), None, "an unknown layer hash: no cache");
+        assert_eq!(SigCache::key("aa", " "), None, "an unknown port hash: no cache");
         let key = SigCache::key("aa", "bb").unwrap();
         let mut c = SigCache::load(&dir, &key);
         c.record("01 02", &[0x1010], (0x1000, 0x100));
         c.save(&dir).unwrap();
-        // another layer build: another file, nothing reused
+        // another port build: another file, nothing reused
         assert!(SigCache::load(&dir, &SigCache::key("aa", "cc").unwrap()).sigs.is_empty());
         // a file holding another key (renamed by hand): not trusted
         std::fs::copy(SigCache::file(&dir, &key), SigCache::file(&dir, "game=aa;layer=dd")).unwrap();

@@ -13,13 +13,13 @@
 //!
 //! The estimate now:
 //!
-//! - starts from what the warm-up is expected to take ([`crate::warmstats`]: this layer's earlier
-//!   warm-ups of this game build and path, else other layers', else a shipped default), split into
+//! - starts from what the warm-up is expected to take ([`crate::warmstats`]: this port's earlier
+//!   warm-ups of this game build and path, else other ports', else a shipped default), split into
 //!   the settle (first world frame to ready) and the time after ready (the route, whose length is
 //!   known, and what comes on top of it);
 //! - before ready, blends the learned settle left with the backlog at a robust compile rate (the
 //!   median of [`RATES_KEPT`] rates, each over up to [`RATE_WINDOW_S`] of samples), the learned part
-//!   weighing more when it is this layer's own ([`history_weight`]);
+//!   weighing more when it is this port's own ([`history_weight`]);
 //! - after ready: the learned time after ready, never less than the route still to play, longer
 //!   only when the backlog at the robust rate outlasts it; after the route: the backlog, at most the
 //!   drain limit;
@@ -30,7 +30,7 @@
 //!   [`WarmClock::FALL`] s per second faster than the clock: no jumps, no swings.
 //!
 //! Progress is the time so far over the time so far plus the time left shown, and never goes
-//! backwards. The pipelines made are counted where the layer logs them (a per-frame column, read
+//! backwards. The pipelines made are counted where the port logs them (a per-frame column, read
 //! as a running total or, once a value goes down, as per-frame counts that are summed).
 
 use crate::status::WarmProgress;
@@ -149,7 +149,7 @@ pub struct WarmEstimator {
     pub started_s: Option<f64>,
     /// Host epoch of ready (the route's start).
     pub ready_s: Option<f64>,
-    /// The layer is known to log compile counts (the profile says so); otherwise the first count seen.
+    /// The port is known to log compile counts (the profile says so); otherwise the first count seen.
     pub counts_declared: bool,
     pub source: CountSource,
     /// What this warm-up is expected to take.
@@ -335,7 +335,7 @@ impl WarmEstimator {
         }
     }
 
-    /// The layer has compile counts (declared, or seen).
+    /// The port has compile counts (declared, or seen).
     pub fn has_counts(&self) -> bool {
         self.counts_declared || self.source != CountSource::None
     }
@@ -471,7 +471,7 @@ impl WarmEstimator {
             return json!({"status": "not_measured", "reason": "the warm-up pass never reached the world"});
         };
         let compiles = if !self.has_counts() {
-            json!({"status": "not_measured", "reason": "the layer logs no compile counts"})
+            json!({"status": "not_measured", "reason": "the port logs no compile counts"})
         } else {
             json!({"status": "measured", "source": self.source.name(), "samples": self.lines, "samples_with_compiles": self.lines_with_compiles,
                    "max_being_made": self.max_queue, "made_total": match self.made_so_far().filter(|_| self.source == CountSource::FrameColumns) {

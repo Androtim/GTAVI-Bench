@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The status line's "Now: N fps, M ms per frame" end to end against bench-win's test-only
-//! `fake_game` (hidden window, never the real game or a real layer, no desktop input): the fake
+//! `fake_game` (hidden window, never the real game or a real port, no desktop input): the fake
 //! game changes its frame rate in the middle of the measurement (`fake-frame-ms.txt`), and the
 //! Now value sent with the progress (the very lines the overlay draws) follows within 2 s.
 

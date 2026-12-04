@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Says when the game (the layer or the title) crashed, instead of "the process exited": an exit
+//! Says when the game (the port or the title) crashed, instead of "the process exited": an exit
 //! code that is an NTSTATUS error or exception (0x80000000 and up) or an "unhandled exception"
-//! line in the layer's log (owner, 2026-12-04, run 20261204-141750-hitman-v7 ...: exception
+//! line in the port's log (owner, 2026-12-04, run 20261204-141750-hitman-v7 ...: exception
 //! 0x80000003 at victory-image-....dll+0x2219650).
 
 use serde_json::{json, Value};
@@ -58,7 +58,7 @@ impl Crash {
     pub fn message(&self, after_window_s: Option<f64>, stage: &str) -> String {
         let place = self.at.as_ref().map(|a| format!(" at {a}")).unwrap_or_default();
         let when = after_window_s.map(|s| format!(", {} s after its window opened", s.round() as i64)).unwrap_or_default();
-        format!("The game crashed while {stage} (exception {}{place}{when}). This is a crash in the layer or game, not in Bench.", self.exception)
+        format!("The game crashed while {stage} (exception {}{place}{when}). This is a crash in the port or game, not in Bench.", self.exception)
     }
 
     pub fn record(&self, log_path: Option<&str>) -> Value {
@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(c.exception, "0x80000003");
         assert_eq!(c.at.as_deref(), Some("victory-image-b99f876b74d4a77f.dll+0x2219650"));
         let m = c.message(Some(9.0), "loading");
-        assert_eq!(m, "The game crashed while loading (exception 0x80000003 at victory-image-b99f876b74d4a77f.dll+0x2219650, 9 s after its window opened). This is a crash in the layer or game, not in Bench.");
+        assert_eq!(m, "The game crashed while loading (exception 0x80000003 at victory-image-b99f876b74d4a77f.dll+0x2219650, 9 s after its window opened). This is a crash in the port or game, not in Bench.");
     }
 
     #[test]

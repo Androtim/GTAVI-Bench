@@ -1,10 +1,10 @@
-# Fallback for a layer no profile recognises. The harness can still read recordings and sample
+# Fallback for a port no profile recognises. The harness can still read recordings and sample
 # the process, but it cannot launch, apply settings, send input or control the camera.
 schema = "gtavi-bench/layer-profile/1.0.0"
 id = "unknown"
 version = "1.0.0"
 status = "fallback"
-title = "Unknown layer (no profile matched)"
+title = "Unknown port (no profile matched)"
 aliases = []
 
 [detect]

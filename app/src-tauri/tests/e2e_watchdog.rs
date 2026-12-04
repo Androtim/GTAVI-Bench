@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Defect 23 end to end against bench-win's test-only `fake_game` (hidden window, never the real
-//! game or a real layer, no desktop input): after the game has closed, a post-run call never
+//! game or a real port, no desktop input): after the game has closed, a post-run call never
 //! returns (an injected fault, the shape of the recorder's stop in val8). The collectors stop by
 //! themselves when the game exits, the whole-run watchdog ends the run after `post_run_s`, and
 //! run.json, report.json and summary.md are written; the run is answered for (not left hanging).

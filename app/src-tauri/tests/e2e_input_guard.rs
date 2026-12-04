@@ -88,7 +88,7 @@ fn input_and_focus_during_shots_are_flagged_and_the_layer_is_told_to_ignore_real
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap()).unwrap();
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
 
-    // the layer was told to leave real input out (its key file still works: the title press)
+    // the port was told to leave real input out (its key file still works: the title press)
     let events = std::fs::read_to_string(dir.join("events.jsonl")).unwrap();
     let launch = events.lines().find(|l| l.contains("\"event\":\"launch\"")).unwrap_or_default();
     assert!(launch.contains("VICTORY_SCRIPTED_INPUT_ONLY=1"), "the profile sets the switch for runs (the launch's --set): {launch}");

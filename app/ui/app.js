@@ -25,8 +25,8 @@
   const st = {                          // the latest answers, for logic.js
     layerPath: "", det: null, detErr: null, gamePath: "", game: null, gameErr: null,
     eff: null, effErr: null, cache: null, warmup: "ask",
-    layerId: null,                      // the layer exe's identity (sha-256, automatic name)
-    layerBusy: false,                   // detect_layer is running: layer field locked, Run greyed out
+    layerId: null,                      // the port exe's identity (sha-256, automatic name)
+    layerBusy: false,                   // detect_layer is running: port field locked, Run greyed out
     settingsBusy: false,                // effective_settings + the cache check: preset locked, Run greyed out
     running: false,                     // a run or a warm-up-only pass is going: Run and Warm up shaders greyed out
     activity: null,                     // what the slow check is reading ({what, seconds}), for the "Still …" lines
@@ -36,7 +36,7 @@
   const since = { layer: 0, settings: 0 };   // when the running layer / preset check started (ms)
   // Request ids per kind of question: an answer to a superseded question is dropped.
   const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest() };
-  let keptLayer = "";                   // the saved layer: kept in the config file (the CLI uses it) until one is picked here
+  let keptLayer = "";                   // the saved port: kept in the config file (the CLI uses it) until one is picked here
   let runId = null, finished = false;
   let warmOnly = false;                 // the run view shows a warm-up-only pass (Warm up shaders)
   let warmingFor = "";                 // what the running warm-up-only pass warms
@@ -78,7 +78,7 @@
     try { render(); } catch (e) { console.error("render failed", e); }
   }
 
-  // Every check runs in the app's background threads (commands.rs); while the layer or the preset
+  // Every check runs in the app's background threads (commands.rs); while the port or the preset
   // is being checked, its field is locked and Run is greyed out (L.runState).
   async function checkLayer() {
     const my = req.layer.begin();
@@ -91,7 +91,7 @@
     if (st.layerBusy) {
       watchActivity();
       try {
-        const r = await callLimited("detect_layer", { path: cfg.layerPath }, "Checking the compat layer");
+        const r = await callLimited("detect_layer", { path: cfg.layerPath }, "Checking the port");
         if (!req.layer.isLatest(my)) return;
         st.det = r.ok || null; st.detErr = r.err || null;
       } finally {
@@ -102,7 +102,7 @@
     await checkSettings();
   }
 
-  // The layer name row (sha-256 of the exe): fills in when ready; never holds up Run.
+  // The port name row (sha-256 of the exe): fills in when ready; never holds up Run.
   async function identifyLayer(det) {
     const my = req.ident.begin();
     const id = await call("layer_identity", { exe: det.exe, family: det.family || null });
@@ -111,8 +111,8 @@
     renderLayerName();
   }
 
-  // ---------------------------------------------------------------- layer name
-  // The Layer name field: the detected name ("kilo-nvidia · landing13") is filled in as its real
+  // ---------------------------------------------------------------- port name
+  // The Port name field: the detected name ("kilo-nvidia · landing13") is filled in as its real
   // value; an edit is remembered for this exe's sha-256 and wins from then on; clearing it (or
   // typing the detected name back) forgets the edit and the detected name fills in again.
   function renderLayerName() {
@@ -226,8 +226,8 @@
     if (!$("sheet-settings").hidden) renderSettingsRows();
   }
 
-  // Run greyed out while the layer or the preset is checked, or for an unsupported layer (with
-  // "Can't run: <reason>"); the layer field and the preset are locked while their check runs.
+  // Run greyed out while the port or the preset is checked, or for an unsupported port (with
+  // "Can't run: <reason>"); the port field and the preset are locked while their check runs.
   function renderRunState() {
     const rs = L.runState(st);
     $("run").disabled = !rs.enabled;
@@ -249,7 +249,7 @@
     if (lv.state === "empty") { box.append(el("div", { class: "hint empty" }, lv.hint)); return; }
     if (lv.state === "checking") {
       box.append(el("div", { class: "hint loading" }, el("span", { class: "spinner", "aria-hidden": "true" }),
-        st.layerBusy ? L.busyText("Checking the compat layer", (Date.now() - since.layer) / 1000, st.activity) : "Checking the compat layer…"));
+        st.layerBusy ? L.busyText("Checking the port", (Date.now() - since.layer) / 1000, st.activity) : "Checking the port…"));
       return;
     }
     if (lv.state === "error") { box.append(el("div", { class: "inline-msg error" }, lv.message)); return; }
@@ -268,7 +268,7 @@
     }
   }
 
-  // Start GTAVI-Bench again elevated (Windows asks; the person answers). The layer, preset and
+  // Start GTAVI-Bench again elevated (Windows asks; the person answers). The port, preset and
   // settings are saved first, so the elevated window opens on the same choices; this one closes
   // once it runs. Declined: stay, and say what that means for the frame times.
   // The button sits in the bottom bar next to Run (owner, 2026-12-04), with one short line why.
@@ -285,7 +285,7 @@
   async function relaunchElevated() {
     clearTimeout(saveTimer);
     await call("save_config", { cfg: L.configToSave(cfg, keptLayer) });
-    // the layer, preset and game travel on the relaunch's command line too (the elevated window fills them in)
+    // the port, preset and game travel on the relaunch's command line too (the elevated window fills them in)
     const r = await call("relaunch_elevated", L.elevateArgs(cfg));
     elevateMsg = r.err ? `${r.err.message || r.err}: frame times will be 5 s averages` : (r.ok.started ? "" : r.ok.message);
     renderElevate(L.layerView(st.layerPath, st.det, st.detErr));
@@ -504,7 +504,7 @@
   }
 
   // ---------------------------------------------------------------- play cache
-  // Copy from play cache: the owner's play cache for this layer into the Bench cache (read only on
+  // Copy from play cache: the owner's play cache for this port into the Bench cache (read only on
   // the play side), with its progress in the notice; then the cache is as the check says.
   async function seedPlay() {
     if (st.seeding || st.running || !st.cache || !st.cache.play) return false;
@@ -523,7 +523,7 @@
   // ---------------------------------------------------------------- run
   async function run(choice = null) {
     const d = L.runDecision(st, choice);
-    if (d.action === "blocked") { render(); return; }   // greyed out: checking, or an unsupported layer
+    if (d.action === "blocked") { render(); return; }   // greyed out: checking, or an unsupported port
     if (d.action === "missing") { showMissing(d.items); return; }
     if (d.action === "seed") {
       // the play cache first, then the warm-up decision on what the cache is now
@@ -792,7 +792,7 @@
     presets = (await call("list_presets")).ok || [];
     specs = (await call("list_settings")).ok || [];
     shots = (await call("shots")).ok || [];
-    // No compat layer is filled in at launch (owner, 2026-12-04); the saved one stays in the
+    // No port is filled in at launch (owner, 2026-12-04); the saved one stays in the
     // config file for the CLI until one is picked here (L.startupConfig / L.configToSave).
     ({ cfg, keptLayer } = L.startupConfig((await call("load_config")).ok, info.elevatedStart));
     if (cfg.video === undefined) cfg.video = true;
@@ -893,7 +893,7 @@
     st.layerPath = cfg.layerPath; st.gamePath = cfg.gamePath;
     render();
     call("ui_ready");
-    // a layer filled in at start (elevated relaunch) runs the same detect path as a typed one
+    // a port filled in at start (elevated relaunch) runs the same detect path as a typed one
     const sc = L.startupChecks(cfg);
     await Promise.all([sc.layer ? checkLayer() : null, sc.settings ? checkSettings() : null, sc.game ? checkGame() : null]);
     window.__ready = true;

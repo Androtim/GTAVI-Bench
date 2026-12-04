@@ -194,7 +194,7 @@ impl Source {
         out
     }
 
-    /// Every layer profile file: (file name, text), sorted by name; a folder's files replace embedded ones.
+    /// Every port profile file: (file name, text), sorted by name; a folder's files replace embedded ones.
     pub fn adapter_files(&self) -> Vec<(String, String)> {
         let mut map = std::collections::BTreeMap::new();
         for f in ADAPTERS.files() {

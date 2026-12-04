@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Which source commit a layer executable was built from (run.json `layer.version`).
+//! Which source commit a port executable was built from (run.json `layer.version`).
 //!
 //! In order of trust:
 //! 1. the executable's SHA-256 is a known build: a profile's `[[known_build]]` table (the owner's

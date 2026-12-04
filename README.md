@@ -2,18 +2,18 @@
 
 # GTAVI-Bench
 
-GTAVI-Bench is an offline benchmark for compatibility layers that run the Xbox Series build of
+GTAVI-Bench is an offline benchmark for ports that run the Xbox Series build of
 GTA VI on Windows. It starts the game with a settings preset, films 16 camera shots in the same
 house and street every time, and writes a report with frame times, memory use and a video. Two
 runs of the same preset can then be compared fairly.
 
 The program contains no game files and does not download any. You bring your own copy of the
-game and your own compatibility layer.
+game and your own port.
 
 ## What you need
 
 - Windows 10 or 11, 64-bit.
-- Your own copy of the game and a compatibility layer to test.
+- Your own copy of the game and a port to test.
 
 Nothing else is needed: frame times, memory, GPU memory and GPU engine use work out of the box.
 Counts of displayed and generated frames (frame generation) are captured by the tool itself when
@@ -27,11 +27,11 @@ only adds GPU clocks, temperature and power.
 1. Download `GTAVI-Bench.exe` from the **Releases** page. It is one file. Nothing else is needed.
 2. Double-click it. The launcher opens.
 3. Set these, top to bottom:
-   - **Compat layer**: the layer's folder or its `.exe`. The box starts empty each time. A coloured
-     label tells you whether the layer is recognised and supported. **Run** is greyed out while the
-     layer is checked, and stays greyed out for a layer the tool does not support. A downloaded
+   - **Port**: the port's folder or its `.exe`. The box starts empty each time. A coloured
+     label tells you whether the port is recognised and supported. **Run** is greyed out while the
+     layer is checked, and stays greyed out for a port the tool does not support. A downloaded
      release works too: extract the archive and choose the extracted folder. The tool finds the
-     layer's `.exe` inside it and never runs the release's own launcher or scripts.
+     port's `.exe` inside it and never runs the release's own launcher or scripts.
    - **Game folder**: the folder that holds `game_scarlett_master.exe`.
    - **Preset**: the settings the run uses. **PortWatch** is the default (see below). The built-in
      presets are locked, so runs stay comparable. To change a setting, press **Change...**, then make a custom preset from a locked
@@ -50,7 +50,7 @@ The benchmark game save is built in. The tool copies it into each run. It never 
 
 1. It checks the machine (free memory, other heavy programs) and notes what it finds in the report.
    It never closes any of your programs.
-2. It starts the game through the layer in the background, muted, and presses the button on the
+2. It starts the game through the port in the background, muted, and presses the button on the
    title screen once.
 3. When the world has loaded, it plays the benchmark: **16 shots**, 226 seconds in all. There are
    indoor and outdoor shots, still and moving ones, with the time of day fixed at noon. Each shot
@@ -67,7 +67,7 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
 
 - **Before the run** the tool checks that the game can draw at 3840x2160. Most layers draw at the
   size of your Windows desktop. If your desktop is smaller, the launcher says so under the preset
-  as soon as the layer is picked, **Run** is greyed out, and the message tells you what to do: turn on your driver's supersampling (NVIDIA DSR 2.25x DL on a 1440p screen,
+  as soon as the port is picked, **Run** is greyed out, and the message tells you what to do: turn on your driver's supersampling (NVIDIA DSR 2.25x DL on a 1440p screen,
   4.00x on a 1080p screen; AMD Virtual Super Resolution), set Windows' display resolution to
   3840x2160, run, then set it back. **GTAVI-Bench never changes your display settings.**
 - **After the run** the run folder holds `portwatch-evidence.png`: the game window at full
@@ -75,32 +75,32 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
   `GTAVI-Bench · 33.6 fps average · DLSS Quality · 3840×2160`. The tool checks the saved file is
   3840x2160; if it is not, the report has the flag `PORTWATCH_OUTPUT_NOT_4K`. Check the file's size
   in Explorer (Properties, Details) and post it yourself: the tool posts nothing anywhere.
-- **Before the run** the tool also checks the upscaler: the layer must be able to set exactly the
+- **Before the run** the tool also checks the upscaler: the port must be able to set exactly the
   upscaler and mode of your card's row. It never uses another mode instead (no FSR Balanced for
-  FSR Quality, no XeSS Quality for Ultra Quality). If the layer cannot, the run does not start and
-  the message says why, for example "This layer (victory profile): DLSS only, needs an NVIDIA GPU"
+  FSR Quality, no XeSS Quality for Ultra Quality). If the port cannot, the run does not start and
+  the message says why, for example "This port (victory profile): DLSS only, needs an NVIDIA GPU"
   or "its XeSS has Quality, Balanced and Performance, not Ultra Quality". `GTAVI-Bench layers` lists
   each profile's upscalers and the graphics cards its source names.
 
-  | Card | Layers the tool can run PortWatch on | Refused (reason) |
+  | Card | Ports the tool can run PortWatch on | Refused (reason) |
   |---|---|---|
   | NVIDIA (DLSS Quality) | VIctory and kilo-nvidia (`victory`, `victory-menu`, `victory-intel`), Darner, sixmoon, longroad, blackbebe, HITMAN-V7, mandy/kuma and jaxe (`leonida`, `jaxe`) | ReVIctory, the AMD FSR 4K forks, jaxe's AMD release, VIctory-xmem, VIctory-Intel-Arc, and unknown forks of the environment-only lineage (`victory-env`, `victory-base`): no DLSS the tool can set |
-  | AMD (FSR Quality) | ReVIctory (FSR through `VICTORY_FSR_4K`, AMD's FidelityFX files found by the tool), the AMD FSR 4K forks (`victory-fsr4k`: VIctory-AMD-UM, Belobug, 7900XTX, amd-xen, Northstar), VIctory-xmem (Linux only), jaxe's AMD release (`jaxe-amd`: FSR through `JAXE_FSR_4K`); AMD's files are looked for in `fidelityfx` or `ffx` beside the layer | every DLSS-only layer, kilo-nvidia included; longroad and leonida (they run on AMD with the game's own upscaling, which is not FSR Quality) |
+  | AMD (FSR Quality) | ReVIctory (FSR through `VICTORY_FSR_4K`, AMD's FidelityFX files found by the tool), the AMD FSR 4K forks (`victory-fsr4k`: VIctory-AMD-UM, Belobug, 7900XTX, amd-xen, Northstar), VIctory-xmem (Linux only), jaxe's AMD release (`jaxe-amd`: FSR through `JAXE_FSR_4K`); AMD's files are looked for in `fidelityfx` or `ffx` beside the port | every DLSS-only layer, kilo-nvidia included; longroad and leonida (they run on AMD with the game's own upscaling, which is not FSR Quality) |
   | Intel (XeSS Ultra Quality) | VIctory-Intel-Arc (`victory-xess`, a build with its `xess` feature) | VIctory-INTEL (XeSS without Ultra Quality), every DLSS or FSR layer |
 
   None of the AMD or Intel paths has been tested on an AMD or Intel card or in game: they come
-  from reading each layer's source. Generic and unknown layers are not checked (their settings are
+  from reading each port's source. Generic and unknown ports are not checked (their settings are
   flagged `SETTINGS_UNCONTROLLED`).
 
 ## Where the results go
 
 Each run gets its own folder under `Documents\GTAVI-Bench` (or the folder you chose). **Open
 results folder** in the launcher opens it. The folder's name starts with the date and time, then
-the layer (`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`). It holds, with
+the port (`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`). It holds, with
 `<run>` standing for `GTAVI-Bench <layer>` (for example `GTAVI-Bench kilo-nvidia-landing13`):
 
 - `<run>.html`: the whole result in one file. Open it in a browser. It holds the score and how it
-  is computed, the layer, every number, the frame-time charts and the shots' pictures. The report
+  is computed, the port, every number, the frame-time charts and the shots' pictures. The report
   JSON is embedded in it.
 - `<run>.png`: the result image, ready to share. On the results screen, **Copy image** puts it on
   the clipboard and **Save image…** saves it wherever you like.
@@ -142,8 +142,8 @@ up), POOR (400 and up) or BAD.
 - An invalid run is marked *provisional*.
 - The HTML explains every number and its reference.
 
-The layer's name on the image comes from the exe. To use your own name for a build, type it in
-**Layer name** under the layer field; it is remembered for that exe.
+The port's name on the image comes from the exe. To use your own name for a build, type it in
+**Port name** under the port field; it is remembered for that exe.
 
 ## Reading the report
 
@@ -152,7 +152,7 @@ The layer's name on the image comes from the exe. To use your own name for a bui
   invalid shot is marked, and the other shots still count.
 - **Frame times** are given per shot and for the whole run: median, 1% and 0.1% lows, percentiles
   and how many frames took 50, 100, 250 and 1000 ms or more. Stutter is counted separately.
-- **Memory** is the game's own process (private commit, working set), with the layer counted in it.
+- **Memory** is the game's own process (private commit, working set), with the port counted in it.
   Machine-wide numbers are listed apart as context and never as the game's use.
 - **Compare two runs** with `GTAVI-Bench.exe compare base\report.json candidate\report.json`. It
   prints a per-shot table and warns when the difference is within normal noise.
@@ -184,14 +184,14 @@ update check, and it talks to GitHub only. Reports hold no user name and no comp
 ## Command line
 
 The same exe runs commands: `GTAVI-Bench.exe selftest`, `validate report.json`,
-`summarize report.json`, `compare a.json b.json`, `detect <layer folder>`, and more (`--help`).
+`summarize report.json`, `compare a.json b.json`, `detect <port folder>`, and more (`--help`).
 It is a windowed program, so a shell does not wait for it. In PowerShell use
 `Start-Process -Wait -NoNewWindow .\GTAVI-Bench.exe selftest`. In cmd use
 `start /wait GTAVI-Bench.exe selftest`.
 
 ## For developers
 
-Building from source, the project layout and the layer profiles are in
+Building from source, the project layout and the port profiles are in
 [docs/DEVELOPING.md](docs/DEVELOPING.md). The design is in [docs/DESIGN.md](docs/DESIGN.md). To make
 a release, follow [scripts/release-checklist.md](scripts/release-checklist.md). Changes are listed
 in [CHANGELOG.md](CHANGELOG.md).

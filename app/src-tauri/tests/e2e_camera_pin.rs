@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A verified camera pin is a hard precondition of measurement (the owner, 2026-12-04), end to end
-//! against bench-win's test-only `fake_game` (hidden window, never the real game or a real layer,
+//! against bench-win's test-only `fake_game` (hidden window, never the real game or a real port,
 //! no desktop input):
 //!
 //! - no camera map (none set, none shipped for the game build): the run is refused before anything is launched;

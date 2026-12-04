@@ -30,14 +30,14 @@ argv = ["{layer_exe}", "play", "{game_exe}"]
 set_flag = "--set"
 clear_files = ["{home}/{p}-settings.txt"]   # a saved menu file would override play's flags: removed before each run
 play_log_stdout = "Log: "      # `play` prints its play log's path on stdout (read from source: play.rs)
-cwd = "{run}"                   # never the user's layer folder
+cwd = "{run}"                   # never the user's port folder
 scrub_env = ["VICTORY_", "{P}_"]   # the user's own switches (Darner also copies VICTORY_* into DARNER_*) stay out
 make_dirs = ["{home}/localappdata"]
 [launch.env]
 "{P}_HOME" = "{home}"
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
-"LOCALAPPDATA" = "{home}/localappdata"   # the layer's other defaults (folders.txt, %LOCALAPPDATA%\{p}) land in the tool's home
+"LOCALAPPDATA" = "{home}/localappdata"   # the port's other defaults (folders.txt, %LOCALAPPDATA%\{p}) land in the tool's home
 "{P}_UPDATE_CHECK" = "0"        # Darner: no release check (curl to its forge); unknown elsewhere, ignored
 [launch.runtime]                # NVIDIA's Streamline (DLSS): the tool's home has none
 env = "{P}_STREAMLINE_DIR"
@@ -74,7 +74,7 @@ shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 [shader_cache]                  # same layout as the reference family: unverified for this lineage
 kind = "victory-pipelines"
 min_bytes = 1048576
-[shader_cache.play_cache]       # the owner's own play cache for this layer, read only (docs/DESIGN.md, "Seed from the play cache")
+[shader_cache.play_cache]       # the owner's own play cache for this port, read only (docs/DESIGN.md, "Seed from the play cache")
 # {P}_CACHE_DIR, {P}_HOME/cache, the owner-built copy's home (owner-layers/README.md: Darner and longroad keep cache/ under
 # GTAVI-owner-layers\{p}\home), then the family default %LOCALAPPDATA%\{p}\cache (Darner moves %LOCALAPPDATA%\victory there
 # when {P}_HOME is unset); unverified for the other forks
@@ -84,7 +84,7 @@ copy = ["pipelines", "shaders", "translator.txt"]
 vendors = []                    # not stated for an unknown fork of this family
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
 note = "DLSS through --dlss; no FSR or XeSS upscaler the tool can set"
-# no warm_marks: with a named cache ({P}_CACHE_DIR, as the tool sets) these layers skip their first-start
+# no warm_marks: with a named cache ({P}_CACHE_DIR, as the tool sets) these ports skip their first-start
 # preload and write no mark, so a mark check would call every tool cache cold; the listing decides
 
 [[map]]

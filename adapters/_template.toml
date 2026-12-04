@@ -1,5 +1,5 @@
-# TEMPLATE for a new layer family. Copy to adapters/<family>.toml, set a status (see docs/DESIGN.md,
-# "Layer profiles"): "unverified" when taken from the layer's documentation, "reference" only after
+# TEMPLATE for a new port family. Copy to adapters/<family>.toml, set a status (see docs/DESIGN.md,
+# "Layer profiles"): "unverified" when taken from the port's documentation, "reference" only after
 # a validated run. Describe interfaces only (executable names, switch names, file formats): never
 # copy code. Forks that differ only by switch prefix go in [[variant]] tables with `prefix`.
 schema = "gtavi-bench/layer-profile/1.0.0"
@@ -11,7 +11,7 @@ prefix = ""                    # replaces {P} (and {p}, lower case) in every str
 licence_of_layer = ""
 
 [detect]
-exe_names = []                 # +3: the layer's launcher executable(s)
+exe_names = []                 # +3: the port's launcher executable(s)
 exe_dirs = []                  # extra folders to look for them in
 cargo_crates = []              # +1 each: crates/<name>/Cargo.toml
 files = []                     # +1 each when present
@@ -24,17 +24,17 @@ priority = 0                   # tie-break
 supported = false              # true once argv/env/settings channels are known
 argv = []                      # e.g. ["{layer_exe}", "run", "{game_exe}", "--execute"]
 # set_flag = "--set"; settings_file = "{home}/..."; clear_files = []; [launch.env]; [launch.set]
-# Isolation and logs: cwd = "{run}" (default: the layer's folder); scrub_env = ["{P}_"] (inherited
+# Isolation and logs: cwd = "{run}" (default: the port's folder); scrub_env = ["{P}_"] (inherited
 # variables with these prefixes are removed before the launch); make_dirs = ["{home}/localappdata"];
 # [[launch.write_file]] path/text (written into the run before the start); play_log = "stdout" (a
 # layer that logs to stderr only) or play_log_stdout = "Log: " (the line that names its log file);
-# [launch.runtime] env/file/search/flag for NVIDIA runtime folders. {layer} = the layer exe's folder.
-# self_title_press = "...": no key file, but the layer's own automation presses A on the title.
+# [launch.runtime] env/file/search/flag for NVIDIA runtime folders. {layer} = the port exe's folder.
+# self_title_press = "...": no key file, but the port's own automation presses A on the title.
 # The title image for the camera pin is found by the camera map's bytes; [camera] base_log_regex
 # (e.g. 'image mapped base=(0x[0-9a-f]+) .*{p}-image-[0-9a-f]+\.dll') is only a cross-check.
 
 [capabilities]
-settings = []                  # abstract settings this layer can set (see `python -m gtavi_bench settings`)
+settings = []                  # abstract settings this port can set (see `python -m gtavi_bench settings`)
 key_file_input = ""
 live_settings = ""
 camera_pin = ""
@@ -50,7 +50,7 @@ effective_settings_readback = ""
 shader_compile_log = ""        # stats-line-being-made
 
 # [frame_log] kind/switch/columns; [shader_cache] kind/min_bytes; [[map]] and [[constraint]] as in victory.toml
-# A [[map]] rule may name `requires = "<string>"`: it counts only when the layer's executable
+# A [[map]] rule may name `requires = "<string>"`: it counts only when the port's executable
 # contains that string (a fork without the switch does not offer the rule's values). A table
 # [setting_evidence] <setting> = "<string>" drops a whole setting the same way. See victory-env.toml.
 

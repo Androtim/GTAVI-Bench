@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! One file per run, end to end against bench-win's test-only `fake_game` (hidden window, never
-//! the real game or a real layer, no desktop input): the run folder ends with `<run>.html` (the
+//! the real game or a real port, no desktop input): the run folder ends with `<run>.html` (the
 //! report embedded, read back), `<run>.png` (the result image) and, without "keep raw data", no
 //! raw files unless the run is invalid or failed (then data/ stays and the note says why). With
 //! "keep raw data" data/ holds them, and the run folder still loads through data/.

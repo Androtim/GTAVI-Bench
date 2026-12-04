@@ -6,7 +6,7 @@
 //! Path wording the mock understands (for trying the UI):
 //! - layer: `...victory...exe` or a folder -> Supported VIctory; `xmem` -> Partial; a folder with
 //!   `src`/`source` in it -> "Source code, not a build" (nothing built in it); anything else -> Unsupported;
-//!   `cold`/`stale` in the layer path force that shader-cache state.
+//!   `cold`/`stale` in the port path force that shader-cache state.
 //! - game: a path mentioning `gtavi`, `game` or `game_scarlett_master.exe` is valid.
 
 use crate::dto::*;
@@ -77,7 +77,7 @@ struct SettingDef {
 const SETTINGS: [SettingDef; 9] = [
     SettingDef { key: "console_profile", label: "Console profile", help: "console profile the title runs as", choices: &["series-x", "series-s"] },
     SettingDef { key: "output_resolution", label: "Output resolution", help: "presented picture, WIDTHxHEIGHT", choices: &["1920x1080", "2560x1440", "3840x2160"] },
-    SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, none, or fsr / xess (a layer must offer them)", choices: &["dlss", "title", "none", "fsr", "xess"] },
+    SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, none, or fsr / xess (a port must offer them)", choices: &["dlss", "title", "none", "fsr", "xess"] },
     SettingDef { key: "upscaler_mode", label: "Upscaler mode", help: "upscaler quality mode (ultraquality: XeSS)", choices: &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"] },
     SettingDef { key: "framegen", label: "Framegen", help: "presented frames per rendered frame", choices: &["off", "2x", "3x", "4x", "5x", "6x"] },
     SettingDef { key: "framegen_type", label: "Framegen type", help: "framegen implementation", choices: &["auto", "dlss", "fsr", "fsr4"] },
@@ -162,10 +162,10 @@ fn victory_caps(partial: bool) -> Vec<Capability> {
     let c = |n: &str, s, note: &str| Capability { name: n.into(), state: s, note: note.into() };
     vec![
         c("Launch with settings", CapabilityState::Works, "all nine benchmark settings are applied through --set and the settings file"),
-        c("Key-file input (no focus)", CapabilityState::Works, "the title-screen press goes through the layer's key file"),
+        c("Key-file input (no focus)", CapabilityState::Works, "the title-screen press goes through the port's key file"),
         c("Frame log", if partial { CapabilityState::Missing } else { CapabilityState::Works },
           if partial { "no per-frame log: frame times come from PresentMon only; the report is flagged NO_FRAME_LOG" } else { "per-frame times and pipeline counts from the play log" }),
-        c("Shader-cache warm-up marks", CapabilityState::Works, "cache state is read from the layer's own warm-up marks"),
+        c("Shader-cache warm-up marks", CapabilityState::Works, "cache state is read from the port's own warm-up marks"),
         c("Overlay", if partial { CapabilityState::Degraded } else { CapabilityState::Works },
           if partial { "the overlay draws but cannot be hidden during measurement" } else { "frame time and memory drawn on the game" }),
         c("Camera pinning", CapabilityState::Degraded, "needs a local camera map for this game build; shots run unpinned otherwise (flagged)"),
@@ -210,19 +210,19 @@ impl Service for MockService {
         let text = lower(path);
         let shown = path.to_string_lossy().into_owned();
         let unsupported = |kind, reason: String, suggestion: Option<String>| LayerDetection {
-            path: shown.clone(), kind, exe: None, profile_id: "unknown".into(), profile_title: "Not a known compat layer".into(),
+            path: shown.clone(), kind, exe: None, profile_id: "unknown".into(), profile_title: "Not a known port".into(),
             family: "Unknown".into(), confidence: Confidence::Low, score: 0, profile_status: "unsupported".into(),
             support: Support { level: SupportLevel::Unsupported, reasons: vec![reason], suggestion, elevate: None }, capabilities: vec![],
             facts: vec![], evidence: vec![],
         };
         if text.trim().is_empty() {
-            return Ok(unsupported(LayerKind::Missing, "No compat layer picked.".into(), None));
+            return Ok(unsupported(LayerKind::Missing, "No port picked.".into(), None));
         }
         let is_exe = text.ends_with(".exe");
         let folder = if is_exe { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
         if !is_exe && (text.contains("\\src") || text.contains("source")) {
             // the real detection picks a build under target/release itself; this is a tree with none
-            let mut d = unsupported(LayerKind::Source, "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README.".into(), None);
+            let mut d = unsupported(LayerKind::Source, "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the port's README.".into(), None);
             d.profile_id = "victory".into();
             d.profile_title = "VIctory (play front-end, F1 settings menu)".into();
             d.family = "VIctory".into();
@@ -234,7 +234,7 @@ impl Service for MockService {
         }
         if !text.contains("victory") {
             return Ok(unsupported(if is_exe { LayerKind::Build } else { LayerKind::Missing },
-                "Not a known compat layer: no profile matches this executable.".into(), None));
+                "Not a known port: no profile matches this executable.".into(), None));
         }
         let exe = if is_exe { shown.clone() } else { folder.join("victory.exe").to_string_lossy().into_owned() };
         let partial = text.contains("xmem");
@@ -313,7 +313,7 @@ impl Service for MockService {
         } else {
             changed.join("; ")
         };
-        // PortWatch on a layer under "...1440p...": the mock's stand-in for a 2560x1440 desktop and a
+        // PortWatch on a port under "...1440p...": the mock's stand-in for a 2560x1440 desktop and a
         // layer that cannot set the resolution (the real check: RealService::portwatch_blocker)
         let run_blocker = (p.id == "portwatch" && layer.is_some_and(|l| lower(l).contains("1440p")))
             .then(|| bench_core::portwatch::desktop_needed_message((Some(2560), Some(1440)), Some(bench_core::portwatch::Vendor::Nvidia)));
@@ -325,15 +325,15 @@ impl Service for MockService {
         let text = lower(layer);
         let eff = self.effective_settings(preset_id, overrides, Some(layer))?;
         let (state, message, notes) = if text.contains("cold") {
-            (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made.", vec!["no cache folder for this layer build"])
+            (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made.", vec!["no cache folder for this port build"])
         } else if text.contains("stale") {
-            (CacheState::Stale, "The shader cache was made by another layer build.", vec!["harness stamp names a different executable"])
+            (CacheState::Stale, "The shader cache was made by another port build.", vec!["harness stamp names a different executable"])
         } else if text.contains("xmem") {
-            (CacheState::Unknown, "The shader cache state is unknown: this layer leaves no warm-up marks.", vec![])
+            (CacheState::Unknown, "The shader cache state is unknown: this port leaves no warm-up marks.", vec![])
         } else if eff.custom {
             (CacheState::Stale, "The shader cache was warmed with other settings: pipelines for these settings may be missing.", vec!["warmed with other settings"])
         } else {
-            (CacheState::Warm, "The shader cache is warm for this layer build and these settings.", vec![])
+            (CacheState::Warm, "The shader cache is warm for this port build and these settings.", vec![])
         };
         Ok(ShaderCacheCheck { state, message: message.into(), notes: notes.into_iter().map(String::from).collect(), play: None, from_play: false })
     }
@@ -354,7 +354,7 @@ impl Service for MockService {
         let wtm = req.warmup == WarmupMode::WarmThenMeasure;
         let warm_up = warm_only || wtm;
         if cache.state != CacheState::Warm && matches!(req.warmup, WarmupMode::Ask | WarmupMode::Warm) {
-            return Err(ServiceError::new("cache-not-warm", "The shaders aren't warmed for this layer: choose Warm shaders and run, or Run anyway."));
+            return Err(ServiceError::new("cache-not-warm", "The shaders aren't warmed for this port: choose Warm shaders and run, or Run anyway."));
         }
         let mut slot = self.current.lock().unwrap();
         if slot.is_some() {
@@ -529,7 +529,7 @@ impl RunThread {
     fn run(mut self) {
         // (phase, label, detail, simulated seconds)
         let mut plan: Vec<(RunPhase, &str, &str, f64)> = vec![
-            (RunPhase::Preflight, "Preparing", "checking memory and other layers", 15.0),
+            (RunPhase::Preflight, "Preparing", "checking memory and other ports", 15.0),
             (RunPhase::Launching, "Starting the game", "waiting for the game window", 20.0),
             (RunPhase::Loading, "Loading into the world", "one A press on the title screen", 60.0),
         ];

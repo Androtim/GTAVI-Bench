@@ -970,16 +970,16 @@ pub fn read_presents_csv(text: &str) -> Vec<PresentRow> {
 }
 
 /// Why the tool cannot capture present events without the rights (launcher, report, runner).
-pub const NO_CAPTURE_RIGHTS: &str = "Bench can't measure frame times for this layer: Windows only lets elevated programs or members of Performance Log Users read present events";
+pub const NO_CAPTURE_RIGHTS: &str = "Bench can't measure frame times for this port: Windows only lets elevated programs or members of Performance Log Users read present events";
 
 /// Fewer presents than this on the main swap chain: no frame times from the presents.
 pub const MIN_PRESENT_FRAMES: usize = 2;
 
 /// Frame times measured from the game's own presents (`presents.csv`, the tool's ETW capture),
-/// for a layer that logs none per frame: the time between consecutive Present calls on its main
+/// for a port that logs none per frame: the time between consecutive Present calls on its main
 /// swap chain (the one with the most presents), whatever became of each present (displayed,
 /// discarded or unknown), like PresentMon's `MsBetweenPresents`. One `(t, ms)` per present after
-/// the first, `t` its call time (epoch seconds), as a layer's per-frame log gives them.
+/// the first, `t` its call time (epoch seconds), as a port's per-frame log gives them.
 pub fn frames_from_presents(rows: &[PresentRow]) -> Vec<(f64, f64)> {
     let mut per_chain: BTreeMap<&str, usize> = BTreeMap::new();
     for r in rows {

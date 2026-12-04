@@ -66,7 +66,7 @@ pub fn materialize(m: &BundledMap, dir: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// SHA-256 of the game executable, remembered by path, size and modification time (the exe is
-/// over 100 MB and the launcher asks on every layer or preset change).
+/// over 100 MB and the launcher asks on every port or preset change).
 pub fn game_exe_sha256(exe: &Path) -> Option<String> {
     static CACHE: OnceLock<Mutex<HashMap<(PathBuf, u64, Option<SystemTime>), String>>> = OnceLock::new();
     let meta = std::fs::metadata(exe).ok()?;

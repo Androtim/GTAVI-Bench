@@ -2,8 +2,8 @@
 //! How many shaders a game build has, remembered per game executable hash, so a precompile whose
 //! layer prints only a running count ("12000 shaders in the cache, 31 s") can still show a real
 //! percentage and a time left (owner, 2026-12-04). The total is a property of the game, not of
-//! the layer: it is learned from each finished precompile (translated + untranslated) and kept in
-//! Bench's app cache. The layer's earlier duration curve (count against seconds) gives the ETA.
+//! the port: it is learned from each finished precompile (translated + untranslated) and kept in
+//! Bench's app cache. The port's earlier duration curve (count against seconds) gives the ETA.
 
 use std::collections::BTreeMap;
 
@@ -16,13 +16,13 @@ pub const SEED: &[(&str, u64)] = &[("e95020b2fa4a721db3df59fdecf75621730ac559d88
 /// Of those, the shaders that never translate (no file is written for them): (game exe hash, count).
 pub const SEED_UNTRANSLATED: &[(&str, u64)] = &[("e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993", 216)];
 
-/// What one layer's finished precompile looked like.
+/// What one port's finished precompile looked like.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Run {
     pub seconds: f64,
-    /// (seconds on the layer's clock, shaders counted), as the layer printed them
+    /// (seconds on the port's clock, shaders counted), as the port printed them
     pub curve: Vec<(f64, u64)>,
-    /// This layer's own count of shaders that do not translate (longroad 209 where hitman-v7 has
+    /// This port's own count of shaders that do not translate (longroad 209 where hitman-v7 has
     /// 216: the files it writes are the game's total less these).
     #[serde(default)]
     pub untranslated: Option<u64>,
@@ -42,7 +42,7 @@ pub struct Entry {
     /// of the total, those that never translate (no file in the cache); 0: not recorded
     #[serde(default)]
     pub untranslated: u64,
-    /// per layer id: its latest finished run
+    /// per port id: its latest finished run
     #[serde(default)]
     pub runs: BTreeMap<String, Run>,
 }
@@ -54,13 +54,13 @@ pub struct Expect {
     /// of the total, the shaders that never translate (no file in the cache)
     #[serde(default)]
     pub untranslated: u64,
-    /// the same layer's earlier curve (empty: none)
+    /// the same port's earlier curve (empty: none)
     pub curve: Vec<(f64, u64)>,
     pub seconds: Option<f64>,
-    /// this layer's own untranslated count, where it finished a translation before
+    /// this port's own untranslated count, where it finished a translation before
     #[serde(default)]
     pub layer_untranslated: Option<u64>,
-    /// this layer's previous pipeline sub-step: seconds and pipelines made; its library seconds
+    /// this port's previous pipeline sub-step: seconds and pipelines made; its library seconds
     #[serde(default)]
     pub pipelines_s: Option<f64>,
     #[serde(default)]
@@ -85,7 +85,7 @@ impl Store {
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
 
-    /// The total of this game build (a recorded one wins over the seed) with the layer's own
+    /// The total of this game build (a recorded one wins over the seed) with the port's own
     /// earlier curve where there is one. None: this build's total is not known.
     pub fn expect(&self, game_sha: &str, layer: &str) -> Option<Expect> {
         let sha = game_sha.trim().to_ascii_lowercase();
@@ -112,7 +112,7 @@ impl Store {
         e.runs.insert(layer.to_string(), Run { seconds, curve, ..old });
     }
 
-    /// What one finished preload of this layer showed beside the translation: its own untranslated
+    /// What one finished preload of this port showed beside the translation: its own untranslated
     /// count, the pipeline sub-step (seconds, pipelines made) and the library's seconds. Only the
     /// values given change.
     pub fn record_steps(&mut self, game_sha: &str, layer: &str, untranslated: Option<u64>, pipelines_s: Option<f64>, pipelines: Option<u64>,
@@ -136,7 +136,7 @@ impl Store {
 
 impl Expect {
     /// The shaders that write a file into the cache (the whole total less those that never
-    /// translate: this layer's own count where known, else the build's).
+    /// translate: this port's own count where known, else the build's).
     pub fn translatable(&self) -> u64 {
         self.total.saturating_sub(self.layer_untranslated.unwrap_or(self.untranslated))
     }
@@ -190,7 +190,7 @@ mod tests {
         assert_eq!(e.total, 26000);
         assert_eq!(e.seconds, Some(174.3));
         assert_eq!(e.curve.len(), 2);
-        // another layer: the total of the game, but no curve
+        // another port: the total of the game, but no curve
         let o = again.expect(SHA, "other").unwrap();
         assert_eq!((o.total, o.curve.len()), (26000, 0));
         assert!(Store::parse("not json").builds.is_empty());
@@ -205,7 +205,7 @@ mod tests {
         let again = Store::parse(&s.to_json());
         let e = again.expect(SHA, "longroad").unwrap();
         assert_eq!((e.layer_untranslated, e.pipelines_s, e.pipelines, e.library_s), (Some(209), Some(2240.0), Some(83553), Some(40.0)));
-        assert_eq!(e.translatable(), 25776, "the layer's own count, not the build's 216");
+        assert_eq!(e.translatable(), 25776, "the port's own count, not the build's 216");
         assert_eq!(again.expect(SHA, "hitman-v7").unwrap().translatable(), 25769);
         // a later translation-only run keeps the pipeline step it did not run
         let mut s2 = again.clone();

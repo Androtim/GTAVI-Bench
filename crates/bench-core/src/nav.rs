@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The navigation detectors as the runner feeds them: the title gate, world entry and readiness
-//! from the layer's per-frame log (layer clock) and from its 5 s stats line (UTC-stamped play
+//! from the port's per-frame log (layer clock) and from its 5 s stats line (UTC-stamped play
 //! log). Pure logic shared by the runner and the replay tests (`tests/replay.rs`), which push
 //! recorded runs through it with their real timing.
 
@@ -81,7 +81,7 @@ impl NavDetectors {
         }
     }
 
-    /// One per-frame log row: `elapsed_s` on the layer clock, `at` its host epoch.
+    /// One per-frame log row: `elapsed_s` on the port clock, `at` its host epoch.
     pub fn frame_row(&mut self, elapsed_s: f64, at: f64, draws: Option<f64>, frame_ms: Option<f64>) {
         if let (true, Some(d)) = (self.frames_has_draws, draws) {
             self.last_frame = Some((at, d));

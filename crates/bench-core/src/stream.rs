@@ -4,9 +4,9 @@
 //! holds the timeline at that pose until the scene has settled, and the seconds it took are a
 //! loading metric (`stream_settle_s`).
 //!
-//! "Settled" is read from what every layer can give (rule 2, 2026-12-04, from run int1's data):
+//! "Settled" is read from what every port can give (rule 2, 2026-12-04, from run int1's data):
 //!
-//! - **Draws, averaged.** A layer's per-frame draw counts are not one world frame each: in int1
+//! - **Draws, averaged.** A port's per-frame draw counts are not one world frame each: in int1
 //!   the counts alternate between short frames with few draws (0..2000) and long ones with many
 //!   (9000..16000), and the pairs sum to a steady figure. 10-15 % of world frames sit under 1000
 //!   draws in every scene, so a band on the raw per-frame counts never holds in a live world. The
@@ -18,7 +18,7 @@
 //!   isolated hitch per window is tolerated. A frame of `stall_ms` (300 ms) or more always waits.
 //! - **The game must be drawing.** With a per-frame log, fewer than 4 frames in the window waits
 //!   (in int1 a 15 s freeze had counted as settled under rule 1, which settled on no data).
-//! - **No pipelines being made** (when the layer says so).
+//! - **No pipelines being made** (when the port says so).
 //! - Without per-frame draws, the 5 s stats lines judge: the lines in the window (else the last
 //!   two since the move) within `draws_tol`; a stats line older than 12 s waits.
 //!
@@ -127,7 +127,7 @@ pub struct SettleDetector {
     frames: Vec<(f64, Option<f64>, Option<f64>)>,
     stats: Vec<(f64, Option<f64>, Option<i64>)>,
     pub max_draws: f64,
-    /// The layer writes a per-frame log: a window without frames means the game is not drawing
+    /// The port writes a per-frame log: a window without frames means the game is not drawing
     /// (set by the caller, or by the first frame fed after the move).
     pub frame_log: bool,
     /// What settled it (the criterion and its figures), once [`SettleDetector::verdict`] said so.
@@ -139,7 +139,7 @@ impl SettleDetector {
         SettleDetector { p, t_move, frames: vec![], stats: vec![], max_draws: 0.0, frame_log: false, settled_by: None }
     }
 
-    /// Tell the detector whether the layer has a per-frame log (frames are then expected).
+    /// Tell the detector whether the port has a per-frame log (frames are then expected).
     pub fn expect_frame_log(&mut self, yes: bool) {
         self.frame_log = yes;
     }
@@ -209,7 +209,7 @@ impl SettleDetector {
         };
         let pct = |x: f64| x * 100.0;
         if win.iter().filter(|f| f.1.is_some()).count() >= 4 {
-            // per-frame draws: averaged per bin (a layer's frames split the world's draws unevenly)
+            // per-frame draws: averaged per bin (a port's frames split the world's draws unevenly)
             let nb = ((p.window_s / p.bin_s).round() as usize).max(1);
             let bw = p.window_s / nb as f64;
             let mut means = Vec::with_capacity(nb);
@@ -246,7 +246,7 @@ impl SettleDetector {
             if win.is_empty() {
                 return Verdict::Waiting("no frame data yet".into());
             }
-            self.settled_by = Some(format!("frame times steady over {:.0} s (the layer gives no draw counts){spikes}", p.window_s));
+            self.settled_by = Some(format!("frame times steady over {:.0} s (the port gives no draw counts){spikes}", p.window_s));
             return Verdict::Settled(now);
         }
         let newest = lines[lines.len() - 1].0;
@@ -449,7 +449,7 @@ mod tests {
             Verdict::Waiting(r) => assert!(r.contains("not drawing"), "{r}"),
             v => panic!("{v:?}"),
         }
-        // the caller says the layer has a per-frame log before any frame came
+        // the caller says the port has a per-frame log before any frame came
         let mut e = SettleDetector::new(SettleParams::default(), 0.0);
         e.expect_frame_log(true);
         e.stats_line(2.0, Some(5000.0), None);

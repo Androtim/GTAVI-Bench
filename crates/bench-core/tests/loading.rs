@@ -27,7 +27,7 @@ fn fixture_run() -> RunData {
         run.proc_cpu.push((t, 20.0));
         run.busiest_core.push((t, 90.0));
     }
-    // frames from 1010 s (the layer logs from its first presented frame): 60 a second, one 300 ms
+    // frames from 1010 s (the port logs from its first presented frame): 60 a second, one 300 ms
     // frame while the world loads and one of 1.5 s while the scene settles
     let mut frames = vec![];
     let mut t: f64 = 1010.0;
@@ -67,7 +67,7 @@ fn loading_phases_times_and_measurements() {
     assert_eq!(s("launch_to_t0"), 76.702);
     assert_eq!((ld["shader_cache_at_launch"].as_str(), ld["title_presses"].as_u64()), (Some("stale"), Some(1)));
 
-    // before the layer's first frame: no frame times, said why
+    // before the port's first frame: no frame times, said why
     let st = &phase(&ld, "launch_to_window")["stats"];
     assert_eq!(st["frame_time"]["status"], "not_measured");
     assert!(st["frame_time"]["reason"].as_str().unwrap().contains("first presented frame"), "{st}");

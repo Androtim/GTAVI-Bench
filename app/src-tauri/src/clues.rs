@@ -54,7 +54,7 @@ pub fn walk(root: &Path) -> Vec<Entry> {
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let mut items: Vec<std::fs::DirEntry> = rd.filter_map(|e| e.ok()).collect();
         // a Git worktree or another repository inside the folder: listed (by its parent), not entered:
-        // none of its paths are clues of this layer
+        // none of its paths are clues of this port
         if depth > 1 && items.iter().any(|e| e.file_name() == ".git") {
             return;
         }
@@ -175,15 +175,15 @@ fn beside_listing(tree: &Path) -> Vec<(Entry, PathBuf)> {
 
 /// Read up front: only a picked executable. Every other exe is listed, and [`detect_with`] reads
 /// the one detection chooses (a source folder's `target/<name>/release/*.exe`, hundreds of 20 MB
-/// builds in kilo-nvidia, and test binaries were all read and searched, three times per layer pick
-/// and twice per preset change; owner, 2026-12-04: "godly slow at checking the compat layer and
+/// builds in kilo-nvidia, and test binaries were all read and searched, three times per port pick
+/// and twice per preset change; owner, 2026-12-04: "godly slow at checking the port and
 /// never completes the preset thing").
 fn scanned_up_front(c: &Clues, rel: &str) -> bool {
     c.is_file && rel == c.name
 }
 
-/// The exes a release folder could hold its layer in (`wrapper/bin/x.exe` at most), never build
-/// helpers: what detection reads the strings of when its first answer is not a known layer build.
+/// The exes a release folder could hold its port in (`wrapper/bin/x.exe` at most), never build
+/// helpers: what detection reads the strings of when its first answer is not a known port build.
 fn release_candidates(c: &Clues) -> Vec<String> {
     let folder_parts: Vec<String> = c.folder.split(['/', '\\']).filter(|s| !s.is_empty()).map(String::from).collect();
     c.entries.iter().filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe") && !c.exes.contains_key(&e.rel))
@@ -198,7 +198,7 @@ fn release_candidates(c: &Clues) -> Vec<String> {
 type ExeKey = (PathBuf, u64, Option<SystemTime>, u64);
 
 /// One executable's clues, remembered by path, size, modification time and the needles searched
-/// (the launcher asks on every layer or preset change; a rebuilt exe has another size or time).
+/// (the launcher asks on every port or preset change; a rebuilt exe has another size or time).
 fn exe_clues_cached(f: &Path, rel: &str, base_needles: &[String], src: &Source) -> ExeClues {
     static CACHE: OnceLock<Mutex<HashMap<ExeKey, ExeClues>>> = OnceLock::new();
     let meta = std::fs::metadata(f).ok();
@@ -253,8 +253,8 @@ pub fn add_exe(c: &mut Clues, folder: &Path, rel: &str, src: &Source) {
 }
 
 /// Clues and bench-core's verdict, reading as few executables as possible: detection first runs on
-/// the listing (a layer exe is chosen by name, folder and time), then the chosen exe is read and
-/// detection runs again with its strings. Only when that is not a known layer build (an unknown or
+/// the listing (a port exe is chosen by name, folder and time), then the chosen exe is read and
+/// detection runs again with its strings. Only when that is not a known port build (an unknown or
 /// renamed program, a launcher picked by hand, no exe found) are the other candidates of a release
 /// folder read, as before, so a renamed layer is still found by its strings.
 pub fn detect_with(path: &Path, src: &Source) -> bench_core::defs::Result<(Detection, Clues)> {
@@ -283,7 +283,7 @@ pub fn detect_with(path: &Path, src: &Source) -> bench_core::defs::Result<(Detec
     Ok((det, c))
 }
 
-/// How long a detection is reused: the launcher asks for the layer check, the preset's settings and
+/// How long a detection is reused: the launcher asks for the port check, the preset's settings and
 /// the shader cache in a row, and again on every preset change.
 pub const DETECT_FOR: Duration = Duration::from_secs(120);
 
@@ -452,7 +452,7 @@ mod tests {
         let (det, c) = detect_with(d.path(), &src).unwrap();
         assert_eq!(det.exe.as_deref(), Some("target/release/victory.exe"));
         assert_eq!(c.exes.keys().collect::<Vec<_>>(), vec!["target/release/victory.exe"]);
-        // a release folder (the target/release folder picked): its layer exe only
+        // a release folder (the target/release folder picked): its port exe only
         let (det, c) = detect_with(&d.path().join("target/release"), &src).unwrap();
         assert_eq!(det.exe.as_deref(), Some("victory.exe"));
         assert_eq!(c.exes.keys().collect::<Vec<_>>(), vec!["victory.exe"]);

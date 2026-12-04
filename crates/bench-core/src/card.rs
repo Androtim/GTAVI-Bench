@@ -143,7 +143,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
             c.text(dp, 48.0, lx, base_y - 20.0, "Not measured", solid(GREY), -1.5);
         }
     }
-    // the layer: its name (and release) as the most prominent text after the %, then its identity
+    // the port: its name (and release) as the most prominent text after the %, then its identity
     let (layer_head, layer_detail) = crate::layerid::card_lines(rep);
     let (hs, ht) = c.fit(dp, 18.0, 12.0, &layer_head, -0.3, 520.0);
     let hw = c.measure(dp, hs, &ht, -0.3);

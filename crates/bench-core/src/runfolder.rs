@@ -98,8 +98,8 @@ pub struct RunData {
     pub process_name: String,
     pub pid: Option<i64>,
     pub frames: Option<Vec<(f64, f64)>>,
-    /// `frames` were measured by the tool from the game's presents, not read from the layer's log
-    /// (the layer logs none per frame): [`FRAMES_BY_ETW`] or [`FRAMES_BY_PRESENTMON`]; None: the layer's own
+    /// `frames` were measured by the tool from the game's presents, not read from the port's log
+    /// (the port logs none per frame): [`FRAMES_BY_ETW`] or [`FRAMES_BY_PRESENTMON`]; None: the port's own
     pub frames_by: Option<String>,
     /// present-trace.csv (displayed frames, generated ones included), when recorded
     pub presents: Option<Vec<(f64, f64)>>,
@@ -225,11 +225,11 @@ pub const FRAMES_BY_ETW: &str = "etw-native";
 /// Frame times taken from the user's own PresentMon (its displayed frames, `present-trace.csv`).
 pub const FRAMES_BY_PRESENTMON: &str = "PresentMon";
 
-/// A layer without a per-frame log: the frame times come from the game's presents, measured by the
-/// tool itself, so the report's statistics are per frame and exact instead of the layer's 5 s
+/// A port without a per-frame log: the frame times come from the game's presents, measured by the
+/// tool itself, so the report's statistics are per frame and exact instead of the port's 5 s
 /// averages. Only from a capture the runner recorded as `measured` (run.json `external_tools`): the
 /// tool's own ETW capture (every Present call of the main swap chain, `MsBetweenPresents`), else the
-/// user's PresentMon (displayed frames only). A layer's own per-frame log always wins.
+/// user's PresentMon (displayed frames only). A port's own per-frame log always wins.
 fn frames_from_presents(run: &mut RunData) {
     if run.frames.is_some() {
         return;
@@ -251,7 +251,7 @@ fn frames_from_presents(run: &mut RunData) {
     }
 }
 
-/// The layer's present trace (one row per Present call, generated frames included), for the
+/// The port's present trace (one row per Present call, generated frames included), for the
 /// framegen counts. run.json may name it (`present_trace`: file, column, origin_s); the
 /// default is `present-trace.csv`, column 4, placed on the clock by `clock.frames_epoch_origin_s`.
 fn load_present_trace(run: &mut RunData, folder: &Path) {
@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(l.len(), 3);
         assert!((l[0].span_s - 5.339).abs() < 1e-3, "{l:?}");
         assert_eq!((l[1].frames, l[1].longest_ms), (3, 2758.0));
-        // the draws=0 lines are real (Run 14, flame-tree-crane): the layer drew nothing
+        // the draws=0 lines are real (Run 14, flame-tree-crane): the port drew nothing
         assert_eq!(run.host_lines[2].draws, 0.0);
     }
 

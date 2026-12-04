@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::util::{from_wide, wide, wide_os, OwnedHandle};
 
 pub const STILL_ACTIVE: u32 = 259;
-/// Top-level windows of a layer process that are not the game's picture.
+/// Top-level windows of a port process that are not the game's picture.
 pub const NOT_THE_PICTURE: &[&str] = &["ConsoleWindowClass", "IME", "MSCTFIME UI", "VictoryBackdrop"];
 
 /// Is the process running (by PID; a query handle only).
@@ -352,7 +352,7 @@ pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
     }
 }
 
-/// How a layer's window is asked to close (profile capability `graceful_close`). Defect 29:
+/// How a port's window is asked to close (profile capability `graceful_close`). Defect 29:
 /// longroad (also ReVIctory and Leonida) ends only on WM_SYSCOMMAND / SC_CLOSE; WM_CLOSE goes to
 /// the title's own window procedure, which ignores it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

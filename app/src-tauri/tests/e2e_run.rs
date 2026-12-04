@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! End to end through the real Service: `start_run` against bench-win's test-only `fake_game` (a
 //! stand-in for "layer + game": hidden window, play log with stats lines, per-frame CSV, key file,
-//! camera block, pipeline cache on close). Never the real game, never a real compat layer, never a
+//! camera block, pipeline cache on close). Never the real game, never a real port, never a
 //! visible window, no desktop input. The standard path is scaled to 10 % of its length.
 
 mod common;

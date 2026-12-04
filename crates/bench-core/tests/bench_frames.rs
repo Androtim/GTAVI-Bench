@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Frame times measured by the tool from the game's present events, for a layer that logs none
+//! Frame times measured by the tool from the game's present events, for a port that logs none
 //! per frame: a synthetic ETW event stream goes through the present tracker into `presents.csv`,
 //! the run folder reader turns the presents into per-frame times, and the report's statistics,
 //! source and summary say who measured them (Rust only: the Python prototype has no counterpart).
@@ -36,7 +36,7 @@ fn codes(r: &Value) -> Vec<String> {
     r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect()
 }
 
-/// A copy of the synthetic run without its per-frame log (as a layer that logs none leaves it),
+/// A copy of the synthetic run without its per-frame log (as a port that logs none leaves it),
 /// with `presents.csv` written from a synthetic ETW event stream over the same seconds and
 /// run.json's `external_tools` replaced by `tools`.
 fn run_without_frame_log(name: &str, tools: Value, with_presents: bool) -> PathBuf {
@@ -102,7 +102,7 @@ fn present_events_become_the_frame_times_of_a_layer_without_a_frame_log() {
     assert_eq!((src["kind"].as_str(), src["by"].as_str(), src["exact"].as_bool()), (Some("present_events"), Some("bench"), Some(true)), "{src}");
     assert_eq!(src["label"], report::FRAMES_LABEL_BENCH);
     assert!(!codes(&r).contains(&"APPROXIMATE_FRAME_TIMES".to_string()), "{:?}", codes(&r));
-    // the same stats path as a layer's own per-frame log: per-frame fps and percentiles
+    // the same stats path as a port's own per-frame log: per-frame fps and percentiles
     let measured: Vec<&Value> = r["segments"].as_array().unwrap().iter().filter(|s| s["measured"] == true).collect();
     assert!(!measured.is_empty());
     for s in &measured {
