@@ -483,6 +483,10 @@ pub struct AdvancedSettings {
     pub keep_raw: bool,
     /// Write `<base>-mosaic.jpg` of the shots' stills (`[output] stills_mosaic`, `--stills-mosaic`).
     pub stills_mosaic: bool,
+    /// The user's own layer names, by exe sha-256 (the launcher's "Layer name" field; also
+    /// `[layer_names]` in config.toml). The result image and the report show it first.
+    #[serde(default)]
+    pub layer_names: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for AdvancedSettings {
@@ -497,6 +501,7 @@ impl Default for AdvancedSettings {
             update_channel: UpdateChannel::Stable,
             keep_raw: false,
             stills_mosaic: false,
+            layer_names: Default::default(),
         }
     }
 }

@@ -20,6 +20,7 @@ pub mod gates;
 pub mod inputguard;
 pub mod imageio;
 pub mod keyfile;
+pub mod layerid;
 pub mod overlay;
 pub mod pdh;
 pub mod shadercache;

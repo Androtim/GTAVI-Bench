@@ -128,6 +128,8 @@ pub(crate) struct Ctx {
     portwatch: bool,
     /// What the pre-run output check found (logged in the run's events).
     portwatch_note: Option<String>,
+    /// The layer's name and identity (report `provenance.layer.identity`, bench_core::layerid).
+    layer_identity: Value,
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -140,6 +142,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         return Err(err("unsupported-layer", sup.reasons.first().cloned().unwrap_or_else(|| "This compat layer is not supported.".into())));
     }
     let profile = det.profile.clone();
+    let ctx_profile_family = family_of(&profile.title, &profile.id);
     let layer_exe = RealService::layer_exe(&layer, &det).ok_or_else(|| err("unsupported-layer", "No layer executable found: point the layer field at the executable."))?;
     if !profile.launchable() {
         return Err(err("unsupported-layer", format!("The {} profile cannot launch yet.", profile.id)));
@@ -212,6 +215,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         stills_mosaic: req.advanced.stills_mosaic || cfg["output"]["stills_mosaic"].as_bool().unwrap_or(false),
         legacy_layout: svc.opts.legacy_layout,
         portwatch: portwatch_run, portwatch_note,
+        layer_identity: layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg),
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
@@ -235,6 +239,25 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         delivery.deliver(&result);
     }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
     Ok(RunHandle { run_id, run_folder: run_dir })
+}
+
+/// "VIctory" from "VIctory, play front-end with ...", "Leonida" from "Leonida (mandy, kuma): ...".
+fn family_of(title: &str, id: &str) -> String {
+    let t = title.split([',', ':', '(']).next().unwrap_or("").trim();
+    if t.is_empty() { id.to_string() } else { t.to_string() }
+}
+
+/// The layer's identity: its name from the first source that has one (the user's label by exe
+/// hash, the version resource, a README, the folder, the exe name) and its build details.
+fn layer_identity(exe: &Path, family: &str, labels: &std::collections::BTreeMap<String, String>, cfg: &Value) -> Value {
+    let mut i = bench_win::layerid::gather(exe, Some(family), None);
+    if let Some(sha) = i.sha256.clone() {
+        let key = sha.to_ascii_lowercase();
+        i.user_label = labels.iter().find(|(k, v)| k.to_ascii_lowercase() == key && !v.trim().is_empty()).map(|(_, v)| v.clone())
+            .or_else(|| cfg["layer_names"].as_object().and_then(|m| m.iter().find(|(k, _)| k.to_ascii_lowercase() == key))
+                .and_then(|(_, v)| v.as_str()).filter(|v| !v.trim().is_empty()).map(String::from));
+    }
+    bench_core::layerid::identify(&i)
 }
 
 fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
@@ -3100,6 +3123,9 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             git_commit: Some(format!("gtavi-bench {}", crate::real::VERSION)), ..Default::default() };
         let src = bench_core::defs::Source::embedded();
         let mut rep = report::build(&rd, &ctx.scenario, &ctx.path, &ctx.preset, &src, &opt)?;
+        if ctx.layer_identity.is_object() && rep["provenance"]["layer"].is_object() {
+            rep["provenance"]["layer"]["identity"] = ctx.layer_identity.clone();
+        }
         // the score (score/1), from the report alone (docs/DESIGN.md, "Score")
         bench_core::score::attach(&mut rep);
         let problems = report::validate(&rep);

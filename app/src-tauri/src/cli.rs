@@ -40,6 +40,8 @@ pub enum Cmd {
     },
     /// Build a report from a recorded run folder
     ReportFromRun(ReportFromRunArgs),
+    /// A run's score; --image writes its result image, --html its one file, --from re-reads a run's HTML
+    Report(ReportArgs),
     /// Identify a compatibility layer folder or executable and show its capabilities
     Detect {
         path: PathBuf,
@@ -135,6 +137,22 @@ pub struct ReportFromRunArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct ReportArgs {
+    /// A run folder (data/report.json, report.json or its HTML), a report.json or a run's HTML
+    pub source: Option<PathBuf>,
+    /// Read the run back from its HTML (or the run folder holding it) and write the HTML and the
+    /// result image again beside it, same base name
+    #[arg(long)]
+    pub from: Option<PathBuf>,
+    /// Write the result image (PNG) here; `--image` alone: beside the source, `<base>.png`
+    #[arg(long, num_args = 0..=1, default_missing_value = "")]
+    pub image: Option<PathBuf>,
+    /// Write a self-contained run HTML for the source here
+    #[arg(long)]
+    pub html: Option<PathBuf>,
+}
+
+#[derive(Args, Debug)]
 pub struct LaunchArgs {
     /// Compatibility layer folder or executable
     #[arg(long)]
@@ -166,6 +184,12 @@ pub struct LaunchArgs {
     /// Run with a cache that is not warm (the report is flagged)
     #[arg(long)]
     pub no_warmup: bool,
+    /// Keep the raw files (data/) after the run's HTML is written
+    #[arg(long)]
+    pub keep_raw: bool,
+    /// Also write `<run>-mosaic.jpg`: every shot's still, labelled with its name and fps
+    #[arg(long)]
+    pub stills_mosaic: bool,
     /// Start the run (otherwise only the plan is printed)
     #[arg(long)]
     pub run: bool,
@@ -277,6 +301,7 @@ fn dispatch(svc: &dyn Service, cmd: Cmd, out: &mut dyn Write) -> Result<i32, Box
             Ok(i32::from(d.support.level == SupportLevel::Unsupported))
         }
         Cmd::Launch(a) => launch(svc, a, out),
+        Cmd::Report(a) => report_cmd(a, out),
         Cmd::Sysinfo => {
             writeln!(out, "{}", svc.sysinfo()?)?;
             Ok(0)
@@ -475,11 +500,14 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         return Ok(0);
     }
     let output = a.output.unwrap_or(cfg.output_dir);
+    let mut advanced = cfg.advanced;
+    advanced.keep_raw |= a.keep_raw;
+    advanced.stills_mosaic |= a.stills_mosaic;
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(ConsoleSink { out: Mutex::new(Box::new(std::io::stdout())), done: Mutex::new(Some(tx)), last_phase: Mutex::new(None) });
     let h = svc.start_run(RunRequest {
         layer_path: layer, game_path: game, preset_id: preset, overrides, output_dir: output,
-        overlay: !a.no_overlay, video: a.video || (!a.no_video && cfg.video), warmup, advanced: cfg.advanced,
+        overlay: !a.no_overlay, video: a.video || (!a.no_video && cfg.video), warmup, advanced,
     }, sink)?;
     writeln!(out, "run {} -> {}", h.run_id, h.run_folder)?;
     let r = rx.recv()?;
@@ -491,5 +519,92 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     if !r.flags.is_empty() {
         writeln!(out, "  flags: {}", r.flags.join(", "))?;
     }
+    if let Some(f) = &r.result {
+        if let Some(d) = &f.display {
+            print_score(out, d)?;
+        }
+        for (what, p) in [("run file", &f.html_path), ("result image", &f.image_path), ("stills mosaic", &f.mosaic_path)] {
+            if let Some(p) = p {
+                writeln!(out, "{what}: {p}")?;
+            }
+        }
+        writeln!(out, "{}", f.raw_note)?;
+        for p in &f.problems {
+            writeln!(out, "  problem: {p}")?;
+        }
+    }
     Ok(if r.status == RunStatus::Completed { 0 } else { 1 })
 }
+/// The score in plain words (the results screen's lines).
+fn print_score(out: &mut dyn Write, d: &bench_core::score::Display) -> std::io::Result<()> {
+    writeln!(out, "{}{}", d.headline, if d.qualifier.is_empty() { String::new() } else { format!(" {}", d.qualifier) })?;
+    writeln!(out, "{}", d.playable)?;
+    for p in &d.parts {
+        writeln!(out, "  {} ({} %): {}", p.label, p.weight_pct, p.text)?;
+    }
+    for k in &d.key_numbers {
+        writeln!(out, "  {k}")?;
+    }
+    Ok(())
+}
+
+/// The run HTML in a folder ("GTAVI-Bench <layer> <date>.html").
+fn run_html_in(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
+        p.file_name().map(|n| { let n = n.to_string_lossy(); n.starts_with("GTAVI-Bench ") && n.ends_with(".html") }).unwrap_or(false)
+    })
+}
+
+/// `report`: the score of a run, its result image and its HTML (docs/DESIGN.md, "One file per run").
+fn report_cmd(a: ReportArgs, out: &mut dyn Write) -> Result<i32, Box<dyn std::error::Error>> {
+    use crate::resultfile;
+    let tool = format!("GTAVI-Bench {}", crate::real::VERSION);
+    // --from: read the run back from its HTML and write the HTML and image again beside it
+    if let Some(from) = &a.from {
+        let html = if from.is_dir() { run_html_in(from) } else { Some(from.clone()) };
+        if let Some(html) = html.filter(|h| h.extension().is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))) {
+            let (h, png, rep) = resultfile::regenerate(&html, &tool)?;
+            writeln!(out, "wrote {}", h.display())?;
+            writeln!(out, "wrote {}", png.display())?;
+            if let Some(img) = a.image.as_ref().filter(|p| !p.as_os_str().is_empty()) {
+                std::fs::copy(&png, img)?;
+                writeln!(out, "wrote {}", img.display())?;
+            }
+            print_score(out, &bench_core::score::display(&rep))?;
+            return Ok(0);
+        }
+    }
+    let src = a.from.clone().or(a.source.clone()).ok_or("give a run folder, a report.json or a run's HTML (or --from <file.html>)")?;
+    let (mut rep, raw) = resultfile::read_any(&src)?;
+    bench_core::score::attach(&mut rep);
+    let base = bench_core::htmlreport::file_base(&rep);
+    let beside = if src.is_dir() { src.clone() } else { src.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(".")) };
+    // with --from on a folder without its HTML (an older run), --image defaults to beside it
+    let image = a.image.clone().or_else(|| a.from.as_ref().map(|_| PathBuf::new()));
+    let mut png: Option<Vec<u8>> = None;
+    if let Some(img) = image {
+        let path = if img.as_os_str().is_empty() { beside.join(format!("{base}.png")) } else { img };
+        let bytes = resultfile::render_card(&rep, raw.as_deref(), &tool)?;
+        std::fs::write(&path, &bytes)?;
+        writeln!(out, "wrote {}", path.display())?;
+        png = Some(bytes);
+    }
+    if let Some(h) = &a.html {
+        let card = match png {
+            Some(p) => p,
+            None => resultfile::render_card(&rep, raw.as_deref(), &tool)?,
+        };
+        let backdrop = resultfile::backdrop_of(&rep, raw.as_deref(), None);
+        let thumbs = raw.as_deref().map(|r| resultfile::thumbs_of(&rep, r)).unwrap_or_default();
+        let assets = bench_core::htmlreport::Assets {
+            card_png: Some(card), thumbs, frames: None,
+            raw_note: "Written by `GTAVI-Bench report --html` from an existing report; the per-frame graph needs the run's raw frames.".into(),
+            backdrop_jpg: backdrop.as_ref().and_then(|b| bench_win::imageio::scaled_jpeg(b, 1920).ok()),
+        };
+        std::fs::write(h, bench_core::htmlreport::render(&rep, &assets))?;
+        writeln!(out, "wrote {}", h.display())?;
+    }
+    print_score(out, &bench_core::score::display(&rep))?;
+    Ok(0)
+}
+
