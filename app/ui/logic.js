@@ -253,6 +253,44 @@
     return { begin: () => ++n, isLatest: (id) => id === n };
   }
 
+  /** How long a check (layer detection, the preset's settings, the shader cache) may take before
+   *  the launcher gives up on it and says so, instead of an endless spinner (owner, 2026-12-04:
+   *  "never completes the preset thing"). The service may still answer later: a late answer to the
+   *  latest question is still used. */
+  const CHECK_LIMIT_S = 90;
+  /** After this many seconds a check's line says what it is reading. */
+  const STILL_AFTER_S = 2;
+
+  /** The answer of `p` ({ok} or {err}), or `onTimeout()`'s {err} after `ms`; never rejects. */
+  function timed(p, ms, onTimeout) {
+    let t = null;
+    const late = new Promise((resolve) => { t = setTimeout(() => resolve({ err: onTimeout() }), ms); });
+    const safe = Promise.resolve(p).then((r) => r, (e) => ({ err: { code: "error", message: (e && e.message) || String(e) } }));
+    return Promise.race([safe, late]).finally(() => clearTimeout(t));
+  }
+
+  /** A check's busy line: "Loading the preset…", then after STILL_AFTER_S "Still loading the
+   *  preset… 12 s (reading target/release/victory.exe (21 MB))". activity: {what, seconds} or null. */
+  function busyText(base, elapsedS, activity) {
+    if (!(elapsedS >= STILL_AFTER_S)) return `${base}…`;
+    const what = activity && activity.what ? ` (${activity.what})` : "";
+    return `Still ${base.charAt(0).toLowerCase()}${base.slice(1)}… ${Math.floor(elapsedS)} s${what}`;
+  }
+
+  /** The error a check that took too long ends with. */
+  function timeoutError(what, limitS, activity) {
+    const last = activity && activity.what ? ` (last step: ${activity.what})` : "";
+    return { code: "timeout", message: `${what} took more than ${limitS} s${last}. Pick it again to retry.` };
+  }
+
+  /** The line under the preset: the busy text while it loads, the error if it failed, else the
+   *  settings summary. */
+  function presetLine(st, elapsedS) {
+    if (st.settingsBusy) return { busy: true, error: false, text: busyText("Loading the preset", elapsedS, st.activity) };
+    if (st.effErr && !st.eff) return { busy: false, error: true, text: st.effErr.message || String(st.effErr) };
+    return { busy: false, error: false, text: settingsLine(st.eff).line };
+  }
+
   /** The choices the launcher starts with: the saved ones, but never a compat layer (owner,
    *  2026-12-04: "no compat layer should be filled in by default"). The saved layer stays in the
    *  config file (the CLI uses it) until the user picks one here: keptLayer. */
@@ -370,5 +408,6 @@
   }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine });
+  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine,
+    CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

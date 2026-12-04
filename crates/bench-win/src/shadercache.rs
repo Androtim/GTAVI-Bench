@@ -78,13 +78,32 @@ pub fn victory_pipelines(cache_dir: &Path, pipelines_dir: &str, book: &str, comp
 
 /// "match" | "mismatch" | "unknown" for the VIctory warm-up mark of `layer_exe` in `marks_dir`.
 pub fn victory_mark(marks_dir: &Path, layer_exe: &Path) -> &'static str {
-    let Ok(data) = std::fs::read(layer_exe) else { return "unknown" };
-    let digest = blake3::hash(&data).to_hex();
-    if marks_dir.join(&digest.as_str()[..16]).is_file() {
+    let Some(digest) = blake3_file_cached(layer_exe) else { return "unknown" };
+    if marks_dir.join(&digest[..16]).is_file() {
         "match"
     } else {
         "mismatch"
     }
+}
+
+/// The BLAKE3 hex digest of a file, remembered by path, size and modification time (the launcher
+/// checks the warm-up mark on every layer or preset change).
+fn blake3_file_cached(path: &Path) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+    static CACHE: OnceLock<Mutex<HashMap<Key, String>>> = OnceLock::new();
+    let meta = std::fs::metadata(path).ok()?;
+    let key = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(h) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return Some(h);
+    }
+    let h = blake3::hash(&std::fs::read(path).ok()?).to_hex().to_string();
+    if let Ok(mut m) = cache.lock() {
+        m.insert(key, h.clone());
+    }
+    Some(h)
 }
 
 // ---- shader pre-warm (bench_core::prewarm) -----------------------------------------------------
