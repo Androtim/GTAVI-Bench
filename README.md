@@ -104,8 +104,7 @@ is installed without your answer.
 ## Privacy
 
 Nothing is uploaded. The tool has no accounts and no telemetry. The only network use is the
-update check, and it talks to GitHub only. Reports hold no user name and no computer name. Check a
-report before you share it anyway.
+update check, and it talks to GitHub only. Reports hold no user name and no computer name.
 
 ## Command line
 
