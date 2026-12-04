@@ -2441,7 +2441,7 @@
     },
     "id": "leila",
     "title": "Leila (F4 launcher around a patched VIctory engine); TODO",
-    "todo": "drive the engine executable directly (run --console --execute, VICTORY_* env) once its location in a Leila install is known",
+    "todo": "the v1.0.0 release is one windowed leila.exe (launcher, auto-updater and engine together) whose strings carry the play front-end (VICTORY_KEYS_FILE, play, 'Log: '); check that 'leila.exe play <game>' starts the engine without its launcher window, then drive it as victory-menu",
     "detect": {
      "exe_names": [
       "leila.exe"
@@ -2472,73 +2472,107 @@
      {
       "repo": "github.com/tshadofr/Leila",
       "commit": "9f22c1ab143fc49abb7dbb12741015423403ca4c",
-      "note": "interface survey 2026-12-03"
+      "note": "interface survey 2026-12-03; release v1.0.0 leila.exe (sha256 c79e0264) read 2026-12-04: GUI subsystem, VICTORY_* play-lineage strings, api.github.com update check"
      }
     ]
    }
   },
   "victory-bogdy": {
-   "version": "0.1.0",
-   "status": "stub",
-   "title": "victory-bogdy (F4 wrapper, victory-amd.exe); TODO",
-   "file": "stubs.toml",
+   "version": "1.0.0",
+   "status": "unverified",
+   "title": "victory-bogdy (VIctory env-only fork for AMD, victory-amd.exe): run + environment, 5 s averages only",
+   "file": "victory-env.toml",
    "capabilities": {
-    "settings": [],
-    "key_file_input": null,
+    "settings": [
+     "console_profile",
+     "ray_tracing"
+    ],
+    "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
     "camera_path_player": null,
     "frame_log": null,
-    "frame_log_summary": null,
-    "graceful_close": "wm-close",
+    "frame_log_summary": "stats-line-5s",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
-    "shader_compile_log": null,
-    "launch": false
+    "shader_compile_log": "stats-line-being-made",
+    "launch": true
    },
    "capability_lines": [
-    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
-    "title-screen press: no key file",
-    "compile count: not measured",
+    "clock pin: external: the title's clock-pause flag (same map)",
+    "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
+    "compile count: stats-line-being-made",
     "settings read back: no"
    ],
-   "save_env": null,
-   "launchable": false,
+   "save_env": "VICTORY_DATA_DIR",
+   "launchable": true,
    "data": {
     "schema": "gtavi-bench/layer-profile/1.0.0",
-    "version": "0.1.0",
-    "status": "stub",
+    "version": "1.0.0",
+    "status": "unverified",
     "licence_of_layer": "GPL-3.0",
     "launch": {
-     "supported": false,
-     "argv": []
+     "supported": true,
+     "argv": [
+      "{layer_exe}",
+      "run",
+      "{game_exe}",
+      "--execute"
+     ],
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ],
+     "env": {
+      "VICTORY_HOME": "{home}",
+      "VICTORY_CACHE_DIR": "{cache}",
+      "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_STATS_LOG": "1",
+      "VICTORY_LOG": "info",
+      "NO_COLOR": "1",
+      "VICTORY_BVH_SKIP": "1",
+      "VICTORY_ASK_FIRST": "1",
+      "VICTORY_BATCH_TRUST": "1",
+      "VICTORY_BATCH_EXACT": "1",
+      "VICTORY_GUARD_REST": "500",
+      "VICTORY_LOOP_GUARD": "0"
+     }
     },
     "capabilities": {
-     "settings": [],
-     "key_file_input": "",
+     "settings": [
+      "console_profile",
+      "ray_tracing"
+     ],
+     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
      "camera_path_player": "",
      "frame_log": "",
-     "frame_log_summary": "",
-     "graceful_close": "wm-close",
+     "frame_log_summary": "stats-line-5s",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
-     "shader_compile_log": ""
+     "shader_compile_log": "stats-line-being-made"
     },
     "id": "victory-bogdy",
-    "title": "victory-bogdy (F4 wrapper, victory-amd.exe); TODO",
-    "todo": "check whether runtime/ follows the env-only lineage; then reuse victory-env with exe victory-amd.exe",
+    "title": "victory-bogdy (VIctory env-only fork for AMD, victory-amd.exe): run + environment, 5 s averages only",
     "detect": {
      "exe_names": [
       "victory-amd.exe"
@@ -2546,7 +2580,34 @@
      "files": [
       "runtime/Cargo.toml",
       "scripts/PLAY_AMD.ps1"
-     ]
+     ],
+     "cargo_crates": [
+      "victory-gpu",
+      "victory-hle",
+      "victory-loader"
+     ],
+     "absent_files": [
+      "apps/victory/src/play.rs"
+     ],
+     "lacks": [
+      "apps/victory/src/play.rs"
+     ],
+     "text_markers": {
+      "README.md": "VICTORY_"
+     },
+     "exe_strings": {
+      "VICTORY_DATA_DIR": 1,
+      "VICTORY_CACHE_DIR": 1,
+      "VICTORY_STREAMLINE_DIR": 1,
+      "VICTORY_KEYS": 2,
+      "VICTORY_KEYS_FILE": 2,
+      "VICTORY_HOME": 1,
+      "victory-settings.txt": 1,
+      "unified memory is not there": -10,
+      "launcher.txt": -3,
+      "Warm Used": -3,
+      "Log: ": -6
+     }
     },
     "upscaling": {
      "vendors": [
@@ -2561,15 +2622,79 @@
       ],
       "xess": []
      },
-     "note": "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool cannot start this layer yet (stub), so nothing here is set by it"
+     "note": "an AMD build (victory-amd.exe) whose PLAY_AMD script passes --fsr-quality to AMD's FSR; recorded from the static survey of 2026-12-04; the tool does not map FSR for this layer yet, so its upscaler stays at the layer default"
     },
     "evidence": [
      {
       "repo": "github.com/ByBogdy/victory-bogdy",
-      "commit": "426724d1cccfb84b3d91949dc0fbd4987dfaee1b",
-      "note": "interface survey 2026-12-03"
+      "commit": "6da59d2db8ff7de6231bfda7dd43c5fe45fcc69c",
+      "note": "release v0.2.0-beta.19 read 2026-12-04 (static, never run): scripts/PLAY_AMD.ps1 starts victory-amd.exe run <game_scarlett_master.exe> --execute --console <series-x|series-s> with VICTORY_CACHE_DIR and VICTORY_DATA_DIR set; the exe has VICTORY_KEYS_FILE, VICTORY_HOME, victory-settings.txt, VICTORY_DATA_DIR, no `play` and no VICTORY_OUTPUT"
      }
-    ]
+    ],
+    "prefix": "VICTORY",
+    "capability_evidence": {
+     "key_file_input": "VICTORY_KEYS_FILE"
+    },
+    "save": {
+     "data_env": "VICTORY_DATA_DIR",
+     "layout": "victory-data"
+    },
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    },
+    "shader_cache": {
+     "kind": "victory-pipelines",
+     "min_bytes": 1048576
+    },
+    "map": [
+     {
+      "setting": "console_profile",
+      "channel": "cli",
+      "key": "--console",
+      "values": {
+       "series-x": "series-x",
+       "series-s": "series-s"
+      }
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": [
+        "software",
+        "hardware"
+       ]
+      },
+      "channel": "env",
+      "key": "VICTORY_BVH_BUILDER",
+      "value": "1"
+     }
+    ],
+    "constraint": [
+     {
+      "forbid": {
+       "ray_tracing": "hardware"
+      },
+      "message": "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+     },
+     {
+      "forbid": {
+       "ray_tracing": "software"
+      },
+      "message": "victory-bogdy: ray tracing is not mapped yet (its launcher drops VICTORY_BVH_SKIP and adds its own set)"
+     }
+    ],
+    "notes": {
+     "launcher": "the release's PLAY_AMD*.cmd need PowerShell 7, ask for the game folder and keep their own home; the tool runs victory-amd.exe itself (run <game> --execute --console)",
+     "settings": "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture 'best' sets, FSR upscaling and frame generation are not (left at the layer's defaults)"
+    }
    }
   },
   "nova": {
@@ -2924,8 +3049,8 @@
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -2940,9 +3065,9 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "compile count: stats-line-being-made",
     "settings read back: no"
@@ -3008,8 +3133,20 @@
       "VICTORY_HOME": "{home}",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
-      "VICTORY_KEYS_FILE": "{run}/keys.txt"
-     }
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_STATS_LOG": "1",
+      "VICTORY_LOG": "info",
+      "NO_COLOR": "1"
+     },
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ]
     },
     "capabilities": {
      "settings": [
@@ -3019,8 +3156,8 @@
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -3102,7 +3239,10 @@
       "commit": "925ac0a32f6a05c31373a2843bc555f57afba4f7",
       "note": "interface survey 2026-12-03: VICTORY_OUTPUT (WxH from a fixed list), VICTORY_RENDER_SCALE, run --console; upscaler, framegen, cap and window mode not uniform across forks (left uncontrolled)"
      }
-    ]
+    ],
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    }
    }
   },
   "victory-base": {
@@ -3117,8 +3257,8 @@
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -3133,9 +3273,9 @@
    "capability_lines": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "compile count: stats-line-being-made",
     "settings read back: no"
@@ -3200,8 +3340,20 @@
       "VICTORY_HOME": "{home}",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
-      "VICTORY_KEYS_FILE": "{run}/keys.txt"
-     }
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_STATS_LOG": "1",
+      "VICTORY_LOG": "info",
+      "NO_COLOR": "1"
+     },
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ]
     },
     "capabilities": {
      "settings": [
@@ -3210,8 +3362,8 @@
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -3283,7 +3435,10 @@
       "commit": "63bcca43c6a00a758510398fa43096ce7e4f7df0",
       "note": "interface survey 2026-12-03: root project; run --console --execute, VICTORY_KEYS (timed); no output or scale switch found"
      }
-    ]
+    ],
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    }
    }
   },
   "hitman-v7": {
@@ -3423,7 +3578,8 @@
       "VICTORY_FETCH_CHECK": "1",
       "VICTORY_INDIRECT_WIDE": "nvidia",
       "VICTORY_SEND_OWN_COPIED": "1",
-      "VICTORY_REFLEX_REPORT": "1"
+      "VICTORY_REFLEX_REPORT": "1",
+      "VICTORY_STATS_LOG": "1"
      },
      "cwd": "{run}",
      "play_log": "stdout",
@@ -3731,6 +3887,7 @@
       "search": [
        "{parent_env}",
        "{layer}/fidelityfx",
+       "{layer}/ffx",
        "{layer}/../../bin/fidelityfx-2.4.0",
        "{layer}/../../src/bin/fidelityfx-2.4.0",
        "{localappdata}/revictory/fidelityfx-2.4.0"
@@ -3952,8 +4109,8 @@
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -3968,9 +4125,9 @@
    "capability_lines": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "compile count: stats-line-being-made",
     "settings read back: no"
@@ -4013,7 +4170,10 @@
       "Warm Used": -3,
       "VICTORY_BENCH_DIR": 1,
       "VICTORY_MENU_FILE": 1
-     }
+     },
+     "exe_strings_required": [
+      "unified memory is not there"
+     ]
     },
     "capability_evidence": {
      "key_file_input": "VICTORY_KEYS_FILE"
@@ -4034,8 +4194,20 @@
       "VICTORY_HOME": "{home}",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
-      "VICTORY_KEYS_FILE": "{run}/keys.txt"
-     }
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_STATS_LOG": "1",
+      "VICTORY_LOG": "info",
+      "NO_COLOR": "1"
+     },
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ]
     },
     "capabilities": {
      "settings": [
@@ -4046,8 +4218,8 @@
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -4180,7 +4352,10 @@
       "commit": "842767a8e4a51ba3e342355176dd91e7d4d5147b",
       "note": "upscaler survey 2026-12-04: apps/victory/src/fsr_4k.rs:37-45 (VICTORY_FSR_4K), crates/victory-hle/src/modules/fidelityfx.rs:296-362 (FSR 4.1 provider required), run.conf.default"
      }
-    ]
+    ],
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    }
    }
   },
   "victory-fsr4k": {
@@ -4198,8 +4373,8 @@
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -4214,9 +4389,9 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "compile count: stats-line-being-made",
     "settings read back: no"
@@ -4292,7 +4467,11 @@
       "VICTORY_HOME": "{home}",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
-      "VICTORY_KEYS_FILE": "{run}/keys.txt"
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_STATS_LOG": "1",
+      "VICTORY_LOG": "info",
+      "NO_COLOR": "1"
      },
      "runtime": {
       "env": "VICTORY_FIDELITYFX_DIR",
@@ -4300,6 +4479,7 @@
       "search": [
        "{parent_env}",
        "{layer}/fidelityfx",
+       "{layer}/ffx",
        "{layer}/../../fidelityfx",
        "{layer}"
       ],
@@ -4309,7 +4489,15 @@
         "upscaler": "fsr"
        }
       ]
-     }
+     },
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ]
     },
     "capabilities": {
      "settings": [
@@ -4321,8 +4509,8 @@
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -4462,7 +4650,10 @@
       "commit": "78e32066af41ca0d2d3c575ecd1681f2fdd06d4f",
       "note": "static survey 2026-12-04: apps/victory/src/fsr_4k.rs:18-47 (VICTORY_FSR_4K native|ultra|quality|balanced|performance|0), scripts/play.ps1:323 (`victory run <exe> --execute --console <c>`), crates/victory-core/src/config.rs:99 (fidelityfx_dir required), README:653-662,739; Belobug cd8dfc0, 7900XTX 014d52d, amd-xen 0a5485b: fsr_4k.rs:18-26 quality|balanced|performance|0"
      }
-    ]
+    ],
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    }
    }
   },
   "victory-xess": {
@@ -4479,8 +4670,8 @@
     ],
     "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -4495,9 +4686,9 @@
    "capability_lines": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
     "compile count: stats-line-being-made",
     "settings read back: no"
@@ -4573,7 +4764,11 @@
       "VICTORY_HOME": "{home}",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
-      "VICTORY_KEYS_FILE": "{run}/keys.txt"
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_STATS_LOG": "1",
+      "VICTORY_LOG": "info",
+      "NO_COLOR": "1"
      },
      "runtime": {
       "env": "VICTORY_XESS_DIR",
@@ -4589,7 +4784,15 @@
         "upscaler": "xess"
        }
       ]
-     }
+     },
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ]
     },
     "capabilities": {
      "settings": [
@@ -4600,8 +4803,8 @@
      ],
      "key_file_input": "VICTORY_KEYS_FILE (present in some forks of this lineage only; others accept only the timed VICTORY_KEYS list): unverified",
      "live_settings": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -4734,7 +4937,10 @@
       "commit": "724872b1922a83117101be98465f51fb7912e669",
       "note": "static survey 2026-12-04: crates/victory-gpu/src/xess/mod.rs:15-31 (VICTORY_XESS 1|0, on with VICTORY_XESS_DIR), 78-122 (VICTORY_XESS_QUALITY ultra_quality=0.7692 ...), apps/victory/src/run.rs:222-243 (render scale from the mode), launch_arc_a580.cmd:72-118,231 (`victory run --console <c> <game> --execute`), apps/victory/Cargo.toml:39-41 (xess feature)"
      }
-    ]
+    ],
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    }
    }
   },
   "darner": {
@@ -6615,8 +6821,8 @@
     ],
     "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -6631,9 +6837,9 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
     "settings read back: victory-play-log"
@@ -6677,7 +6883,10 @@
      "lacks": [
       "crates/victory-gpu/src/host/frame_log.rs"
      ],
-     "priority": 5
+     "priority": 5,
+     "exe_strings_required": [
+      "Log: "
+     ]
     },
     "capability_evidence": {
      "key_file_input": "VICTORY_KEYS_FILE",
@@ -6758,8 +6967,8 @@
      "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
      "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
      "real_input_ignored": "VICTORY_SCRIPTED_INPUT_ONLY=1",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -7440,6 +7649,428 @@
      }
     ]
    }
+  },
+  "jaxe-amd": {
+   "version": "1.0.0",
+   "status": "unverified",
+   "title": "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only",
+   "file": "leonida.toml",
+   "capabilities": {
+    "settings": [
+     "console_profile",
+     "output_resolution",
+     "upscaler",
+     "upscaler_mode",
+     "framegen",
+     "ray_tracing",
+     "window_mode"
+    ],
+    "key_file_input": "JAXE_KEYS_FILE (same line format as the VIctory family)",
+    "live_settings": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
+    "weather_pin": null,
+    "time_of_day": null,
+    "teleport": null,
+    "camera_path_player": null,
+    "frame_log": null,
+    "frame_log_summary": "stats-line-5s",
+    "graceful_close": "sc-close",
+    "effective_settings_readback": null,
+    "shader_compile_log": null,
+    "launch": true
+   },
+   "capability_lines": [
+    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: external: the title's clock-pause flag (same map)",
+    "title-screen press: JAXE_KEYS_FILE (same line format as the VIctory family)",
+    "compile count: not measured",
+    "settings read back: no"
+   ],
+   "save_env": "JAXE_DATA_DIR",
+   "launchable": true,
+   "data": {
+    "schema": "gtavi-bench/layer-profile/1.0.0",
+    "version": "1.0.0",
+    "licence_of_layer": "GPL-3.0",
+    "detect": {
+     "exe_names": [
+      "jaxe.exe"
+     ],
+     "exe_dirs": [
+      "d3d12/target/diag",
+      "d3d12/target/release"
+     ],
+     "cargo_crates": [
+      "jaxe-gpu",
+      "jaxe-hle",
+      "jaxe-loader",
+      "jaxe-menu"
+     ],
+     "files": [
+      "d3d12/crates/jaxe-gpu/Cargo.toml",
+      "d3d12/crates/jaxe-hle/Cargo.toml",
+      "d3d12/crates/jaxe-loader/Cargo.toml",
+      "jaxe.example.toml",
+      "d3d12/jaxe.example.toml",
+      "fidelityfx/amd_fidelityfx_upscaler_dx12.dll",
+      "D3D12/D3D12Core.dll",
+      "jaxe Launcher.cmd"
+     ],
+     "text_markers": {
+      "README.md": "JAXE_"
+     },
+     "exe_strings": {
+      "JAXE_KEYS_FILE": -2,
+      "JAXE_DATA_DIR": 2,
+      "JAXE_TELEPORT": 2,
+      "JAXE_FRAME_TIMES": 1,
+      "JAXE_FSR_4K": 3,
+      "JAXE_FSR_PC": 1,
+      "JAXE_DLSS": -2
+     },
+     "priority": 3,
+     "exe_strings_required": [
+      "JAXE_FSR_4K"
+     ]
+    },
+    "capability_evidence": {
+     "key_file_input": "JAXE_KEYS_FILE",
+     "frame_log": "JAXE_FRAME_TIMES",
+     "teleport": "JAXE_TELEPORT"
+    },
+    "save": {
+     "data_env": "JAXE_DATA_DIR",
+     "layout": "victory-data"
+    },
+    "launch": {
+     "supported": true,
+     "argv": [
+      "{layer_exe}",
+      "run",
+      "{game_exe}",
+      "--execute"
+     ],
+     "cwd": "{run}",
+     "play_log": "stdout",
+     "scrub_env": [
+      "JAXE_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata"
+     ],
+     "env": {
+      "LOCALAPPDATA": "{home}/localappdata",
+      "NO_COLOR": "1",
+      "JAXE_LOG": "info",
+      "JAXE_CACHE_DIR": "{cache}",
+      "JAXE_DATA_DIR": "{save}",
+      "JAXE_KEYS_FILE": "{run}/keys.txt",
+      "JAXE_FRAME_TIMES": "{run}/frame-times.txt"
+     },
+     "runtime": {
+      "env": "JAXE_FIDELITYFX_DIR",
+      "file": "amd_fidelityfx_upscaler_dx12.dll",
+      "search": [
+       "{parent_env}",
+       "{layer}/fidelityfx",
+       "{layer}/ffx"
+      ],
+      "flag": "FSR_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "fsr"
+       }
+      ]
+     }
+    },
+    "capabilities": {
+     "settings": [
+      "console_profile",
+      "output_resolution",
+      "upscaler",
+      "upscaler_mode",
+      "framegen",
+      "ray_tracing",
+      "window_mode"
+     ],
+     "key_file_input": "JAXE_KEYS_FILE (same line format as the VIctory family)",
+     "live_settings": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
+     "weather_pin": "",
+     "time_of_day": "",
+     "teleport": "",
+     "camera_path_player": "",
+     "frame_log": "",
+     "frame_log_summary": "stats-line-5s",
+     "graceful_close": "sc-close",
+     "effective_settings_readback": "",
+     "shader_compile_log": ""
+    },
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*jaxe-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
+    },
+    "frame_log": {
+     "kind": "frame-epoch-us",
+     "switch": "JAXE_FRAME_TIMES",
+     "note": "lines '<frame> <microseconds since 1970>', flushed about every second; exact alignment with the harness clock"
+    },
+    "map": [
+     {
+      "setting": "console_profile",
+      "channel": "cli",
+      "key": "--console",
+      "values": {
+       "series-x": "series-x",
+       "series-s": "series-s"
+      }
+     },
+     {
+      "setting": "output_resolution",
+      "channel": "env",
+      "key": "JAXE_OUTPUT",
+      "values": {
+       "1920x1080": "1920x1080",
+       "2560x1440": "2560x1440",
+       "3840x2160": "3840x2160"
+      }
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "env",
+      "key": "JAXE_DLSS_QUALITY",
+      "from": "upscaler_mode",
+      "values": {
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance",
+       "ultraperformance": "ultra"
+      }
+     },
+     {
+      "setting": "upscaler_mode",
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": [
+        "2x",
+        "3x",
+        "4x",
+        "5x",
+        "6x"
+       ]
+      },
+      "channel": "env",
+      "key": "JAXE_FRAME_GEN",
+      "values": {
+       "2x": "2",
+       "3x": "3",
+       "4x": "4",
+       "5x": "5",
+       "6x": "6"
+      }
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": [
+        "software",
+        "hardware"
+       ]
+      },
+      "channel": "env",
+      "key": "JAXE_BVH_BUILDER",
+      "value": "1"
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "hardware"
+      },
+      "channel": "env",
+      "key": "JAXE_HW_RT",
+      "value": "1"
+     },
+     {
+      "setting": "frame_cap_fps",
+      "channel": "env",
+      "key": "JAXE_FPS_CAP",
+      "values": {
+       "0": "0",
+       "30": "30",
+       "60": "60",
+       "120": "120"
+      }
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "windowed"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "window_mode",
+      "when": {
+       "window_mode": "borderless"
+      },
+      "channel": "env",
+      "key": "JAXE_FULLSCREEN",
+      "value": "1"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "fsr"
+      },
+      "channel": "env",
+      "key": "JAXE_FSR_PC",
+      "value": "1"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "upscaler": "fsr"
+      },
+      "channel": "env",
+      "key": "JAXE_FSR_4K",
+      "values": {
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance"
+      }
+     },
+     {
+      "setting": "framegen",
+      "when": {
+       "framegen": "off"
+      },
+      "channel": "env",
+      "key": "JAXE_FIDELITYFX_FRAMEGEN",
+      "value": "0"
+     },
+     {
+      "setting": "window_mode",
+      "channel": "env",
+      "key": "JAXE_WINDOW_MODE",
+      "values": {
+       "windowed": "windowed",
+       "borderless": "borderless"
+      }
+     }
+    ],
+    "upscaling": {
+     "vendors": [
+      "amd"
+     ],
+     "upscalers": {
+      "dlss": [],
+      "fsr": [
+       "quality",
+       "balanced",
+       "performance"
+      ],
+      "xess": []
+     },
+     "note": "AMD's PC FidelityFX upscaler through JAXE_FSR_4K (quality, balanced, performance or 0), at 3840x2160 on the Series X profile; the Series S 1080p path of its launcher is not used by the tool"
+    },
+    "constraint": [
+     {
+      "forbid": {
+       "upscaler": "dlss",
+       "upscaler_mode": "dlaa"
+      },
+      "message": "no DLAA mode in this lineage's DLSS switch"
+     },
+     {
+      "forbid": {
+       "upscaler": [
+        "title",
+        "none"
+       ]
+      },
+      "message": "turning DLSS off is a launch-script switch whose variable the survey did not name"
+     },
+     {
+      "forbid": {
+       "upscaler": "dlss"
+      },
+      "message": "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+     },
+     {
+      "forbid": {
+       "framegen": [
+        "2x",
+        "3x",
+        "4x",
+        "5x",
+        "6x"
+       ]
+      },
+      "message": "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped"
+     },
+     {
+      "forbid": {
+       "ray_tracing": "hardware"
+      },
+      "message": "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)"
+     },
+     {
+      "when": {
+       "upscaler": "fsr"
+      },
+      "require": {
+       "console_profile": "series-x",
+       "output_resolution": "3840x2160"
+      },
+      "message": "upscaler=fsr: the tool sets this build's FSR at the Series X profile's 3840x2160 output only"
+     }
+    ],
+    "id": "jaxe-amd",
+    "prefix": "JAXE",
+    "status": "unverified",
+    "title": "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only",
+    "notes": {
+     "launcher": "the release's `jaxe Launcher.cmd` starts jaxe.ps1 (PowerShell launcher, jaxe.ini beside it, an AMD-card check); the tool runs jaxe.exe itself: run --console <c> <game exe> --execute",
+     "d3d12": "the release ships its own D3D12 runtime (D3D12/D3D12Core.dll; the exe names ./D3D12/ as its D3D12SDKPath, which Windows resolves beside the exe, not the working folder)",
+     "frame_log": "this build writes JAXE_FRAME_TIMES_FILE as CSV with elapsed_s,dt_ms,draws (seconds, not the csv-header reader's elapsed_ms): not used; frame times from the 5 s line",
+     "input": "no JAXE_KEYS_FILE in this build (only the timed JAXE_KEYS list): no key-file input"
+    },
+    "evidence": [
+     {
+      "repo": "github.com/eikkapine/victory-amd",
+      "commit": "d284ef9612a2cbd271c98080fe464aabd7c88015",
+      "note": "release v2026.12.03.1 (tag commit; zip jaxe-amd-v2026.12.03.1.zip sha256 7ad9a0b3..., jaxe.exe sha256 ebf23e38...) read statically 2026-12-04, never run: jaxe.ps1 starts jaxe.exe run --console <series-x|series-s> <game exe> --execute with JAXE_FIDELITYFX_DIR=<root>/fidelityfx, JAXE_FSR_PC=1, JAXE_FSR_4K=<quality>, JAXE_WINDOW_MODE, JAXE_FIDELITYFX_FRAMEGEN; the exe has JAXE_FSR_4K, JAXE_FSR_PC, JAXE_FSR_VERSION, JAXE_OUTPUT, JAXE_DATA_DIR, JAXE_CACHE_DIR, JAXE_BVH_BUILDER, JAXE_KEYS (timed list), JAXE_FRAME_TIMES_FILE; no JAXE_KEYS_FILE, JAXE_DLSS, JAXE_TELEPORT, JAXE_FRAME_GEN, JAXE_FPS_CAP, JAXE_FULLSCREEN or JAXE_HW_RT"
+     }
+    ]
+   }
   }
  },
  "mapping": {
@@ -7567,18 +8198,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8094,18 +8728,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -8629,18 +9266,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9164,19 +9804,26 @@
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
-    "cli": {}
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
-   "unsupported": [],
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -9720,18 +10367,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10337,18 +10987,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -10958,18 +11611,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -11581,19 +12237,26 @@
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
-    "cli": {}
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
-   "unsupported": [],
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12238,18 +12901,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -12855,18 +13521,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -13476,18 +14145,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -14095,19 +14767,26 @@
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
-    "cli": {}
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
-   "unsupported": [],
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -14744,18 +15423,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -15357,18 +16039,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -15978,18 +16663,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -16597,19 +17285,26 @@
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
-    "cli": {}
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
-   "unsupported": [],
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -17248,18 +17943,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -17867,18 +18565,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-s"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -18492,18 +19193,21 @@
     "menu": {},
     "set": {},
     "env": {},
-    "cli": {}
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
    "unsupported": [],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -19113,19 +19817,26 @@
    "channels": {
     "menu": {},
     "set": {},
-    "env": {},
-    "cli": {}
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
    },
-   "applied": {},
-   "unsupported": [],
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
    "uncontrolled": [
-    "console_profile",
     "output_resolution",
     "upscaler",
     "upscaler_mode",
     "framegen",
     "framegen_type",
-    "ray_tracing",
     "frame_cap_fps",
     "window_mode"
    ]
@@ -19990,6 +20701,656 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "portwatch+none@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "portwatch+s@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "portwatch+fg@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "portwatch+rt@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_BVH_BUILDER": "1",
+     "JAXE_HW_RT": "1",
+     "JAXE_FULLSCREEN": "1",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "borderless"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
+    "window_mode": "env:JAXE_FULLSCREEN=1; env:JAXE_WINDOW_MODE=borderless"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-s+none@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-s+s@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-s+fg@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-s+rt@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_BVH_BUILDER": "1",
+     "JAXE_HW_RT": "1",
+     "JAXE_FULLSCREEN": "1",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "borderless"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
+    "window_mode": "env:JAXE_FULLSCREEN=1; env:JAXE_WINDOW_MODE=borderless"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-4k-dlaa+none@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-4k-dlaa+s@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-4k-dlaa+fg@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-4k-dlaa+rt@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_BVH_BUILDER": "1",
+     "JAXE_HW_RT": "1",
+     "JAXE_FULLSCREEN": "1",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "borderless"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
+    "window_mode": "env:JAXE_FULLSCREEN=1; env:JAXE_WINDOW_MODE=borderless"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-default+none@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "2560x1440",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=2560x1440",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-default+s@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-default+fg@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "2560x1440",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=2560x1440",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-default+rt@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "2560x1440",
+     "JAXE_BVH_BUILDER": "1",
+     "JAXE_HW_RT": "1",
+     "JAXE_FULLSCREEN": "1",
+     "JAXE_FIDELITYFX_FRAMEGEN": "0",
+     "JAXE_WINDOW_MODE": "borderless"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=2560x1440",
+    "upscaler_mode": "none",
+    "framegen": "none; env:JAXE_FIDELITYFX_FRAMEGEN=0",
+    "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
+    "window_mode": "env:JAXE_FULLSCREEN=1; env:JAXE_WINDOW_MODE=borderless"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-fg2x+none@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "2560x1440",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=2560x1440",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-fg2x+s@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-fg2x+fg@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "2560x1440",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_WINDOW_MODE": "windowed"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=2560x1440",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "window_mode": "none; env:JAXE_WINDOW_MODE=windowed"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
+  },
+  "series-x-fg2x+rt@jaxe-amd": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "2560x1440",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_BVH_BUILDER": "1",
+     "JAXE_HW_RT": "1",
+     "JAXE_FULLSCREEN": "1",
+     "JAXE_WINDOW_MODE": "borderless"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=2560x1440",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
+    "window_mode": "env:JAXE_FULLSCREEN=1; env:JAXE_WINDOW_MODE=borderless"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)",
+    "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped",
+    "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)",
+    "upscaler_mode=dlaa: not offered by the jaxe-amd layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type",
+    "frame_cap_fps"
+   ]
   }
  },
  "resolve": {
@@ -20619,7 +21980,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -20768,7 +22133,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -20915,7 +22284,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21069,7 +22442,11 @@
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21226,7 +22603,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21373,7 +22754,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21520,7 +22905,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21672,7 +23061,11 @@
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21825,7 +23218,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -21973,7 +23370,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -22119,7 +23520,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -22273,7 +23678,11 @@
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "3840x2160"
+    "VICTORY_OUTPUT": "3840x2160",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -22430,7 +23839,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -22579,7 +23992,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -22726,7 +24143,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -22880,7 +24301,11 @@
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -23038,7 +24463,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -23190,7 +24619,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "1920x1080"
+    "VICTORY_OUTPUT": "1920x1080",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -23339,7 +24772,11 @@
     "VICTORY_CACHE_DIR": "C",
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -23494,7 +24931,11 @@
     "VICTORY_DATA_DIR": "S",
     "VICTORY_KEYS_FILE": "R/keys.txt",
     "VICTORY_BVH_BUILDER": "1",
-    "VICTORY_OUTPUT": "2560x1440"
+    "VICTORY_OUTPUT": "2560x1440",
+    "LOCALAPPDATA": "H/localappdata",
+    "VICTORY_STATS_LOG": "1",
+    "VICTORY_LOG": "info",
+    "NO_COLOR": "1"
    },
    "settings_file": {},
    "files": {
@@ -23617,6 +25058,7 @@
   "generic",
   "hitman-v7",
   "jaxe",
+  "jaxe-amd",
   "leila",
   "leonida",
   "longroad",

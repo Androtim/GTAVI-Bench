@@ -19,8 +19,8 @@ SETTING_FIELDS = ("console_profile", "output_width", "output_height", "upscaler"
                   "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode")
 ALLOWED = {
     "console_profile": {"series-x", "series-s"},
-    "upscaler": {"dlss", "title", "none"},
-    "upscaler_mode": {"dlaa", "quality", "balanced", "performance", "ultraperformance", "native"},
+    "upscaler": {"dlss", "title", "none", "fsr", "xess"},
+    "upscaler_mode": {"dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"},
     "framegen": {"off", "2x", "3x", "4x", "5x", "6x"},
     "framegen_type": {"auto", "dlss", "fsr", "fsr4"},
     "ray_tracing": {"off", "software", "hardware"},

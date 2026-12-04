@@ -84,8 +84,8 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
 
   | Card | Layers the tool can run PortWatch on | Refused (reason) |
   |---|---|---|
-  | NVIDIA (DLSS Quality) | VIctory and kilo-nvidia (`victory`, `victory-menu`, `victory-intel`), Darner, sixmoon, longroad, blackbebe, HITMAN-V7, mandy/kuma and jaxe (`leonida`, `jaxe`) | ReVIctory, the AMD FSR 4K forks, VIctory-xmem, VIctory-Intel-Arc, and unknown forks of the environment-only lineage (`victory-env`, `victory-base`): no DLSS the tool can set |
-  | AMD (FSR Quality) | ReVIctory (FSR through `VICTORY_FSR_4K`, AMD's FidelityFX files found by the tool), the AMD FSR 4K forks (`victory-fsr4k`: VIctory-AMD-UM, Belobug, 7900XTX, amd-xen, Northstar), VIctory-xmem (Linux only) | every DLSS-only layer, kilo-nvidia included; longroad and leonida (they run on AMD with the game's own upscaling, which is not FSR Quality) |
+  | NVIDIA (DLSS Quality) | VIctory and kilo-nvidia (`victory`, `victory-menu`, `victory-intel`), Darner, sixmoon, longroad, blackbebe, HITMAN-V7, mandy/kuma and jaxe (`leonida`, `jaxe`) | ReVIctory, the AMD FSR 4K forks, jaxe's AMD release, VIctory-xmem, VIctory-Intel-Arc, and unknown forks of the environment-only lineage (`victory-env`, `victory-base`): no DLSS the tool can set |
+  | AMD (FSR Quality) | ReVIctory (FSR through `VICTORY_FSR_4K`, AMD's FidelityFX files found by the tool), the AMD FSR 4K forks (`victory-fsr4k`: VIctory-AMD-UM, Belobug, 7900XTX, amd-xen, Northstar), VIctory-xmem (Linux only), jaxe's AMD release (`jaxe-amd`: FSR through `JAXE_FSR_4K`); AMD's files are looked for in `fidelityfx` or `ffx` beside the layer | every DLSS-only layer, kilo-nvidia included; longroad and leonida (they run on AMD with the game's own upscaling, which is not FSR Quality) |
   | Intel (XeSS Ultra Quality) | VIctory-Intel-Arc (`victory-xess`, a build with its `xess` feature) | VIctory-INTEL (XeSS without Ultra Quality), every DLSS or FSR layer |
 
   None of the AMD or Intel paths has been tested on an AMD or Intel card or in game: they come

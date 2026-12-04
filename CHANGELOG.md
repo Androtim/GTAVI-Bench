@@ -30,6 +30,11 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.4.0] - Unreleased
 
+### Added
+
+- `jaxe-amd` profile for jaxe's AMD release (FSR through `JAXE_FSR_4K`, AMD's files in its `fidelityfx` folder);
+  the FidelityFX lookups of `revictory` and `victory-fsr4k` also look in `ffx` beside the layer (victory-amd-xen).
+
 ### Changed
 
 - The streaming gate settles in seconds, not a minute: draws are averaged over 1 s bins (a layer's

@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 SETTINGS: dict[str, tuple[tuple[str, ...] | None, str]] = {
     "console_profile": (("series-x", "series-s"), "console profile the title runs as"),
     "output_resolution": (("1920x1080", "2560x1440", "3840x2160"), "presented picture, WIDTHxHEIGHT"),
-    "upscaler": (("dlss", "title", "none"), "dlss, the title's own path, or none"),
-    "upscaler_mode": (("dlaa", "quality", "balanced", "performance", "ultraperformance", "native"), "upscaler quality mode"),
+    "upscaler": (("dlss", "title", "none", "fsr", "xess"), "dlss, the title's own path, none, or fsr / xess (a layer must offer them)"),
+    "upscaler_mode": (("dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"),
+                      "upscaler quality mode (ultraquality: XeSS)"),
     "framegen": (("off", "2x", "3x", "4x", "5x", "6x"), "presented frames per rendered frame"),
     "framegen_type": (("auto", "dlss", "fsr", "fsr4"), "framegen implementation"),
     "ray_tracing": (("off", "software", "hardware"), "the title's ray tracing: off, software BVH builder, or hardware"),

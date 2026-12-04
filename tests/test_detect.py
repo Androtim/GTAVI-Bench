@@ -208,3 +208,22 @@ def test_bogdy_release_is_the_env_lineage():
         d = det(exe(Path(t) / "victory-amd.exe", "VICTORY_KEYS_FILE", "VICTORY_HOME", "victory-settings.txt", "VICTORY_DATA_DIR",
                     "VICTORY_CACHE_DIR"))
         assert d.profile.id == "victory-bogdy" and d.profile.launchable and d.profile.data["launch"]["argv"][1] == "run"
+
+
+def test_jaxe_amd_release_is_told_from_the_nvidia_build():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        # the AMD release's layout: jaxe.exe with fidelityfx/, D3D12/ and its launcher beside it
+        amd = exe(t / "amd/jaxe.exe", "JAXE_DATA_DIR", "JAXE_CACHE_DIR", "JAXE_FSR_4K", "JAXE_FSR_PC", "JAXE_FIDELITYFX_DIR",
+                  "JAXE_KEYS", "JAXE_FRAME_TIMES_FILE", "JAXE_OUTPUT")
+        for rel in ("fidelityfx/amd_fidelityfx_upscaler_dx12.dll", "D3D12/D3D12Core.dll", "jaxe Launcher.cmd"):
+            (t / "amd" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (t / "amd" / rel).write_bytes(b"placeholder")
+        a = det(amd)
+        assert (a.profile.id, a.confidence) == ("jaxe-amd", "high"), (a.profile.id, a.confidence, a.alternatives)
+        assert a.capability_evidence["key_file_input"] == "missing" and not a.profile.capabilities["frame_log"]
+        assert a.profile.data["upscaling"]["vendors"] == ["amd"]
+        # the NVIDIA build: key file and DLSS, no JAXE_FSR_4K
+        nv = det(exe(t / "nv/jaxe.exe", "JAXE_DATA_DIR", "JAXE_KEYS_FILE", "JAXE_DLSS_DIR", "JAXE_FIDELITYFX_DIR", "JAXE_FRAME_TIMES"))
+        assert nv.profile.id == "jaxe", (nv.profile.id, nv.alternatives)
+        assert "jaxe-amd" not in [x[0] if isinstance(x, (tuple, list)) else getattr(x, "id", x) for x in (nv.alternatives or [])]

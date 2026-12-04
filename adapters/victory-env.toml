@@ -287,7 +287,7 @@ text = "# written by GTAVI-Bench: ReVIctory's own runner presses A until the pla
 [variant.launch.runtime]        # AMD's FidelityFX upscaler: `run` (unlike its launcher) needs the folder named
 env = "{P}_FIDELITYFX_DIR"
 file = "amd_fidelityfx_upscaler_dx12.dll"
-search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/../../bin/fidelityfx-2.4.0", "{layer}/../../src/bin/fidelityfx-2.4.0",
+search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/ffx", "{layer}/../../bin/fidelityfx-2.4.0", "{layer}/../../src/bin/fidelityfx-2.4.0",
           "{localappdata}/revictory/fidelityfx-2.4.0"]
 flag = "FSR_UNAVAILABLE"
 wanted_when = [{ upscaler = "fsr" }]
@@ -418,7 +418,7 @@ exe_strings_required = ["{P}_FSR_4K"]
 [variant.launch.runtime]        # AMD's FidelityFX upscaler (SDK 2.4.0) is the user's: these forks need its folder named
 env = "{P}_FIDELITYFX_DIR"
 file = "amd_fidelityfx_upscaler_dx12.dll"
-search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/../../fidelityfx", "{layer}"]
+search = ["{parent_env}", "{layer}/fidelityfx", "{layer}/ffx", "{layer}/../../fidelityfx", "{layer}"]   # ffx: victory-amd-xen's release
 flag = "FSR_UNAVAILABLE"
 wanted_when = [{ upscaler = "fsr" }]
 [variant.upscaling]

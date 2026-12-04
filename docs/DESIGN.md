@@ -677,6 +677,7 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
 | `sixmoon` | renamed fork | unverified | `sixmoon.exe play` + flags | all (Series X) | 5 s line | sixmoon |
 | `longroad`, `blackbebe` | renamed forks | partial | `<name>.exe play` + flags | all but DLSS ultra performance (Series X) | 5 s line | longroad, blackbebec |
 | `leonida`, `jaxe` | Leonida/jaxe lineage | unverified | `<name>.exe run <game> --execute` + `LEONIDA_*`/`JAXE_*` env | all but framegen type, DLAA, DLSS off | `LEONIDA_FRAME_TIMES`: `<frame> <epoch us>` (exact) | mandy, kuma, jaxe |
+| `jaxe-amd` | jaxe's AMD release | unverified | `jaxe.exe run --console .. <game> --execute` + `JAXE_*` env (the release's own `fidelityfx/` and `D3D12/` beside the exe) | console, output, FSR (`JAXE_FSR_4K`), framegen off, ray tracing, window; frame cap uncontrolled | 5 s line (its `JAXE_FRAME_TIMES_FILE` CSV has `elapsed_s`, not read) | jaxe-amd v2026.12.03.1 |
 | `generic` | any | generic | `[layer] generic_args` (default `run <game> --execute`) | none (all uncontrolled) | 5 s line if present | - |
 | `victory-bogdy` | VIctory env lineage, AMD build `victory-amd.exe` | unverified | `victory-amd.exe run <game> --execute` + its launcher's defaults | as `victory-env` (no software ray tracing) | 5 s line | victory-bogdy v0.2.0-beta.19 |
 | `vesper`, `leila`, `nova` | own bench runner / launcher-and-engine in one GUI exe / renderer plugin | stub | - | - | - | each repo |
