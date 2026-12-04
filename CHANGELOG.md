@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 `[workspace.package] version` in `Cargo.toml`.
 
 
+## Unreleased
+
+- A shader warm-up pass no longer measures the PC (the 12 s "measuring the PC before the test") or reads the system specs; it writes no `pretest.json` or `system.json` (the report says "not measured" for it) and its total-time estimate leaves the 12 s out. The memory, process and game-build gates still run. The measured pass that follows measures the PC and reads the specs as before.
+
 ## Unreleased (nogiveup)
 
 - A shader warm-up pass has no time limit: no "gives up" text, no window/preload/title/world/settle/drain/watchdog cap. It ends when done, when the game exits, or on Cancel. `[prewarm] preload_max_s` and `warmup_drain_s` are retired (read and ignored).

@@ -1654,7 +1654,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let live = Arc::new(Mutex::new(Live::default()));
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
         warmup: warmup_pass, timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
-        clock: std::cell::RefCell::new(countdown::TotalClock::new(&ctx.cfg["overlay"], ctx.pretest_s,
+        clock: std::cell::RefCell::new(countdown::TotalClock::new(&ctx.cfg["overlay"], clock_pretest_s(ctx.pretest_s, warmup_pass),
             bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s, &LEARNED.lock().unwrap_or_else(|e| e.into_inner()))),
         time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
         warm: std::cell::RefCell::new(None) };
@@ -1970,6 +1970,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.reason = Some("cancelled before launch".into());
         return out;
     }
+    // a shader warm-up pass is not a measurement: no PC measurement, no system specs (no pretest.json / system.json;
+    // readers fall back to "not measured"). The measured pass that follows does both.
+    if measures_pc(warmup_pass) {
     let mut last_ev = -10.0;
     let pretest = pretest_summary(ctx.pretest_s, &mut |s: &collectors::HostSample, so_far: f64| {
         let what = format!("measuring the PC before the test: CPU {}, {} MiB free ({:.0} of {:.0} s)",
@@ -1990,6 +1993,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("reading the system specs".into()), None, None, None, None, prep("reading the system specs"));
         let spec = bench_win::sysinfo::collect(ctx.game_exe.parent(), Some(&ctx.cache_dir), true);
         let _ = std::fs::write(run_dir.join("system.json"), serde_json::to_string_pretty(&spec).unwrap_or_default());
+    }
+    } else {
+        pr.clock.borrow_mut().pretest_done();
+        ev.ev(json!({"event": "pretest-skipped", "reason": "warm-up pass"}));
     }
 
     // ---- start
@@ -4059,9 +4066,27 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
     serde_json::from_value::<gates::Gates>(gv).unwrap_or(g)
 }
 
+/// Whether a pass measures the PC and reads the system specs before the launch: measured passes only.
+fn measures_pc(warmup_pass: bool) -> bool {
+    !warmup_pass
+}
+
+/// The PC-measurement seconds the total-time estimate counts: none for a warm-up pass.
+fn clock_pretest_s(pretest_s: f64, warmup_pass: bool) -> f64 {
+    if measures_pc(warmup_pass) { pretest_s } else { 0.0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_warmup_pass_neither_measures_the_pc_nor_counts_it_in_the_total() {
+        assert!(measures_pc(false));
+        assert!(!measures_pc(true));
+        assert_eq!(clock_pretest_s(12.0, false), 12.0);
+        assert_eq!(clock_pretest_s(12.0, true), 0.0);
+    }
 
     #[test]
     fn run_folder_names_carry_the_layer_after_the_time() {
