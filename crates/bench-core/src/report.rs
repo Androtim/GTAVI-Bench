@@ -934,6 +934,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let timeline = defs::plan(&path.data);
     let live_sets: Vec<f64> = run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("live-set")).filter_map(|e| e["t"].as_f64()).collect();
     let guard = InputGuard::from_run(run);
+    let minimized = minimized_spans(&run.events);
     let (mut shots_input, mut shots_front): (Vec<String>, Vec<String>) = (vec![], vec![]);
     let pinned_needed = requires.iter().any(|r| r == "camera_pin");
     let clock_needed = requires.iter().any(|r| r == "clock_pin");
@@ -1245,6 +1246,23 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     flags.add("WINDOW_FOCUSED_DURING_SHOT", "warn", "the game window was in front during a measured shot: keys and mouse could reach the game", Some(id));
                     sf.push("WINDOW_FOCUSED_DURING_SHOT");
                     shots_front.push(seg.shot.clone().unwrap_or_else(|| id.to_string()));
+                }
+            }
+            // the game window minimized inside the shot (owner, 2026-12-04: pictures even if
+            // minimized): put back behind the other windows by Bench's window guard (a warning:
+            // its stills and video frames from that time may be stale), or left minimized
+            // (exclusive fullscreen, or never restored: presents may be throttled, invalid)
+            for (s0, s1) in minimized.iter().filter(|(s0, s1)| *s0 < b && s1.is_none_or(|e| e > a)) {
+                match s1 {
+                    Some(e) if !sf.contains(&"WINDOW_MINIMIZED_RESTORED") => {
+                        flags.add("WINDOW_MINIMIZED_RESTORED", "warn", format!("the game window was minimized for {:.1} s during this shot and was put back behind the other windows without taking focus (its stills and video frames from that time may be stale)", e - s0), Some(id));
+                        sf.push("WINDOW_MINIMIZED_RESTORED");
+                    }
+                    None if !sf.contains(&"WINDOW_MINIMIZED") => {
+                        flags.add("WINDOW_MINIMIZED", "invalid", "the game window was minimized during this shot and stayed minimized (presents may be throttled, no pictures)", Some(id));
+                        sf.push("WINDOW_MINIMIZED");
+                    }
+                    _ => {}
                 }
             }
             if live_sets.iter().any(|t| a <= *t && *t < b) {
@@ -1803,6 +1821,25 @@ fn needs_focus(shot: &Value) -> bool {
     shot.get("requires").and_then(|v| v.as_array()).map(|a| a.iter().any(|x| x == "focus")).unwrap_or(false)
 }
 
+/// The times the game window was minimized during the run, from the window guard's
+/// `window-minimized` and `window-restored` events: (from, until), until None when it was never
+/// put back. Runs without the guard have none.
+pub fn minimized_spans(events: &[Value]) -> Vec<(f64, Option<f64>)> {
+    let mut out: Vec<(f64, Option<f64>)> = vec![];
+    for e in events {
+        let Some(t) = e["t"].as_f64() else { continue };
+        match e.get("event").and_then(|v| v.as_str()) {
+            Some("window-minimized") if !out.last().is_some_and(|s| s.1.is_none()) => out.push((t, None)),
+            Some("window-restored") => match out.last_mut().filter(|s| s.1.is_none()) {
+                Some(s) => s.1 = Some(t),
+                None => out.push((e["minimized_t"].as_f64().unwrap_or(t), Some(t))),
+            },
+            _ => {}
+        }
+    }
+    out
+}
+
 /// A shot row flagged FOCUS_UNAVAILABLE: left out of the pooled frames (categories, lighting).
 fn no_focus_row(r: &Value) -> bool {
     r["flags"].as_array().map(|f| f.contains(&json!("FOCUS_UNAVAILABLE"))).unwrap_or(false)
@@ -1949,4 +1986,23 @@ pub fn report_from_run(run_dir: &std::path::Path, scenario: &str, src: &Source, 
     let r = build(&run, &sc, &path, &pr, src, opt)?;
     let errs = validate(&r);
     Ok((r, errs))
+}
+
+#[cfg(test)]
+mod minimized_tests {
+    use super::*;
+
+    #[test]
+    fn minimized_spans_from_the_window_guard() {
+        let ev = vec![
+            json!({"event": "window-guard", "t": 10.0}),
+            json!({"event": "window-minimized", "t": 20.0, "will_restore": true}),
+            json!({"event": "window-restored", "t": 20.3, "minimized_t": 20.0, "by": "bench"}),
+            json!({"event": "window-minimized", "t": 30.0, "will_restore": false}),
+        ];
+        assert_eq!(minimized_spans(&ev), vec![(20.0, Some(20.3)), (30.0, None)]);
+        // a restore without its minimized event (older order) still gives a span from minimized_t
+        assert_eq!(minimized_spans(&[json!({"event": "window-restored", "t": 5.5, "minimized_t": 5.0})]), vec![(5.0, Some(5.5))]);
+        assert!(minimized_spans(&[json!({"event": "window", "t": 1.0})]).is_empty());
+    }
 }

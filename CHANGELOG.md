@@ -4,6 +4,13 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Fixed
+
+- Pictures even if the game window gets minimized (owner, 2026-12-04: "i want pictures even if minimized, it's crucial"). Windows stops drawing a minimized window, so the stills, the PortWatch evidence picture and the video got nothing, and a capture failed with "the game window is minimized". During a run the game window has no minimize button now (its `WS_MINIMIZEBOX` is given back when the run ends, on cancel, error and the fatal-error path too), and if Win+D, Win+M or "minimize all" minimizes it anyway, Bench puts it back within a quarter second behind every other window, without taking focus, sending input or moving it. Captures wait up to 1 s for that instead of failing. The shots it touched are flagged `WINDOW_MINIMIZED_RESTORED` (warn); events `window-guard`, `window-minimized`, `window-restored`, `window-guard-end`. The launcher's "Hands off the game" card says minimizing is blocked during the test.
+- A preset or override asking for exclusive fullscreen is refused before the run with the reason: pictures and alt-tab are unreliable in exclusive fullscreen. No supported port runs exclusive fullscreen (their fullscreen switches are borderless windows); the window guard would leave such a window minimized rather than restore it.
+
 ## [0.5.24] - Unreleased
 
 ### Fixed

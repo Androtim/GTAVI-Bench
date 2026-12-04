@@ -49,7 +49,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitiali
 use windows::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsWindow};
 
 use crate::util::wide;
 use crate::Result;
@@ -785,8 +785,10 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
             if !IsWindow(Some(hwnd)).as_bool() {
                 return Err("the game window is gone".into());
             }
-            if IsIconic(hwnd).as_bool() {
-                return Err("the game window is minimized".into());
+            // a minimized window sends no frames: the run's window guard puts it back behind the
+            // other windows within a quarter second (crate::winguard)
+            if !crate::winguard::wait_not_minimized(hwnd.0 as isize, crate::winguard::RESTORE_WAIT) {
+                return Err(format!("the game window is minimized and was not put back within {} s", crate::winguard::RESTORE_WAIT.as_secs()).into());
             }
             let mut device = None;
             let mut ctx = None;
@@ -1299,8 +1301,10 @@ pub fn grab_full_frame(hwnd: isize, source: Source, timeout: Duration) -> Result
         if !IsWindow(Some(hwnd)).as_bool() {
             return Err("the game window is gone".into());
         }
-        if IsIconic(hwnd).as_bool() {
-            return Err("the game window is minimized".into());
+        // a minimized window sends no frames: wait for the run's window guard to put it back
+        // behind the other windows (crate::winguard), then take the picture
+        if !crate::winguard::wait_not_minimized(hwnd.0 as isize, crate::winguard::RESTORE_WAIT) {
+            return Err(format!("the game window is minimized and was not put back within {} s", crate::winguard::RESTORE_WAIT.as_secs()).into());
         }
         let mut cr = RECT::default();
         GetClientRect(hwnd, &mut cr)?;
