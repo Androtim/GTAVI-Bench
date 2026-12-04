@@ -285,9 +285,6 @@ pub struct VideoResult {
     pub stills: Vec<StillFile>,
     pub contact: Option<String>,
     pub still_errors: Vec<String>,
-    /// Picture-check samples kept (`image.csv`, see [`bench_core::imagecheck`]), and the file.
-    pub image_samples: usize,
-    pub image_csv: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -314,9 +311,6 @@ struct Shared {
     enc_stage: Mutex<&'static str>,
     /// The output picture size, once known.
     size: Mutex<(u32, u32)>,
-    /// Picture-check samples (harness epoch time), at most [`bench_core::imagecheck::SAMPLE_HZ`]
-    /// a second, from new frames only.
-    image: Mutex<Vec<bench_core::imagecheck::Sample>>,
     ticks: AtomicU64,
     written: AtomicU64,
     window_closed: AtomicBool,
@@ -328,7 +322,7 @@ struct Shared {
 impl Shared {
     fn new() -> Shared {
         Shared { stills: Mutex::new(vec![]), start_epoch: Mutex::new(None), stage: Mutex::new("starting"), enc_stage: Mutex::new("starting"),
-                 size: Mutex::new((0, 0)), image: Mutex::new(vec![]), ticks: AtomicU64::new(0), written: AtomicU64::new(0), window_closed: AtomicBool::new(false),
+                 size: Mutex::new((0, 0)), ticks: AtomicU64::new(0), written: AtomicU64::new(0), window_closed: AtomicBool::new(false),
                  finish_now: AtomicBool::new(false) }
     }
     fn set(m: &Mutex<&'static str>, s: &'static str) {
@@ -467,13 +461,6 @@ impl Recorder {
         }
     }
 
-    /// What the picture did between harness times `a` and `b` (epoch seconds): letterbox bars,
-    /// softening and the HUD, from the samples kept so far.
-    pub fn image_verdict(&self, a: f64, b: f64) -> bench_core::imagecheck::Verdict {
-        let s = self.shared.image.lock().unwrap_or_else(|e| e.into_inner());
-        bench_core::imagecheck::judge(&s, a, b)
-    }
-
     /// The harness time of the video's first frame (once recording).
     pub fn start_epoch(&self) -> Option<f64> {
         *self.shared.start_epoch.lock().unwrap_or_else(|e| e.into_inner())
@@ -547,15 +534,7 @@ impl Recorder {
             capture_cpu_s: r3(capture_cpu), encoder_cpu_s: r3(enc_cpu), worker_cpu_s: r3(worker_cpu), cpu_core_share: r3(share),
             cost_high: share > self.opt.cost_high_core_share || drop_share > COST_HIGH_DROP_SHARE,
             stop_s: r3(t0.elapsed().as_secs_f64()), stuck, mp4_finished: finalized, stills: vec![], contact: None, still_errors: vec![],
-            image_samples: 0, image_csv: None,
         };
-        {
-            let img = self.shared.image.lock().unwrap_or_else(|e| e.into_inner());
-            res.image_samples = img.len();
-            if !img.is_empty() && std::fs::write(self.dir.join("image.csv"), bench_core::imagecheck::to_csv(&img)).is_ok() {
-                res.image_csv = Some("image.csv".into());
-            }
-        }
         let reqs: Vec<StillReq> = std::mem::take(&mut *self.shared.stills.lock().unwrap_or_else(|e| e.into_inner()));
         let taken: Vec<(String, String, Arc<Vec<u8>>, f64)> = reqs.into_iter().filter_map(|r| r.taken.map(|(b, v)| (r.id, r.label, b, v))).collect();
         let (w, h) = self.out;
@@ -871,8 +850,6 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
     let (mut k, mut dropped, mut captured, mut window_closed) = (0u64, 0u64, 0u64, false);
     let mut error: Option<String> = None;
     let mut convert_errors = 0u32;
-    // picture checks: the last sample's harness time
-    let mut last_image = f64::NEG_INFINITY;
     'run: loop {
         let due = t_start + period * k as u32;
         loop {
@@ -903,14 +880,6 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
             Ok(Some(b)) => {
                 captured += 1;
                 current = Arc::new(b);
-                // NV12: the Y plane is the first w*h bytes (tight rows)
-                let t = start_epoch + k as f64 / fps as f64;
-                let (w, h) = (out.0 as usize, out.1 as usize);
-                if t - last_image >= 1.0 / bench_core::imagecheck::SAMPLE_HZ && current.len() >= w * h {
-                    last_image = t;
-                    let smp = bench_core::imagecheck::measure(t, &current[..w * h], w, h, w);
-                    shared.image.lock().unwrap_or_else(|e| e.into_inner()).push(smp);
-                }
             }
             Ok(None) => {}
             Err(e) => {
