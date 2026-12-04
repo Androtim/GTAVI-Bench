@@ -152,6 +152,7 @@ scrub_env = ["VICTORY_"]        # the user's own VICTORY_* switches stay out
 make_dirs = ["{home}/localappdata"]
 self_title_press = "timed VICTORY_KEYS list: Enter (pad A) every 5-20 s from 15 s to 240 s after input starts"
 [variant.launch.env]
+"{P}_PIPELINE_BOOK" = "1"       # records the pipeline book (known-pipelines.bin, early-pipelines.txt) that `warm --used` compiles from (shader pre-warm)
 "LOCALAPPDATA" = "{home}/localappdata"   # its defaults %LOCALAPPDATA%\victory and \VIctory\cache-v7 land in the tool's home
 "{P}_HOME" = ""                 # (not read by this fork)
 "{P}_KEYS_FILE" = ""            # (not in this fork)
@@ -246,6 +247,16 @@ note = "static string check 2026-12-03: VICTORY_DATA_DIR, CACHE_DIR, CONFIG, STR
 sha256 = "7ff846e20f2d3cc3b44ab143100e1ab087f92f997bb298a8e50462728e8f311e"
 commit = "b8012aca69653ba7f77af5255168151aa8544f70"
 repo = "https://github.com/composerdemon-design/HITMAN-V7"
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: HITMAN-V7 b8012ac: before the launch of a cache that is not warm, with the launch's environment
+mode = "commands"
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
+args = ["shaders", "{game_dir}"]
+[[variant.prewarm.commands]]
+name = "warm"                   # compiles the pipelines the book's used list names
+args = ["warm", "--used"]
+needs_book = true
+
 
 [[variant]]
 id = "revictory"
@@ -274,6 +285,7 @@ scrub_env = ["VICTORY_"]        # the user's own VICTORY_* switches stay out
 make_dirs = ["{home}/localappdata"]
 self_title_press = "VICTORY_BENCH wait_world script: pad A every 1.6 s from 4 s until the player is in the world"
 [variant.launch.env]
+"{P}_PIPELINE_BOOK" = "1"       # records the pipeline book (known-pipelines.bin, early-pipelines.txt) that `warm --used` compiles from (shader pre-warm)
 "LOCALAPPDATA" = "{home}/localappdata"   # its %LOCALAPPDATA%\revictory\{cache,data,logs,...}, launcher.txt, overlay.txt land in the tool's home
 "{P}_HOME" = ""                 # (not read by this fork)
 "{P}_KEYS_FILE" = ""            # (not in its release build)
@@ -353,6 +365,16 @@ note = "static string check 2026-12-03: launcher.txt, 'Warm Used', bench_bookmar
 sha256 = "824832b675082e93e0acd6675f7630732f33b4a9828dcb416f7e88878b4a3001"
 commit = "631b2ed4f2c3e41b7115198913c857a9310389c7"
 repo = "https://github.com/ReTerryDavis/ReVIctory"
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: ReVIctory 631b2ed: before the launch of a cache that is not warm, with the launch's environment
+mode = "commands"
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
+args = ["shaders", "{game_dir}"]
+[[variant.prewarm.commands]]
+name = "warm"                   # compiles the pipelines the book's used list names
+args = ["warm", "--used"]
+needs_book = true
+
 
 [[variant]]
 id = "victory-xmem"

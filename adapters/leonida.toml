@@ -193,6 +193,18 @@ note = "fork of mandy; LEONIDA_FRAME_TIMES not found by the survey's grep: frame
 sha256 = "bc62e6bf5da527678b6cc7bd3aa13c1ae290ad6338c0b7bd23dbbcd728926adf"
 commit = "d9b618f10150f275c30088e4769c1acbf1d8d689"
 repo = "https://github.com/ProjectLeonida/mandy"
+[variant.launch.env]
+"{P}_PIPELINE_BOOK" = "1"       # records the pipeline book (known-pipelines.bin, early-pipelines.txt) that `warm --used` compiles from (shader pre-warm)
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: mandy d9b618f: before the launch of a cache that is not warm, with the launch's environment
+mode = "commands"
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
+args = ["shaders", "{game_dir}"]
+[[variant.prewarm.commands]]
+name = "warm"                   # compiles the pipelines the book's used list names
+args = ["warm", "--used"]
+needs_book = true
+
 
 [[variant]]
 id = "jaxe"
@@ -208,6 +220,18 @@ note = "no FSR or XeSS upscaler: JAXE_UPSCALE is stretch or dlss"
 repo = "github.com/eikkapine/victory-amd"
 commit = "444fe344e42209b7787bf86cffa1ea6ff54a591a"
 note = "interface survey 2026-12-03: same switches as Leonida under JAXE_, plus JAXE_TIME_OF_DAY"
+[variant.launch.env]
+"{P}_PIPELINE_BOOK" = "1"       # records the pipeline book (known-pipelines.bin, early-pipelines.txt) that `warm --used` compiles from (shader pre-warm)
+[variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: eikkapine-victory-amd 444fe34: before the launch of a cache that is not warm, with the launch's environment
+mode = "commands"
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
+args = ["shaders", "{game_dir}"]
+[[variant.prewarm.commands]]
+name = "warm"                   # compiles the pipelines the book's used list names
+args = ["warm", "--used"]
+needs_book = true
+
 
 [[variant]]                     # jaxe's AMD build (release zip jaxe-amd-*): FSR through JAXE_FSR_4K, no key file, no DLSS
 id = "jaxe-amd"

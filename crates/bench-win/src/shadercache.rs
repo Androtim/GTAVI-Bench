@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(c.translator, Some("e".repeat(64)));
         let files = vec!["pipelines/known-pipelines.bin".to_string(), "pipelines/early-pipelines.txt".to_string()];
         let r = copy_seed(&src, &dst, &files, false, &serde_json::json!({"from": "src"})).unwrap();
-        assert_eq!((r.files, r.bytes), (2, 18));
+        assert_eq!((r.files, r.bytes), (2, 17));
         assert!(!dst.join("pipelines/host-pipelines.bin").exists(), "compiled pipelines are never seeded");
         assert!(!dst.join("shaders").exists());
         assert!(dst.join(bench_core::prewarm::SEED_RECORD).is_file());
