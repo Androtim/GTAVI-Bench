@@ -243,7 +243,11 @@ fn frames_from_presents(run: &mut RunData) {
     let measured = |k: &str| run.meta.pointer(&format!("/external_tools/{k}/status")).and_then(|v| v.as_str()) == Some("measured");
     if run.frames.is_some() {
         if measured("present_etw") {
-            run.present_frames = run.present_rows.as_deref().map(crate::presents::frames_from_presents).filter(|f| !f.is_empty());
+            // the time before the capture's first present comes from the port's log (a game
+            // stalled when the capture started: crate::presents::fill_capture_start)
+            let log = run.frames.as_deref().unwrap_or(&[]);
+            run.present_frames = run.present_rows.as_deref().map(crate::presents::frames_from_presents).filter(|f| !f.is_empty())
+                .map(|f| crate::presents::fill_capture_start(f, log).0);
         }
         return;
     }

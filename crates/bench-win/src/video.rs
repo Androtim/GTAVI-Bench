@@ -1295,11 +1295,33 @@ pub struct FullFrame {
 /// [`Source::WindowDc`] is for tests on a private desktop. Waits at most `timeout` for a fresh
 /// compositor frame. Call it where a stuck capture can be abandoned (the run bounds it).
 pub fn grab_full_frame(hwnd: isize, source: Source, timeout: Duration) -> Result<FullFrame> {
+    let g = grab_frame(hwnd, source, timeout)?;
+    if g.fresh {
+        Ok(g.frame)
+    } else {
+        Err(crate::Error(format!("no frame from the game window within {} s", timeout.as_secs())))
+    }
+}
+
+/// The game window is gone (its picture can never be grabbed again).
+pub const WINDOW_GONE: &str = "the game window is gone";
+
+/// A grab: the picture, and whether it is fresh (a frame the compositor delivered after the call)
+/// or only the window's held picture (the first frame Windows Graphics Capture gives, which is the
+/// window as it already was: during a game stall, the last frame the game presented).
+pub struct Grabbed {
+    pub frame: FullFrame,
+    pub fresh: bool,
+}
+
+/// [`grab_full_frame`], keeping the window's held picture when no fresh frame comes within
+/// `timeout` (a game stall: the shot stills, stillstall 2026-12-04).
+pub fn grab_frame(hwnd: isize, source: Source, timeout: Duration) -> Result<Grabbed> {
     let _com = ComGuard::init();
     let hwnd = HWND(hwnd as *mut _);
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool() {
-            return Err("the game window is gone".into());
+            return Err(WINDOW_GONE.into());
         }
         // a minimized window sends no frames: wait for the run's window guard to put it back
         // behind the other windows (crate::winguard), then take the picture
@@ -1310,7 +1332,7 @@ pub fn grab_full_frame(hwnd: isize, source: Source, timeout: Duration) -> Result
         GetClientRect(hwnd, &mut cr)?;
         let (cw, ch) = (cr.right.max(1) as u32, cr.bottom.max(1) as u32);
         if source == Source::WindowDc {
-            return Ok(FullFrame { width: cw, height: ch, bgra: window_dc_bgra(hwnd, cw, ch)? });
+            return Ok(Grabbed { frame: FullFrame { width: cw, height: ch, bgra: window_dc_bgra(hwnd, cw, ch)? }, fresh: true });
         }
         let mut device = None;
         let mut ctx = None;
@@ -1321,6 +1343,8 @@ pub fn grab_full_frame(hwnd: isize, source: Source, timeout: Duration) -> Result
         grab.session.StartCapture().map_err(|e| crate::Error(format!("start capture: {}", crate::Error::from(e))))?;
         let t0 = Instant::now();
         let mut seen = 0;
+        // the first frame, the window's held picture (the pool has two buffers: one stays free)
+        let mut held = None;
         let out = loop {
             let mut newest = None;
             while let Ok(f) = grab.pool.TryGetNextFrame() {
@@ -1330,14 +1354,21 @@ pub fn grab_full_frame(hwnd: isize, source: Source, timeout: Duration) -> Result
                 seen += 1;
                 // the second frame: the first can be older than the call
                 if seen >= 2 || t0.elapsed() > timeout / 2 {
-                    break read_client(&device, &ctx, hwnd, &f);
+                    break read_client(&device, &ctx, hwnd, &f).map(|frame| Grabbed { frame, fresh: true });
+                }
+                if held.is_none() {
+                    held = Some(f);
                 }
             }
             if t0.elapsed() > timeout {
-                break Err(crate::Error(format!("no frame from the game window within {} s", timeout.as_secs())));
+                break match &held {
+                    Some(f) => read_client(&device, &ctx, hwnd, f).map(|frame| Grabbed { frame, fresh: false }),
+                    None => Err(crate::Error(format!("no frame from the game window within {} s", timeout.as_secs()))),
+                };
             }
             std::thread::sleep(Duration::from_millis(15));
         };
+        drop(held);
         let _ = grab.session.Close();
         let _ = grab.pool.Close();
         out

@@ -286,8 +286,16 @@ fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Optio
     if let Some(frames) = &run.frames {
         let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| frame_in(f, a, b)).collect();
         let st = if sel.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&sel.iter().map(|f| f.1).collect::<Vec<_>>()) };
-        // a frame in progress at the end covers the window up to its end
-        return (st, sel.first().map(|f| f.0), sel.last().map(|f| f.0.min(b)), 0);
+        // a frame in progress at the end covers the window up to its end; a long frame (a stall,
+        // at least TAIL_FRAME_MIN_S) under way at the start covers it from the start, as does a
+        // frame in progress at the end that presents after it (stillstall, 2026-12-04: a 10 s
+        // frame presented 3.3 s into a shot gave the shot SEGMENT_INCOMPLETE, and the settle
+        // before it, where it was in progress at the end, a start after its end)
+        let start = sel.first().map(|f| {
+            let began = f.0 - f.1 / 1000.0;
+            if f.0 >= b || (began < a && f.1 / 1000.0 >= TAIL_FRAME_MIN_S) { began.max(a) } else { f.0 }
+        });
+        return (st, start, sel.last().map(|f| f.0.min(b)), 0);
     }
     let lines = run.summary_lines.as_deref().unwrap_or(&[]);
     let is_inside = |l: &crate::stats::SummaryLine| l.t_end - l.span_s >= a && l.t_end <= b;
@@ -2189,5 +2197,68 @@ mod minimized_tests {
         // a restore without its minimized event (older order) still gives a span from minimized_t
         assert_eq!(minimized_spans(&[json!({"event": "window-restored", "t": 5.5, "minimized_t": 5.0})]), vec![(5.0, Some(5.5))]);
         assert!(minimized_spans(&[json!({"event": "window", "t": 1.0})]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod capture_start_tests {
+    use super::*;
+
+    /// The run of 2026-12-04 20:27 (stillstall): a 10 s frame under way when Bench's present
+    /// capture started, presented 3.279 s into kitchen-dolly ([2, 18) s); the capture's first
+    /// present came two frames later. The port's log: the stall and 259 frames to 17.98 s.
+    fn stalled_start() -> (RunData, Vec<(String, f64, f64)>) {
+        let t0 = 1000.0;
+        let mut log: Vec<(f64, f64)> = (0..300).map(|i| (t0 - 10.0 + i as f64 * 0.016, 16.0)).filter(|f| f.0 < t0 - 4.73).collect();
+        let stall_end = t0 + 5.279;
+        log.push((stall_end, 10009.153));
+        let d = (t0 + 17.98 - stall_end) / 259.0;
+        let after: Vec<f64> = (1..=259).map(|i| stall_end + i as f64 * d).collect();
+        let mut prev = stall_end;
+        for t in &after {
+            log.push((*t, (t - prev) * 1000.0));
+            prev = *t;
+        }
+        // the presents: from the port's third frame after the stall on
+        let pres_t: Vec<f64> = after[1..].to_vec();
+        let presents: Vec<(f64, f64)> = pres_t.windows(2).map(|w| (w[1], (w[1] - w[0]) * 1000.0)).collect();
+        let run = RunData {
+            meta: json!({"external_tools": {"present_etw": {"status": "measured"}}}),
+            frames: Some(log),
+            present_frames: Some(presents),
+            ..Default::default()
+        };
+        (run, vec![("kitchen-dolly".to_string(), t0 + 2.0, t0 + 18.0)])
+    }
+
+    #[test]
+    fn a_stall_before_the_capture_is_not_sparse_presents() {
+        let (mut run, w) = stalled_start();
+        assert_eq!(present_choice(&run, &w),
+                   PresentChoice::Fallback("the present events were too sparse in kitchen-dolly: 257 presents over 12.6 s against the port's 260 frames over 16.0 s".into()));
+        // the reader fills the time before the capture's first present from the port's log
+        let (filled, n) = crate::presents::fill_capture_start(run.present_frames.take().unwrap(), run.frames.as_deref().unwrap());
+        assert_eq!(n, 3, "the stall, the frame after it and the first present's own");
+        run.present_frames = Some(filled);
+        assert_eq!(present_choice(&run, &w), PresentChoice::Use);
+        // the presents as the source keep the stall in the shot
+        assert!(crate::runfolder::use_present_frames(&mut run));
+        let (st, s0, s1, _) = frame_block(&run, 1002.0, 1018.0);
+        assert_eq!(st.frames, 260);
+        assert_eq!(st.max_ms, Some(10009.153));
+        // the stall covers the shot from its start: no SEGMENT_INCOMPLETE
+        assert_eq!((s0, s1.map(|v| (v * 1000.0).round() / 1000.0)), (Some(1002.0), Some(1017.98)));
+        // the settle before it, where the stall was in progress at the end: start before end
+        let (st, s0, s1, _) = frame_block(&run, 1000.0, 1002.0);
+        assert_eq!(st.frames, 1);
+        assert_eq!((s0, s1), (Some(1000.0), Some(1002.0)));
+    }
+
+    #[test]
+    fn nothing_from_the_log_without_a_log_frame_at_the_capture_start() {
+        let pres = vec![(10.016, 16.0), (10.032, 16.0)];
+        assert_eq!(crate::presents::fill_capture_start(pres.clone(), &[]), (pres.clone(), 0));
+        // loading frames long before the capture stay out
+        assert_eq!(crate::presents::fill_capture_start(pres.clone(), &[(5.0, 16.0)]), (pres, 0));
     }
 }

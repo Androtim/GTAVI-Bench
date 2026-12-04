@@ -6,6 +6,12 @@
 //! `stills/<shot>-<n>.jpg`; the first of a shot (its middle) is also `stills/<shot>.jpg`, the
 //! shot's still for the contact sheet, the stills mosaic and the score card.
 //!
+//! A game that stalls at the scheduled time sends no new frame (stillstall, 2026-12-04: a 9 s
+//! stall over a shot's middle and end left it with no still). The worker then keeps asking until
+//! the shot's end plus [`LATE_GRACE_S`] and takes the first fresh frame (`late`, with its delay);
+//! without one it keeps the window's held picture, the last frame the game presented (`held`).
+//! Each still records how it was obtained (`method`, `delay_s`, `attempts`).
+//!
 //! The runner only queues a grab and returns: one worker thread at below-normal priority grabs,
 //! measures and encodes, so the run's own timing loop never waits on a capture or an encoder. One
 //! copy is made (the client-area readback); the JPEG is at most [`MAX_JPEG_WIDTH`] wide.
@@ -18,12 +24,17 @@ use std::time::{Duration, Instant};
 use bench_core::imagecheck::{self, Sample, Verdict};
 use serde::Serialize;
 
-use crate::video::{contact_sheet, grab_full_frame, write_jpeg, ComGuard, FullFrame, Source};
+use crate::video::{contact_sheet, grab_frame, write_jpeg, ComGuard, FullFrame, Grabbed, Source, WINDOW_GONE};
 
 /// Widest saved still: larger grabs are box-averaged down by a whole factor.
 pub const MAX_JPEG_WIDTH: u32 = 1920;
 /// How long one grab may wait for a compositor frame.
 pub const GRAB_TIMEOUT: Duration = Duration::from_secs(4);
+/// A still taken this long after it was asked for is `late`.
+pub const LATE_AFTER_S: f64 = 1.0;
+/// How long after its shot's end a still may still be taken from the first fresh frame (a stall
+/// that runs past the shot's end: the frame right after it is still the shot's picture).
+pub const LATE_GRACE_S: f64 = 2.0;
 
 /// One still as taken.
 #[derive(Debug, Clone, Serialize)]
@@ -45,6 +56,17 @@ pub struct Still {
     #[serde(skip)]
     pub sample: Option<Sample>,
     pub error: Option<String>,
+    /// How the picture was obtained: `normal` (a fresh frame at the scheduled time), `late` (the
+    /// first fresh frame after a stall), `held` (no fresh frame: the window's held picture, the
+    /// last frame the game presented) or `video` (from the run's video.mp4); None: no picture.
+    pub method: Option<String>,
+    /// Seconds from the scheduled time to the picture (`taken - asked`).
+    pub delay_s: Option<f64>,
+    /// Grab attempts made.
+    pub attempts: u32,
+    /// Harness time (epoch s) of the shot's end; a picture taken after it is not judged by the
+    /// picture check (the next segment's view may already show).
+    pub shot_end: f64,
 }
 
 struct Job {
@@ -53,6 +75,7 @@ struct Job {
     segment: String,
     n: usize,
     asked: f64,
+    shot_end: f64,
 }
 
 #[derive(Default)]
@@ -113,16 +136,59 @@ fn below_normal() {
     }
 }
 
+/// Grab until a fresh frame comes or `until` (epoch s) passes: (picture, method, time taken) or the
+/// last error, and the attempts made. A fresh frame within [`LATE_AFTER_S`] of `asked` is
+/// `normal`, a later one `late`; without any, the window's first held picture is `held`.
+fn grab_until<G>(grab: &G, asked: f64, until: f64) -> (std::result::Result<(FullFrame, &'static str, f64), String>, u32)
+where
+    G: Fn(Duration) -> std::result::Result<Grabbed, String>,
+{
+    let mut held: Option<(FullFrame, f64)> = None;
+    let mut err: Option<String>;
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        match grab(GRAB_TIMEOUT) {
+            Ok(g) if g.fresh => {
+                let t = epoch();
+                return (Ok((g.frame, if t - asked <= LATE_AFTER_S { "normal" } else { "late" }, t)), attempts);
+            }
+            Ok(g) => {
+                if held.is_none() {
+                    held = Some((g.frame, epoch()));
+                }
+                err = Some(format!("no new frame from the game window within {} s (the game stalled)", GRAB_TIMEOUT.as_secs()));
+            }
+            Err(e) => {
+                let gone = e.contains(WINDOW_GONE);
+                err = Some(e);
+                if gone {
+                    break;
+                }
+                // an error that comes back at once: no busy loop
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+        if epoch() >= until {
+            break;
+        }
+    }
+    match held {
+        Some((f, t)) => (Ok((f, "held", t)), attempts),
+        None => (Err(err.unwrap_or_else(|| "no picture".into())), attempts),
+    }
+}
+
 impl Stills {
     /// Start the worker for the window `hwnd`; stills go to `run_dir/stills`.
     pub fn start(hwnd: isize, source: Source, run_dir: &Path) -> Stills {
-        Stills::start_with(run_dir, move |timeout| grab_full_frame(hwnd, source, timeout).map_err(|e| e.to_string()))
+        Stills::start_with(run_dir, move |timeout| grab_frame(hwnd, source, timeout).map_err(|e| e.to_string()))
     }
 
     /// The same with any picture source (tests).
     pub fn start_with<G>(run_dir: &Path, grab: G) -> Stills
     where
-        G: Fn(Duration) -> std::result::Result<FullFrame, String> + Send + 'static,
+        G: Fn(Duration) -> std::result::Result<Grabbed, String> + Send + 'static,
     {
         let dir = run_dir.join("stills");
         let state: Arc<(Mutex<State>, Condvar)> = Arc::default();
@@ -144,17 +210,25 @@ impl Stills {
                 for job in rx {
                     let t0 = Instant::now();
                     let mut s = Still { shot: job.shot.clone(), segment: job.segment.clone(), n: job.n, asked: job.asked, taken: None,
-                                        grab_ms: 0.0, job_ms: 0.0, width: 0, height: 0, file: None, sample: None, error: None };
+                                        grab_ms: 0.0, job_ms: 0.0, width: 0, height: 0, file: None, sample: None, error: None,
+                                        method: None, delay_s: None, attempts: 0, shot_end: job.shot_end };
                     let mut thumb = None;
-                    match grab(GRAB_TIMEOUT) {
-                        Ok(f) => {
+                    let (got, attempts) = grab_until(&grab, job.asked, job.shot_end + LATE_GRACE_S);
+                    s.attempts = attempts;
+                    match got {
+                        Ok((f, method, taken)) => {
                             s.grab_ms = t0.elapsed().as_secs_f64() * 1000.0;
-                            s.taken = Some(epoch());
+                            s.taken = Some(taken);
+                            s.delay_s = Some(((taken - job.asked) * 1000.0).round() / 1000.0);
+                            s.method = Some(method.into());
                             s.width = f.width;
                             s.height = f.height;
                             let (w, h) = (f.width as usize, f.height as usize);
                             let luma = imagecheck::bgra_luma(&f.bgra, w, h);
-                            s.sample = Some(imagecheck::measure(job.asked, &luma, w, h, w));
+                            // a picture from after the shot's end is kept, not judged
+                            if taken <= job.shot_end {
+                                s.sample = Some(imagecheck::measure(job.asked, &luma, w, h, w));
+                            }
                             drop(luma);
                             let (tw, th, bgr) = shrink_bgr(&f.bgra, f.width, f.height, MAX_JPEG_WIDTH);
                             drop(f);
@@ -185,11 +259,12 @@ impl Stills {
         Stills { tx: thread.as_ref().map(|_| tx), state, thread, dir }
     }
 
-    /// Queue still `n` of `shot` (never waits). `title` labels the contact sheet.
-    pub fn grab(&self, shot: &str, title: &str, segment: &str, n: usize) {
+    /// Queue still `n` of `shot` (never waits). `title` labels the contact sheet; `shot_end`
+    /// (epoch s) bounds a late picture (plus [`LATE_GRACE_S`]).
+    pub fn grab(&self, shot: &str, title: &str, segment: &str, n: usize, shot_end: f64) {
         if let Some(tx) = &self.tx {
             self.state.0.lock().unwrap_or_else(|e| e.into_inner()).queued += 1;
-            if tx.send(Job { shot: shot.into(), title: title.into(), segment: segment.into(), n, asked: epoch() }).is_err() {
+            if tx.send(Job { shot: shot.into(), title: title.into(), segment: segment.into(), n, asked: epoch(), shot_end }).is_err() {
                 self.state.0.lock().unwrap_or_else(|e| e.into_inner()).queued -= 1;
             }
         }
@@ -274,25 +349,75 @@ mod tests {
             let mut c = c2.lock().unwrap();
             *c += 1;
             // the fourth grab: the idle camera's bars (5.6% of 720)
-            Ok(frame(1280, 720, if *c == 4 { 40 } else { 0 }))
+            Ok(Grabbed { frame: frame(1280, 720, if *c == 4 { 40 } else { 0 }), fresh: true })
         });
-        st.grab("a-shot", "A shot", "a-shot", 0);
-        st.grab("a-shot", "A shot", "a-shot", 1);
+        st.grab("a-shot", "A shot", "a-shot", 0, epoch() + 60.0);
+        st.grab("a-shot", "A shot", "a-shot", 1, epoch() + 60.0);
         let v = st.verdict("a-shot", Duration::from_secs(20));
         assert_eq!(v.samples, 2);
         assert!(!v.idle_camera() && !v.softened(), "{v:?}");
-        st.grab("b-shot", "B shot", "b-shot", 0);
-        st.grab("b-shot", "B shot", "b-shot", 1);
+        st.grab("b-shot", "B shot", "b-shot", 0, epoch() + 60.0);
+        st.grab("b-shot", "B shot", "b-shot", 1, epoch() + 60.0);
         let v = st.verdict("b-shot", Duration::from_secs(20));
         assert!(v.idle_camera(), "{v:?}");
         let (all, contact) = st.finish(Duration::from_secs(20));
         assert_eq!(all.len(), 4);
-        assert!(all.iter().all(|s| s.error.is_none() && s.file.is_some()), "{all:?}");
+        assert!(all.iter().all(|s| s.error.is_none() && s.file.is_some() && s.method.as_deref() == Some("normal")), "{all:?}");
         for f in ["stills/a-shot-0.jpg", "stills/a-shot-1.jpg", "stills/b-shot-0.jpg", "stills/contact.jpg"] {
             assert!(dir.join(f).is_file(), "{f}");
         }
         assert!(!dir.join("stills/a-shot.jpg").exists(), "no copy of the first still");
         assert_eq!(contact.as_deref(), Some("stills/contact.jpg"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A game stalled at the scheduled time: the window only gives its held picture for a while.
+    fn stalled(held_calls: usize, wait: Duration) -> impl Fn(Duration) -> std::result::Result<Grabbed, String> {
+        let calls = Arc::new(Mutex::new(0usize));
+        move |_| {
+            let mut c = calls.lock().unwrap();
+            *c += 1;
+            std::thread::sleep(wait);
+            Ok(Grabbed { frame: frame(64, 36, 0), fresh: *c > held_calls })
+        }
+    }
+
+    #[test]
+    fn a_stalled_shot_gets_the_first_fresh_frame_late() {
+        let asked = epoch();
+        let (got, attempts) = grab_until(&stalled(3, Duration::from_millis(400)), asked, asked + 30.0);
+        let (_, method, taken) = got.unwrap();
+        assert_eq!((method, attempts), ("late", 4));
+        assert!(taken - asked >= 1.2);
+    }
+
+    #[test]
+    fn a_stall_past_the_shot_keeps_the_held_picture() {
+        let asked = epoch();
+        let (got, attempts) = grab_until(&stalled(usize::MAX, Duration::from_millis(100)), asked, asked + 0.5);
+        assert_eq!(got.unwrap().1, "held");
+        assert!(attempts >= 2);
+    }
+
+    #[test]
+    fn a_gone_window_is_not_retried_and_says_why() {
+        let asked = epoch();
+        let (got, attempts) = grab_until(&|_: Duration| -> std::result::Result<Grabbed, String> { Err(WINDOW_GONE.to_string()) }, asked, asked + 30.0);
+        assert_eq!((got.err().as_deref(), attempts), (Some(WINDOW_GONE), 1));
+    }
+
+    #[test]
+    fn a_still_after_the_shot_end_is_saved_but_not_judged() {
+        let dir = std::env::temp_dir().join(format!("bench-win-stills-late-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = Stills::start_with(&dir, stalled(usize::MAX, Duration::from_millis(300)));
+        // the shot ended already: the late frame is its picture, not a picture check sample
+        st.grab("s", "S", "s", 0, epoch() - 1.0);
+        assert_eq!(st.verdict("s", Duration::from_secs(20)).samples, 0);
+        let (all, _) = st.finish(Duration::from_secs(20));
+        assert_eq!(all[0].method.as_deref(), Some("held"), "{all:?}");
+        assert!(all[0].file.is_some() && all[0].sample.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

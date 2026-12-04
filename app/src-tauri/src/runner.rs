@@ -3741,7 +3741,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 if what == 1 || what == 2 {
                     if let (Some(st), Some(shot)) = (stills.as_ref(), seg.shot.as_deref()) {
                         if wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, pass_warm, &pin_check).is_ok() {
-                            st.grab(shot, &shot_title(shot), &seg.id, (what - 1) as usize);
+                            // a stall at the scheduled time: the first fresh frame up to the shot's end (plus a grace)
+                            st.grab(shot, &shot_title(shot), &seg.id, (what - 1) as usize, tlc.wall(seg.end));
                         }
                     }
                     continue;

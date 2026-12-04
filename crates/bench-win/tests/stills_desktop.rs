@@ -66,9 +66,9 @@ fn stills_cost_the_fake_game_little_and_are_saved() {
         // two stills a segment, as the run takes them (middle and near the end), 4 segments
         for k in 0..4 {
             let seg = format!("shot-{k}");
-            st.grab(&seg, &seg, &seg, 0);
+            st.grab(&seg, &seg, &seg, 0, f64::MAX);
             std::thread::sleep(Duration::from_millis(700));
-            st.grab(&seg, &seg, &seg, 1);
+            st.grab(&seg, &seg, &seg, 1, f64::MAX);
             std::thread::sleep(Duration::from_millis(300));
             let v = st.verdict(&seg, Duration::from_secs(10));
             assert_eq!(v.samples, 2, "{seg}: {v:?}");
