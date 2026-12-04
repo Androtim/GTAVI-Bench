@@ -4,7 +4,7 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [Unreleased]
+## [1.0.1] - Unreleased
 
 ### Changed
 
@@ -14,6 +14,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 ### Fixed
 
 - The present capture's clock: the epoch that places its QPC timestamps on the harness clock was read after the event session had started, so every present was late by the start's duration. The QPC and epoch are now read together (`etw::clock_pair`).
+- `scripts\build-release.ps1` takes the exe from the target directory cargo builds into (asked of `cargo metadata`, so `CARGO_TARGET_DIR` and `.cargo` config count), not from `<repo>\target\release`, which could hold a stale exe when `CARGO_TARGET_DIR` points elsewhere. It deletes the old exe before building and fails ("STALE EXE") if the exe it would copy is older than the build start.
 
 ## [1.0.0] - 2026-12-04
 

@@ -5,7 +5,9 @@
 # Windows PowerShell 5.1).
 # Remaps the repository root, the cargo home (registry, git checkouts), the rustup toolchain and the
 # user profile to neutral prefixes (--remap-path-prefix), computed from the environment at build
-# time. Builds into the workspace's own target\ folder, copies the exe to dist\, prints its SHA-256
+# time. Builds into cargo's own target directory (CARGO_TARGET_DIR or .cargo config when set, else
+# the workspace's target\ folder, as `cargo metadata` reports it), deletes the old exe there first and
+# refuses an exe older than the build start, copies the exe to dist\, prints its SHA-256
 # and fails if the exe still contains one of those build-machine paths (ASCII or UTF-16, either
 # slash form, either letter case: Windows paths ignore case). It also writes dist\SHA256SUMS
 # ("<sha256>  <name>", LF line ends: the format the exe's self-update reads) and checks that the
@@ -42,14 +44,28 @@ Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
 
 Push-Location $repo
 try {
+    # The exe comes from the target directory cargo actually builds into, never from a guessed
+    # <repo>\target: with CARGO_TARGET_DIR set, <repo>\target\release can hold a stale exe.
+    $meta = & cargo metadata --format-version 1 --no-deps
+    if ($LASTEXITCODE) { throw "cargo metadata failed" }
+    $targetDir = ($meta | Out-String | ConvertFrom-Json).target_directory
+    if (-not $targetDir) { throw "cargo metadata gave no target_directory" }
+    $src = Join-Path $targetDir "release\GTAVI-Bench.exe"
+    Write-Host "target directory: $targetDir"
+    # Remove the old exe first so cargo must link a new one, and remember when the build started.
+    if (Test-Path -LiteralPath $src) { Remove-Item -Force -LiteralPath $src }
+    $buildStart = (Get-Date).ToUniversalTime()
     $cargoArgs = @("build", "--release", "--locked", "-p", "gtavi-bench-app")
     if ($Jobs -gt 0) { $cargoArgs += @("-j", "$Jobs") }
     & cargo @cargoArgs
     if ($LASTEXITCODE) { throw "cargo build --release failed" }
 } finally { Pop-Location }
 
-$src = Join-Path $repo "target\release\GTAVI-Bench.exe"
-if (-not (Test-Path $src)) { throw "built exe not found: $src (check the package's binary name)" }
+if (-not (Test-Path -LiteralPath $src)) { throw "built exe not found: $src (check the package's binary name)" }
+$written = (Get-Item -LiteralPath $src).LastWriteTimeUtc
+if ($written -lt $buildStart) {
+    throw "STALE EXE: $src was written at $($written.ToString('o')), before this build started at $($buildStart.ToString('o')); refusing to copy it"
+}
 $dist = Join-Path $repo "dist"
 New-Item -ItemType Directory -Force $dist | Out-Null
 $dst = Join-Path $dist "GTAVI-Bench.exe"
@@ -107,7 +123,7 @@ Write-Host "wrote $dst and $sums"
 # Every release build ends by pruning the shared test build folder (and the folder it built into)
 # down to their cap (scripts\prune-target.ps1; nothing is done while cargo runs or under the cap).
 $prune = Join-Path $PSScriptRoot "prune-target.ps1"
-$targets = @((Join-Path $env:LOCALAPPDATA "GTAVI-bench\target-test"), $(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo "target" })) |
+$targets = @((Join-Path $env:LOCALAPPDATA "GTAVI-bench\target-test"), $targetDir) |
     Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { (Resolve-Path -LiteralPath $_).Path } | Select-Object -Unique
 foreach ($t in $targets) {
     try { & $prune -TargetDir $t } catch { Write-Host "prune-target failed for ${t}: $($_.Exception.Message)" }
