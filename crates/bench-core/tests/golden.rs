@@ -579,6 +579,10 @@ fn fidelityfx_found_in_a_release_ffx_or_fidelityfx_folder_beside_the_layer() {
     }
     // jaxe-amd looks in its own fidelityfx\ first, like its launcher (JAXE_FIDELITYFX_DIR=<root>\fidelityfx)
     let p = layers::get_profile("jaxe-amd", &src).unwrap();
+    // its per-frame CSV has an elapsed_s column (seconds); no key file, so the layer's timed Enter list passes the title
+    assert_eq!(p.data.pointer("/frame_log/columns/elapsed_ms"), Some(&json!("elapsed_s")));
+    assert_eq!(p.data.pointer("/launch/env/JAXE_KEYS_FILE"), Some(&json!("")));
+    assert!(p.data.pointer("/launch/self_title_press").and_then(|v| v.as_str()).is_some_and(|v| !v.is_empty()));
     let any = |_: &std::path::Path| true;
     assert_eq!(layers::find_runtime(&p, &settings, r"D:\rel\jaxe.exe", &env, &any).unwrap().dir.as_deref(), Some(r"D:\rel\fidelityfx"));
     let none = |_: &std::path::Path| false;

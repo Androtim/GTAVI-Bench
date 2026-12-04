@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 
-from .framelogs import parse_stats_line
+from .framelogs import elapsed_ms_per_unit, parse_stats_line
 from .ready import Criteria, ReadyDetector
 from .runfolder import _log_ts
 
@@ -83,7 +83,7 @@ class FrameWatch:
                 continue
             r = dict(zip(self.header, vals))
             try:
-                el = float(r[self.c_el]) if r.get(self.c_el) not in (None, "") else None
+                el = float(r[self.c_el]) * elapsed_ms_per_unit(self.c_el) if r.get(self.c_el) not in (None, "") else None
                 if self.c_ep and r.get(self.c_ep):
                     el_epoch = int(r[self.c_ep]) / 1e6
                 else:

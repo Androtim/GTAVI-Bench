@@ -127,8 +127,14 @@ fn pyfloat(s: &str) -> Option<f64> {
     s.trim().parse().ok()
 }
 
+/// Milliseconds per unit of a CSV's elapsed-time column, told by its header name: a name ending in
+/// `_s` (jaxe-amd's `elapsed_s`) is seconds, any other (`elapsed_ms`) milliseconds.
+pub fn elapsed_ms_per_unit(col: &str) -> f64 {
+    if col.ends_with("_s") { 1000.0 } else { 1.0 }
+}
+
 /// `csv-header`: frame time from `columns.frame_ms`; time from `columns.epoch_us` (exact) or
-/// `columns.elapsed_ms` + `origin_s`.
+/// `columns.elapsed_ms` + `origin_s` (that column in seconds when its name ends in `_s`).
 pub fn read_csv_header(text: &str, frame_ms_col: &str, epoch_us_col: Option<&str>, elapsed_col: &str, origin_s: Option<f64>)
     -> Result<Vec<(f64, f64)>, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -136,6 +142,7 @@ pub fn read_csv_header(text: &str, frame_ms_col: &str, epoch_us_col: Option<&str
     let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
     let idx = |name: &str| headers.iter().position(|h| h == name);
     let (ms_i, ep_i, el_i) = (idx(frame_ms_col), epoch_us_col.and_then(idx), idx(elapsed_col));
+    let per_unit = elapsed_ms_per_unit(elapsed_col);
     let mut out = vec![];
     for r in rdr.records() {
         let r = r.map_err(|e| e.to_string())?;
@@ -145,7 +152,7 @@ pub fn read_csv_header(text: &str, frame_ms_col: &str, epoch_us_col: Option<&str
         let t = if let Some(e) = get(ep_i) {
             e.trim().parse::<i64>().map_err(|e| e.to_string())? as f64 / 1e6
         } else if let (Some(o), Some(el)) = (origin_s, get(el_i)) {
-            o + pyfloat(el).ok_or("bad elapsed_ms")? / 1000.0
+            o + pyfloat(el).ok_or("bad elapsed_ms")? * per_unit / 1000.0
         } else {
             return Err(format!("no {} column and no frames_epoch_origin_s to place {elapsed_col}", epoch_us_col.unwrap_or("epoch")));
         };
@@ -387,5 +394,28 @@ mod layer_log_tests {
         assert_eq!(log_time("00:00:10.000 INFO x", Some(&lc)), Some(near + 20.0));
         // a stamp shortly before the launch (within the hour) stays on the same day
         assert_eq!(log_time("23:59:40.000 INFO x", Some(&lc)), Some(near - 10.0));
+    }
+}
+
+#[cfg(test)]
+mod elapsed_unit_tests {
+    use super::*;
+
+    #[test]
+    fn an_elapsed_column_in_seconds_is_read_as_seconds() {
+        assert_eq!((elapsed_ms_per_unit("elapsed_s"), elapsed_ms_per_unit("elapsed_ms"), elapsed_ms_per_unit("t")), (1000.0, 1.0, 1.0));
+        // jaxe-amd's JAXE_FRAME_TIMES_FILE: elapsed_s (seconds), dt_ms (ms), draws
+        let jaxe = "elapsed_s,dt_ms,draws\n10.000,16.667,3000\n10.017,16.700,3100\n";
+        let rows = read_csv_header(jaxe, "dt_ms", None, "elapsed_s", Some(1000.0)).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!((rows[0].0 - 1010.0).abs() < 1e-9 && (rows[1].0 - 1010.017).abs() < 1e-9, "{rows:?}");
+        assert_eq!((rows[0].1, rows[1].1), (16.667, 16.7));
+        // the same rows in ms place the same
+        let ms = "elapsed_ms,frame_ms\n10000,16.667\n10017,16.7\n";
+        let same = read_csv_header(ms, "frame_ms", None, "elapsed_ms", Some(1000.0)).unwrap();
+        assert!((same[1].0 - rows[1].0).abs() < 1e-9);
+        // through the profile's [frame_log] table
+        let spec = serde_json::json!({"columns": {"frame_ms": "dt_ms", "elapsed_ms": "elapsed_s", "draws": "draws"}});
+        assert_eq!(read("csv-header", jaxe, &spec, Some(1000.0)).unwrap(), rows);
     }
 }
