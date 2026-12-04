@@ -35,6 +35,9 @@
 
 use crate::status::WarmProgress;
 use crate::warmstats::{Basis, Expectation, WarmRecord};
+
+/// A warm-up that is still running never shows more than this share done (100 % means finished).
+pub const MAX_RUNNING_FRACTION: f64 = 0.99;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 
@@ -401,9 +404,22 @@ impl WarmEstimator {
             let (raw, lo, hi) = self.estimate(now, route_left, route_len, draining);
             self.clock.show(raw, now, lo, hi)
         };
-        let f = if left <= 0.0 { 1.0 } else { (elapsed / (elapsed + left)).min(0.99) };
-        self.fraction = self.fraction.max(f);
-        WarmProgress { fraction: self.fraction, left_s: Some(left), ..base }
+        // The percent is one number for the overlay and the app. It reads 100 % only when the
+        // warm-up has finished (route done and queue drained); while running it is at most 99 %.
+        // With an expected pipeline total learned from earlier warm-ups it is pipelines made over
+        // that total; a guess (no learned total, or the total reached while the route still
+        // plays) is by time: elapsed over elapsed plus the time left shown, which is route time
+        // remaining plus the drain estimate.
+        let time_f = if finished { 1.0 } else { (elapsed / (elapsed + left).max(1e-9)).min(MAX_RUNNING_FRACTION) };
+        let learned_total = base.made_expected.filter(|e| *e > 0.0);
+        let by_made = match (base.made, learned_total) {
+            (Some(m), Some(e)) if m < e => Some((m / e).min(MAX_RUNNING_FRACTION)),
+            _ => None,
+        };
+        let guess = !finished && by_made.is_none() && (learned_total.is_some() || self.expect.basis != Basis::ThisLayer);
+        let f = if finished { 1.0 } else { by_made.unwrap_or(time_f) };
+        self.fraction = if finished { 1.0 } else { self.fraction.max(f).min(MAX_RUNNING_FRACTION) };
+        WarmProgress { fraction: self.fraction, left_s: Some(left), guess, route_left_s: Some(route_left), ..base }
     }
 
     /// This warm-up's record for the learned stats ([`crate::warmstats`]), ending at `end`.
@@ -572,5 +588,36 @@ mod tests {
         let r = n.record("victory", 250.0, 120.0, Some(5.0), Some(true)).unwrap();
         assert_eq!((r.settle_s, r.after_ready_s, r.duration_s, r.made, r.max_queue), (100.0, 150.0, 250.0, None, None));
         assert!(WarmEstimator::new(true).record("x", 1.0, 1.0, None, None).is_none(), "no record before the world");
+    }
+
+    #[test]
+    fn never_whole_until_finished_and_the_learned_total_drives_the_percent() {
+        // the route over, the queue still being made: 99 % at most, never 100 %
+        let mut e = WarmEstimator::new(true).with_expectation(exp(10.0, 10.0, Basis::ThisLayer));
+        e.start(0.0);
+        e.ready(10.0);
+        e.stats_line(500.0, Some(5));
+        let p = e.progress(500.0, 100.0, 100.0, true);
+        assert!(p.fraction <= MAX_RUNNING_FRACTION && p.fraction < 1.0, "{p:?}");
+        // a learned total of pipelines: made / total; a guess once it is reached
+        let mut e = WarmEstimator::new(false).with_expectation(Expectation { settle_s: 100.0, after_extra_s: 20.0, made: Some(800.0), basis: Basis::ThisLayer, runs: 1 });
+        e.start(0.0);
+        for i in 0..=200 {
+            e.frame_counts(i as f64, Some(50.0), Some(2.0));
+        }
+        let p = e.progress(200.0, 0.0, 300.0, false);
+        assert!(!p.guess, "{p:?}");
+        assert!((p.fraction - 402.0 / 800.0).abs() < 1e-9, "{p:?}");
+        for i in 201..=600 {
+            e.frame_counts(i as f64, Some(50.0), Some(2.0));
+        }
+        let p = e.progress(600.0, 0.0, 300.0, false);
+        assert!(p.guess, "the learned total is reached: by time now {p:?}");
+        assert!(p.fraction <= MAX_RUNNING_FRACTION, "{p:?}");
+        assert_eq!(p.route_left_s, Some(300.0));
+        // a first warm-up (no learned total) is a guess from the start
+        let mut e = WarmEstimator::new(true);
+        e.start(0.0);
+        assert!(e.progress(1.0, 0.0, 300.0, false).guess);
     }
 }

@@ -205,6 +205,13 @@ pub struct WarmProgress {
     /// Pipelines made over earlier warm-ups (learned), where known.
     #[serde(default)]
     pub made_expected: Option<f64>,
+    /// The percent is a guess (no learned pipeline total, or it was passed while the route still
+    /// plays): shown as "about N %", by time.
+    #[serde(default)]
+    pub guess: bool,
+    /// Route time still to play, not counting the wait for the last compiles (None: not known).
+    #[serde(default)]
+    pub route_left_s: Option<f64>,
 }
 
 /// The layer's own shader preload before the game window, from its console lines
@@ -361,15 +368,19 @@ pub fn about_coarse(s: f64) -> String {
 /// note that the (rounded) estimate improves as it goes.
 pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
     use crate::warmstats::Basis;
-    let pct = (w.fraction.clamp(0.0, 1.0) * 100.0).floor();
+    // 100 % only when finished (fraction 1.0); a running warm-up reads 99 % at most
+    let pct = if w.fraction >= 1.0 { 100.0 } else { (w.fraction.clamp(0.0, 1.0) * 100.0 + 1e-9).floor().min(99.0) };
     let learned = w.basis == Basis::ThisLayer;
+    // route still to play: "under a minute" would be wrong then, so a plain time is shown
+    let route_ahead = !w.draining && w.route_left_s.is_some_and(|r| r > 0.0);
     let left = match w.left_s {
-        Some(l) if learned => format!("about {} left", min_s(l)),
+        Some(l) if learned || (route_ahead && l < 120.0) => format!("about {} left", min_s(l)),
         Some(l) => format!("{} left", about_coarse(l)),
         None => "time left: estimating\u{2026}".into(),
     };
     let filled = ((w.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
     let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
+    let about = if w.guess && w.fraction < 1.0 { "about " } else { "" };
     let compiles = if w.route_only {
         "Compiles: count not available for this layer (the estimate is the route and earlier warm-ups)".to_string()
     } else {
@@ -380,7 +391,7 @@ pub fn warm_lines(w: &WarmProgress) -> Vec<Line> {
             (Some(q), None) => format!("Compiles: {q:.0} shaders being made, compile rate not known yet"),
         }
     };
-    let mut out = vec![Line::new(Style::Big, format!("Warming shaders: {pct:.0} % \u{b7} {left}")), Line::new(Style::Normal, format!("Progress: {bar} {pct:.0} %"))];
+    let mut out = vec![Line::new(Style::Big, format!("Warming shaders: {about}{pct:.0} % \u{b7} {left}")), Line::new(Style::Normal, format!("Progress: {bar} {about}{pct:.0} %"))];
     out.push(Line::new(Style::Normal, compiles));
     if let Some(m) = w.made {
         out.push(Line::new(Style::Normal, match w.made_expected {
@@ -490,7 +501,11 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
                 match g.shot {
                     Some((n, of)) if g.measured => {
                         out.push(Line::new(Style::Normal, format!("Shot {n} of {of}: {}", g.shot_name)));
-                        out.push(Line::new(Style::Normal, format!("This shot: {} left of {} (measured: don't touch the game)", clock(g.left_s), clock(g.len_s))));
+                        out.push(Line::new(Style::Normal, if s.warmup_pass {
+                            format!("This shot: {} left of {} (warm-up, not measured)", clock(g.left_s), clock(g.len_s))
+                        } else {
+                            format!("This shot: {} left of {} (measured: don't touch the game)", clock(g.left_s), clock(g.len_s))
+                        }));
                     }
                     _ => {
                         let what = match g.role.as_str() {
@@ -737,6 +752,12 @@ mod tests {
         assert!(t.contains(&"Warming shaders: 50 % \u{b7} under a minute left".to_string()), "{t:?}");
         assert!(t.iter().any(|l| l.starts_with("Compiles: count not available for this layer")), "{t:?}");
         assert!(t.contains(&"First warm-up for this layer: estimate from other layers, improves as it goes".to_string()), "{t:?}");
+        // a guess is "about N %", never 100 % while running, and a route still ahead is a plain time
+        let g = WarmProgress { fraction: 1.0 - 1e-12, left_s: Some(40.0), guess: true, route_left_s: Some(30.0), basis: Basis::Default, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Measuring, warmup_pass: true, warm: Some(g), ..Default::default() });
+        assert!(t.contains(&"Warming shaders: about 99 % \u{b7} about 40 s left".to_string()), "{t:?}");
+        let done = WarmProgress { fraction: 1.0, left_s: Some(0.0), draining: true, ..Default::default() };
+        assert!(texts(&Status { stage: Stage::WarmupDrain, warmup_pass: true, warm: Some(done), ..Default::default() }).contains(&"Warming shaders: 100 % \u{b7} under a minute left".to_string()));
         // the measured pass shows none of it
         assert!(!texts(&Status { stage: Stage::Measuring, ..Default::default() }).iter().any(|l| l.starts_with("Warming")));
         assert_eq!(min_s(190.0), "3 min 10 s");
@@ -919,6 +940,8 @@ mod tests {
             segment: Some(Segment { shot: Some((1, 4)), measured: true, shot_name: "Indoor, static camera".into(), left_s: 5.0, len_s: 10.0, ..Default::default() }),
             ..Default::default() };
         assert_eq!(texts(&s)[0], "GTAVI-Bench  WARMING UP SHADERS");
+        // a warm-up's shots are not measured: no "don't touch the game" bracket
+        assert_eq!(texts(&s)[3], "This shot: 0:05 left of 0:10 (warm-up, not measured)");
         let s = Status { stage: Stage::WaitingWorld, ..s };
         assert_eq!(texts(&s)[0], "GTAVI-Bench  WAITING FOR THE WORLD (warm-up pass)");
     }

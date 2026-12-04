@@ -317,3 +317,11 @@ test("the hands-off card is for a Run, never for a warm-up-only job", () => {
   assert.equal(L.handsOffShown(false), true);   // Run (with or without its own warm-up pass)
   assert.equal(L.handsOffShown(true), false);   // the Warm up shaders button
 });
+
+test("the shot card's end line: the test's, or the warm-up's own, never 'Test ends in 0:00' in a warm-up", () => {
+  assert.equal(L.endsLine({ endsInS: 98, warmupFraction: null }, true), "Test ends in 1:38");
+  assert.equal(L.endsLine({ endsInS: 98, warmupFraction: 0.5 }, true), "Warm-up ends in about 1:38");
+  assert.equal(L.endsLine({ endsInS: 0, warmupFraction: 0.99 }, true), "");
+  assert.equal(L.endsLine({ endsInS: null, warmupFraction: null }, true), "");
+  assert.equal(L.endsLine({ endsInS: 98, warmupFraction: null }, false), "");
+});
