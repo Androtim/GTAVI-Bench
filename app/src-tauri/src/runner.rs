@@ -304,7 +304,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
             r
         }
-        Err(why) => json!({"event": "play-seed", "ok": null, "why": why}),
+        Err(why) => bench_core::playseed::skipped_event(&why, bench_win::shadercache::read_stamp(&cache_dir).as_ref()),
     };
     let cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
     let cold = cache_word != "warm";
@@ -2273,6 +2273,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
                     crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state)),
                 reusable: bench_core::prewarm::shader_files_reusable(&svc_state).0,
+                set_pairs: bench_core::prewarm::set_pairs(&lp.argv, launch_spec["set_flag"].as_str()),
             };
             let stop = || ctl.cancel.load(Ordering::SeqCst);
             let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
@@ -2605,19 +2606,26 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // the port's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
         // wait goes on while it does (no limit: it ends when the preload is done), with its own reason
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
-        let mut pw_tail = pw_expect.map(|p| {
+        let mk_tail = |steps: Vec<bench_core::prewarm::Phase>| {
             let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")).with_pipelines(&ctx.cache_dir);
             t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
                 crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state));
             // the preload's sub-steps (translating, making pipelines, the library): the bar's
             // shares and the step shown (never "0 s left" while a later one runs)
-            t.watch.steps = p.spec.steps.clone();
+            t.watch.steps = steps;
             t
-        });
+        };
+        let mut pw_tail = pw_expect.map(|p| mk_tail(p.spec.steps.clone()));
+        // the port's preload or progress windows (`[launch] preload_window_classes`, e.g. Darner's
+        // DarnerPreload): never the game window, and while one is up the wait stays in the
+        // precompile step (Bench 0.5.23, 2026-12-04 17:41: Darner's preload window was taken as the
+        // game window 4.8 s after the launch, the overlay sat on it and the run waited for the title)
+        let preload_classes = crate::prewarmrun::preload_window_classes(&launch_spec);
+        let mut preload_win_seen = false;
         let mut pw_tick = Instant::now();
         let mut pw_shown = false;
         let win = loop {
-            if let Some(w) = winproc::game_window(pid, ctx.require_visible) {
+            if let Some(w) = winproc::game_window_with(pid, ctx.require_visible, &preload_classes) {
                 break w;
             }
             if !proc.running() {
@@ -2625,6 +2633,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             if cancelled() {
                 return Err("cancelled".into());
+            }
+            if let Some(pwin) = winproc::preload_window(pid, &preload_classes) {
+                if !preload_win_seen {
+                    preload_win_seen = true;
+                    ev.ev(json!({"event": "preload-window", "after_s": ((now() - t_launch) * 1000.0).round() / 1000.0, "info": pwin,
+                                 "note": "the port's preload window: not the game window (no overlay, no video); the wait stays in the precompile step"}));
+                }
+                deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
+                // a preload no plan expected (another switch, a first start): its lines are read all the same
+                if pw_tail.is_none() {
+                    pw_tail = Some(mk_tail(vec![bench_core::prewarm::Phase::Translate, bench_core::prewarm::Phase::Warm, bench_core::prewarm::Phase::Library]));
+                }
             }
             if let Some(t) = pw_tail.as_mut() {
                 for e in t.poll(now()) {
@@ -2704,8 +2724,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         if win.visible && !warmup_pass {
             stills = Some(bench_win::stills::Stills::start(win.hwnd, ctx.video_opt.source, &run_dir));
         }
-        // the progress overlay on the game window (never on a hidden window)
-        if ctx.overlay && win.visible {
+        // the progress overlay on the game window only: never on a hidden, minimised, tiny, helper or
+        // preload window, which would leave it on the desktop (owner, 2026-12-04: it sat over
+        // Darner's preload window for the whole preload); the launcher shows the progress then
+        let not_picture = winproc::not_the_game_picture(&win, &preload_classes);
+        if ctx.overlay && win.visible && not_picture.is_some() {
+            overlay_status = "not shown".into();
+            overlay_error = not_picture.clone();
+            ev.ev(json!({"event": "overlay", "status": "not shown", "why": not_picture, "info": win}));
+        } else if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
                 Ok(o) => {
                     // a stable panel width for the whole run: sized once to its longest lines

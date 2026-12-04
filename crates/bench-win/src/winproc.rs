@@ -123,11 +123,62 @@ pub fn hwnd_of(w: &WindowInfo) -> HWND {
 
 /// The game's window: the largest visible top-level window with a client area that is not a helper.
 pub fn game_window(pid: u32, require_visible: bool) -> Option<WindowInfo> {
-    let mut wins: Vec<WindowInfo> = windows_of(pid).into_iter().filter(|w| !NOT_THE_PICTURE.contains(&w.class.as_str())).collect();
+    game_window_with(pid, require_visible, &[])
+}
+
+/// [`game_window`], with the port's own non-picture windows left out too (`not_picture`: window
+/// classes from the profile's `[launch] preload_window_classes`, e.g. Darner's "DarnerPreload", the
+/// small progress window its preload shows before the game window exists).
+pub fn game_window_with(pid: u32, require_visible: bool, not_picture: &[String]) -> Option<WindowInfo> {
+    pick_game_window(windows_of(pid), require_visible, not_picture)
+}
+
+/// Is this class one of the port's non-picture windows (the built-in helpers or `not_picture`)?
+pub fn is_helper_class(class: &str, not_picture: &[String]) -> bool {
+    NOT_THE_PICTURE.contains(&class) || not_picture.iter().any(|c| c.eq_ignore_ascii_case(class))
+}
+
+/// The choice of [`game_window_with`] among `wins` (pure, for the tests).
+pub fn pick_game_window(wins: Vec<WindowInfo>, require_visible: bool, not_picture: &[String]) -> Option<WindowInfo> {
+    let mut wins: Vec<WindowInfo> = wins.into_iter().filter(|w| !is_helper_class(&w.class, not_picture)).collect();
     if require_visible {
         wins.retain(|w| w.visible && w.client[0] as i64 * w.client[1] as i64 > 0);
     }
     wins.into_iter().max_by_key(|w| (w.visible, w.client[0] as i64 * w.client[1] as i64))
+}
+
+/// A window of the port's that shows a preload's progress (a `not_picture` class), if one is up.
+pub fn preload_window(pid: u32, not_picture: &[String]) -> Option<WindowInfo> {
+    if not_picture.is_empty() {
+        return None;
+    }
+    windows_of(pid).into_iter().find(|w| not_picture.iter().any(|c| c.eq_ignore_ascii_case(&w.class)))
+}
+
+/// The smallest client area taken as the game's picture for the overlay, stills and video (a
+/// fallback behind the classes): the game's own window is not this small (its smallest output is
+/// 1280x720), a progress window is (Darner's preload window: 600x262). The tests' visible fake
+/// game window (640x360 outside, about 624x321 inside) still passes.
+pub const MIN_PICTURE_CLIENT: [i32; 2] = [480, 270];
+
+/// Why `w` is not the game's picture, so nothing may be drawn on it or follow it (the overlay
+/// must never sit on the desktop over a preload, progress or helper window: owner, 2026-12-04);
+/// None: it may be. `not_picture`: the profile's extra non-picture classes.
+pub fn not_the_game_picture(w: &WindowInfo, not_picture: &[String]) -> Option<String> {
+    if is_helper_class(&w.class, not_picture) {
+        return Some(format!("window class {} is the port's helper or progress window, not the game's picture", w.class));
+    }
+    if !w.visible {
+        return Some("the window is hidden".into());
+    }
+    if w.minimized {
+        return Some("the window is minimised".into());
+    }
+    if w.client[0] < MIN_PICTURE_CLIENT[0] || w.client[1] < MIN_PICTURE_CLIENT[1] {
+        return Some(format!("the window's client area ({}x{}) is smaller than any game picture ({}x{})", w.client[0], w.client[1],
+                            MIN_PICTURE_CLIENT[0], MIN_PICTURE_CLIENT[1]));
+    }
+    None
 }
 
 /// Where to send the close request: the game window, else any non-helper top-level window.
@@ -590,5 +641,39 @@ mod tests {
         assert!(processes().iter().any(|p| p.0 == me));
         assert!(alive(me));
         assert!(!alive(0));
+    }
+
+    fn win(class: &str, client: [i32; 2], visible: bool) -> WindowInfo {
+        WindowInfo { hwnd: 1, class: class.into(), rect: [0, 0, client[0], client[1]], client, visible, minimized: false, foreground: false }
+    }
+
+    /// Bench 0.5.23, 2026-12-04 17:41 (Darner, Warm shaders and run): Darner's preload window
+    /// (class DarnerPreload, 600x262) was taken as the game window 4.8 s after the launch and the
+    /// overlay sat on it in the middle of the desktop; with the profile's class it is not the game
+    /// window, and the overlay refuses it whatever the class list says.
+    #[test]
+    fn a_preload_window_is_not_the_game_window() {
+        let classes = vec!["DarnerPreload".to_string()];
+        let pre = win("DarnerPreload", [600, 262], true);
+        assert_eq!(pick_game_window(vec![pre.clone()], true, &[]).map(|w| w.class), Some("DarnerPreload".into()), "the old choice");
+        assert_eq!(pick_game_window(vec![pre.clone()], true, &classes), None);
+        assert_eq!(pick_game_window(vec![pre.clone()], false, &classes), None);
+        // the class is compared without case; the console stays left out
+        assert_eq!(pick_game_window(vec![pre.clone(), win("ConsoleWindowClass", [1000, 600], true)], true, &["darnerpreload".into()]), None);
+        // once the game window is there, it is the one
+        let game = win("VictoryWindow", [1920, 1080], true);
+        assert_eq!(pick_game_window(vec![pre.clone(), game.clone()], true, &classes), Some(game.clone()));
+        // the overlay: never on the preload window, a tiny window, a hidden or minimised one, a helper
+        assert!(not_the_game_picture(&pre, &classes).is_some_and(|w| w.contains("DarnerPreload")));
+        assert!(not_the_game_picture(&pre, &[]).is_some_and(|w| w.contains("600x262")), "too small even without the class");
+        assert_eq!(not_the_game_picture(&win("FakeGameWindow", [624, 321], true), &[]), None, "the tests' visible fake game window");
+        assert!(not_the_game_picture(&win("Other", [320, 200], true), &[]).is_some());
+        assert!(not_the_game_picture(&win("VictoryWindow", [1920, 1080], false), &[]).is_some());
+        let mut min = game.clone();
+        min.minimized = true;
+        assert!(not_the_game_picture(&min, &[]).is_some());
+        assert!(not_the_game_picture(&win("VictoryBackdrop", [3840, 2160], true), &[]).is_some());
+        assert_eq!(not_the_game_picture(&game, &classes), None);
+        assert_eq!(not_the_game_picture(&win("VictoryWindow", [1280, 720], true), &classes), None);
     }
 }

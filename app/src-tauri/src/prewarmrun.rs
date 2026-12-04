@@ -322,6 +322,13 @@ impl Tail {
     }
 }
 
+/// The window classes of the port's preload or progress windows (`[launch] preload_window_classes`):
+/// never the game window, and while one is up the run stays in its precompile step.
+pub(crate) fn preload_window_classes(launch: &Value) -> Vec<String> {
+    launch["preload_window_classes"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(str::trim)
+        .filter(|s| !s.is_empty()).map(String::from).collect()
+}
+
 /// How one pre-launch command is started: the launch's own environment and folder.
 pub(crate) struct CmdEnv {
     pub exe: PathBuf,
@@ -336,6 +343,23 @@ pub(crate) struct CmdEnv {
     /// The shader files already in the cache can be reused (bench_core::prewarm::shader_files_reusable):
     /// they are the count's base. Otherwise only the files written since a command began count.
     pub reusable: bool,
+    /// the launch's `--set` pairs (bench_core::prewarm::set_pairs), for a command with `launch_set_env`
+    pub set_pairs: Vec<(String, String)>,
+}
+
+/// A command's environment: the launch's, then its `--set` pairs (`launch_set_env`), then the
+/// command's own pairs.
+pub(crate) fn command_env(ce: &CmdEnv, c: &prewarm::Command) -> std::collections::BTreeMap<String, String> {
+    let mut env = ce.env.clone();
+    if c.launch_set_env {
+        for (k, v) in &ce.set_pairs {
+            env.insert(k.clone(), v.clone());
+        }
+    }
+    for (k, v) in &c.env {
+        env.insert(k.clone(), v.clone());
+    }
+    env
 }
 
 /// The sub-steps a pre-launch command goes through, by its name: `shaders` translates only;
@@ -475,10 +499,7 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             continue;
         }
         let out_file = run_dir.join(format!("prewarm-{}-{}.txt", n + 1, if c.name.is_empty() { "command" } else { &c.name }));
-        let mut env = ce.env.clone();
-        for (k, v) in &c.env {
-            env.insert(k.clone(), v.clone());
-        }
+        let env = command_env(ce, c);
         let spec = winproc::LaunchSpec { exe: ce.exe.clone(), args: args.clone(), cwd: ce.cwd.clone(), env, env_clear: ce.env_clear,
                                          stdout_path: Some(out_file.clone()), desktop: ce.desktop.clone() };
         // a cache that already holds every shader the game translates, from this translator: the
@@ -728,6 +749,33 @@ pub(crate) fn seed_from_play(offer: &PlayOffer, profile: &layers::Profile, layer
 mod precount_tests {
     use super::*;
     use std::time::{Duration, SystemTime};
+
+    /// Darner's `shaders` command gets the launch's `--set` pairs (the ray-tracing switches are part
+    /// of the translation's key), then its own; a command without `launch_set_env` does not.
+    #[test]
+    fn a_command_gets_the_launch_set_pairs_when_asked() {
+        let mut base = std::collections::BTreeMap::new();
+        base.insert("DARNER_CACHE_DIR".to_string(), r"C:\Users\Alex\Documents\GTAVI-Bench\cache\standard-darner".to_string());
+        let ce = CmdEnv { exe: PathBuf::from("darner.exe"), cwd: None, env: base, env_clear: true, desktop: None, vals: IndexMap::new(),
+                          expect: None, reusable: true,
+                          set_pairs: vec![("DARNER_BVH_BUILDER".into(), "1".into()), ("DARNER_KEYS_FILE".into(), "R/keys.txt".into())] };
+        let mut c = prewarm::Command { name: "shaders".into(), args: vec!["shaders".into(), "{game_dir}".into()], needs_book: false,
+                                       env: vec![("DARNER_BVH_BUILDER".into(), "0".into())], launch_set_env: true };
+        let e = command_env(&ce, &c);
+        assert_eq!(e["DARNER_BVH_BUILDER"], "0", "the command's own pairs come last");
+        assert_eq!(e["DARNER_KEYS_FILE"], "R/keys.txt");
+        assert!(e.contains_key("DARNER_CACHE_DIR"));
+        c.env.clear();
+        assert_eq!(command_env(&ce, &c)["DARNER_BVH_BUILDER"], "1");
+        c.launch_set_env = false;
+        assert!(!command_env(&ce, &c).contains_key("DARNER_BVH_BUILDER"));
+    }
+
+    #[test]
+    fn preload_window_classes_from_the_profile() {
+        assert_eq!(preload_window_classes(&json!({"preload_window_classes": ["DarnerPreload", " ", 3]})), vec!["DarnerPreload".to_string()]);
+        assert!(preload_window_classes(&json!({})).is_empty());
+    }
 
     /// A stale cache of another translator: the files there before the command are no progress;
     /// only those written (or written again) since it began count (the 2026-12-04 16:45 run showed

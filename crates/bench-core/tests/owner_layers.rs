@@ -65,6 +65,35 @@ fn darner_plan() {
     assert_eq!(p.data["launch"]["runtime"]["env"], "DARNER_STREAMLINE_DIR");
 }
 
+/// Darner's "Warm shaders and run" translates only (its `shaders` command, with the launch's
+/// `--set` pairs for the translation's key); play's first-start preload of every pipeline in the
+/// book (DARNER_FIRST_START_PRELOAD=1: `darner preload --all`, 76,631 to make in run
+/// 20261204-174101) only with the opt-in. Its preload window is never the game window.
+#[test]
+fn darner_warm_and_run_translates_only() {
+    use bench_core::prewarm::{Mode, Spec};
+    let (p, _, _) = plan("darner");
+    assert_eq!(p.data["launch"]["preload_window_classes"], serde_json::json!(["DarnerPreload"]));
+    let s = Spec::from_profile(&p.data).unwrap();
+    assert_eq!(s.mode, Mode::Commands);
+    assert!(s.full_available && !s.full);
+    assert_eq!(s.commands.len(), 1);
+    assert_eq!((s.commands[0].name.as_str(), s.commands[0].args.clone()), ("shaders", vec!["shaders".to_string(), "{game_dir}".into()]));
+    assert!(s.commands[0].launch_set_env && !s.commands[0].needs_book);
+    assert!(s.set.is_empty() && s.omit_set.is_empty(), "no first-start preload: {:?}", s.set);
+    assert!(s.requires_exe_string.is_none());
+    let f = Spec::from_profile_with(&p.data, true).unwrap();
+    assert_eq!(f.mode, Mode::PlayPreload);
+    assert!(f.full && f.commands.is_empty());
+    assert_eq!(f.set, vec![("DARNER_FIRST_START_PRELOAD".to_string(), "1".to_string())]);
+    assert_eq!(f.omit_set, vec!["DARNER_WARMUP_RESTART".to_string()]);
+    assert_eq!(f.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
+    // the others keep theirs: longroad translates only too; VIctory's play preload makes only the
+    // pipelines earlier runs drew with once a used list of 1000 exists (main.rs preload_used)
+    assert_eq!(Spec::from_profile(&plan("longroad").0.data).unwrap().mode, Mode::Commands);
+    assert_eq!(Spec::from_profile(&plan("victory").0.data).unwrap().mode, Mode::PlayPreload);
+}
+
 #[test]
 fn longroad_plan() {
     let (p, lp, _) = common("longroad", "LONGROAD");
