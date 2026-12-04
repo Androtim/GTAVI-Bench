@@ -1,5 +1,23 @@
 {
  "presets": {
+  "portwatch": {
+   "ref": {
+    "id": "portwatch",
+    "version": "1.0.0",
+    "sha256": "ff096e61983c7d2e7c4c90e959d47f1d3157e5fba32071d1a6e9a070d081bbd7"
+   },
+   "resolved": {
+    "console_profile": "series-x",
+    "output_resolution": "3840x2160",
+    "upscaler": "dlss",
+    "upscaler_mode": "quality",
+    "framegen": "off",
+    "framegen_type": "auto",
+    "ray_tracing": "off",
+    "frame_cap_fps": 0,
+    "window_mode": "windowed"
+   }
+  },
   "series-s": {
    "ref": {
     "id": "series-s",
@@ -77,8 +95,8 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "0.5.0",
-    "sha256": "c3534121877580afe2ffde7e3ab1bc4181ac89c0cbe68921a30ead47b76d1dc7",
+    "version": "0.6.0",
+    "sha256": "afb547c976d33b92c727287c1b8b168fc158e483dd7b4e574f2d7ace3bafb3a5",
     "status": "scouted"
    },
    "plan": [
@@ -166,7 +184,7 @@
      "kind": "hold",
      "measured": false,
      "start": 42.0,
-     "end": 46.0,
+     "end": 48.0,
      "pose": "house-ladder",
      "keyframes": null,
      "shot": null,
@@ -176,41 +194,19 @@
      "id": "house-ladder",
      "kind": "hold",
      "measured": true,
-     "start": 46.0,
-     "end": 58.0,
+     "start": 48.0,
+     "end": 60.0,
      "pose": "house-ladder",
      "keyframes": null,
      "shot": "house-ladder",
      "role": "measure"
     },
     {
-     "id": "house-stairs-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 58.0,
-     "end": 60.0,
-     "pose": "house-stairs",
-     "keyframes": null,
-     "shot": "house-stairs",
-     "role": "settle"
-    },
-    {
-     "id": "house-stairs",
-     "kind": "hold",
-     "measured": true,
-     "start": 60.0,
-     "end": 72.0,
-     "pose": "house-stairs",
-     "keyframes": null,
-     "shot": "house-stairs",
-     "role": "measure"
-    },
-    {
      "id": "house-yard-wide-settle",
      "kind": "hold",
      "measured": false,
-     "start": 72.0,
-     "end": 74.0,
+     "start": 60.0,
+     "end": 62.0,
      "pose": "house-yard-wide",
      "keyframes": null,
      "shot": "house-yard-wide",
@@ -220,8 +216,8 @@
      "id": "house-yard-wide",
      "kind": "hold",
      "measured": true,
-     "start": 74.0,
-     "end": 86.0,
+     "start": 62.0,
+     "end": 74.0,
      "pose": "house-yard-wide",
      "keyframes": null,
      "shot": "house-yard-wide",
@@ -231,8 +227,8 @@
      "id": "neighbour-canal-settle",
      "kind": "hold",
      "measured": false,
-     "start": 86.0,
-     "end": 88.0,
+     "start": 74.0,
+     "end": 80.0,
      "pose": "neighbour-canal",
      "keyframes": null,
      "shot": "neighbour-canal",
@@ -242,8 +238,8 @@
      "id": "neighbour-canal",
      "kind": "hold",
      "measured": true,
-     "start": 88.0,
-     "end": 100.0,
+     "start": 80.0,
+     "end": 92.0,
      "pose": "neighbour-canal",
      "keyframes": null,
      "shot": "neighbour-canal",
@@ -253,8 +249,8 @@
      "id": "bungalow-street-settle",
      "kind": "hold",
      "measured": false,
-     "start": 100.0,
-     "end": 102.0,
+     "start": 92.0,
+     "end": 94.0,
      "pose": "bungalow-street",
      "keyframes": null,
      "shot": "bungalow-street",
@@ -264,129 +260,19 @@
      "id": "bungalow-street",
      "kind": "hold",
      "measured": true,
-     "start": 102.0,
-     "end": 114.0,
+     "start": 94.0,
+     "end": 106.0,
      "pose": "bungalow-street",
      "keyframes": null,
      "shot": "bungalow-street",
      "role": "measure"
     },
     {
-     "id": "road-junction-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 114.0,
-     "end": 116.0,
-     "pose": "road-junction",
-     "keyframes": null,
-     "shot": "road-junction",
-     "role": "settle"
-    },
-    {
-     "id": "road-junction",
-     "kind": "hold",
-     "measured": true,
-     "start": 116.0,
-     "end": 128.0,
-     "pose": "road-junction",
-     "keyframes": null,
-     "shot": "road-junction",
-     "role": "measure"
-    },
-    {
-     "id": "side-street-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 128.0,
-     "end": 130.0,
-     "pose": "side-street",
-     "keyframes": null,
-     "shot": "side-street",
-     "role": "settle"
-    },
-    {
-     "id": "side-street",
-     "kind": "hold",
-     "measured": true,
-     "start": 130.0,
-     "end": 142.0,
-     "pose": "side-street",
-     "keyframes": null,
-     "shot": "side-street",
-     "role": "measure"
-    },
-    {
-     "id": "dock-islands-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 142.0,
-     "end": 144.0,
-     "pose": "dock-islands",
-     "keyframes": null,
-     "shot": "dock-islands",
-     "role": "settle"
-    },
-    {
-     "id": "dock-islands",
-     "kind": "hold",
-     "measured": true,
-     "start": 144.0,
-     "end": 156.0,
-     "pose": "dock-islands",
-     "keyframes": null,
-     "shot": "dock-islands",
-     "role": "measure"
-    },
-    {
-     "id": "three-islands-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 156.0,
-     "end": 158.0,
-     "pose": "three-islands",
-     "keyframes": null,
-     "shot": "three-islands",
-     "role": "settle"
-    },
-    {
-     "id": "three-islands",
-     "kind": "hold",
-     "measured": true,
-     "start": 158.0,
-     "end": 170.0,
-     "pose": "three-islands",
-     "keyframes": null,
-     "shot": "three-islands",
-     "role": "measure"
-    },
-    {
-     "id": "house-doors-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 170.0,
-     "end": 172.0,
-     "pose": "house-doors",
-     "keyframes": null,
-     "shot": "house-doors",
-     "role": "settle"
-    },
-    {
-     "id": "house-doors",
-     "kind": "hold",
-     "measured": true,
-     "start": 172.0,
-     "end": 184.0,
-     "pose": "house-doors",
-     "keyframes": null,
-     "shot": "house-doors",
-     "role": "measure"
-    },
-    {
      "id": "house-orbit-settle",
      "kind": "hold",
      "measured": false,
-     "start": 184.0,
-     "end": 186.0,
+     "start": 106.0,
+     "end": 108.0,
      "pose": "house-orbit-k0",
      "keyframes": null,
      "shot": "house-orbit",
@@ -396,8 +282,8 @@
      "id": "house-orbit",
      "kind": "move",
      "measured": true,
-     "start": 186.0,
-     "end": 198.0,
+     "start": 108.0,
+     "end": 120.0,
      "pose": "house-orbit-k0",
      "keyframes": [
       {
@@ -428,8 +314,8 @@
      "id": "bay-pan-settle",
      "kind": "hold",
      "measured": false,
-     "start": 198.0,
-     "end": 200.0,
+     "start": 120.0,
+     "end": 122.0,
      "pose": "bay-pan-k0",
      "keyframes": null,
      "shot": "bay-pan",
@@ -439,8 +325,8 @@
      "id": "bay-pan",
      "kind": "move",
      "measured": true,
-     "start": 200.0,
-     "end": 212.0,
+     "start": 122.0,
+     "end": 134.0,
      "pose": "bay-pan-k0",
      "keyframes": [
       {
@@ -463,8 +349,8 @@
      "id": "flame-tree-crane-settle",
      "kind": "hold",
      "measured": false,
-     "start": 212.0,
-     "end": 214.0,
+     "start": 134.0,
+     "end": 136.0,
      "pose": "flame-tree-crane-k0",
      "keyframes": null,
      "shot": "flame-tree-crane",
@@ -474,8 +360,8 @@
      "id": "flame-tree-crane",
      "kind": "move",
      "measured": true,
-     "start": 214.0,
-     "end": 226.0,
+     "start": 136.0,
+     "end": 148.0,
      "pose": "flame-tree-crane-k0",
      "keyframes": [
       {
@@ -488,6 +374,755 @@
       }
      ],
      "shot": "flame-tree-crane",
+     "role": "measure"
+    },
+    {
+     "id": "swamp-aerial-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 148.0,
+     "end": 161.0,
+     "pose": "swamp-aerial",
+     "keyframes": null,
+     "shot": "swamp-aerial",
+     "role": "settle"
+    },
+    {
+     "id": "swamp-aerial",
+     "kind": "hold",
+     "measured": true,
+     "start": 161.0,
+     "end": 173.0,
+     "pose": "swamp-aerial",
+     "keyframes": null,
+     "shot": "swamp-aerial",
+     "role": "measure"
+    },
+    {
+     "id": "swamp-village-wide-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 173.0,
+     "end": 177.0,
+     "pose": "swamp-village-wide",
+     "keyframes": null,
+     "shot": "swamp-village-wide",
+     "role": "settle"
+    },
+    {
+     "id": "swamp-village-wide",
+     "kind": "hold",
+     "measured": true,
+     "start": 177.0,
+     "end": 189.0,
+     "pose": "swamp-village-wide",
+     "keyframes": null,
+     "shot": "swamp-village-wide",
+     "role": "measure"
+    },
+    {
+     "id": "dock-islands-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 189.0,
+     "end": 199.0,
+     "pose": "dock-islands",
+     "keyframes": null,
+     "shot": "dock-islands",
+     "role": "settle"
+    },
+    {
+     "id": "dock-islands",
+     "kind": "hold",
+     "measured": true,
+     "start": 199.0,
+     "end": 211.0,
+     "pose": "dock-islands",
+     "keyframes": null,
+     "shot": "dock-islands",
+     "role": "measure"
+    },
+    {
+     "id": "busy-road-junction-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 211.0,
+     "end": 217.0,
+     "pose": "busy-road-junction",
+     "keyframes": null,
+     "shot": "busy-road-junction",
+     "role": "settle"
+    },
+    {
+     "id": "busy-road-junction",
+     "kind": "hold",
+     "measured": true,
+     "start": 217.0,
+     "end": 229.0,
+     "pose": "busy-road-junction",
+     "keyframes": null,
+     "shot": "busy-road-junction",
+     "role": "measure"
+    },
+    {
+     "id": "flyover-m1-m10-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 229.0,
+     "end": 243.0,
+     "pose": "flyover-m1-m10-k0",
+     "keyframes": null,
+     "shot": "flyover-m1-m10",
+     "role": "settle"
+    },
+    {
+     "id": "flyover-m1-m10",
+     "kind": "move",
+     "measured": true,
+     "start": 243.0,
+     "end": 284.0,
+     "pose": "flyover-m1-m10-k0",
+     "keyframes": [
+      {
+       "t_s": 0.0,
+       "pose": "flyover-m1-m10-k0"
+      },
+      {
+       "t_s": 0.25,
+       "pose": "flyover-m1-m10-k1"
+      },
+      {
+       "t_s": 0.5,
+       "pose": "flyover-m1-m10-k2"
+      },
+      {
+       "t_s": 0.75,
+       "pose": "flyover-m1-m10-k3"
+      },
+      {
+       "t_s": 1.0,
+       "pose": "flyover-m1-m10-k4"
+      },
+      {
+       "t_s": 1.25,
+       "pose": "flyover-m1-m10-k5"
+      },
+      {
+       "t_s": 1.5,
+       "pose": "flyover-m1-m10-k6"
+      },
+      {
+       "t_s": 1.75,
+       "pose": "flyover-m1-m10-k7"
+      },
+      {
+       "t_s": 2.0,
+       "pose": "flyover-m1-m10-k8"
+      },
+      {
+       "t_s": 2.25,
+       "pose": "flyover-m1-m10-k9"
+      },
+      {
+       "t_s": 2.5,
+       "pose": "flyover-m1-m10-k10"
+      },
+      {
+       "t_s": 2.75,
+       "pose": "flyover-m1-m10-k11"
+      },
+      {
+       "t_s": 3.0,
+       "pose": "flyover-m1-m10-k12"
+      },
+      {
+       "t_s": 3.25,
+       "pose": "flyover-m1-m10-k13"
+      },
+      {
+       "t_s": 3.5,
+       "pose": "flyover-m1-m10-k14"
+      },
+      {
+       "t_s": 3.75,
+       "pose": "flyover-m1-m10-k15"
+      },
+      {
+       "t_s": 4.0,
+       "pose": "flyover-m1-m10-k16"
+      },
+      {
+       "t_s": 4.25,
+       "pose": "flyover-m1-m10-k17"
+      },
+      {
+       "t_s": 4.5,
+       "pose": "flyover-m1-m10-k18"
+      },
+      {
+       "t_s": 4.75,
+       "pose": "flyover-m1-m10-k19"
+      },
+      {
+       "t_s": 5.0,
+       "pose": "flyover-m1-m10-k20"
+      },
+      {
+       "t_s": 5.25,
+       "pose": "flyover-m1-m10-k21"
+      },
+      {
+       "t_s": 5.5,
+       "pose": "flyover-m1-m10-k22"
+      },
+      {
+       "t_s": 5.75,
+       "pose": "flyover-m1-m10-k23"
+      },
+      {
+       "t_s": 6.0,
+       "pose": "flyover-m1-m10-k24"
+      },
+      {
+       "t_s": 6.25,
+       "pose": "flyover-m1-m10-k25"
+      },
+      {
+       "t_s": 6.5,
+       "pose": "flyover-m1-m10-k26"
+      },
+      {
+       "t_s": 6.75,
+       "pose": "flyover-m1-m10-k27"
+      },
+      {
+       "t_s": 7.0,
+       "pose": "flyover-m1-m10-k28"
+      },
+      {
+       "t_s": 7.25,
+       "pose": "flyover-m1-m10-k29"
+      },
+      {
+       "t_s": 7.5,
+       "pose": "flyover-m1-m10-k30"
+      },
+      {
+       "t_s": 7.75,
+       "pose": "flyover-m1-m10-k31"
+      },
+      {
+       "t_s": 8.0,
+       "pose": "flyover-m1-m10-k32"
+      },
+      {
+       "t_s": 8.25,
+       "pose": "flyover-m1-m10-k33"
+      },
+      {
+       "t_s": 8.5,
+       "pose": "flyover-m1-m10-k34"
+      },
+      {
+       "t_s": 8.75,
+       "pose": "flyover-m1-m10-k35"
+      },
+      {
+       "t_s": 9.0,
+       "pose": "flyover-m1-m10-k36"
+      },
+      {
+       "t_s": 9.25,
+       "pose": "flyover-m1-m10-k37"
+      },
+      {
+       "t_s": 9.5,
+       "pose": "flyover-m1-m10-k38"
+      },
+      {
+       "t_s": 9.75,
+       "pose": "flyover-m1-m10-k39"
+      },
+      {
+       "t_s": 10.0,
+       "pose": "flyover-m1-m10-k40"
+      },
+      {
+       "t_s": 10.25,
+       "pose": "flyover-m1-m10-k41"
+      },
+      {
+       "t_s": 10.5,
+       "pose": "flyover-m1-m10-k42"
+      },
+      {
+       "t_s": 10.75,
+       "pose": "flyover-m1-m10-k43"
+      },
+      {
+       "t_s": 11.0,
+       "pose": "flyover-m1-m10-k44"
+      },
+      {
+       "t_s": 11.25,
+       "pose": "flyover-m1-m10-k45"
+      },
+      {
+       "t_s": 11.5,
+       "pose": "flyover-m1-m10-k46"
+      },
+      {
+       "t_s": 11.75,
+       "pose": "flyover-m1-m10-k47"
+      },
+      {
+       "t_s": 12.0,
+       "pose": "flyover-m1-m10-k48"
+      },
+      {
+       "t_s": 12.25,
+       "pose": "flyover-m1-m10-k49"
+      },
+      {
+       "t_s": 12.5,
+       "pose": "flyover-m1-m10-k50"
+      },
+      {
+       "t_s": 12.75,
+       "pose": "flyover-m1-m10-k51"
+      },
+      {
+       "t_s": 13.0,
+       "pose": "flyover-m1-m10-k52"
+      },
+      {
+       "t_s": 13.25,
+       "pose": "flyover-m1-m10-k53"
+      },
+      {
+       "t_s": 13.5,
+       "pose": "flyover-m1-m10-k54"
+      },
+      {
+       "t_s": 13.75,
+       "pose": "flyover-m1-m10-k55"
+      },
+      {
+       "t_s": 14.0,
+       "pose": "flyover-m1-m10-k56"
+      },
+      {
+       "t_s": 14.25,
+       "pose": "flyover-m1-m10-k57"
+      },
+      {
+       "t_s": 14.5,
+       "pose": "flyover-m1-m10-k58"
+      },
+      {
+       "t_s": 14.75,
+       "pose": "flyover-m1-m10-k59"
+      },
+      {
+       "t_s": 15.0,
+       "pose": "flyover-m1-m10-k60"
+      },
+      {
+       "t_s": 15.25,
+       "pose": "flyover-m1-m10-k61"
+      },
+      {
+       "t_s": 15.5,
+       "pose": "flyover-m1-m10-k62"
+      },
+      {
+       "t_s": 15.75,
+       "pose": "flyover-m1-m10-k63"
+      },
+      {
+       "t_s": 16.0,
+       "pose": "flyover-m1-m10-k64"
+      },
+      {
+       "t_s": 16.25,
+       "pose": "flyover-m1-m10-k65"
+      },
+      {
+       "t_s": 16.5,
+       "pose": "flyover-m1-m10-k66"
+      },
+      {
+       "t_s": 16.75,
+       "pose": "flyover-m1-m10-k67"
+      },
+      {
+       "t_s": 17.0,
+       "pose": "flyover-m1-m10-k68"
+      },
+      {
+       "t_s": 17.25,
+       "pose": "flyover-m1-m10-k69"
+      },
+      {
+       "t_s": 17.5,
+       "pose": "flyover-m1-m10-k70"
+      },
+      {
+       "t_s": 17.75,
+       "pose": "flyover-m1-m10-k71"
+      },
+      {
+       "t_s": 18.0,
+       "pose": "flyover-m1-m10-k72"
+      },
+      {
+       "t_s": 18.25,
+       "pose": "flyover-m1-m10-k73"
+      },
+      {
+       "t_s": 18.5,
+       "pose": "flyover-m1-m10-k74"
+      },
+      {
+       "t_s": 18.75,
+       "pose": "flyover-m1-m10-k75"
+      },
+      {
+       "t_s": 19.0,
+       "pose": "flyover-m1-m10-k76"
+      },
+      {
+       "t_s": 19.25,
+       "pose": "flyover-m1-m10-k77"
+      },
+      {
+       "t_s": 19.5,
+       "pose": "flyover-m1-m10-k78"
+      },
+      {
+       "t_s": 19.75,
+       "pose": "flyover-m1-m10-k79"
+      },
+      {
+       "t_s": 20.0,
+       "pose": "flyover-m1-m10-k80"
+      },
+      {
+       "t_s": 20.25,
+       "pose": "flyover-m1-m10-k81"
+      },
+      {
+       "t_s": 20.5,
+       "pose": "flyover-m1-m10-k82"
+      },
+      {
+       "t_s": 20.75,
+       "pose": "flyover-m1-m10-k83"
+      },
+      {
+       "t_s": 21.0,
+       "pose": "flyover-m1-m10-k84"
+      },
+      {
+       "t_s": 21.25,
+       "pose": "flyover-m1-m10-k85"
+      },
+      {
+       "t_s": 21.5,
+       "pose": "flyover-m1-m10-k86"
+      },
+      {
+       "t_s": 21.75,
+       "pose": "flyover-m1-m10-k87"
+      },
+      {
+       "t_s": 22.0,
+       "pose": "flyover-m1-m10-k88"
+      },
+      {
+       "t_s": 22.25,
+       "pose": "flyover-m1-m10-k89"
+      },
+      {
+       "t_s": 22.5,
+       "pose": "flyover-m1-m10-k90"
+      },
+      {
+       "t_s": 22.75,
+       "pose": "flyover-m1-m10-k91"
+      },
+      {
+       "t_s": 23.0,
+       "pose": "flyover-m1-m10-k92"
+      },
+      {
+       "t_s": 23.25,
+       "pose": "flyover-m1-m10-k93"
+      },
+      {
+       "t_s": 23.5,
+       "pose": "flyover-m1-m10-k94"
+      },
+      {
+       "t_s": 23.75,
+       "pose": "flyover-m1-m10-k95"
+      },
+      {
+       "t_s": 24.0,
+       "pose": "flyover-m1-m10-k96"
+      },
+      {
+       "t_s": 24.25,
+       "pose": "flyover-m1-m10-k97"
+      },
+      {
+       "t_s": 24.5,
+       "pose": "flyover-m1-m10-k98"
+      },
+      {
+       "t_s": 24.75,
+       "pose": "flyover-m1-m10-k99"
+      },
+      {
+       "t_s": 25.0,
+       "pose": "flyover-m1-m10-k100"
+      },
+      {
+       "t_s": 25.25,
+       "pose": "flyover-m1-m10-k101"
+      },
+      {
+       "t_s": 25.5,
+       "pose": "flyover-m1-m10-k102"
+      },
+      {
+       "t_s": 25.75,
+       "pose": "flyover-m1-m10-k103"
+      },
+      {
+       "t_s": 26.0,
+       "pose": "flyover-m1-m10-k104"
+      },
+      {
+       "t_s": 26.25,
+       "pose": "flyover-m1-m10-k105"
+      },
+      {
+       "t_s": 26.5,
+       "pose": "flyover-m1-m10-k106"
+      },
+      {
+       "t_s": 26.75,
+       "pose": "flyover-m1-m10-k107"
+      },
+      {
+       "t_s": 27.0,
+       "pose": "flyover-m1-m10-k108"
+      },
+      {
+       "t_s": 27.25,
+       "pose": "flyover-m1-m10-k109"
+      },
+      {
+       "t_s": 27.5,
+       "pose": "flyover-m1-m10-k110"
+      },
+      {
+       "t_s": 27.75,
+       "pose": "flyover-m1-m10-k111"
+      },
+      {
+       "t_s": 28.0,
+       "pose": "flyover-m1-m10-k112"
+      },
+      {
+       "t_s": 28.25,
+       "pose": "flyover-m1-m10-k113"
+      },
+      {
+       "t_s": 28.5,
+       "pose": "flyover-m1-m10-k114"
+      },
+      {
+       "t_s": 28.75,
+       "pose": "flyover-m1-m10-k115"
+      },
+      {
+       "t_s": 29.0,
+       "pose": "flyover-m1-m10-k116"
+      },
+      {
+       "t_s": 29.25,
+       "pose": "flyover-m1-m10-k117"
+      },
+      {
+       "t_s": 29.5,
+       "pose": "flyover-m1-m10-k118"
+      },
+      {
+       "t_s": 29.75,
+       "pose": "flyover-m1-m10-k119"
+      },
+      {
+       "t_s": 30.0,
+       "pose": "flyover-m1-m10-k120"
+      },
+      {
+       "t_s": 30.25,
+       "pose": "flyover-m1-m10-k121"
+      },
+      {
+       "t_s": 30.5,
+       "pose": "flyover-m1-m10-k122"
+      },
+      {
+       "t_s": 30.75,
+       "pose": "flyover-m1-m10-k123"
+      },
+      {
+       "t_s": 31.0,
+       "pose": "flyover-m1-m10-k124"
+      },
+      {
+       "t_s": 31.25,
+       "pose": "flyover-m1-m10-k125"
+      },
+      {
+       "t_s": 31.5,
+       "pose": "flyover-m1-m10-k126"
+      },
+      {
+       "t_s": 31.75,
+       "pose": "flyover-m1-m10-k127"
+      },
+      {
+       "t_s": 32.0,
+       "pose": "flyover-m1-m10-k128"
+      },
+      {
+       "t_s": 32.25,
+       "pose": "flyover-m1-m10-k129"
+      },
+      {
+       "t_s": 32.5,
+       "pose": "flyover-m1-m10-k130"
+      },
+      {
+       "t_s": 32.75,
+       "pose": "flyover-m1-m10-k131"
+      },
+      {
+       "t_s": 33.0,
+       "pose": "flyover-m1-m10-k132"
+      },
+      {
+       "t_s": 33.25,
+       "pose": "flyover-m1-m10-k133"
+      },
+      {
+       "t_s": 33.5,
+       "pose": "flyover-m1-m10-k134"
+      },
+      {
+       "t_s": 33.75,
+       "pose": "flyover-m1-m10-k135"
+      },
+      {
+       "t_s": 34.0,
+       "pose": "flyover-m1-m10-k136"
+      },
+      {
+       "t_s": 34.25,
+       "pose": "flyover-m1-m10-k137"
+      },
+      {
+       "t_s": 34.5,
+       "pose": "flyover-m1-m10-k138"
+      },
+      {
+       "t_s": 34.75,
+       "pose": "flyover-m1-m10-k139"
+      },
+      {
+       "t_s": 35.0,
+       "pose": "flyover-m1-m10-k140"
+      },
+      {
+       "t_s": 35.25,
+       "pose": "flyover-m1-m10-k141"
+      },
+      {
+       "t_s": 35.5,
+       "pose": "flyover-m1-m10-k142"
+      },
+      {
+       "t_s": 35.75,
+       "pose": "flyover-m1-m10-k143"
+      },
+      {
+       "t_s": 36.0,
+       "pose": "flyover-m1-m10-k144"
+      },
+      {
+       "t_s": 36.25,
+       "pose": "flyover-m1-m10-k145"
+      },
+      {
+       "t_s": 36.5,
+       "pose": "flyover-m1-m10-k146"
+      },
+      {
+       "t_s": 36.75,
+       "pose": "flyover-m1-m10-k147"
+      },
+      {
+       "t_s": 37.0,
+       "pose": "flyover-m1-m10-k148"
+      },
+      {
+       "t_s": 37.25,
+       "pose": "flyover-m1-m10-k149"
+      },
+      {
+       "t_s": 37.5,
+       "pose": "flyover-m1-m10-k150"
+      },
+      {
+       "t_s": 37.75,
+       "pose": "flyover-m1-m10-k151"
+      },
+      {
+       "t_s": 38.0,
+       "pose": "flyover-m1-m10-k152"
+      },
+      {
+       "t_s": 41.0,
+       "pose": "flyover-m1-m10-k152"
+      }
+     ],
+     "shot": "flyover-m1-m10",
+     "role": "measure"
+    },
+    {
+     "id": "city-night-aerial-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 284.0,
+     "end": 288.0,
+     "pose": "city-night-aerial",
+     "keyframes": null,
+     "shot": "city-night-aerial",
+     "role": "settle"
+    },
+    {
+     "id": "city-night-aerial",
+     "kind": "hold",
+     "measured": true,
+     "start": 288.0,
+     "end": 300.0,
+     "pose": "city-night-aerial",
+     "keyframes": null,
+     "shot": "city-night-aerial",
      "role": "measure"
     }
    ],
@@ -530,17 +1165,8 @@
      "category": "outdoor-static",
      "status": "scouted",
      "description": "15 m out, looking back at the house: the deck with the ladder and the door, the bay and the far bridge behind. First view after the single indoor-to-outdoor cut.",
-     "scouting": "val5 2026-12-03: scout-d15-az270-back."
-    },
-    {
-     "id": "house-stairs",
-     "title": "House: stairs to the deck, from above",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "15 m out on the other side, looking down at the stairs, the deck and the roof, the canal on the right.",
-     "scouting": "val5 2026-12-03: scout-d15-az045-back."
+     "scouting": "val5 2026-12-03: scout-d15-az270-back.",
+     "time_of_day": "06:15"
     },
     {
      "id": "house-yard-wide",
@@ -550,7 +1176,8 @@
      "category": "outdoor-static",
      "status": "scouted",
      "description": "35 m out: the whole house on stilts with its deck and umbrella, the yard, the drive with a parked car and the canal.",
-     "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view)."
+     "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view).",
+     "time_of_day": "06:15"
     },
     {
      "id": "neighbour-canal",
@@ -571,57 +1198,6 @@
      "status": "scouted",
      "description": "35 m out, looking over a flat white roof at a street of bungalows with parked cars and a flame tree.",
      "scouting": "val5 2026-12-03: scout-d35-az000-out."
-    },
-    {
-     "id": "road-junction",
-     "title": "Road junction with the stop sign (traffic)",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "15 m out toward the road next to the house: a junction with a stop sign and a long stretch of road where traffic passes (a van drove through during scouting).",
-     "scouting": "val5 2026-12-03: scout-d15-az315-out; the longest stretch of road with a moving vehicle among the street candidates.",
-     "dynamic_content": "traffic"
-    },
-    {
-     "id": "side-street",
-     "title": "Side street with parked cars",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "35 m out: a side street of white houses, parked cars and a car under a green cover.",
-     "scouting": "val5 2026-12-03: scout-d35-az270-out."
-    },
-    {
-     "id": "dock-islands",
-     "title": "Islands past the dock",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
-     "scouting": "val5 2026-12-03: scout-d15-az180-out."
-    },
-    {
-     "id": "three-islands",
-     "title": "Open water and three islands",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "35 m out over the bay: wide open water, clouds and three wooded islands on the horizon.",
-     "scouting": "val5 2026-12-03: scout-d35-az135-out."
-    },
-    {
-     "id": "house-doors",
-     "title": "House: sliding doors onto the deck",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "15 m out, face-on to the sliding doors and the deck chairs, the satellite dish and the street behind.",
-     "scouting": "val5 2026-12-03: scout-d15-az090-back."
     },
     {
      "id": "house-orbit",
@@ -653,6 +1229,87 @@
      "description": "35 m out toward the road: the camera rises 8 m and tilts down 10 degrees over the blue house, the flame tree, the power pole and the road, where traffic passes (a pickup drove through during scouting).",
      "scouting": "val5 2026-12-03: start frame scout-d35-az315-out; the rise goes up into open sky past the power lines (not scouted as a move: confirm in the next launch's video).",
      "dynamic_content": "traffic"
+    },
+    {
+     "id": "swamp-aerial",
+     "title": "Swamp, 10 m up looking down",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+     "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "swamp-village-wide",
+     "title": "Swamp shacks from a rooftop, wide",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+     "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
+     "fov_deg": 67,
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "dock-islands",
+     "title": "Islands past the dock",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
+     "scouting": "val5 2026-12-03: scout-d15-az180-out.",
+     "time_of_day": "19:45"
+    },
+    {
+     "id": "busy-road-junction",
+     "title": "Quiet junction facing the busy road (traffic)",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "About 140 m from the house: a quiet side road with a stop marking and a speed sign, looking down it at the busy multi-lane road where traffic passes (owner's pick: on a road, not busy, but near a busy road and facing it).",
+     "scouting": "owner-play 2026-12-04 06:44:11 (owner mark 'save again', same spot as 06:43:32 about 11 m away): the rendered camera read from memory; derived from kitchen with the 32 m cell words resolved.",
+     "dynamic_content": "traffic",
+     "time_of_day": "19:45"
+    },
+    {
+     "id": "flyover-m1-m10",
+     "title": "Flight from the house area to the city centre at night (streaming test)",
+     "area": "outdoor",
+     "camera": "moving",
+     "category": "streaming",
+     "status": "scouted",
+     "description": "A flight of 5297 m in 38.0 s (139.4 m/s, constant ground speed) from 200 m above mark 1 toward the city centre (mark 10), descending to 150 m, with a gentle S and a few degrees of yaw and pitch sway, then a 3 s hold, at night. Measured as a streaming test. Needs the streaming focus to follow the camera.",
+     "scouting": "owner 2026-12-04 ~07:20: 'add a shot where we're way above mark 1 and we go towards mark 10 / to simulate flying kinda / you can move the cam around a bit while doing it'; flown live 07:40 (flyover v2, 200-150 m); owner ~08:30: the city shots at night",
+     "dynamic_content": "traffic",
+     "time_of_day": "23:00",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "city-night-aerial",
+     "title": "City centre at night from 150 m, towards the towers",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "150 m above the city-centre intersection (mark 10), looking 108 deg west of north-ish towards the tall buildings around mark 7, pitch -15 deg: lit towers, freeway interchange with traffic lights to the horizon.",
+     "scouting": "owner-play 2026-12-04 08:30:31 (owner: 'aerial now please', then 'oh that current shot is great'); rendered live with the full bench state at 23:00",
+     "dynamic_content": "traffic",
+     "hero": true,
+     "time_of_day": "23:00",
+     "requires": [
+      "focus"
+     ]
     }
    ],
    "check": []
@@ -898,7 +1555,6 @@
      ],
      "cwd": "{run}",
      "play_log": "stdout",
-     "keys_file_format": "held",
      "scrub_env": [
       "LEONIDA_"
      ],
@@ -914,6 +1570,7 @@
       "LEONIDA_KEYS_FILE": "{run}/keys.txt",
       "LEONIDA_FRAME_TIMES": "{run}/frame-times.txt"
      },
+     "keys_file_format": "held",
      "runtime": {
       "env": "LEONIDA_DLSS_DIR",
       "file": "nvngx_dlss.dll",
@@ -5210,6 +5867,2154 @@
   }
  },
  "mapping": {
+  "portwatch+none@generic": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@leonida": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "LEONIDA_OUTPUT": "3840x2160",
+     "LEONIDA_DLSS_QUALITY": "quality",
+     "LEONIDA_FPS_CAP": "0"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:LEONIDA_OUTPUT=3840x2160",
+    "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "ray_tracing": "none",
+    "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
+    "window_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+none@jaxe": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FPS_CAP": "0"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "ray_tracing": "none",
+    "frame_cap_fps": "env:JAXE_FPS_CAP=0",
+    "window_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+none@vesper": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@leila": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@victory-bogdy": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@nova": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@unknown": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@openscarlett": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@fitgirl": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@victory-env": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@victory-base": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@hitman-v7": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=1",
+    "upscaler_mode": "env:VICTORY_DLSS_MODE=quality"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@revictory": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@victory-xmem": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@darner": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "DARNER_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:DARNER_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+none@sixmoon": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "SIXMOON_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:SIXMOON_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+none@longroad": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "LONGROAD_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:LONGROAD_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+none@blackbebe": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "BLACKBEBE_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+none@victory": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=quality",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+none@victory-menu": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=quality",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+s@generic": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@leonida": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "LEONIDA_OUTPUT": "1920x1080",
+     "LEONIDA_DLSS_QUALITY": "quality",
+     "LEONIDA_FPS_CAP": "0"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:LEONIDA_OUTPUT=1920x1080",
+    "upscaler": "env:LEONIDA_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "ray_tracing": "none",
+    "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
+    "window_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+s@jaxe": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "1920x1080",
+     "JAXE_DLSS_QUALITY": "quality",
+     "JAXE_FPS_CAP": "0"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "output_resolution": "env:JAXE_OUTPUT=1920x1080",
+    "upscaler": "env:JAXE_DLSS_QUALITY=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "ray_tracing": "none",
+    "frame_cap_fps": "env:JAXE_FPS_CAP=0",
+    "window_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+s@vesper": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@leila": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@victory-bogdy": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@nova": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@unknown": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@openscarlett": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@fitgirl": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@victory-env": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "1920x1080"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@victory-base": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@hitman-v7": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "quality"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_DLSS=1",
+    "upscaler_mode": "env:VICTORY_DLSS_MODE=quality"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@revictory": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "1920x1080"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@victory-xmem": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@darner": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "DARNER_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:DARNER_FULLSCREEN=0"
+   },
+   "unsupported": [
+    "Series S through this family's play flags is not mapped yet (the survey did not read its Series S scene-size switch)",
+    "output_resolution=1920x1080: not offered by the darner layer",
+    "console_profile=series-s: no mapping rule matched"
+   ],
+   "uncontrolled": []
+  },
+  "portwatch+s@sixmoon": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "SIXMOON_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:SIXMOON_FULLSCREEN=0"
+   },
+   "unsupported": [
+    "Series S through this family's play flags is not mapped yet (the survey did not read its Series S scene-size switch)",
+    "output_resolution=1920x1080: not offered by the sixmoon layer",
+    "console_profile=series-s: no mapping rule matched"
+   ],
+   "uncontrolled": []
+  },
+  "portwatch+s@longroad": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "LONGROAD_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:LONGROAD_FULLSCREEN=0"
+   },
+   "unsupported": [
+    "Series S through this family's play flags is not mapped yet (the survey did not read its Series S scene-size switch)",
+    "output_resolution=1920x1080: not offered by the longroad layer",
+    "console_profile=series-s: no mapping rule matched"
+   ],
+   "uncontrolled": []
+  },
+  "portwatch+s@blackbebe": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "BLACKBEBE_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--dlss": "quality",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "upscaler": "cli:--dlss=quality",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
+   },
+   "unsupported": [
+    "Series S through this family's play flags is not mapped yet (the survey did not read its Series S scene-size switch)",
+    "output_resolution=1920x1080: not offered by the blackbebe layer",
+    "console_profile=series-s: no mapping rule matched"
+   ],
+   "uncontrolled": []
+  },
+  "portwatch+s@victory": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-s",
+     "VICTORY_MENU_RES": "1440",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
+    "output_resolution": "menu:VICTORY_MENU_RES=1440",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=quality",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+s@victory-menu": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-s",
+     "VICTORY_MENU_RES": "1440",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
+    "output_resolution": "menu:VICTORY_MENU_RES=1440",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=quality",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@generic": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@leonida": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "LEONIDA_OUTPUT": "3840x2160",
+     "LEONIDA_FRAME_GEN": "2",
+     "LEONIDA_FPS_CAP": "60"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:LEONIDA_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "env:LEONIDA_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "frame_cap_fps": "env:LEONIDA_FPS_CAP=60",
+    "window_mode": "none"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+fg@jaxe": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_FRAME_GEN": "2",
+     "JAXE_FPS_CAP": "60"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "env:JAXE_FRAME_GEN=2",
+    "ray_tracing": "none",
+    "frame_cap_fps": "env:JAXE_FPS_CAP=60",
+    "window_mode": "none"
+   },
+   "unsupported": [
+    "turning DLSS off is a launch-script switch whose variable the survey did not name",
+    "upscaler=title: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+fg@vesper": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@leila": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@victory-bogdy": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@nova": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@unknown": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@openscarlett": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@fitgirl": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@victory-env": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@victory-base": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@hitman-v7": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "upscaler": "none",
+    "upscaler_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@revictory": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@victory-xmem": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@darner": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "DARNER_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "off",
+     "--framegen": "2",
+     "--fg-type": "auto",
+     "--fps": "60"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=off",
+    "upscaler_mode": "none",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=60",
+    "window_mode": "set:DARNER_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@sixmoon": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "SIXMOON_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "off",
+     "--framegen": "2",
+     "--fg-type": "auto",
+     "--fps": "60"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=off",
+    "upscaler_mode": "none",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=60",
+    "window_mode": "set:SIXMOON_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@longroad": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "LONGROAD_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "off",
+     "--framegen": "2",
+     "--fg-type": "auto",
+     "--fps": "60"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=off",
+    "upscaler_mode": "none",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=60",
+    "window_mode": "set:LONGROAD_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@blackbebe": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "BLACKBEBE_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "off",
+     "--framegen": "2",
+     "--fg-type": "auto",
+     "--fps": "60"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=off",
+    "upscaler_mode": "none",
+    "framegen": "cli:--framegen=2",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "cli:--fps=60",
+    "window_mode": "set:BLACKBEBE_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@victory": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "off",
+     "VICTORY_MENU_FRAMEGEN": "2",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "60"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=off",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@victory-menu": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "off",
+     "VICTORY_MENU_FRAMEGEN": "2",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "60"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=off",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@generic": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@leonida": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "LEONIDA_OUTPUT": "3840x2160",
+     "LEONIDA_BVH_BUILDER": "1",
+     "LEONIDA_HW_RT": "1",
+     "LEONIDA_FPS_CAP": "0",
+     "LEONIDA_FULLSCREEN": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:LEONIDA_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "ray_tracing": "env:LEONIDA_BVH_BUILDER=1; env:LEONIDA_HW_RT=1",
+    "frame_cap_fps": "env:LEONIDA_FPS_CAP=0",
+    "window_mode": "env:LEONIDA_FULLSCREEN=1"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler_mode=dlaa: not offered by the leonida layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+rt@jaxe": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "JAXE_OUTPUT": "3840x2160",
+     "JAXE_BVH_BUILDER": "1",
+     "JAXE_HW_RT": "1",
+     "JAXE_FPS_CAP": "0",
+     "JAXE_FULLSCREEN": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "output_resolution": "env:JAXE_OUTPUT=3840x2160",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "ray_tracing": "env:JAXE_BVH_BUILDER=1; env:JAXE_HW_RT=1",
+    "frame_cap_fps": "env:JAXE_FPS_CAP=0",
+    "window_mode": "env:JAXE_FULLSCREEN=1"
+   },
+   "unsupported": [
+    "no DLAA mode in this lineage's DLSS switch",
+    "upscaler_mode=dlaa: not offered by the jaxe layer",
+    "upscaler=dlss: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen_type"
+   ]
+  },
+  "portwatch+rt@vesper": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@leila": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@victory-bogdy": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@nova": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@unknown": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@openscarlett": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@fitgirl": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@victory-env": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@victory-base": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@hitman-v7": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_DLSS": "1",
+     "VICTORY_DLSS_MODE": "dlaa"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "upscaler": "env:VICTORY_DLSS=1",
+    "upscaler_mode": "env:VICTORY_DLSS_MODE=dlaa"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@revictory": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
+   "uncontrolled": [
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@victory-xmem": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+   ],
+   "uncontrolled": [
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@darner": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "DARNER_BVH_BUILDER": "1",
+     "DARNER_HW_RT": "1",
+     "DARNER_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "dlaa",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=dlaa",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "set:DARNER_BVH_BUILDER=1; set:DARNER_HW_RT=1",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:DARNER_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@sixmoon": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "SIXMOON_BVH_BUILDER": "1",
+     "SIXMOON_HW_RT": "1",
+     "SIXMOON_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "dlaa",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=dlaa",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "set:SIXMOON_BVH_BUILDER=1; set:SIXMOON_HW_RT=1",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:SIXMOON_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@longroad": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "LONGROAD_BVH_BUILDER": "1",
+     "LONGROAD_HW_RT": "1",
+     "LONGROAD_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "dlaa",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=dlaa",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:LONGROAD_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@blackbebe": {
+   "channels": {
+    "menu": {},
+    "set": {
+     "BLACKBEBE_BVH_BUILDER": "1",
+     "BLACKBEBE_HW_RT": "1",
+     "BLACKBEBE_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {
+     "--res": "4k",
+     "--dlss": "dlaa",
+     "--fg-type": "auto",
+     "--fps": "1000"
+    }
+   },
+   "applied": {
+    "console_profile": "none",
+    "output_resolution": "cli:--res=4k",
+    "upscaler": "cli:--dlss=dlaa",
+    "upscaler_mode": "none",
+    "framegen": "none",
+    "framegen_type": "cli:--fg-type=auto",
+    "ray_tracing": "set:BLACKBEBE_BVH_BUILDER=1; set:BLACKBEBE_HW_RT=1",
+    "frame_cap_fps": "cli:--fps=1000",
+    "window_mode": "set:BLACKBEBE_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@victory": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "dlaa",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    },
+    "set": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_HW_RT": "1",
+     "VICTORY_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@victory-menu": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "dlaa",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    },
+    "set": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_HW_RT": "1",
+     "VICTORY_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=dlaa",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
   "series-s+none@generic": {
    "channels": {
     "menu": {},
@@ -13842,6 +16647,124 @@
   }
  },
  "resolve": {
+  "portwatch+none": {
+   "overrides_in": null,
+   "settings": {
+    "console_profile": "series-x",
+    "output_resolution": "3840x2160",
+    "upscaler": "dlss",
+    "upscaler_mode": "quality",
+    "framegen": "off",
+    "framegen_type": "auto",
+    "ray_tracing": "off",
+    "frame_cap_fps": 0,
+    "window_mode": "windowed"
+   },
+   "overrides": [],
+   "custom": false
+  },
+  "portwatch+s": {
+   "overrides_in": [
+    "console_profile=series-s",
+    "output_resolution=1920x1080"
+   ],
+   "settings": {
+    "console_profile": "series-s",
+    "output_resolution": "1920x1080",
+    "upscaler": "dlss",
+    "upscaler_mode": "quality",
+    "framegen": "off",
+    "framegen_type": "auto",
+    "ray_tracing": "off",
+    "frame_cap_fps": 0,
+    "window_mode": "windowed"
+   },
+   "overrides": [
+    {
+     "key": "console_profile",
+     "preset_value": "series-x",
+     "value": "series-s"
+    },
+    {
+     "key": "output_resolution",
+     "preset_value": "3840x2160",
+     "value": "1920x1080"
+    }
+   ],
+   "custom": true
+  },
+  "portwatch+fg": {
+   "overrides_in": {
+    "framegen": "2x",
+    "frame_cap_fps": "60",
+    "upscaler": "title"
+   },
+   "settings": {
+    "console_profile": "series-x",
+    "output_resolution": "3840x2160",
+    "upscaler": "title",
+    "upscaler_mode": "quality",
+    "framegen": "2x",
+    "framegen_type": "auto",
+    "ray_tracing": "off",
+    "frame_cap_fps": 60,
+    "window_mode": "windowed"
+   },
+   "overrides": [
+    {
+     "key": "framegen",
+     "preset_value": "off",
+     "value": "2x"
+    },
+    {
+     "key": "frame_cap_fps",
+     "preset_value": 0,
+     "value": 60
+    },
+    {
+     "key": "upscaler",
+     "preset_value": "dlss",
+     "value": "title"
+    }
+   ],
+   "custom": true
+  },
+  "portwatch+rt": {
+   "overrides_in": [
+    "ray_tracing=hardware",
+    "window_mode=borderless",
+    "upscaler_mode=dlaa"
+   ],
+   "settings": {
+    "console_profile": "series-x",
+    "output_resolution": "3840x2160",
+    "upscaler": "dlss",
+    "upscaler_mode": "dlaa",
+    "framegen": "off",
+    "framegen_type": "auto",
+    "ray_tracing": "hardware",
+    "frame_cap_fps": 0,
+    "window_mode": "borderless"
+   },
+   "overrides": [
+    {
+     "key": "ray_tracing",
+     "preset_value": "off",
+     "value": "hardware"
+    },
+    {
+     "key": "window_mode",
+     "preset_value": "windowed",
+     "value": "borderless"
+    },
+    {
+     "key": "upscaler_mode",
+     "preset_value": "quality",
+     "value": "dlaa"
+    }
+   ],
+   "custom": true
+  },
   "series-s+none": {
    "overrides_in": null,
    "settings": {
@@ -14295,6 +17218,613 @@
   }
  },
  "launch": {
+  "portwatch+none@generic": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute"
+   ],
+   "env": {},
+   "settings_file": {},
+   "files": {}
+  },
+  "portwatch+none@leonida": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-x"
+   ],
+   "env": {
+    "LOCALAPPDATA": "H/localappdata",
+    "NO_COLOR": "1",
+    "LEONIDA_LOG": "info",
+    "LEONIDA_CACHE_DIR": "C",
+    "LEONIDA_DATA_DIR": "S",
+    "LEONIDA_KEYS_FILE": "R/keys.txt",
+    "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_OUTPUT": "3840x2160",
+    "LEONIDA_DLSS_QUALITY": "quality",
+    "LEONIDA_FPS_CAP": "0"
+   },
+   "settings_file": {},
+   "files": {
+    "leonida_keys_file": "R/keys.txt",
+    "leonida_frame_times": "R/frame-times.txt"
+   }
+  },
+  "portwatch+none@victory-env": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-x"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_KEYS_FILE": "R/keys.txt",
+    "VICTORY_OUTPUT": "3840x2160"
+   },
+   "settings_file": {},
+   "files": {
+    "victory_keys_file": "R/keys.txt"
+   }
+  },
+  "portwatch+none@darner": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "DARNER_KEYS_FILE=R/keys.txt",
+    "--set",
+    "DARNER_WARMUP_RESTART=0",
+    "--set",
+    "DARNER_MOUSE_CAPTURE=0",
+    "--set",
+    "DARNER_BENCH_CSV=R/frames.csv",
+    "--set",
+    "DARNER_ADVISOR_FIRST=0",
+    "--set",
+    "DARNER_FULLSCREEN=0",
+    "--res",
+    "4k",
+    "--dlss",
+    "quality",
+    "--fg-type",
+    "auto",
+    "--fps",
+    "1000"
+   ],
+   "env": {
+    "DARNER_HOME": "H",
+    "DARNER_CACHE_DIR": "C",
+    "DARNER_DATA_DIR": "S",
+    "LOCALAPPDATA": "H/localappdata",
+    "DARNER_UPDATE_CHECK": "0"
+   },
+   "settings_file": {},
+   "files": {
+    "darner_keys_file": "R/keys.txt",
+    "darner_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+none@victory": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "VICTORY_WARMUP_RESTART=0",
+    "--set",
+    "VICTORY_MOUSE_CAPTURE=0",
+    "--set",
+    "VICTORY_KEYS_FILE=R/keys.txt",
+    "--set",
+    "VICTORY_LIVE_FILE=R/live.txt",
+    "--set",
+    "VICTORY_SCRIPTED_INPUT_ONLY=1",
+    "--set",
+    "VICTORY_FPS_LINE=1",
+    "--set",
+    "VICTORY_BENCH_CSV=R/frames.csv",
+    "--set",
+    "VICTORY_FULLSCREEN=0"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S"
+   },
+   "settings_file": {
+    "path": "H/victory-settings.txt",
+    "format": "name=value",
+    "entries": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    }
+   },
+   "files": {
+    "victory_keys_file": "R/keys.txt",
+    "victory_live_file": "R/live.txt",
+    "victory_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+s@generic": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute"
+   ],
+   "env": {},
+   "settings_file": {},
+   "files": {}
+  },
+  "portwatch+s@leonida": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-s"
+   ],
+   "env": {
+    "LOCALAPPDATA": "H/localappdata",
+    "NO_COLOR": "1",
+    "LEONIDA_LOG": "info",
+    "LEONIDA_CACHE_DIR": "C",
+    "LEONIDA_DATA_DIR": "S",
+    "LEONIDA_KEYS_FILE": "R/keys.txt",
+    "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_OUTPUT": "1920x1080",
+    "LEONIDA_DLSS_QUALITY": "quality",
+    "LEONIDA_FPS_CAP": "0"
+   },
+   "settings_file": {},
+   "files": {
+    "leonida_keys_file": "R/keys.txt",
+    "leonida_frame_times": "R/frame-times.txt"
+   }
+  },
+  "portwatch+s@victory-env": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-s"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_KEYS_FILE": "R/keys.txt",
+    "VICTORY_OUTPUT": "1920x1080"
+   },
+   "settings_file": {},
+   "files": {
+    "victory_keys_file": "R/keys.txt"
+   }
+  },
+  "portwatch+s@darner": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "DARNER_KEYS_FILE=R/keys.txt",
+    "--set",
+    "DARNER_WARMUP_RESTART=0",
+    "--set",
+    "DARNER_MOUSE_CAPTURE=0",
+    "--set",
+    "DARNER_BENCH_CSV=R/frames.csv",
+    "--set",
+    "DARNER_ADVISOR_FIRST=0",
+    "--set",
+    "DARNER_FULLSCREEN=0",
+    "--dlss",
+    "quality",
+    "--fg-type",
+    "auto",
+    "--fps",
+    "1000"
+   ],
+   "env": {
+    "DARNER_HOME": "H",
+    "DARNER_CACHE_DIR": "C",
+    "DARNER_DATA_DIR": "S",
+    "LOCALAPPDATA": "H/localappdata",
+    "DARNER_UPDATE_CHECK": "0"
+   },
+   "settings_file": {},
+   "files": {
+    "darner_keys_file": "R/keys.txt",
+    "darner_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+s@victory": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "VICTORY_WARMUP_RESTART=0",
+    "--set",
+    "VICTORY_MOUSE_CAPTURE=0",
+    "--set",
+    "VICTORY_KEYS_FILE=R/keys.txt",
+    "--set",
+    "VICTORY_LIVE_FILE=R/live.txt",
+    "--set",
+    "VICTORY_SCRIPTED_INPUT_ONLY=1",
+    "--set",
+    "VICTORY_FPS_LINE=1",
+    "--set",
+    "VICTORY_BENCH_CSV=R/frames.csv",
+    "--set",
+    "VICTORY_FULLSCREEN=0"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S"
+   },
+   "settings_file": {
+    "path": "H/victory-settings.txt",
+    "format": "name=value",
+    "entries": {
+     "VICTORY_MENU_CONSOLE": "series-s",
+     "VICTORY_MENU_RES": "1440",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    }
+   },
+   "files": {
+    "victory_keys_file": "R/keys.txt",
+    "victory_live_file": "R/live.txt",
+    "victory_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+fg@generic": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute"
+   ],
+   "env": {},
+   "settings_file": {},
+   "files": {}
+  },
+  "portwatch+fg@leonida": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-x"
+   ],
+   "env": {
+    "LOCALAPPDATA": "H/localappdata",
+    "NO_COLOR": "1",
+    "LEONIDA_LOG": "info",
+    "LEONIDA_CACHE_DIR": "C",
+    "LEONIDA_DATA_DIR": "S",
+    "LEONIDA_KEYS_FILE": "R/keys.txt",
+    "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_OUTPUT": "3840x2160",
+    "LEONIDA_FRAME_GEN": "2",
+    "LEONIDA_FPS_CAP": "60"
+   },
+   "settings_file": {},
+   "files": {
+    "leonida_keys_file": "R/keys.txt",
+    "leonida_frame_times": "R/frame-times.txt"
+   }
+  },
+  "portwatch+fg@victory-env": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-x"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_KEYS_FILE": "R/keys.txt",
+    "VICTORY_OUTPUT": "3840x2160"
+   },
+   "settings_file": {},
+   "files": {
+    "victory_keys_file": "R/keys.txt"
+   }
+  },
+  "portwatch+fg@darner": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "DARNER_KEYS_FILE=R/keys.txt",
+    "--set",
+    "DARNER_WARMUP_RESTART=0",
+    "--set",
+    "DARNER_MOUSE_CAPTURE=0",
+    "--set",
+    "DARNER_BENCH_CSV=R/frames.csv",
+    "--set",
+    "DARNER_ADVISOR_FIRST=0",
+    "--set",
+    "DARNER_FULLSCREEN=0",
+    "--res",
+    "4k",
+    "--dlss",
+    "off",
+    "--framegen",
+    "2",
+    "--fg-type",
+    "auto",
+    "--fps",
+    "60"
+   ],
+   "env": {
+    "DARNER_HOME": "H",
+    "DARNER_CACHE_DIR": "C",
+    "DARNER_DATA_DIR": "S",
+    "LOCALAPPDATA": "H/localappdata",
+    "DARNER_UPDATE_CHECK": "0"
+   },
+   "settings_file": {},
+   "files": {
+    "darner_keys_file": "R/keys.txt",
+    "darner_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+fg@victory": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "VICTORY_WARMUP_RESTART=0",
+    "--set",
+    "VICTORY_MOUSE_CAPTURE=0",
+    "--set",
+    "VICTORY_KEYS_FILE=R/keys.txt",
+    "--set",
+    "VICTORY_LIVE_FILE=R/live.txt",
+    "--set",
+    "VICTORY_SCRIPTED_INPUT_ONLY=1",
+    "--set",
+    "VICTORY_FPS_LINE=1",
+    "--set",
+    "VICTORY_BENCH_CSV=R/frames.csv",
+    "--set",
+    "VICTORY_FULLSCREEN=0"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S"
+   },
+   "settings_file": {
+    "path": "H/victory-settings.txt",
+    "format": "name=value",
+    "entries": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "off",
+     "VICTORY_MENU_FRAMEGEN": "2",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "60"
+    }
+   },
+   "files": {
+    "victory_keys_file": "R/keys.txt",
+    "victory_live_file": "R/live.txt",
+    "victory_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+rt@generic": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute"
+   ],
+   "env": {},
+   "settings_file": {},
+   "files": {}
+  },
+  "portwatch+rt@leonida": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-x"
+   ],
+   "env": {
+    "LOCALAPPDATA": "H/localappdata",
+    "NO_COLOR": "1",
+    "LEONIDA_LOG": "info",
+    "LEONIDA_CACHE_DIR": "C",
+    "LEONIDA_DATA_DIR": "S",
+    "LEONIDA_KEYS_FILE": "R/keys.txt",
+    "LEONIDA_FRAME_TIMES": "R/frame-times.txt",
+    "LEONIDA_OUTPUT": "3840x2160",
+    "LEONIDA_BVH_BUILDER": "1",
+    "LEONIDA_HW_RT": "1",
+    "LEONIDA_FPS_CAP": "0",
+    "LEONIDA_FULLSCREEN": "1"
+   },
+   "settings_file": {},
+   "files": {
+    "leonida_keys_file": "R/keys.txt",
+    "leonida_frame_times": "R/frame-times.txt"
+   }
+  },
+  "portwatch+rt@victory-env": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "run",
+    "G/game.exe",
+    "--execute",
+    "--console",
+    "series-x"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_KEYS_FILE": "R/keys.txt",
+    "VICTORY_BVH_BUILDER": "1",
+    "VICTORY_OUTPUT": "3840x2160"
+   },
+   "settings_file": {},
+   "files": {
+    "victory_keys_file": "R/keys.txt"
+   }
+  },
+  "portwatch+rt@darner": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "DARNER_KEYS_FILE=R/keys.txt",
+    "--set",
+    "DARNER_WARMUP_RESTART=0",
+    "--set",
+    "DARNER_MOUSE_CAPTURE=0",
+    "--set",
+    "DARNER_BENCH_CSV=R/frames.csv",
+    "--set",
+    "DARNER_ADVISOR_FIRST=0",
+    "--set",
+    "DARNER_BVH_BUILDER=1",
+    "--set",
+    "DARNER_HW_RT=1",
+    "--set",
+    "DARNER_FULLSCREEN=1",
+    "--res",
+    "4k",
+    "--dlss",
+    "dlaa",
+    "--fg-type",
+    "auto",
+    "--fps",
+    "1000"
+   ],
+   "env": {
+    "DARNER_HOME": "H",
+    "DARNER_CACHE_DIR": "C",
+    "DARNER_DATA_DIR": "S",
+    "LOCALAPPDATA": "H/localappdata",
+    "DARNER_UPDATE_CHECK": "0"
+   },
+   "settings_file": {},
+   "files": {
+    "darner_keys_file": "R/keys.txt",
+    "darner_bench_csv": "R/frames.csv"
+   }
+  },
+  "portwatch+rt@victory": {
+   "supported": true,
+   "argv": [
+    "L/layer.exe",
+    "play",
+    "G/game.exe",
+    "--set",
+    "VICTORY_WARMUP_RESTART=0",
+    "--set",
+    "VICTORY_MOUSE_CAPTURE=0",
+    "--set",
+    "VICTORY_KEYS_FILE=R/keys.txt",
+    "--set",
+    "VICTORY_LIVE_FILE=R/live.txt",
+    "--set",
+    "VICTORY_SCRIPTED_INPUT_ONLY=1",
+    "--set",
+    "VICTORY_FPS_LINE=1",
+    "--set",
+    "VICTORY_BENCH_CSV=R/frames.csv",
+    "--set",
+    "VICTORY_BVH_BUILDER=1",
+    "--set",
+    "VICTORY_HW_RT=1",
+    "--set",
+    "VICTORY_FULLSCREEN=1"
+   ],
+   "env": {
+    "VICTORY_HOME": "H",
+    "VICTORY_CACHE_DIR": "C",
+    "VICTORY_DATA_DIR": "S"
+   },
+   "settings_file": {
+    "path": "H/victory-settings.txt",
+    "format": "name=value",
+    "entries": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "dlaa",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000"
+    }
+   },
+   "files": {
+    "victory_keys_file": "R/keys.txt",
+    "victory_live_file": "R/live.txt",
+    "victory_bench_csv": "R/frames.csv"
+   }
+  },
   "series-s+none@generic": {
    "supported": true,
    "argv": [
@@ -16727,7 +20257,7 @@
   "ref": {
    "id": "standard",
    "version": "0.3.0",
-   "sha256": "3035052e85c2268b19256a38d43bfb32365f3fb4fd4a89434e360fa10bc44fe9",
+   "sha256": "c05c9d31aac2e79dc58c83ea6186781f89ba90e9197eda54785e28bc9469adda",
    "status": "ready"
   },
   "path": "standard",
