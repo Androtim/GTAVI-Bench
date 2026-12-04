@@ -45,6 +45,62 @@ fn git(folder: &Path) -> Option<GitClues> {
     })
 }
 
+fn is_tree(p: &Path) -> bool {
+    p.join("Cargo.toml").is_file() || p.join("crates").is_dir()
+}
+
+/// `<p>/src` when it is a source tree and `p` is not: the `<layer>/src` + `<layer>/target` layout.
+fn src_child(p: &Path) -> Option<PathBuf> {
+    let s = p.join("src");
+    (!is_tree(p) && s.join("Cargo.toml").is_file() && s.join("crates").is_dir()).then_some(s)
+}
+
+/// The programs directly in `<tree>/../target/<profile>/` (a CARGO_TARGET_DIR beside the source
+/// tree), rel paths from the tree: `../target/<profile>/<name>.exe`. Two directory listings per
+/// profile folder; nothing deeper (deps, build scripts) is read.
+fn beside_builds(tree: &Path) -> Vec<(Entry, PathBuf)> {
+    let Some(up) = tree.parent() else { return vec![] };
+    if is_tree(up) {
+        return vec![];
+    }
+    let target = up.join("target");
+    let Ok(rd) = std::fs::read_dir(&target) else { return vec![] };
+    let mut out = vec![];
+    for prof in rd.filter_map(|e| e.ok()).filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false)) {
+        let pname = prof.file_name().to_string_lossy().into_owned();
+        let Ok(files) = std::fs::read_dir(prof.path()) else { continue };
+        for f in files.filter_map(|e| e.ok()) {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if f.file_type().map(|t| t.is_file()).unwrap_or(false) && name.to_lowercase().ends_with(".exe") {
+                let p = f.path();
+                out.push((Entry { rel: format!("../target/{pname}/{name}"), dir: false, mtime: mtime(&p) }, p));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.rel.cmp(&b.0.rel));
+    out
+}
+
+fn exe_clues(f: &Path, src: &Source, base_needles: &[String]) -> ExeClues {
+    let size = std::fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+    let data = if size == 0 || size > bench_win::clues::MAX_SCAN_BYTES { None } else { std::fs::read(f).ok() };
+    let Some(data) = data else {
+        return ExeClues { found: None, ..Default::default() };
+    };
+    let prefixes = detect::env_prefixes(&data);
+    let needles = if prefixes.is_empty() { base_needles.to_vec() } else { detect::needles(&prefixes, src).unwrap_or_else(|_| base_needles.to_vec()) };
+    let mut found: Vec<String> = needles.into_iter().filter(|n| !n.is_empty() && bench_win::clues::memfind(&data, n.as_bytes()).is_some()).collect();
+    found.sort();
+    let vi = bench_win::clues::version_info(f);
+    ExeClues {
+        found: Some(found),
+        env_prefixes: prefixes,
+        bytes: data.len() as u64,
+        pdb: bench_win::clues::pdb_name(&data),
+        version_resource: (!vi.is_empty()).then(|| serde_json::to_value(vi).unwrap_or_default()),
+    }
+}
+
 pub fn extract(path: &Path, src: &Source) -> Clues {
     let mut c = Clues {
         exists: path.exists(),
@@ -59,17 +115,30 @@ pub fn extract(path: &Path, src: &Source) -> Clues {
     c.folder = folder.to_string_lossy().replace('\\', "/");
     c.entries = walk(&folder);
     let parents: Vec<&Path> = folder.ancestors().skip(1).take(3).collect();
-    for (i, up) in parents.iter().enumerate() {
-        if up.join("Cargo.toml").is_file() || up.join("crates").is_dir() {
-            c.source_up = Some(i + 1);
-            c.source_entries = walk(up);
-            break;
+    // the source tree: a parent with Cargo.toml or crates/ (a build folder inside the tree), or the
+    // `src/` beside a build (`<layer>/target/release/x.exe` with `<layer>/src`, the owner's layout)
+    let mut src_tree: PathBuf = folder.clone();
+    let here_src = if c.is_file || !is_tree(&folder) { src_child(&folder) } else { None };
+    if let Some(s) = here_src {
+        c.source_up = Some(0);
+        c.source_entries = walk(&s);
+        src_tree = s;
+    } else if c.is_file || !is_tree(&folder) {
+        for (i, up) in parents.iter().enumerate() {
+            if is_tree(up) {
+                c.source_up = Some(i + 1);
+                c.source_entries = walk(up);
+                src_tree = up.to_path_buf();
+                break;
+            }
+            if let Some(s) = src_child(up) {
+                c.source_up = Some(i + 1);
+                c.source_entries = walk(&s);
+                src_tree = s;
+                break;
+            }
         }
     }
-    let src_tree: PathBuf = match c.source_up {
-        None => folder.clone(),
-        Some(n) => parents[n - 1].to_path_buf(),
-    };
     for name in ["README.md"] {
         for base in [&src_tree, &folder] {
             if !c.texts.contains_key(name) {
@@ -82,27 +151,21 @@ pub fn extract(path: &Path, src: &Source) -> Clues {
     let base_needles = detect::needles(&[], src).unwrap_or_default();
     let exes: Vec<String> = c.entries.iter().filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe")).map(|e| e.rel.clone()).collect();
     for rel in exes {
-        let f = folder.join(&rel);
-        let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
-        let data = if size == 0 || size > bench_win::clues::MAX_SCAN_BYTES { None } else { std::fs::read(&f).ok() };
-        let Some(data) = data else {
-            c.exes.insert(rel, ExeClues { found: None, ..Default::default() });
-            continue;
-        };
-        let prefixes = detect::env_prefixes(&data);
-        let needles = if prefixes.is_empty() { base_needles.clone() } else { detect::needles(&prefixes, src).unwrap_or_else(|_| base_needles.clone()) };
-        let mut found: Vec<String> = needles.into_iter().filter(|n| !n.is_empty() && bench_win::clues::memfind(&data, n.as_bytes()).is_some()).collect();
-        found.sort();
-        let vi = bench_win::clues::version_info(&f);
-        c.exes.insert(rel, ExeClues {
-            found: Some(found),
-            env_prefixes: prefixes,
-            bytes: data.len() as u64,
-            pdb: bench_win::clues::pdb_name(&data),
-            version_resource: (!vi.is_empty()).then(|| serde_json::to_value(vi).unwrap_or_default()),
-        });
+        let x = exe_clues(&folder.join(&rel), src, &base_needles);
+        c.exes.insert(rel, x);
     }
-    for up in std::iter::once(folder.as_path()).chain(parents.iter().copied()) {
+    // a source tree picked: its build may sit beside it (../target); detection uses it only when
+    // nothing is built inside the tree
+    let source_folder = detect::SOURCE_MARKERS.iter().any(|m| folder.join(m).exists());
+    if !c.is_file && source_folder {
+        for (e, f) in beside_builds(&folder) {
+            let x = exe_clues(&f, src, &base_needles);
+            c.exes.insert(e.rel.clone(), x);
+            c.beside.push(e);
+        }
+    }
+    let git_dirs: Vec<&Path> = std::iter::once(folder.as_path()).chain(std::iter::once(src_tree.as_path())).chain(parents.iter().copied()).collect();
+    for up in git_dirs {
         if let Some(g) = git(up) {
             if g.commit.is_some() {
                 c.git = Some(g);

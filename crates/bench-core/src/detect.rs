@@ -61,7 +61,9 @@ pub struct Clues {
     pub folder: String,
     /// paths under the folder, depth <= 4 (contents of .git may be skipped)
     pub entries: Vec<Entry>,
-    /// 1..=3 when a parent folder is the source tree (has Cargo.toml or crates/): how many levels up
+    /// 1..=3 when a parent folder is the source tree (has Cargo.toml or crates/): how many levels up;
+    /// the source tree may also be the `src/` folder of the folder (0) or of a parent (the
+    /// `<layer>/src` + `<layer>/target` layout); only `is_some()` matters to the scoring
     pub source_up: Option<usize>,
     /// that parent's paths, depth <= 4
     pub source_entries: Vec<Entry>,
@@ -73,6 +75,11 @@ pub struct Clues {
     pub git: Option<GitClues>,
     /// [package] version from Cargo.toml / apps/*/Cargo.toml of the source tree
     pub package_version: Option<String>,
+    /// a source tree's builds kept beside it (CARGO_TARGET_DIR = <tree>/../target, as in
+    /// `<layer>/src` + `<layer>/target`): the programs directly in `<tree>/../target/<profile>/`,
+    /// rel paths `../target/<profile>/<name>.exe` (their clues are in `exes` under the same key)
+    #[serde(default)]
+    pub beside: Vec<Entry>,
 }
 
 /// Detection result.
@@ -247,6 +254,20 @@ fn built_any(t: &Tree, folder_parts: &[String]) -> Option<String> {
         }
     }
     None
+}
+
+/// A build beside a source tree (`../target/<profile>/x.exe`): a name a profile knows first, then
+/// any program that is not a launcher; target/<x>/release before other profiles, then the newest.
+fn beside_build(c: &Clues, names: &[String]) -> Option<String> {
+    let mut exes: Vec<&Entry> = c.beside.iter()
+        .filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe") && !is_launcher_name(&e.rel)).collect();
+    let key = |e: &Entry| {
+        let known = names.contains(&base(&e.rel).to_lowercase());
+        let release = parent(&e.rel).to_lowercase().ends_with("/release");
+        (known, release, e.mtime)
+    };
+    exes.sort_by(|a, b| key(b).partial_cmp(&key(a)).unwrap());
+    exes.first().map(|e| e.rel.clone())
 }
 
 fn built_candidates(t: &Tree, names: &[String], folder_parts: &[String]) -> Vec<String> {
@@ -540,8 +561,13 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             // a source tree with a built layer under target/release or target/debug (or build/): that build
             // is the layer; "source code, not a build" only when nothing is built (coordinator, 2026-12-04)
             let built = built_candidates(&t, &all_names, &folder_parts).into_iter().next().or_else(|| built_any(&t, &folder_parts));
+            let beside = if built.is_none() { beside_build(c, &all_names) } else { None };
             if let Some(b) = built {
                 notes.push(format!("source folder: its build {b} is used"));
+                exe = Some(b);
+            } else if let Some(b) = beside {
+                // `<layer>/src` built with its target folder beside it (the owner's layer builds)
+                notes.push(format!("source folder: its build {b} (the target folder beside the source tree) is used"));
                 exe = Some(b);
             } else {
                 kind = "source".into();
@@ -675,7 +701,11 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             if let Some(pe) = &top.exe {
                 let rt = strs(p.detect().get("runtime_files"));
                 let dir = parent(pe);
-                let gone: Vec<String> = rt.into_iter().filter(|r| !t.exists(&if dir.is_empty() { r.clone() } else { format!("{dir}/{r}") })).collect();
+                let here = |r: &String| {
+                    let rel = if dir.is_empty() { r.clone() } else { format!("{dir}/{r}") };
+                    t.exists(&rel) || c.beside.iter().any(|e| e.rel == rel)
+                };
+                let gone: Vec<String> = rt.into_iter().filter(|r| !here(r)).collect();
                 if !gone.is_empty() {
                     d.kind = "incomplete".into();
                     d.notes.push(format!("incomplete build: missing {}", gone.join(", ")));
@@ -698,7 +728,8 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
         let mut st = Map::new();
         st.insert("commit".into(), json!(g.commit));
         st.insert("ref".into(), json!(g.ref_));
-        if let (Some(e), Some(moved)) = (d.exe.as_ref().and_then(|e| t.get(e)), g.moved_s) {
+        let exe_entry = d.exe.as_ref().and_then(|e| t.get(e).or_else(|| c.beside.iter().find(|b| &b.rel == e)));
+        if let (Some(e), Some(moved)) = (exe_entry, g.moved_s) {
             if e.mtime < moved {
                 d.notes.push("the source tree's HEAD moved after this executable was built: the executable is probably not that commit".into());
                 st.insert("exe_older_than_head".into(), json!(true));
