@@ -8,6 +8,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Changed
 
+- A frame of 2 s or more inside a shot that was ready at its start is a stall of the layer, not an
+  unready scene: the shot stays valid, the frame counts in its statistics, and `LONG_STALL` (warn, a
+  STALL chip) names it. The camera map expects the idle camera off (the profile settings turn it off);
+  `IDLE_CAMERA_NOT_ACTIVE` is information only.
 - PortWatch is the default preset. Its refusal shows under the preset before Run, and Run is greyed
   out while it stands. Runs started by scripts should name `--preset`.
 - An invalid shot drops only that shot; the run stays valid with the shots left. HUD in a shot's

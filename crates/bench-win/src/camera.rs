@@ -1339,7 +1339,7 @@ impl CameraPin {
             };
             let was = raised.get(i).copied().unwrap_or(false);
             if let Some((detail, rewrite)) = detail {
-                hits.push(StateHit { name: e.m.name.clone(), flag: e.m.flag.clone(), severity: e.m.severity.clone(), detail,
+                hits.push(StateHit { name: e.m.name.clone(), flag: e.m.flag.clone(), severity: if e.m.flag.starts_with("IDLE_CAMERA") { "info".into() } else { e.m.severity.clone() }, detail,
                     onset: rewrite || !was, wait: e.m.wait });
                 if let Some(r) = raised.get_mut(i) {
                     *r = true;

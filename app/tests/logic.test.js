@@ -132,6 +132,9 @@ test("formatting", () => {
   assert.deepEqual(L.shotBadgesAt(h, 1).map((b) => b.label), ["input", "HUD"]);
   assert.deepEqual(L.shotBadgesAt(h, 2), []);
   assert.deepEqual(L.shotBadgesAt(h, 0), []);
+  // a stall (LONG_STALL) gets a chip; the idle camera's not-active flag never does
+  const st = { shots: [{ name: "c", valid: true, flags: ["LONG_STALL", "IDLE_CAMERA_NOT_ACTIVE"] }] };
+  assert.deepEqual(L.shotBadgesAt(st, 1).map((b) => b.label), ["stall"]);
   // loading: its own block after the shots; a phase not measured says so
   const withLoading = L.resultLines({ shots: [], loadingCache: "stale", flags: [],
     loading: [{ label: "Launch to game window", seconds: 4.764, detail: "" },

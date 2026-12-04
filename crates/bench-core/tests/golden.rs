@@ -935,12 +935,68 @@ fn a_frame_straddling_a_shot_end_is_its_hitch_not_missing_data() {
     assert_eq!(ft["max_ms"], json!(5000.0));
     assert_eq!(ft["hitches"]["ge_1000ms"]["count"], json!(1));
     let c = codes(&r);
-    assert!(c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
+    // coordinator decision (2026-12-04): a real stall is a performance result, flagged, never a dropped shot
+    assert!(c.contains(&"LONG_STALL".to_string()) && !c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
+    assert_eq!(seg(&r)["valid"], json!(true));
     assert!(!c.contains(&"FRAMES_MISSING".to_string()) && !c.contains(&"SEGMENT_INCOMPLETE".to_string()), "{c:?}");
     // the same hole with no frame to explain it is still missing data
     let r = with(None);
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let c = codes(&r);
     assert!(c.contains(&"FRAMES_MISSING".to_string()), "{c:?}");
-    assert!(!c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
+    assert!(!c.contains(&"SHOT_NOT_READY".to_string()) && !c.contains(&"LONG_STALL".to_string()), "{c:?}");
+}
+
+/// int1 re-report (2026-12-04, coordinator decision): a 14.9 s frame inside a shot that was ready at
+/// its start (a paging stall of the layer under test) keeps the shot valid, counts in its frame-time
+/// statistics and is flagged LONG_STALL (warn), with its length. The card shows a STALL chip.
+#[test]
+fn a_long_frame_inside_a_ready_shot_is_a_stall_result_not_an_invalid_shot() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").unwrap()["t"].as_f64().unwrap();
+    let seg = |r: &Value| r["segments"].as_array().unwrap().iter().find(|s| s["id"] == "kitchen-hold-b").unwrap().clone();
+    let end = t0 + seg(&base)["planned_end_s"].as_f64().unwrap();
+    let frames = run.frames.clone().unwrap();
+    // one frame of 14.9 s, presented well before the shot's end
+    let p = frames.iter().filter(|f| f.0 < end - 20.0).last().unwrap().0;
+    let mut r2 = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let mut fr: Vec<(f64, f64)> = frames.iter().copied().filter(|f| !(f.0 > p && f.0 <= p + 14.9)).collect();
+    fr.push((p + 14.9, 14900.0));
+    fr.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
+    r2.log_times = fr.iter().map(|f| f.0).collect();
+    r2.frames = Some(fr);
+    let r = report::build(&r2, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let s = seg(&r);
+    let codes: Vec<String> = s["flags"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect();
+    assert!(codes.contains(&"LONG_STALL".to_string()) && !codes.contains(&"SHOT_NOT_READY".to_string()), "{codes:?}");
+    assert_eq!(s["frame_time"]["max_ms"], json!(14900.0));
+    assert_eq!(s["frame_time"]["hitches"]["ge_1000ms"]["count"], json!(1));
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "LONG_STALL").expect("LONG_STALL");
+    assert_eq!(f["severity"], "warn");
+    assert!(f["detail"].as_str().unwrap().contains("14.9 s"), "{f}");
+    assert!(r["validity"].get("dropped_shots").is_none(), "{}", r["validity"]);
+    // the shot's own entry stays valid and carries the flag (the card's STALL chip reads it)
+    let shot = r["shots"].as_array().unwrap().iter().find(|x| x["flags"].as_array().map_or(false, |a| a.iter().any(|c| c == "LONG_STALL"))).expect("shot with LONG_STALL");
+    assert_eq!(shot["valid"], json!(true));
+    assert!(bench_core::card::shot_chips(shot).contains(&"STALL"));
+}
+
+/// 2026-12-04 (hud1): the tool turns the idle camera off on purpose, so the map's idle_camera entry
+/// expects off (00 under mask 11) and its flag is information only; it never shows a chip.
+#[test]
+fn the_shipped_map_expects_the_idle_camera_off_and_its_flag_is_info() {
+    let map: Value = serde_json::from_str(&std::fs::read_to_string(repo().join("maps/camera-map-1.0.2.1-worldfocus.json")).unwrap()).unwrap();
+    assert_eq!(map["profile_settings"]["camera.cinematic.CinematicIdleMode"], json!(false));
+    let e = map["state"].as_array().unwrap().iter().find(|e| e["name"] == "idle_camera").unwrap();
+    assert_eq!((e["value"].as_str(), e["mask"].as_str(), e["severity"].as_str()), (Some("00"), Some("11"), Some("info")));
+    for code in ["IDLE_CAMERA_ACTIVE", "IDLE_CAMERA_NOT_ACTIVE"] {
+        assert!(bench_core::card::shot_chips(&json!({"flags": [code]})).is_empty(), "{code}");
+    }
 }

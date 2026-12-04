@@ -301,14 +301,13 @@ the crane last, so whatever it streams cannot disturb a later shot.
 transition starts at its planned time from path t0, shifted only by the gates below (streaming
 and camera state), which hold the timeline before a segment and never lengthen one. A shot whose
 scene is not ready is flagged `SHOT_NOT_READY` and invalid, not waited for or retried: the layer's
-stats line inside the measured window shows under 1,000 draws a frame; or the window holds a frame
-of 2 s or more (a per-frame time, or a stats-line interval average; Run 13, a cold cache); or the
+stats line inside the measured window shows under 1,000 draws a frame; or the
 check as the measured window starts (`shot-check` event: the newest stats line's draws and
 pipelines being made, and the video recorder's picture, which must be neither uniform (black,
 faded) nor one of the pictures seen before the world, such as loading art) failed (defect 30). An
 unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
 (invalid); a moving shot without a path player holds its first keyframe and is flagged
-`CAMERA_PATH_UNAVAILABLE` (invalid). The other shots stay valid.
+`CAMERA_PATH_UNAVAILABLE` (invalid). The other shots stay valid. A frame of 2 s or more inside a shot that was ready at its start is a stall of the layer under test, not unreadiness: the shot stays valid, the frame counts in its statistics and `LONG_STALL` (warn) names it (int1, 2026-12-04).
 
 **Streaming focus.** In RAGE titles the world is streamed, given its detail (LOD) and populated
 around a focus, by default the player. A detached camera far from the player shows low-detail
@@ -978,7 +977,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PATH_UNSCOUTED` | invalid | the whole path is unscouted (a `partial` path flags its shots instead) |
 | `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
 | `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot was not played (no pin and no layer player, or the tool's player refused it: a keyframe without bytes, keyframes in different sectors) |
-| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame, a frame of 2 s or more falls in it, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
+| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
+| `LONG_STALL` | warn (shot) | a frame of 2 s or more falls in the measured window of a shot that was ready at its start (not a streaming shot): a real stall of the layer or game, counted in the shot's frame-time, smoothness and stutter statistics (a frame straddling the window end counts too); the shot stays valid and its card shows a STALL chip |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
 | `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
 | `LOAD_CACHE_NOT_WARM` | info | the shader cache was not warm at launch: the run's load times and loading performance compare only with runs that started with the same cache state |
@@ -997,7 +997,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | warn (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` (20 s); the shot counts and its card shows a STREAMING badge |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
-| `HUD_VISIBLE` (warn, HUD badge), `IDLE_CAMERA_ACTIVE` (info, never on the card) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
+| `HUD_VISIBLE` (warn, HUD badge), `IDLE_CAMERA_ACTIVE` and `IDLE_CAMERA_NOT_ACTIVE` (info, never on the card; the map expects the idle camera off because the profile settings turn it off) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
 | `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
 | `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
