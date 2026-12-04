@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 /// (F:\GTAVI-Game): hitman-v7's own run, "25769 shaders in the cache, 216 do not translate".
 pub const SEED: &[(&str, u64)] = &[("e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993", 25985)];
 
+/// Of those, the shaders that never translate (no file is written for them): (game exe hash, count).
+pub const SEED_UNTRANSLATED: &[(&str, u64)] = &[("e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993", 216)];
+
 /// What one layer's finished precompile looked like.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Run {
@@ -24,6 +27,9 @@ pub struct Run {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Entry {
     pub total: u64,
+    /// of the total, those that never translate (no file in the cache); 0: not recorded
+    #[serde(default)]
+    pub untranslated: u64,
     /// per layer id: its latest finished run
     #[serde(default)]
     pub runs: BTreeMap<String, Run>,
@@ -33,6 +39,9 @@ pub struct Entry {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Expect {
     pub total: u64,
+    /// of the total, the shaders that never translate (no file in the cache)
+    #[serde(default)]
+    pub untranslated: u64,
     /// the same layer's earlier curve (empty: none)
     pub curve: Vec<(f64, u64)>,
     pub seconds: Option<f64>,
@@ -61,7 +70,8 @@ impl Store {
         let e = self.builds.get(&sha);
         let total = e.map(|e| e.total).filter(|t| *t > 0).or_else(|| SEED.iter().find(|s| s.0 == sha).map(|s| s.1))?;
         let run = e.and_then(|e| e.runs.get(layer)).filter(|r| r.curve.len() >= 2 && r.seconds > 0.0);
-        Some(Expect { total, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds) })
+        let untranslated = e.map(|e| e.untranslated).filter(|u| *u > 0).or_else(|| SEED_UNTRANSLATED.iter().find(|s| s.0 == sha).map(|s| s.1)).unwrap_or(0).min(total);
+        Some(Expect { total, untranslated, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds) })
     }
 
     /// A finished precompile: its total (translated + untranslated), duration and curve.
@@ -72,6 +82,22 @@ impl Store {
         let e = self.builds.entry(game_sha.trim().to_ascii_lowercase()).or_default();
         e.total = total;
         e.runs.insert(layer.to_string(), Run { seconds, curve });
+    }
+}
+
+impl Expect {
+    /// The shaders that write a file into the cache (the whole total less those that never translate).
+    pub fn translatable(&self) -> u64 {
+        self.total.saturating_sub(self.untranslated)
+    }
+}
+
+impl Store {
+    /// Remembers how many of a build's shaders never translate (from a finished precompile).
+    pub fn set_untranslated(&mut self, game_sha: &str, untranslated: u64) {
+        if let Some(e) = self.builds.get_mut(&game_sha.trim().to_ascii_lowercase()) {
+            e.untranslated = untranslated;
+        }
     }
 }
 
@@ -101,6 +127,7 @@ mod tests {
         let s = Store::default();
         let e = s.expect(SHA, "hitman-v7").unwrap();
         assert_eq!((e.total, e.curve.len()), (25985, 0));
+        assert_eq!(e.translatable(), 25769);
         assert!(s.expect("00", "hitman-v7").is_none());
     }
 

@@ -459,6 +459,16 @@ test("the end of a warm-up-only job is a short card that stays: good line and Ru
   assert.equal(cancelled.phase, "Cancelled");
 });
 
+test("a warm-up job offers no results folder; a failure offers Copy error details with the reason and the folder", () => {
+  const crash = "The game crashed while loading (exception 0x80000003 at victory-image-b99f876b74d4a77f.dll+0x2219650, 9 s after its window opened). This is a crash in the layer or game, not in Bench. Crash log: C:\run\stdout.txt";
+  assert.equal(L.warmCard({ status: "completed", message: "ok", runFolder: "C:\run" }, true).openResults, false);
+  const f = L.warmCard({ status: "failed", message: crash, runFolder: "C:\run" }, false);
+  assert.equal(f.openResults, false);
+  assert.equal(f.copyError, true);
+  assert.ok(f.errorText.includes("0x80000003") && f.errorText.includes("stdout.txt") && f.errorText.includes("Run folder: C:\run"));
+  assert.equal(L.warmCard({ status: "cancelled", message: "" }, false).copyError, false);
+});
+
 test("resultNote: a clean run shows nothing above the result image; a failed run keeps one line", () => {
   assert.deepEqual(L.resultNote({ status: "completed", message: "ok" }), []);
   assert.deepEqual(L.resultNote({ status: "failed", message: "The game closed.\nmore" }), ["The game closed."]);

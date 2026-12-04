@@ -7,6 +7,7 @@
 
 pub mod builds;
 pub mod campath;
+pub mod crash;
 pub mod canvas;
 pub mod countdown;
 pub mod card;
