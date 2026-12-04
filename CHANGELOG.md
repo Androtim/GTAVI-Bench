@@ -4,6 +4,10 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [1.0.0] - 2026-12-04
+
+First public release: version 1.0.0 of everything in 0.5.25 and the 0.5.x builds below. No other change.
+
 ## [0.5.25] - Unreleased
 
 ### Added
