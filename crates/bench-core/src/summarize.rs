@@ -119,6 +119,12 @@ pub fn summarize(r: &Value) -> String {
             if modes.is_empty() { "no mode".to_string() } else { modes.join(", ") }, stat(&p["display_latency_ms"], 2)));
     }
     out.push(format!("- Validity: **{}**", if truthy(&v["valid"]) { "valid" } else { "INVALID" }));
+    // an invalid shot drops only that shot (owner, 2026-12-04)
+    let dropped: Vec<String> = v["dropped_shots"].as_array().into_iter().flatten()
+        .map(|d| format!("{} ({})", py_str(&d["id"]), strs(&d["codes"]).join(", "))).collect();
+    if !dropped.is_empty() {
+        out.push(format!("  - shots dropped (left out, the run stays valid): {}", dropped.join("; ")));
+    }
     for fl in v["flags"].as_array().into_iter().flatten() {
         let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();
         out.push(format!("  - {} {}{}: {}", py_str(&fl["severity"]), py_str(&fl["code"]), seg, py_str(&fl["detail"])));
@@ -415,7 +421,10 @@ pub fn caveats(a: &Value, b: &Value) -> Vec<String> {
     }
     for (side, r) in [("A", a), ("B", b)] {
         if !truthy(&r["validity"]["valid"]) {
-            let codes: Vec<String> = r["validity"]["flags"].as_array().into_iter().flatten().filter(|f| f["severity"] == "invalid").map(|f| py_str(&f["code"])).collect();
+            let inv = |wide: bool| -> Vec<String> { r["validity"]["flags"].as_array().into_iter().flatten()
+                .filter(|f| f["severity"] == "invalid" && (!wide || !f.get("segments").map(truthy).unwrap_or(false))).map(|f| py_str(&f["code"])).collect() };
+            // the run-wide reasons (shot flags only drop shots); a report from before 2026-12-04: every invalid code
+            let codes = Some(inv(true)).filter(|c| !c.is_empty()).unwrap_or_else(|| inv(false));
             out.push(format!("{side} is flagged INVALID: {}", codes.join(", ")));
         }
     }

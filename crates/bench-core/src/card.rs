@@ -270,6 +270,10 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     if d.provisional {
         pills.push("PROVISIONAL".to_string());
     }
+    if d.dropped > 0 {
+        // an invalid shot drops only that shot (owner, 2026-12-04): the run stays valid
+        pills.push(format!("{} SHOT{} DROPPED", d.dropped, if d.dropped == 1 { "" } else { "S" }));
+    }
     if d.partial {
         let ns: Vec<String> = sc["not_scored_parts"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(|v| v.replace('_', " ").to_uppercase()).collect();
         pills.push(format!("PARTIAL \u{00b7} {} NOT MEASURED", ns.join(", ")));
@@ -463,10 +467,8 @@ struct StripShot {
     valid: bool,
     lighting: Option<&'static str>,
     hero: bool,
-    /// the user's input reached the game during the shot (USER_INPUT_DURING_SHOT, a warning): an INPUT chip
-    input: bool,
-    /// the world had not finished streaming in when the shot began (STREAM_NOT_SETTLED, a warning): a STREAMING chip
-    streaming: bool,
+    /// small amber warning chips on the thumbnail (INPUT, HUD; [`shot_chips`])
+    chips: Vec<&'static str>,
 }
 
 const STRIP_W: f32 = 828.0; // the card's inner width
@@ -533,8 +535,7 @@ impl Strip {
             valid: s["valid"] == true,
             lighting: lighting(s),
             hero: is_hero(s),
-            input: had_input(s),
-            streaming: not_streamed(s),
+            chips: shot_chips(s),
         }).collect();
         if shots.is_empty() {
             return None;
@@ -614,16 +615,13 @@ impl Strip {
                 c.text(&fonts.bold, 7.0, x + 10.0, y + ih - 8.4, "HERO", Paint::Solid(Rgba::hex(WHITE)), 0.6);
             }
             if !self.preview {
-                // warnings on this shot (it still counts): small amber chips side by side, INPUT for the
-                // user's input reaching the game, STREAMING for a world not streamed in when it began
+                // warnings only (the shot stays in the score): small amber chips, left to right
                 let mut cx = x + 5.0;
-                for (on, word) in [(sh.input, "INPUT"), (sh.streaming, "STREAMING")] {
-                    if on {
-                        let cw = c.measure(&fonts.bold, 7.0, word, 0.6) + 10.0;
-                        c.rounded_rect(cx, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(AMBER).a(0.92)));
-                        c.text(&fonts.bold, 7.0, cx + 5.0, y + ih - 8.4, word, Paint::Solid(Rgba::hex(BG)), 0.6);
-                        cx += cw + 4.0;
-                    }
+                for chip in &sh.chips {
+                    let cw = c.measure(&fonts.bold, 7.0, chip, 0.6) + 10.0;
+                    c.rounded_rect(cx, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(AMBER).a(0.92)));
+                    c.text(&fonts.bold, 7.0, cx + 5.0, y + ih - 8.4, chip, Paint::Solid(Rgba::hex(BG)), 0.6);
+                    cx += cw + 4.0;
                 }
             }
             if !sh.valid && !self.preview {
@@ -635,6 +633,15 @@ impl Strip {
             }
         }
     }
+}
+
+/// The small amber warning chips of a shot (the card's thumbnails, the HTML report, the results
+/// screen): INPUT for USER_INPUT_DURING_SHOT, HUD for HUD_VISIBLE (owner, 2026-12-04), STREAMING
+/// for STREAM_NOT_SETTLED. The idle
+/// camera's flags never get one.
+pub fn shot_chips(shot: &Value) -> Vec<&'static str> {
+    let has = |code: &str| shot["flags"].as_array().into_iter().flatten().any(|f| f == code || f["code"] == code);
+    [("USER_INPUT_DURING_SHOT", "INPUT"), ("HUD_VISIBLE", "HUD"), ("STREAM_NOT_SETTLED", "STREAMING")].into_iter().filter(|(c, _)| has(c)).map(|(_, l)| l).collect()
 }
 
 /// The user's input reached the game during this shot (its USER_INPUT_DURING_SHOT flag).
@@ -659,7 +666,8 @@ pub fn backdrop_candidates(rep: &Value) -> Vec<(String, bool)> {
     let stills: Vec<&str> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let still_of = |id: &str| stills.iter().find(|p| crate::runfolder::still_shot_id(p).as_deref() == Some(id)).map(|p| p.to_string());
     let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().collect();
-    let clean = |s: &Value| s["valid"] == true && !score::flag_codes(s).iter().any(|c| score::EXCLUDE_FLAGS.contains(&c.as_str()));
+    // the HUD (a warning since 2026-12-04, still in the score) keeps a still off the backdrop
+    let clean = |s: &Value| s["valid"] == true && !score::flag_codes(s).iter().any(|c| score::EXCLUDE_FLAGS.contains(&c.as_str()) || c == "HUD_VISIBLE");
     let mut out: Vec<(String, bool)> = vec![];
     let add = |p: Option<String>, hero: bool, out: &mut Vec<(String, bool)>| {
         if let Some(p) = p {

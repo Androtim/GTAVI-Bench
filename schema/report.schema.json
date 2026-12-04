@@ -1506,12 +1506,35 @@
       "properties": {
         "valid": {
           "type": "boolean",
-          "description": "false when any flag has severity 'invalid'."
+          "description": "false when a run-wide flag (no segments) has severity 'invalid' (NO_VALID_SHOTS when every shot was dropped). An invalid flag on shots drops those shots only (owner, 2026-12-04); reports written before that were false on any invalid flag."
         },
         "flags": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/flag"
+          }
+        },
+        "dropped_shots": {
+          "type": "array",
+          "description": "The shots left out by their own invalid flags (their 'valid' is false); present when any was.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "codes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "codes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -2568,7 +2591,8 @@
                 "HOST_NOT_QUIET",
                 "GPU_VENDOR_OVERRIDDEN",
                 "FSR_UNAVAILABLE",
-                "XESS_UNAVAILABLE"
+                "XESS_UNAVAILABLE",
+                "NO_VALID_SHOTS"
               ]
             },
             {

@@ -672,6 +672,46 @@ fn streaming_gate_and_camera_state() {
     let s0 = shot_of(&r, &m0.id);
     assert_eq!(s0["valid"], false);
     assert!(s0["flags"].as_array().unwrap().iter().any(|f| f == "CAMERA_STATE_DRIFT"), "{}", s0["flags"]);
+    // owner, 2026-12-04: the HUD is a warning, the idle camera information only; an invalid shot
+    // drops only that shot, so the run stays valid and names it in dropped_shots
+    let sev = |r: &Value, code: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).unwrap()["severity"].clone();
+    assert_eq!((sev(&r, "HUD_VISIBLE"), sev(&r, "IDLE_CAMERA_ACTIVE")), (json!("warn"), json!("info")));
+    assert_eq!(r["validity"]["valid"], true, "{}", r["validity"]);
+    let dropped = r["validity"]["dropped_shots"].as_array().unwrap();
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0]["id"], s0["id"]);
+    assert!(dropped[0]["codes"].as_array().unwrap().iter().any(|c| c == "CAMERA_STATE_DRIFT"), "{dropped:?}");
+    assert!(!dropped[0]["codes"].as_array().unwrap().iter().any(|c| c == "HUD_VISIBLE"), "{dropped:?}");
+    assert!(!codes(&r).iter().any(|c| c == "NO_VALID_SHOTS"));
+    assert_eq!(r["run_summary"]["shots_valid"], json!(r["shots"].as_array().unwrap().len() - 1));
+    // a map's idle-camera state entry is information only, whatever severity it carries
+    let mut run2 = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run2.events.push(json!({"t": t0 + (m0.start + m0.end) / 2.0, "event": "camera-state", "name": "idle_camera", "flag": "IDLE_CAMERA_NOT_ACTIVE",
+                            "severity": "invalid", "detail": "reads 00 (expected 11 under mask)", "segment": null}));
+    let r2 = report::build(&run2, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r2), Vec::<String>::new());
+    assert_eq!(sev(&r2, "IDLE_CAMERA_NOT_ACTIVE"), json!("info"));
+    assert_eq!(r2["validity"]["valid"], true);
+    assert!(r2["validity"].get("dropped_shots").is_none());
+    // every shot dropped: the run is invalid, NO_VALID_SHOTS (run-wide) says why
+    for m in plan.iter().filter(|s| s.measured) {
+        run.events.push(json!({"t": t0 + (m.start + m.end) / 2.0, "event": "camera-state", "name": "fov", "flag": "CAMERA_STATE_DRIFT", "severity": "invalid",
+                               "detail": "changed", "segment": null}));
+    }
+    let r3 = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r3), Vec::<String>::new());
+    assert_eq!(r3["validity"]["valid"], false);
+    let nv = r3["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "NO_VALID_SHOTS").expect("NO_VALID_SHOTS");
+    assert_eq!(nv["severity"], "invalid");
+    assert!(nv.get("segments").is_none());
+    assert_eq!(r3["validity"]["dropped_shots"].as_array().unwrap().len(), r3["shots"].as_array().unwrap().len());
+    // a report that calls itself valid with a run-wide invalid flag, or names a valid shot as dropped, is wrong
+    let mut bad = r.clone();
+    bad["validity"]["dropped_shots"][0]["id"] = json!("no-such-shot");
+    assert!(!report::validate(&bad).is_empty());
+    let mut bad = r3.clone();
+    bad["validity"]["valid"] = json!(true);
+    assert!(!report::validate(&bad).is_empty());
 
     // a gate shifted the timeline: the measured window follows the segment marker's `planned`
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
@@ -798,4 +838,49 @@ fn host_not_quiet_warns_and_keeps_the_run() {
     let d = f["detail"].as_str().unwrap();
     assert!(d.contains("600 s") && d.contains("CPU 52 %") && d.contains("C: 14 %"), "{d}");
     assert_eq!(r["validity"]["valid"], base["validity"]["valid"]);
+}
+
+/// int1 (2026-12-04): a 14.9 s frame began inside a shot and was presented after its end; it was
+/// counted nowhere (FRAMES_MISSING, SEGMENT_INCOMPLETE). A frame straddling the end is the shot's hitch.
+#[test]
+fn a_frame_straddling_a_shot_end_is_its_hitch_not_missing_data() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").unwrap()["t"].as_f64().unwrap();
+    let seg = |r: &Value| r["segments"].as_array().unwrap().iter().find(|s| s["id"] == "kitchen-hold-b").unwrap().clone();
+    let codes = |r: &Value| seg(r)["flags"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let end = t0 + seg(&base)["planned_end_s"].as_f64().unwrap();
+    let frames = run.frames.clone().unwrap();
+    // the last frame presented 2 s before the shot's end; the next one takes 5 s
+    let p = frames.iter().filter(|f| f.0 < end - 2.0).last().unwrap().0;
+    let with = |stall: Option<f64>| {
+        let mut r2 = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        let mut fr: Vec<(f64, f64)> = frames.iter().copied().filter(|f| !(f.0 > p && f.0 <= p + 5.0)).collect();
+        if let Some(ms) = stall {
+            fr.push((p + ms / 1000.0, ms));
+            fr.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
+        }
+        r2.log_times = fr.iter().map(|f| f.0).collect();
+        r2.frames = Some(fr);
+        report::build(&r2, &sc, &path, &preset, &fixture, &opt).unwrap()
+    };
+    let r = with(Some(5000.0));
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let ft = &seg(&r)["frame_time"];
+    assert_eq!(ft["max_ms"], json!(5000.0));
+    assert_eq!(ft["hitches"]["ge_1000ms"]["count"], json!(1));
+    let c = codes(&r);
+    assert!(c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
+    assert!(!c.contains(&"FRAMES_MISSING".to_string()) && !c.contains(&"SEGMENT_INCOMPLETE".to_string()), "{c:?}");
+    // the same hole with no frame to explain it is still missing data
+    let r = with(None);
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(c.contains(&"FRAMES_MISSING".to_string()), "{c:?}");
+    assert!(!c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
 }

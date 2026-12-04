@@ -26,6 +26,19 @@ const TIMING_TOLERANCE_S: f64 = 0.05;
 const READY_DRAWS: f64 = 1000.0;
 /// A frame this long (ms) in a measured window makes the shot not ready (defect 30, Run 13).
 pub const SHOT_STALL_MS: f64 = 2000.0;
+/// Flags from the title's idle camera (IDLE_CAMERA_ACTIVE, IDLE_CAMERA_NOT_ACTIVE, a map's own):
+/// information only, never on the card, never in the score (owner, 2026-12-04).
+pub const IDLE_CAMERA_PREFIX: &str = "IDLE_CAMERA";
+/// A frame still in progress at a window's end belongs to the window too when at least this much
+/// of it lies inside (a hitch: int1, 2026-12-04, a 14.9 s frame began 7 s before a shot's end and
+/// was counted nowhere).
+pub const TAIL_FRAME_MIN_S: f64 = 0.1;
+
+/// Frame `f` (present time, ms) belongs to [a, b): presented inside it, or still in progress at
+/// its end with at least [`TAIL_FRAME_MIN_S`] of it inside the window.
+pub fn frame_in(f: &(f64, f64), a: f64, b: f64) -> bool {
+    (a <= f.0 && f.0 < b) || (f.0 >= b && b - (f.0 - f.1 / 1000.0).max(a) >= TAIL_FRAME_MIN_S)
+}
 
 /// A report document. It is kept as JSON (its schema is the contract); see `schema/report.schema.json`.
 pub type Report = Value;
@@ -271,9 +284,10 @@ fn io_block(run: &RunData, a: f64, b: f64) -> Value {
 
 fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Option<f64>, u64) {
     if let Some(frames) = &run.frames {
-        let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| a <= f.0 && f.0 < b).collect();
+        let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| frame_in(f, a, b)).collect();
         let st = if sel.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&sel.iter().map(|f| f.1).collect::<Vec<_>>()) };
-        return (st, sel.first().map(|f| f.0), sel.last().map(|f| f.0), 0);
+        // a frame in progress at the end covers the window up to its end
+        return (st, sel.first().map(|f| f.0), sel.last().map(|f| f.0.min(b)), 0);
     }
     let lines = run.summary_lines.as_deref().unwrap_or(&[]);
     let is_inside = |l: &crate::stats::SummaryLine| l.t_end - l.span_s >= a && l.t_end <= b;
@@ -287,7 +301,7 @@ fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Optio
 /// line whose interval overlaps the window (a long frame straddling its start counts).
 fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
     if let Some(frames) = &run.frames {
-        return frames.iter().filter(|f| a <= f.0 && f.0 < b).map(|f| f.1).reduce(f64::max);
+        return frames.iter().filter(|f| frame_in(f, a, b)).map(|f| f.1).reduce(f64::max);
     }
     run.summary_lines.as_deref().unwrap_or(&[]).iter().filter(|l| l.t_end > a && l.t_end - l.span_s < b).map(|l| l.longest_ms).reduce(f64::max)
 }
@@ -882,9 +896,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         if seg.measured {
             for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("image-check") && e["segment"] == json!(id)) {
                 let why = e["detail"].as_str().map(|d| format!(" ({d})")).unwrap_or_default();
-                // the HUD and the idle camera's letterbox invalidate the shot; a softened picture is a warning
-                for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "invalid", "the HUD shows in the shot's picture"),
-                                               ("letterbox", "IDLE_CAMERA_ACTIVE", "invalid", "letterbox bars in the shot's picture: the title's idle camera"),
+                // owner, 2026-12-04: the HUD is a warning (the shot keeps its place in the score, the card shows
+                // a HUD badge); the idle camera's letterbox is information only; a softened picture is a warning
+                for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "warn", "the HUD shows in the shot's picture"),
+                                               ("letterbox", "IDLE_CAMERA_ACTIVE", "info", "letterbox bars in the shot's picture: the title's idle camera"),
                                                ("softened", "IMAGE_SOFTENED", "warn", "the shot's picture is softened (depth of field or blur)")] {
                     // softened is judged on held shots only: a moving shot's view changes between its stills
                     if e[key] == json!(true) && (code != "IMAGE_SOFTENED" || seg.kind == "hold") {
@@ -906,7 +921,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         for e in run.events.iter().filter(|e| seg.measured && e.get("event").and_then(|v| v.as_str()) == Some("camera-state")
             && e["t"].as_f64().map(|t| a <= t && t < b).unwrap_or(false)) {
             let code = e["flag"].as_str().unwrap_or("CAMERA_STATE_DRIFT");
-            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
+            // the idle camera's flags are information only, whatever the map says (owner, 2026-12-04)
+            let sev = if code.starts_with(IDLE_CAMERA_PREFIX) { "info" } else { e["severity"].as_str().unwrap_or("invalid") };
+            flags.add(code, sev, format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
             state_codes.push(code.to_string());
         }
         let (ft, s_start, s_end, straddle) = frame_block(run, a, b);
@@ -1053,7 +1070,12 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a layer switch was changed live inside a measured segment", Some(id));
                 sf.push("SETTING_CHANGED_IN_SEGMENT");
             }
-            let gaps: Vec<f64> = run.log_times.windows(2).filter(|w| a <= w[0] && w[0] < b && w[1] - w[0] > LOG_GAP_S).map(|w| w[1] - w[0]).collect();
+            // records missing: a gap the next record's own frame time does not explain (a long frame
+            // is a hitch, counted in the frame times, not missing data)
+            let gaps: Vec<f64> = match &run.frames {
+                Some(fr) => fr.windows(2).filter(|w| a <= w[0].0 && w[0].0 < b && w[1].0 - w[0].0 - w[1].1 / 1000.0 > LOG_GAP_S).map(|w| w[1].0 - w[0].0).collect(),
+                None => run.log_times.windows(2).filter(|w| a <= w[0] && w[0] < b && w[1] - w[0] > LOG_GAP_S).map(|w| w[1] - w[0]).collect(),
+            };
             if !gaps.is_empty() {
                 flags.add("FRAMES_MISSING", "warn", format!("layer records stop for up to {:.1} s", gaps.iter().copied().fold(f64::MIN, f64::max)), Some(id));
                 sf.push("FRAMES_MISSING");
@@ -1121,12 +1143,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     };
     let rwi = flags.run_wide_invalid();
     let mut shot_rows: Vec<Value> = vec![];
+    let mut shot_segs: Vec<(String, Vec<String>)> = vec![];
     for sh in &shots {
         let sid = py_str(&sh["id"]);
         let mine: Vec<&defs::TimelineEntry> = timeline.iter().filter(|x| x.shot.as_deref() == Some(sid.as_str())).collect();
         let meas = mine.iter().find(|x| x.measured);
         let ids: Vec<&str> = mine.iter().map(|x| x.id.as_str()).collect();
         let (codes, bad) = flag_hits(&flags, &ids);
+        shot_segs.push((sid.clone(), ids.iter().map(|x| x.to_string()).collect()));
         let m = meas.and_then(|me| segments.iter().find(|s| s["id"] == json!(me.id)));
         let ser_or = |k: &str, f: &dyn Fn() -> Value| m.map(|s| s[k].clone()).unwrap_or_else(|| f());
         shot_rows.push(json!({
@@ -1335,11 +1359,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if !dropped.is_empty() {
         flags.add("COLLECTOR_DROPPED", "warn", format!("enabled collectors delivered no data: {}", dropped.join(", ")), None);
     }
+    // an invalid shot drops that shot only (owner, 2026-12-04: "Only drop that shot"): the run is
+    // invalid for a run-wide invalid flag, or when no shot is left
+    let dropped = dropped_shots(&flags, &shot_rows, &shot_segs);
+    if !shot_rows.is_empty() && !flags.run_wide_invalid() && dropped.len() == shot_rows.len() {
+        flags.add("NO_VALID_SHOTS", "invalid", format!("every shot was dropped ({} of {}): no shot is left to measure the run", dropped.len(), shot_rows.len()), None);
+    }
     let rwi = flags.run_wide_invalid();
     for row in shot_rows.iter_mut() {
         let v = row["valid"] == json!(true) && !rwi;
         row["valid"] = json!(v);
     }
+    let run_valid = if shot_rows.is_empty() { !flags.any_invalid() } else { !rwi };
     summary["shots_valid"] = json!(shot_rows.iter().filter(|s| s["valid"] == json!(true)).count());
 
     let inputs = id_inputs(run, scenario, path, preset);
@@ -1406,7 +1437,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "shots": shot_rows,
         "run_summary": summary,
         "host_context": host,
-        "validity": {"valid": !flags.any_invalid(), "flags": flags.out()},
+        "validity": {"valid": run_valid, "flags": flags.out()},
         "recording": {"video": run.video},
         "notes": notes,
     });
@@ -1435,17 +1466,40 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "stopped": stop.is_some(),
         });
     }
+    if !dropped.is_empty() {
+        report["validity"]["dropped_shots"] = json!(dropped);
+    }
     report["provenance"]["save"] = json!({"name": scenario.data.get("save").cloned().unwrap_or(Value::Null), "tree_sha256": pv("save_tree_sha256")});
     Ok(report)
+}
+
+/// The shots dropped by their own invalid flags (`validity.dropped_shots`): id and the invalid
+/// codes on its segments (a shot without a measured window is dropped with what it has).
+fn dropped_shots(flags: &Flags, rows: &[Value], segs: &[(String, Vec<String>)]) -> Vec<Value> {
+    rows.iter().zip(segs).filter_map(|(r, (_, ids))| {
+        let codes: Vec<&String> = flags.items.iter().filter(|(_, f)| f.0 == "invalid" && f.2.iter().any(|s| ids.contains(s))).map(|(c, _)| c).collect();
+        (!codes.is_empty() || r["measured_segment"].is_null()).then(|| json!({"id": r["id"], "codes": codes}))
+    }).collect()
 }
 
 /// Checks a schema cannot express.
 pub fn semantic_errors(r: &Value) -> Vec<String> {
     let mut out = vec![];
     let flags = r.pointer("/validity/flags").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    let invalid = flags.iter().any(|f| f.get("severity").and_then(|v| v.as_str()) == Some("invalid"));
-    if r.pointer("/validity/valid") == Some(&json!(invalid)) {
+    // an invalid flag on shots drops those shots only (owner, 2026-12-04); a run-wide one (no
+    // segments) makes the run invalid, and an invalid run has at least one invalid flag
+    let sev = |f: &Value| f.get("severity").and_then(|v| v.as_str()) == Some("invalid");
+    let invalid = flags.iter().any(sev);
+    let run_wide = flags.iter().any(|f| sev(f) && f.get("segments").and_then(|v| v.as_array()).is_none_or(|a| a.is_empty()));
+    let valid = r.pointer("/validity/valid").and_then(|v| v.as_bool());
+    if (run_wide && valid == Some(true)) || (!invalid && valid == Some(false)) {
         out.push("validity.valid disagrees with the flags' severities".into());
+    }
+    for d in r.pointer("/validity/dropped_shots").and_then(|v| v.as_array()).into_iter().flatten() {
+        let id = d.get("id").cloned().unwrap_or(Value::Null);
+        if !r.get("shots").and_then(|v| v.as_array()).into_iter().flatten().any(|s| s["id"] == id && s["valid"] == json!(false)) {
+            out.push(format!("validity.dropped_shots names {id}, which is not an invalid shot"));
+        }
     }
     let codes: Vec<String> = flags.iter().map(|f| py_str(f.get("code").unwrap_or(&Value::Null))).collect();
     let mut prev_end: Option<f64> = None;
@@ -1506,7 +1560,7 @@ pub fn semantic_errors(r: &Value) -> Vec<String> {
 /// Frames pooled over measured windows (exact per frame, else the per-second summary lines).
 fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
     let st = if let Some(frames) = &run.frames {
-        let pooled: Vec<f64> = frames.iter().filter(|f| windows.iter().any(|(a, b)| *a <= f.0 && f.0 < *b)).map(|f| f.1).collect();
+        let pooled: Vec<f64> = frames.iter().filter(|f| windows.iter().any(|(a, b)| frame_in(f, *a, *b))).map(|f| f.1).collect();
         if pooled.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&pooled) }
     } else {
         let pooled: Vec<crate::stats::SummaryLine> = run.summary_lines.as_deref().unwrap_or(&[]).iter()

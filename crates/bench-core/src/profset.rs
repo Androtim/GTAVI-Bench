@@ -282,9 +282,40 @@ fn guard(run_dir: &Path, data_dir: &Path, owner: Option<&Path>) -> Result<PathBu
 /// - `camera.cinematic.CinematicIdleMode = false`: the title's idle cinematic camera never starts
 ///   (and with it no letterbox, depth of field or zoom);
 /// - `display.0x814396ba = 0`: the candidate master HUD key (2 in the owner's and the bundled
-///   saves, with the HUD shown; 0 is the guess for off). HUD_VISIBLE checks the result per shot.
+///   saves, with the HUD shown; 0 is the guess for off). In int1 (2026-12-04) the context prompts
+///   and the minimap were gone but the money display stayed, so the HUD toggles below are set too;
+/// - every named on/off HUD toggle of the Display menu in the bundled save, `true` there, set to
+///   `false`: the player status (money, heat, vehicle names and two unnamed ones), the HUD's
+///   ammo, threat indicators, area name, ticker feed, help, tips, objective, notifications and
+///   reticle messages, the radar's GPS route and the world's interaction markers. Non-boolean keys
+///   (radar mode, size) and unnamed HUD keys are left alone.
+///
+/// HUD_VISIBLE checks the result per shot.
+pub const DEFAULT_SET: &[(&str, &str)] = &[
+    ("camera.cinematic.CinematicIdleMode", "false"),
+    ("display.0x814396ba", "0"),
+    ("display.playerStatus.money", "false"),
+    ("display.playerStatus.heatIndicators", "false"),
+    ("display.playerStatus.vehicleNames", "false"),
+    ("display.playerStatus.0x9ac36035", "false"),
+    ("display.playerStatus.0x4b6fbf61", "false"),
+    ("display.hud.ammo", "false"),
+    ("display.hud.threatIndicators", "false"),
+    ("display.hud.areaName", "false"),
+    ("display.hud.tickerFeed", "false"),
+    ("display.hud.help", "false"),
+    ("display.hud.tips", "false"),
+    ("display.hud.objective", "false"),
+    ("display.hud.phoneNotifications", "false"),
+    ("display.hud.progressNotifications", "false"),
+    ("display.hud.progressMapNotifications", "false"),
+    ("display.hud.reticleMessages", "false"),
+    ("display.0xb8462278.gps", "false"),
+    ("display.prompts.interactionMarkers", "false"),
+];
+
 pub fn default_set() -> Vec<(String, String)> {
-    vec![("camera.cinematic.CinematicIdleMode".into(), "false".into()), ("display.0x814396ba".into(), "0".into())]
+    DEFAULT_SET.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
 #[cfg(test)]
@@ -322,19 +353,39 @@ mod tests {
     #[test]
     fn default_set_round_trips_byte_exactly() {
         let (mut d0, mut d1) = (D0.to_vec(), D1.to_vec());
-        assert_eq!(json_at(&d0, &["camera", "cinematic", "CinematicIdleMode"]), serde_json::json!(true));
-        assert_eq!(json_at(&d0, &["display", "0x814396ba"]), serde_json::json!(2));
+        let path = |k: &str| k.split('.').map(str::to_string).collect::<Vec<_>>();
+        let at = |d: &[u8], k: &str| json_at(d, &path(k).iter().map(String::as_str).collect::<Vec<_>>());
+        // every key is in the bundled save, on (the master key: 2)
+        for &(k, _) in DEFAULT_SET {
+            assert_eq!(at(&d0, k), if k == "display.0x814396ba" { serde_json::json!(2) } else { serde_json::json!(true) }, "{k}");
+        }
         let edits = apply(&mut d0, &mut d1, &default_set()).unwrap();
-        assert_eq!(edits, vec![Edit { key: "camera.cinematic.CinematicIdleMode".into(), old: "true".into(), new: "false".into() },
-                               Edit { key: "display.0x814396ba".into(), old: "2".into(), new: "0".into() }]);
+        assert_eq!(edits.len(), DEFAULT_SET.len());
+        assert_eq!(edits[0], Edit { key: "camera.cinematic.CinematicIdleMode".into(), old: "true".into(), new: "false".into() });
+        assert_eq!(edits[1], Edit { key: "display.0x814396ba".into(), old: "2".into(), new: "0".into() });
+        assert_eq!(edits[2], Edit { key: "display.playerStatus.money".into(), old: "true".into(), new: "false".into() });
         assert_eq!((d0.len(), d1.len()), (D0.len(), D1.len()));
         assert_eq!(check(&d0, &d1), Vec::<String>::new());
         assert_eq!(&d0[..HEADER], &D0[..HEADER], "the header (and its checksum) is unchanged");
         assert_ne!(checksums(&d0, &d1)[1], checksums(D0, D1)[1]);
-        assert_eq!(json_at(&d0, &["camera", "cinematic", "CinematicIdleMode"]), serde_json::json!(false));
-        assert_eq!(json_at(&d0, &["display", "0x814396ba"]), serde_json::json!(0));
+        for &(k, v) in DEFAULT_SET {
+            assert_eq!(at(&d0, k), serde_json::from_str::<serde_json::Value>(v).unwrap(), "{k}");
+        }
+        // only the set keys changed: the decoded settings differ from the original nowhere else
+        let mut want: serde_json::Value = serde_json::from_slice(&D0[HEADER..]).unwrap();
+        let root = want.as_object().unwrap().keys().next().unwrap().clone();
+        for &(k, v) in DEFAULT_SET {
+            let mut cur = &mut want[&root];
+            for p in path(k) {
+                let kt = key_text(&p).unwrap();
+                cur = &mut cur[&kt[1..kt.len() - 3]];
+            }
+            *cur = serde_json::from_str(v).unwrap();
+        }
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&d0[HEADER..]).unwrap(), want);
         // the reverse edit gives back the original bytes, both blobs
-        apply(&mut d0, &mut d1, &sets(&[("camera.cinematic.CinematicIdleMode", "true"), ("display.0x814396ba", "2")])).unwrap();
+        let back: Vec<(String, String)> = edits.iter().map(|e| (e.key.clone(), e.old.clone())).collect();
+        apply(&mut d0, &mut d1, &back).unwrap();
         assert_eq!(d0, D0);
         assert_eq!(d1, D1);
     }

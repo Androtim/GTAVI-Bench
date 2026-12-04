@@ -454,8 +454,7 @@
     $("result-title").textContent = ok ? "Test complete" : r.status === "cancelled" ? "The test was cancelled" : "The test did not complete";
     $("result-lines").replaceChildren(...L.resultLines(r).map((l, i) => {
       const li = el("li", {}, l);
-      if (L.inputShotAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: "Your input reached the game during this shot" }, "input"));
-      if (L.streamShotAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: "The world had not finished streaming in when this shot began" }, "streaming"));
+      for (const b of L.shotBadgesAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: b.title }, b.label));
       return li;
     }));
     showResult(r);
