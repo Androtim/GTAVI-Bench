@@ -288,7 +288,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         warmup_decision["prewarm"] = json!("not used: Run anyway measures the cache as it is (no seed, no precompile)");
         None
     } else {
-        crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word).map(Arc::new)
+        crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word,
+                                crate::prewarmrun::full_preload_asked(&cfg, req.advanced.full_preload)).map(Arc::new)
     };
     // PortWatch first: the exact upscaler and mode for this graphics card maker (with the reason in
     // words when the layer has not got them), then an output that can be 3840x2160 (the tool never
@@ -2397,9 +2398,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // the layer's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
         // wait goes on while it does (no limit: it ends when the preload is done), with its own reason
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
-        let mut pw_tail = pw_expect.map(|_| {
-            let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt"));
+        let mut pw_tail = pw_expect.map(|p| {
+            let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")).with_pipelines(&ctx.cache_dir);
             t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id);
+            // the preload's sub-steps (translating, making pipelines, the library): the bar's
+            // shares and the step shown (never "0 s left" while a later one runs)
+            t.watch.steps = p.spec.steps.clone();
             t
         });
         let mut pw_tick = Instant::now();
@@ -2422,6 +2426,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
                     if pw_tick.elapsed() >= Duration::from_secs(1) {
                         pw_tick = Instant::now();
+                        t.poll_pipelines(now());
                         pw_shown = true;
                         let prog = t.progress(now());
                         pr.clock.borrow_mut().preload_left_s = prog.left_s;

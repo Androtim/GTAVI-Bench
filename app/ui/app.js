@@ -461,6 +461,7 @@
     $("adv-sound").checked = !!a.soundAtEnd;
     $("adv-keep-raw").checked = !!a.keepRaw;
     $("adv-mosaic").checked = !!a.stillsMosaic;
+    $("adv-full-preload").checked = !!a.fullPreload;
     $("adv-presentmon").value = a.presentmonPath || "";
     $("adv-channel").value = a.updateChannel || "stable";
     $("adv-repo").value = a.updateRepo || "";
@@ -826,6 +827,7 @@
     bindAdvanced("adv-sound", "soundAtEnd", (e) => e.checked);
     bindAdvanced("adv-keep-raw", "keepRaw", (e) => e.checked);
     bindAdvanced("adv-mosaic", "stillsMosaic", (e) => e.checked);
+    bindAdvanced("adv-full-preload", "fullPreload", (e) => e.checked);
     $("layer-name").addEventListener("change", () => setLayerName($("layer-name").value));
     // the whole name is selected on focus, so typing replaces it (after the click's own caret)
     $("layer-name").addEventListener("focus", () => setTimeout(() => { if (document.activeElement === $("layer-name")) $("layer-name").select(); }, 0));

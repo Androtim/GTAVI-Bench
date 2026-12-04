@@ -240,8 +240,14 @@ message = "longroad offers no DLSS ultraperformance mode"
 forbid = { framegen_type = "fsr4" }
 message = "longroad's --fg-type offers auto, dlss and fsr"
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (87feabe)
+mode = "commands"               # "Warm shaders and run": the game's shaders translated first (main.rs `Shaders`), the warm-up route makes the pipelines it uses
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (about 2.5 min, 25,776 shaders); skipped when the cache holds them all
+args = ["shaders", "{game_dir}"]
+env = { "{P}_EARLY_DEPTH" = "1" }   # a play default (play.rs DEFAULTS) that is part of the translation's key (shader_cache.rs build()): without it play translates again
+[variant.prewarm.full]          # opt-in only ([prewarm] full_preload, the launcher's "Precompile every shader of the game first")
 mode = "explicit-preload"       # the restart key stays: without it a first start with frame generation restarts on a timer
-cold_env = { "{P}_PRELOAD" = "1" }  # read from the environment before prepare; forces shaders + warm + library on every start, so only for a cache that is not warm
+cold_env = { "{P}_PRELOAD" = "1" }  # read from the environment before prepare; forces shaders + every known pipeline (83,553) + library, so only for a cache that is not warm
 [variant.upscaling]
 vendors = ["nvidia", "amd", "intel"]   # README.md:3; its launcher picks by 0x10de / 0x1002 / 0x8086
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = [] }

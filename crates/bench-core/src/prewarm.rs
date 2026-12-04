@@ -48,6 +48,10 @@ pub struct Command {
     pub args: Vec<String>,
     /// only when the cache holds a book (`warm --used` has nothing to warm without one)
     pub needs_book: bool,
+    /// environment pairs added for this command only (a `play` default the command does not set
+    /// itself but that is part of the translation's key, e.g. longroad's `LONGROAD_EARLY_DEPTH=1`)
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
 }
 
 /// A profile's `[prewarm]` table.
@@ -67,6 +71,17 @@ pub struct Spec {
     pub seed_shaders: bool,
     /// the layer executable must contain this text for `play-preload` (otherwise the old behaviour)
     pub requires_exe_string: Option<String>,
+    /// The profile has a `[prewarm.full]` table: the layer's full preload (every shader, then every
+    /// pipeline ever recorded), opt-in only (`[prewarm] full_preload`, the launcher setting).
+    #[serde(default)]
+    pub full_available: bool,
+    /// The full preload is what this spec does (the opt-in was on and the profile has one).
+    #[serde(default)]
+    pub full: bool,
+    /// The sub-steps the layer's own preload goes through, in order (`steps`; the play preloads of
+    /// the VIctory family translate, make pipelines, then fill the pipeline library).
+    #[serde(default)]
+    pub steps: Vec<Phase>,
 }
 
 fn pairs(v: Option<&Value>) -> Vec<(String, String)> {
@@ -79,15 +94,38 @@ fn strings(v: Option<&Value>) -> Vec<String> {
 
 impl Spec {
     /// The profile's `[prewarm]` table (prefix placeholders already substituted), None without one
-    /// or with an unknown mode.
+    /// or with an unknown mode. The full preload stays off ([`Spec::from_profile_with`]).
     pub fn from_profile(data: &Value) -> Option<Spec> {
-        let t = data.get("prewarm")?;
+        Spec::from_profile_with(data, false)
+    }
+
+    /// The same; `full_preload`: the opt-in (owner, 2026-12-04: "Warm shaders and run" translates
+    /// the game's shaders only, the route makes the pipelines it uses) puts the profile's
+    /// `[prewarm.full]` keys over the others (a full preload that is not commands runs none).
+    pub fn from_profile_with(data: &Value, full_preload: bool) -> Option<Spec> {
+        let base = data.get("prewarm")?;
+        let full_t = base.get("full").filter(|f| f.is_object());
+        let mut merged = base.clone();
+        if let Some(o) = merged.as_object_mut() {
+            o.remove("full");
+        }
+        let full = full_preload && full_t.is_some();
+        if let (true, Some(f), Some(o)) = (full, full_t.and_then(|f| f.as_object()), merged.as_object_mut()) {
+            for (k, v) in f {
+                o.insert(k.clone(), v.clone());
+            }
+            if o.get("mode").and_then(|m| m.as_str()) != Some("commands") && !f.contains_key("commands") {
+                o.remove("commands");
+            }
+        }
+        let t = &merged;
         let mode: Mode = serde_json::from_value(t.get("mode")?.clone()).ok()?;
         let commands = t.get("commands").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|c| {
             Some(Command {
                 name: c.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                 args: strings(c.get("args")),
                 needs_book: c.get("needs_book").and_then(|v| v.as_bool()).unwrap_or(false),
+                env: pairs(c.get("env")),
             }).filter(|c| !c.args.is_empty())
         }).collect();
         Some(Spec {
@@ -99,6 +137,13 @@ impl Spec {
             seed: t.get("seed").and_then(|v| v.as_bool()).unwrap_or(true),
             seed_shaders: t.get("seed_shaders").and_then(|v| v.as_bool()).unwrap_or(true),
             requires_exe_string: t.get("requires_exe_string").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
+            full_available: full_t.is_some(),
+            full,
+            steps: match t.get("steps") {
+                Some(v) => serde_json::from_value(v.clone()).unwrap_or_default(),
+                None if mode != Mode::Commands => vec![Phase::Translate, Phase::Warm, Phase::Library],
+                None => vec![],
+            },
         })
     }
 }
@@ -373,12 +418,20 @@ pub enum Phase {
     Library,
 }
 
-const WEIGHTS: [(Phase, f64); 3] = [(Phase::Translate, 0.45), (Phase::Warm, 0.45), (Phase::Library, 0.10)];
+/// The share of each sub-step when no earlier run of this layer says how long they take: making
+/// the pipelines is the long part (longroad's full preload, 2026-12-04: 156 s translating 25,776
+/// shaders, then about 35 min for 83,553 pipelines in 16 processes).
+const SPLIT: [(Phase, f64); 3] = [(Phase::Translate, 0.25), (Phase::Warm, 0.65), (Phase::Library, 0.10)];
+
+/// The pipeline rate is read over this many seconds of samples at most.
+const RATE_WINDOW_S: f64 = 120.0;
 
 struct Patterns {
     translate: Regex,
     translate_done: Regex,
     translate_count: Regex,
+    make_plan: Regex,
+    made_before: Regex,
     warm_plan: Regex,
     warm: Regex,
     warm_done: Regex,
@@ -394,6 +447,11 @@ fn patterns() -> &'static Patterns {
         translate_done: Regex::new(r"(\d+) shaders in the cache, (\d+) do not translate, (\d+(?:\.\d+)?) s").unwrap(),
         // a layer that counts without a total ("12000 shaders in the cache, 31 s", every 1000 shaders)
         translate_count: Regex::new(r"(\d+) shaders in the cache, (\d+(?:\.\d+)?) s\b").unwrap(),
+        // the VIctory family's `warm` plan line, whatever comes before the count to make:
+        // longroad "83553 pipelines known, 0 made before (ea09..., on NVIDIA ...), 0 bad; 83553 to make, 16 processes",
+        // Darner/kilo-nvidia "83559 pipelines known, 83559 to warm, named in 2.1 s (...); ... 3 bad; 62500 to make, 10 processes"
+        make_plan: Regex::new(r"(\d+) pipelines known\b.*;\s*(\d+) to make\b").unwrap(),
+        made_before: Regex::new(r"(\d+) made before\b").unwrap(),
         warm_plan: Regex::new(r"(\d+) pipelines known, (\d+) to warm").unwrap(),
         warm: Regex::new(r"(\d+) of (\d+), (\d+(?:\.\d+)?) s").unwrap(),
         warm_done: Regex::new(r"(\d+) made in (\d+(?:\.\d+)?) s").unwrap(),
@@ -405,6 +463,12 @@ fn patterns() -> &'static Patterns {
 
 /// Follows a preload through the layer's console lines (`play`'s own preload, or the `shaders` and
 /// `warm` commands). Times are seconds on the caller's clock.
+///
+/// A preload has sub-steps (`steps`, from the profile: translating the shaders, making the
+/// pipelines, filling the pipeline library). Each takes its share of the bar by its expected
+/// length (this layer's previous run, else [`SPLIT`]); the steps already done are frozen in
+/// `base`, so the bar never goes back. A step is never at 100 % and the time left never 0 s while
+/// a later step is still to come.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct PreloadWatch {
     pub started_s: Option<f64>,
@@ -419,6 +483,17 @@ pub struct PreloadWatch {
     /// caller before the lines are fed.
     #[serde(default)]
     pub expect: Option<crate::shadertotals::Expect>,
+    /// The sub-steps this preload goes through, in order (set by the caller; empty: the ones seen).
+    #[serde(default)]
+    pub steps: Vec<Phase>,
+    /// The overall fraction when the current sub-step began (the earlier steps, counted in full).
+    #[serde(default)]
+    pub base: f64,
+    /// When each sub-step began and ended (caller's clock).
+    #[serde(default)]
+    pub step_started: [Option<f64>; 3],
+    #[serde(default)]
+    pub step_ended: [Option<f64>; 3],
     /// When the command started on the caller's clock (the layer prints nothing while it walks the
     /// game folder: its first count comes late); `started_s` is the first line otherwise.
     #[serde(default)]
@@ -437,8 +512,28 @@ pub struct PreloadWatch {
     pub last_count_s: Option<f64>,
     pub shaders_untranslated: Option<u64>,
     pub translate_s: Option<f64>,
+    /// Pipelines to make (the plan line's "N to make").
     pub pipelines_to_warm: Option<u64>,
     pub pipelines_made: Option<u64>,
+    #[serde(default)]
+    pub pipelines_known: Option<u64>,
+    #[serde(default)]
+    pub pipelines_before: Option<u64>,
+    /// Pipelines tried so far by the layer's own count ("1000 of 83553, 63 s", every 1000).
+    #[serde(default)]
+    pub pipelines_counted: Option<u64>,
+    /// Lines the caller counted in the cache's `pipelines/warm-done.txt` (one per pipeline made),
+    /// in all and when the pipeline step began: the count between the layer's lines.
+    #[serde(default)]
+    pub pipe_file_lines: Option<u64>,
+    #[serde(default)]
+    pub pipe_file_base: Option<u64>,
+    /// (caller's clock, pipelines made) for the rate.
+    #[serde(default)]
+    pub pipe_samples: Vec<(f64, u64)>,
+    /// The library's "a of b" (every 500).
+    #[serde(default)]
+    pub library_count: Option<(u64, u64)>,
     pub warm_s: Option<f64>,
     pub library_s: Option<f64>,
     /// "ok" | "stopped" | "did_not_start" | "exited" once over
@@ -448,7 +543,11 @@ pub struct PreloadWatch {
 }
 
 fn idx(p: Phase) -> usize {
-    WEIGHTS.iter().position(|(q, _)| *q == p).unwrap()
+    match p {
+        Phase::Translate => 0,
+        Phase::Warm => 1,
+        Phase::Library => 2,
+    }
 }
 
 impl PreloadWatch {
@@ -459,26 +558,28 @@ impl PreloadWatch {
         let num = |c: &regex::Captures, i: usize| c.get(i).and_then(|m| m.as_str().parse::<f64>().ok());
         let mut ev = None;
         let start_words = l.contains("Preloading shaders") || l.contains("preloading shaders") || l.contains("has no pipelines made for this version");
-        if self.started_s.is_none() && (start_words || p.translate.is_match(l) || p.translate_count.is_match(l)) {
-            self.started_s = Some(now_s);
-            self.phase = Some(Phase::Translate);
-            ev = Some(json!({"event": "preload-start", "line": l}));
+        if self.started_s.is_none() {
+            let first = if start_words || p.translate.is_match(l) || p.translate_count.is_match(l) {
+                Some(Phase::Translate)
+            } else if l.contains("Pipeline warm-up") || p.make_plan.is_match(l) || p.warm_plan.is_match(l) {
+                // a `warm` command's output starts with its plan
+                Some(Phase::Warm)
+            } else {
+                None
+            };
+            if let Some(ph) = first {
+                self.started_s = Some(now_s);
+                self.phase = Some(ph);
+                self.step_started[idx(ph)].get_or_insert(now_s);
+                if self.steps.is_empty() {
+                    self.steps.push(ph);
+                }
+                ev = Some(json!({"event": "preload-start", "line": l}));
+            }
         }
         if self.started_s.is_none() || self.outcome.is_some() {
             return ev;
         }
-        let set_phase = |w: &mut Self, ph: Phase| -> Option<Value> {
-            if w.phase == Some(ph) {
-                return None;
-            }
-            if let Some(prev) = w.phase {
-                if idx(prev) < idx(ph) {
-                    w.done[idx(prev)] = 1.0;
-                }
-            }
-            w.phase = Some(ph);
-            Some(json!({"event": "preload-phase", "phase": ph, "line": l}))
-        };
         if let Some(c) = p.translate.captures(l) {
             self.done[0] = (num(&c, 4).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0);
             self.shaders = num(&c, 1).map(|x| x as u64);
@@ -491,7 +592,14 @@ impl PreloadWatch {
             if let (Some(n), Some(t)) = (self.shaders, self.translate_s) {
                 self.curve.push((t, n));
             }
-            ev = ev.or(Some(json!({"event": "preload-phase", "phase": "translate-done", "shaders": self.shaders, "seconds": self.translate_s})));
+            let next = self.next_step();
+            ev = ev.or(Some(json!({"event": "preload-phase", "phase": "translate-done", "shaders": self.shaders, "seconds": self.translate_s,
+                                   "next": next})));
+            // the translation is over: the next sub-step starts now (longroad prints nothing until
+            // its plan line, then its first count a minute later)
+            if let Some(n) = next {
+                self.advance(n, now_s);
+            }
         } else if let Some(c) = p.translate_count.captures(l) {
             // a count with no total: the count only, no fraction
             self.shaders = num(&c, 1).map(|x| x as u64);
@@ -502,34 +610,52 @@ impl PreloadWatch {
             self.shaders = self.shaders.max(self.files);
             self.update_translate_share();
         } else if l.contains("Pipeline warm-up") {
-            ev = ev.or(set_phase(self, Phase::Warm));
+            ev = ev.or(self.advance(Phase::Warm, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Warm, "line": l})));
+        } else if let Some(c) = p.make_plan.captures(l) {
+            ev = ev.or(self.advance(Phase::Warm, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Warm, "line": l})));
+            self.pipelines_known = num(&c, 1).map(|x| x as u64);
+            self.pipelines_to_warm = num(&c, 2).map(|x| x as u64);
+            self.pipelines_before = p.made_before.captures(l).and_then(|m| num(&m, 1)).map(|x| x as u64);
+            if self.pipelines_to_warm == Some(0) {
+                self.done[1] = 1.0;
+            }
+            self.update_pipes(now_s);
         } else if let Some(c) = p.warm_plan.captures(l) {
-            ev = ev.or(set_phase(self, Phase::Warm));
+            ev = ev.or(self.advance(Phase::Warm, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Warm, "line": l})));
+            self.pipelines_known = num(&c, 1).map(|x| x as u64);
             self.pipelines_to_warm = num(&c, 2).map(|x| x as u64);
         } else if l.contains("nothing to warm") {
-            ev = ev.or(set_phase(self, Phase::Warm));
+            ev = ev.or(self.advance(Phase::Warm, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Warm, "line": l})));
             self.done[1] = 1.0;
             self.pipelines_made = Some(0);
         } else if let Some(c) = p.library_done.captures(l) {
-            ev = ev.or(set_phase(self, Phase::Library));
+            ev = ev.or(self.advance(Phase::Library, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Library, "line": l})));
             self.done[2] = 1.0;
             self.library_s = num(&c, 3);
-        } else if let Some(c) = p.library.captures(l) {
-            ev = ev.or(set_phase(self, Phase::Library));
             if let (Some(a), Some(b)) = (num(&c, 1), num(&c, 2)) {
-                self.done[2] = if b > 0.0 { (a / b).clamp(0.0, 1.0) } else { 1.0 };
+                self.library_count = Some((a as u64, b as u64));
+            }
+            self.step_ended[2].get_or_insert(now_s);
+        } else if let Some(c) = p.library.captures(l) {
+            ev = ev.or(self.advance(Phase::Library, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Library, "line": l})));
+            if let (Some(a), Some(b)) = (num(&c, 1), num(&c, 2)) {
+                self.done[2] = if b > 0.0 { (a / b).clamp(0.0, 0.99) } else { 0.99 };
+                self.library_count = Some((a as u64, b as u64));
             }
         } else if l.contains("into the pipeline library") {
-            ev = ev.or(set_phase(self, Phase::Library));
+            ev = ev.or(self.advance(Phase::Library, now_s).map(|_| json!({"event": "preload-phase", "phase": Phase::Library, "line": l})));
         } else if let Some(c) = p.warm_done.captures(l) {
             self.done[1] = 1.0;
             self.pipelines_made = num(&c, 1).map(|x| x as u64);
             self.warm_s = num(&c, 2);
+            self.step_ended[1].get_or_insert(now_s);
             ev = ev.or(Some(json!({"event": "preload-phase", "phase": "warm-done", "made": self.pipelines_made, "seconds": self.warm_s})));
         } else if let Some(c) = p.warm.captures(l) {
             if self.phase == Some(Phase::Warm) {
                 if let (Some(a), Some(b)) = (num(&c, 1), num(&c, 2)) {
-                    self.done[1] = if b > 0.0 { (a / b).clamp(0.0, 1.0) } else { 1.0 };
+                    self.pipelines_counted = Some(a as u64);
+                    self.pipelines_to_warm.get_or_insert(b as u64);
+                    self.update_pipes(now_s);
                 }
             }
         } else if p.done.is_match(l) {
@@ -543,11 +669,114 @@ impl PreloadWatch {
         ev
     }
 
+    /// The sub-steps in order: those expected, with the current one where it was not.
+    fn plan(&self) -> Vec<Phase> {
+        let mut s = self.steps.clone();
+        if let Some(p) = self.phase {
+            if !s.contains(&p) {
+                s.push(p);
+            }
+        }
+        if s.is_empty() {
+            s.push(Phase::Translate);
+        }
+        s
+    }
+
+    /// The plan and the index of the current sub-step in it.
+    fn cur(&self) -> (Vec<Phase>, usize) {
+        let plan = self.plan();
+        let i = self.phase.and_then(|p| plan.iter().position(|q| *q == p)).unwrap_or(0);
+        (plan, i)
+    }
+
+    /// The sub-step after the current one, if any is expected.
+    fn next_step(&self) -> Option<Phase> {
+        let (plan, i) = self.cur();
+        plan.get(i + 1).copied()
+    }
+
+    /// A later sub-step is still to come.
+    pub fn later_steps(&self) -> bool {
+        self.next_step().is_some()
+    }
+
+    /// (current sub-step, its number from 1, how many) for the display.
+    pub fn part(&self) -> (Phase, usize, usize) {
+        let (plan, i) = self.cur();
+        (plan[i], i + 1, plan.len())
+    }
+
+    /// Moves to sub-step `ph` (forward only): the steps before it count in full from now on.
+    fn advance(&mut self, ph: Phase, now_s: f64) -> Option<()> {
+        if self.phase == Some(ph) {
+            return None;
+        }
+        if !self.steps.contains(&ph) {
+            // a sub-step the profile did not name: after the current one
+            let at = self.phase.and_then(|p| self.steps.iter().position(|q| *q == p)).map(|i| i + 1).unwrap_or(self.steps.len());
+            self.steps.insert(at.min(self.steps.len()), ph);
+        }
+        let (plan, i) = self.cur();
+        let j = plan.iter().position(|q| *q == ph).unwrap_or(plan.len());
+        if j <= i && self.phase.is_some() {
+            return None;
+        }
+        if let Some(prev) = self.phase {
+            let w = self.weights(&plan[i..]);
+            let share: f64 = w[..(j - i).min(w.len())].iter().sum();
+            self.base = (self.base + (1.0 - self.base) * share).clamp(self.base, 1.0);
+            for p in &plan[i..j] {
+                self.done[idx(*p)] = 1.0;
+            }
+            self.step_ended[idx(prev)].get_or_insert(now_s);
+        }
+        self.phase = Some(ph);
+        self.step_started[idx(ph)].get_or_insert(now_s);
+        if ph == Phase::Warm {
+            self.pipe_file_base = self.pipe_file_lines;
+        }
+        Some(())
+    }
+
+    /// The expected seconds of a sub-step from this layer's previous run (the pipelines scaled by
+    /// how many are to make this time).
+    pub fn expected_s(&self, p: Phase) -> Option<f64> {
+        let e = self.expect.as_ref()?;
+        match p {
+            Phase::Translate => e.seconds,
+            Phase::Warm => {
+                let s = e.pipelines_s?;
+                Some(match (self.pipelines_to_warm, e.pipelines) {
+                    (Some(now), Some(then)) if then > 0 => s * now as f64 / then as f64,
+                    (Some(0), _) => 0.0,
+                    _ => s,
+                })
+            }
+            Phase::Library => e.library_s,
+        }
+    }
+
+    /// The shares of `rest` (the current sub-step and those after it): by their expected lengths
+    /// when all are known, else by the fixed split.
+    fn weights(&self, rest: &[Phase]) -> Vec<f64> {
+        let exp: Option<Vec<f64>> = rest.iter().map(|p| self.expected_s(*p)).collect();
+        let v = match exp {
+            Some(v) if v.iter().sum::<f64>() > 0.0 => v,
+            _ => rest.iter().map(|p| SPLIT[idx(*p)].1).collect(),
+        };
+        let sum: f64 = v.iter().sum::<f64>().max(1e-9);
+        v.iter().map(|x| x / sum).collect()
+    }
+
     /// Ends the preload (its own last line, or the command's exit for `exited`).
     pub fn end(&mut self, outcome: &str, now_s: f64, line: &str) -> Value {
         if self.outcome.is_none() {
             self.outcome = Some(outcome.into());
             self.ended_s = Some(now_s);
+            if let Some(p) = self.phase {
+                self.step_ended[idx(p)].get_or_insert(now_s);
+            }
         }
         json!({"event": "preload-end", "outcome": outcome, "seconds": self.seconds(), "line": line})
     }
@@ -568,8 +797,8 @@ impl PreloadWatch {
         self.expect.is_none() && !self.translate_pct_seen && matches!(self.phase, None | Some(Phase::Translate))
     }
 
-    /// Counting against a known total: the count is the share of the whole precompile (a layer
-    /// that gives a total of its own, a percentage, is read as before).
+    /// Counting against a known total: the count is the share of the translation (a layer that
+    /// gives a total of its own, a percentage, is read as before).
     pub fn counting_to_total(&self) -> Option<u64> {
         if self.translate_pct_seen || !matches!(self.phase, None | Some(Phase::Translate)) {
             return None;
@@ -596,6 +825,58 @@ impl PreloadWatch {
         self.update_translate_share();
     }
 
+    /// The caller counted the lines added to the cache's `pipelines/warm-done.txt` since it began
+    /// watching (one per pipeline made): between the layer's own counts (every 1000).
+    pub fn observe_pipeline_file(&mut self, lines: u64, now_s: f64) {
+        if self.outcome.is_some() {
+            return;
+        }
+        self.pipe_file_lines = Some(lines);
+        if self.phase == Some(Phase::Warm) {
+            self.pipe_file_base.get_or_insert(lines);
+            self.update_pipes(now_s);
+        }
+    }
+
+    /// Pipelines made so far in this step: the layer's count or the file's, whichever is higher,
+    /// never above the number to make.
+    pub fn pipelines_now(&self) -> u64 {
+        let file = match (self.pipe_file_lines, self.pipe_file_base) {
+            (Some(n), Some(b)) => n.saturating_sub(b),
+            _ => 0,
+        };
+        let n = self.pipelines_made.unwrap_or(0).max(self.pipelines_counted.unwrap_or(0)).max(file);
+        match self.pipelines_to_warm {
+            Some(m) => n.min(m),
+            None => n,
+        }
+    }
+
+    fn update_pipes(&mut self, now_s: f64) {
+        let made = self.pipelines_now();
+        if self.done[1] < 1.0 {
+            if let Some(m) = self.pipelines_to_warm.filter(|m| *m > 0) {
+                self.done[1] = (made as f64 / m as f64).clamp(0.0, 0.99);
+            }
+        }
+        if self.pipe_samples.last().is_none_or(|s| s.1 != made || now_s - s.0 >= 5.0) {
+            self.pipe_samples.push((now_s, made));
+        }
+        let keep_from = now_s - 2.0 * RATE_WINDOW_S;
+        let drop = self.pipe_samples.iter().take_while(|s| s.0 < keep_from).count();
+        if drop > 0 && self.pipe_samples.len() > drop + 1 {
+            self.pipe_samples.drain(..drop);
+        }
+    }
+
+    /// Pipelines made per second over the newest samples (up to [`RATE_WINDOW_S`], at least 20 s).
+    pub fn pipe_rate(&self) -> Option<f64> {
+        let last = *self.pipe_samples.last()?;
+        let first = self.pipe_samples.iter().find(|s| last.0 - s.0 <= RATE_WINDOW_S)?;
+        let (dt, dn) = (last.0 - first.0, last.1.saturating_sub(first.1));
+        (dt >= 20.0 && dn > 0).then(|| dn as f64 / dt)
+    }
+
     /// done[0] from the best count (files or the layer's line) against the translation's total.
     fn update_translate_share(&mut self) {
         let Some(total) = self.counting_to_total() else { return };
@@ -619,7 +900,8 @@ impl PreloadWatch {
     pub fn count_eta(&self, now_s: f64) -> Option<(f64, bool)> {
         let total = self.counting_to_total()?;
         if self.translate_s.is_some() {
-            return Some((0.0, false));
+            // over (a later sub-step, if any, has taken over by now)
+            return Some((if self.later_steps() { 1.0 } else { 0.0 }, false));
         }
         let origin = self.origin_s.or(self.started_s)?;
         let el = (now_s - origin).max(0.0);
@@ -640,53 +922,166 @@ impl PreloadWatch {
         Some((((total.saturating_sub(n)) as f64 / rate - (el - tl)).max(1.0), true))
     }
 
-    /// Fraction of the whole preload done (weighted phases).
+    /// Fraction of the whole preload done: the steps before the current one in full, the current
+    /// one by its share. Under 100 % while a later sub-step is still to come.
     pub fn fraction(&self) -> f64 {
-        if self.counting_to_total().is_some() {
-            return self.done[0].clamp(0.0, 1.0);
+        let (plan, i) = self.cur();
+        let w = self.weights(&plan[i..]);
+        let own = self.done[idx(plan[i])].clamp(0.0, 1.0);
+        let f = (self.base + (1.0 - self.base) * w[0] * own).clamp(0.0, 1.0);
+        if i + 1 < plan.len() {
+            f.min(0.99)
+        } else {
+            f
         }
-        WEIGHTS.iter().enumerate().map(|(i, (_, w))| w * self.done[i]).sum::<f64>().clamp(0.0, 1.0)
     }
 
-    /// Seconds left from the pace so far, once there is enough to go by.
-    pub fn left_s(&self, now_s: f64) -> Option<f64> {
-        if self.counting_to_total().is_some() {
-            return self.count_eta(now_s).map(|e| e.0);
+    /// When the current sub-step began (caller's clock).
+    pub fn step_origin(&self) -> Option<f64> {
+        let (plan, i) = self.cur();
+        if i == 0 {
+            return self.origin_s.or(self.started_s).or(self.step_started[idx(plan[0])]);
         }
-        let el = now_s - self.started_s?;
-        if self.indeterminate() {
+        self.step_started[idx(plan[i])].or(self.started_s)
+    }
+
+    /// Seconds the current sub-step has been running.
+    pub fn step_elapsed_s(&self, now_s: f64) -> f64 {
+        self.step_origin().map(|s| (now_s - s).max(0.0)).unwrap_or(0.0)
+    }
+
+    /// Seconds left in the current sub-step, from its own count and pace (None: not known).
+    pub fn step_left_s(&self, now_s: f64) -> Option<f64> {
+        let (plan, i) = self.cur();
+        let later = i + 1 < plan.len();
+        let p = plan[i];
+        let el = self.step_elapsed_s(now_s);
+        // by the step's own fraction and the time it has taken
+        let pace = |d: f64| (self.active() && d >= 0.03 && el >= 10.0).then(|| el * (1.0 - d) / d);
+        // by this layer's previous run, while there is still time in it
+        let learned = || self.expected_s(p).filter(|x| *x > el).map(|x| x - el);
+        let floor = |x: f64| if later { x.max(1.0) } else { x };
+        match p {
+            Phase::Translate => {
+                if self.counting_to_total().is_some() {
+                    return self.count_eta(now_s).map(|e| floor(e.0));
+                }
+                if self.indeterminate() {
+                    return None;
+                }
+                pace(self.done[0]).or_else(learned).map(floor)
+            }
+            Phase::Warm => {
+                if self.done[1] >= 1.0 {
+                    return Some(floor(0.0));
+                }
+                let m = self.pipelines_to_warm?;
+                match self.pipe_rate() {
+                    Some(r) => Some(((m.saturating_sub(self.pipelines_now())) as f64 / r).max(1.0)),
+                    None => learned().map(floor),
+                }
+            }
+            Phase::Library => {
+                if self.done[2] >= 1.0 {
+                    return Some(floor(0.0));
+                }
+                pace(self.done[2]).or_else(learned).map(floor)
+            }
+        }
+    }
+
+    /// The expected seconds of the sub-steps after the current one (None: one is not known).
+    pub fn later_s(&self) -> Option<f64> {
+        let (plan, i) = self.cur();
+        plan[i + 1..].iter().map(|p| self.expected_s(*p)).sum()
+    }
+
+    /// Seconds left in the whole preload: the current sub-step's and the later ones' (None: not
+    /// known, never a made-up number).
+    pub fn left_s(&self, now_s: f64) -> Option<f64> {
+        if self.started_s.is_none() && self.counting_to_total().is_none() {
             return None;
         }
-        let f = self.fraction();
-        (self.active() && f >= 0.03 && el >= 10.0).then(|| el * (1.0 - f) / f)
+        Some(self.step_left_s(now_s)? + self.later_s()?)
     }
 
-    /// The step shown under the bar.
+    /// No time left can be given and none is coming soon: a later sub-step of unknown length, or a
+    /// step that has run a while with no count to go by.
+    pub fn left_unknown(&self, now_s: f64) -> bool {
+        if self.left_s(now_s).is_some() {
+            return false;
+        }
+        self.later_s().is_none() || self.step_elapsed_s(now_s) >= 30.0
+    }
+
+    /// The step shown under the bar, starting lower case ("making pipelines: 41,200 of 83,553").
     pub fn step(&self) -> String {
+        let th = crate::status::thousands;
         match self.phase {
-            Some(Phase::Translate) | None if self.counting_to_total().is_some() => match self.shaders {
-                Some(n) => format!("{} of about {} shaders", crate::status::thousands(n), crate::status::thousands(self.counting_to_total().unwrap_or(0))),
-                None => "Reading the game's shaders".into(),
+            Some(Phase::Translate) | None if self.translate_s.is_some() => match self.shaders {
+                Some(n) => format!("translating shaders: {} done", th(n)),
+                None => "translating shaders: done".into(),
             },
+            Some(Phase::Translate) | None if self.counting_to_total().is_some() => {
+                let total = self.counting_to_total().unwrap_or(0);
+                match self.shaders {
+                    // never more done than the total shown (longroad translates 25,776 where another
+                    // layer's run left 25,769 as the total)
+                    Some(n) if n >= total => format!("translating shaders: {} so far, the last ones", th(n)),
+                    Some(n) => format!("translating shaders: {} of about {}", th(n), th(total)),
+                    None => "translating shaders: reading the game's shaders".into(),
+                }
+            }
             Some(Phase::Translate) => match self.shaders {
-                Some(n) => format!("Translating the title's shaders ({n} so far)"),
-                None => "Translating the title's shaders".into(),
+                Some(n) => format!("translating shaders: {} so far", th(n)),
+                None => "translating shaders".into(),
             },
             Some(Phase::Warm) => match self.pipelines_to_warm {
-                Some(n) => format!("Compiling {n} pipelines"),
-                None => "Compiling pipelines".into(),
+                Some(m) => format!("making pipelines: {} of {}", th(self.pipelines_now()), th(m)),
+                None => "making pipelines: starting".into(),
             },
-            Some(Phase::Library) => "Saving the pipeline library".into(),
+            Some(Phase::Library) => match self.library_count {
+                Some((a, b)) => format!("saving the pipeline library: {} of {}", th(a.min(b)), th(b)),
+                None => "saving the pipeline library".into(),
+            },
             None => String::new(),
+        }
+    }
+
+    /// What the status shows of it (the runner's tick, about once a second).
+    pub fn progress(&self, now_s: f64) -> crate::status::PreloadProgress {
+        let rough = self.counting_to_total().is_some() && self.count_eta(now_s).is_some_and(|e| e.1);
+        let (_, part, parts) = self.part();
+        let shown = self.started_s.is_some() || self.counting_to_total().is_some();
+        crate::status::PreloadProgress {
+            fraction: self.fraction(),
+            left_s: self.left_s(now_s),
+            eta_rough: rough,
+            step: self.step(),
+            elapsed_s: self.origin_s.or(self.started_s).map(|s| (now_s - s).max(0.0)).unwrap_or(0.0),
+            indeterminate: self.indeterminate(),
+            count: self.shaders,
+            starting: self.counting_to_total().is_some() && self.shaders.unwrap_or(0) <= self.files_base.unwrap_or(0),
+            part: part as u8,
+            parts: if shown { parts as u8 } else { 0 },
+            step_elapsed_s: self.step_elapsed_s(now_s),
+            step_left_s: self.step_left_s(now_s),
+            left_unknown: self.left_unknown(now_s),
         }
     }
 
     /// The run.json / event record.
     pub fn record(&self) -> Value {
+        let span = |p: Phase| match (self.step_started[idx(p)], self.step_ended[idx(p)]) {
+            (Some(a), Some(b)) => json!(((b - a) * 10.0).round() / 10.0),
+            _ => Value::Null,
+        };
         json!({"started": self.started_s.is_some(), "outcome": self.outcome, "seconds": self.seconds(),
                "translate_s": self.translate_s, "shaders": self.shaders, "shaders_untranslated": self.shaders_untranslated,
-               "pipelines_to_warm": self.pipelines_to_warm, "pipelines_made": self.pipelines_made, "warm_s": self.warm_s,
-               "library_s": self.library_s, "translate_total": self.translate_total(), "curve": self.curve})
+               "pipelines_known": self.pipelines_known, "pipelines_before": self.pipelines_before,
+               "pipelines_to_warm": self.pipelines_to_warm, "pipelines_made": self.pipelines_made, "pipelines_now": self.pipelines_now(),
+               "warm_s": self.warm_s, "library_s": self.library_s, "translate_total": self.translate_total(), "curve": self.curve,
+               "steps": self.plan(), "step_seconds": {"translate": span(Phase::Translate), "warm": span(Phase::Warm), "library": span(Phase::Library)}})
     }
 }
 
@@ -702,7 +1097,7 @@ mod tests {
 
     fn counted_watch(untranslated: u64) -> PreloadWatch {
         let mut w = PreloadWatch::default();
-        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated, curve: vec![], seconds: None });
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated, curve: vec![], seconds: None, ..Default::default() });
         w.origin_s = Some(100.0);
         w
     }
@@ -717,7 +1112,7 @@ mod tests {
         // 12,884 of 25,769 translatable files after 40 s, the layer still silent
         w.observe_files(12884, 140.0);
         assert!((w.fraction() - 0.5).abs() < 0.001, "{}", w.fraction());
-        assert_eq!(w.step(), "12,884 of about 25,769 shaders");
+        assert_eq!(w.step(), "translating shaders: 12,884 of about 25,769");
         let (left, rough) = w.count_eta(140.0).unwrap();
         assert!(rough && (left - 40.0).abs() < 3.0, "{left}");
         // all of them: held under 100 % until the command ends
@@ -888,21 +1283,31 @@ mod tests {
 
     #[test]
     fn preload_progress() {
-        let mut w = PreloadWatch::default();
+        let mut w = PreloadWatch { steps: vec![Phase::Translate, Phase::Warm, Phase::Library], ..Default::default() };
         assert!(w.feed("Log: C:/x/victory.log", 0.0).is_none());
         assert!(!w.active());
         assert_eq!(w.feed("The shader cache has no pipelines made for this version: preloading shaders before the game starts.", 1.0).unwrap()["event"], "preload-start");
         w.feed("Preloading on 16 threads at a time", 1.0);
         w.feed("12000 shaders in the cache, file 3 of 10 (40 %, 38 % of bytes), 20 s", 21.0);
-        assert!((w.fraction() - 0.18).abs() < 1e-9);
-        assert!(w.left_s(21.0).unwrap() > 0.0);
+        // the fixed split: translating is 25 % of the preload
+        assert!((w.fraction() - 0.1).abs() < 1e-9, "{}", w.fraction());
+        assert!(w.step_left_s(21.0).unwrap() > 0.0);
+        // making pipelines has no known length yet: the whole time left is not known
+        assert_eq!(w.left_s(21.0), None);
+        assert!(w.left_unknown(21.0));
         let e = w.feed("30000 shaders in the cache, 12 do not translate, 50 s", 51.0).unwrap();
         assert_eq!(e["phase"], "translate-done");
-        assert_eq!(w.feed("Pipeline warm-up: reading the book", 52.0).unwrap()["phase"], "warm");
+        assert_eq!(e["next"], "warm");
+        // the next sub-step starts at once
+        assert_eq!(w.phase, Some(Phase::Warm));
+        assert!((w.fraction() - 0.25).abs() < 1e-9);
+        assert_eq!(w.step(), "making pipelines: starting");
+        assert!(w.feed("Pipeline warm-up: reading the book", 52.0).is_none());
         w.feed("9000 pipelines known, 6000 to warm, named in early-pipelines.txt; 6000 to make, 8 processes", 52.0);
+        assert_eq!((w.pipelines_known, w.pipelines_to_warm), (Some(9000), Some(6000)));
         w.feed("3000 of 6000, 30 s", 82.0);
-        assert!((w.fraction() - (0.45 + 0.225)).abs() < 1e-9);
-        assert!(w.step().contains("6000"));
+        assert!((w.fraction() - (0.25 + 0.75 * (0.65 / 0.75) * 0.5)).abs() < 1e-9, "{}", w.fraction());
+        assert_eq!(w.step(), "making pipelines: 3,000 of 6,000");
         w.feed("6000 made in 60 s (100 per second)", 112.0);
         w.feed("into the pipeline library: 6000 pipelines", 112.0);
         w.feed("3000 of 6000 in the library, 5 s", 117.0);
@@ -960,7 +1365,7 @@ mod tests {
     #[test]
     fn a_known_total_gives_a_percent_and_a_rough_eta_without_a_curve() {
         let mut w = PreloadWatch::default();
-        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, curve: vec![], seconds: None });
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, curve: vec![], seconds: None, ..Default::default() });
         w.origin_s = Some(0.0);
         assert!(!w.indeterminate());
         assert!(w.counting_to_total().is_some());
@@ -973,7 +1378,7 @@ mod tests {
         assert!((w.fraction() - 2000.0 / 25769.0).abs() < 1e-9);
         let (left, rough) = w.count_eta(79.0).unwrap();
         assert!(rough && left > 1.0);
-        assert!(w.step().contains("2,000 of about 25,769 shaders"), "{}", w.step());
+        assert!(w.step().contains("translating shaders: 2,000 of about 25,769"), "{}", w.step());
         w.feed(l[3].1, l[3].0);
         w.feed(l[4].1, l[4].0);
         // 25,000 of 25,985 is under 100 %, and the last line before the final one never reads 100 %
@@ -995,7 +1400,7 @@ mod tests {
             (l.rsplit(' ').nth(1).unwrap().parse::<f64>().unwrap(), n)
         }).collect();
         let mut w = PreloadWatch::default();
-        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, curve: prev, seconds: Some(174.0) });
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, curve: prev, seconds: Some(174.0), ..Default::default() });
         w.origin_s = Some(0.0);
         // from the start the earlier run's length is the ETA
         let (left, rough) = w.count_eta(30.0).unwrap();
@@ -1012,5 +1417,176 @@ mod tests {
         s.feed("2000 shaders in the cache, 158 s", 158.0);
         let (left, _) = s.count_eta(158.0).unwrap();
         assert!((left - (348.0 - 158.0)).abs() < 1e-9, "{left}");
+    }
+
+    /// longroad's own lines (owner's run 20261204-151841, `longroad.exe play ... --dlss dlaa` with
+    /// LONGROAD_PRELOAD=1): times on the caller's clock are the layer's seconds plus 2.
+    fn longroad_translate() -> Vec<(f64, &'static str)> {
+        vec![(1.0, "Preloading shaders: every shader of the title is translated, then the pipelines the game"),
+             (9.0, "1000 shaders in the cache, 7 s"), (68.0, "22000 shaders in the cache, 66 s"), (112.0, "23000 shaders in the cache, 110 s"),
+             (153.0, "24000 shaders in the cache, 151 s"), (154.0, "25000 shaders in the cache, 152 s"),
+             (158.0, "25776 shaders in the cache, 209 do not translate, 156 s")]
+    }
+
+    const LR_PLAN: &str = "83553 pipelines known, 0 made before (ea092c075040b227, on NVIDIA GeForce RTX 5070 Ti), 0 bad; 83553 to make, 16 processes";
+
+    fn three_steps() -> Vec<Phase> {
+        vec![Phase::Translate, Phase::Warm, Phase::Library]
+    }
+
+    fn texts_of(p: &crate::status::PreloadProgress) -> Vec<String> {
+        crate::status::preload_lines(p).into_iter().map(|l| l.text).collect()
+    }
+
+    #[test]
+    fn longroad_full_preload_has_a_pipeline_step_and_never_shows_0_s_left() {
+        let mut w = PreloadWatch { steps: three_steps(), ..Default::default() };
+        // the game's total from the seed (hitman-v7: 216 do not translate, so 25,769 files)
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, ..Default::default() });
+        for (t, l) in longroad_translate().iter().take(6) {
+            w.feed(l, *t);
+        }
+        assert_eq!(w.part(), (Phase::Translate, 1, 3));
+        assert!(w.step().starts_with("translating shaders: 25,000 of about 25,769"), "{}", w.step());
+        // the fixed split: translating is a quarter of the precompile
+        assert!(w.fraction() < 0.25, "{}", w.fraction());
+        let e = w.feed(longroad_translate()[6].1, 158.0).unwrap();
+        assert_eq!((e["phase"].as_str(), e["shaders"].as_u64()), (Some("translate-done"), Some(25776)));
+        // the translation is over: making pipelines is the step now, the bar a quarter in
+        assert_eq!(w.part(), (Phase::Warm, 2, 3));
+        assert!((w.fraction() - 0.25).abs() < 1e-9);
+        // the plan line, then 16 processes print nothing for a minute
+        assert!(w.feed(LR_PLAN, 158.0).is_none(), "already in the pipeline step");
+        assert_eq!((w.pipelines_known, w.pipelines_before, w.pipelines_to_warm), (Some(83553), Some(0), Some(83553)));
+        for now in [160.0, 200.0, 220.0] {
+            let p = w.progress(now);
+            let t = texts_of(&p);
+            assert!(!t.iter().any(|l| l.contains("0 s left") || l.contains(" 100 %")), "{t:?}");
+            assert!(p.fraction < 0.99 && p.left_s.is_none() && p.left_unknown, "{p:?}");
+            assert!(t[0].ends_with("time left unknown"), "{t:?}");
+            assert_eq!(t[2], format!("Making pipelines: 0 of 83,553 (part 2 of 3) \u{b7} {} so far \u{b7} time left unknown",
+                                     crate::status::clock(now - 158.0)), "{t:?}");
+        }
+        // the cache's warm-done.txt grows between the layer's counts (every 1000)
+        w.observe_pipeline_file(0, 158.0); // taken as the base only if none was set at the step's start
+        w.observe_pipeline_file(400, 200.0);
+        assert_eq!(w.pipelines_now(), 400);
+        w.feed("1000 of 83553, 63 s", 223.0);
+        w.observe_pipeline_file(1500, 236.0);
+        w.feed("2000 of 83553, 106 s", 266.0);
+        w.observe_pipeline_file(2100, 270.0);
+        assert_eq!(w.pipelines_now(), 2100);
+        for (t, n) in [(290.0, "3000 of 83553, 130 s"), (314.0, "4000 of 83553, 154 s"), (340.0, "5000 of 83553, 180 s")] {
+            w.feed(n, t);
+        }
+        let p = w.progress(340.0);
+        // about 1000 every 25 s now: 78,553 to go is about 33 min
+        let own = p.step_left_s.unwrap();
+        assert!(own > 25.0 * 60.0 && own < 45.0 * 60.0, "{own}");
+        assert_eq!(p.step, "making pipelines: 5,000 of 83,553");
+        // the library's length is not known yet: the whole time left is not either
+        assert!(p.left_s.is_none() && p.left_unknown);
+        let t = texts_of(&p);
+        assert!(t[2].starts_with("Making pipelines: 5,000 of 83,553 (part 2 of 3) \u{b7} 3:02 so far \u{b7} about "), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains("0 s left")), "{t:?}");
+        assert!(p.fraction > 0.25 && p.fraction < 0.35, "{}", p.fraction);
+        // all made: held under 100 % until the layer's own line, then the library
+        w.observe_pipeline_file(83553, 2400.0);
+        assert!(w.fraction() < 0.99 && w.done[1] <= 0.99);
+        w.feed("83553 made in 2240 s (12 have no host pipeline, 0 ended their process); ms each: median 300.0, p90 900.0, p99 2000.0, most 9000, sum 30000 s", 2402.0);
+        w.feed("into the pipeline library: 2400 pipelines (loading and slow ones), 16 threads", 2402.0);
+        assert_eq!(w.part(), (Phase::Library, 3, 3));
+        w.feed("500 of 2400 in the library, 10 s", 2412.0);
+        assert_eq!(w.step(), "saving the pipeline library: 500 of 2,400");
+        w.feed("2400 of 2400 in the pipeline library in 40 s", 2442.0);
+        assert_eq!(w.feed("Shaders preloaded in 40.7 min. Starting the game.", 2443.0).unwrap()["outcome"], "ok");
+        // what the next preload of this layer goes by
+        let r = w.record();
+        assert_eq!((r["warm_s"].as_f64(), r["pipelines_made"].as_u64(), r["library_s"].as_f64()), (Some(2240.0), Some(83553), Some(40.0)));
+        assert_eq!(r["steps"], json!(["translate", "warm", "library"]));
+        assert_eq!(r["step_seconds"]["warm"], json!(2244.0));
+    }
+
+    #[test]
+    fn earlier_durations_weight_the_sub_steps() {
+        let mut w = PreloadWatch { steps: three_steps(), ..Default::default() };
+        // this layer's previous preload: 156 s translating, 2240 s for 83,553 pipelines, 40 s library
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, layer_untranslated: Some(209), seconds: Some(156.0),
+            curve: vec![(7.0, 1000), (152.0, 25000)], pipelines_s: Some(2240.0), pipelines: Some(83553), library_s: Some(40.0) });
+        w.origin_s = Some(0.0);
+        // the layer's own total: 25,776 files, not the 25,769 another layer left
+        assert_eq!(w.counting_to_total(), Some(25776));
+        w.feed("Preloading shaders: every shader of the title is translated", 0.0);
+        w.feed("25000 shaders in the cache, 152 s", 152.0);
+        // translating is 156 / 2436 of the bar
+        let tshare = 156.0 / (156.0 + 2240.0 + 40.0);
+        assert!(w.fraction() < tshare && w.fraction() > 0.9 * tshare, "{} {tshare}", w.fraction());
+        // the whole time left: the translation's own plus the later steps' learned lengths
+        let left = w.left_s(152.0).unwrap();
+        assert!(left > 2280.0 && left < 2300.0, "{left}");
+        w.feed("25776 shaders in the cache, 209 do not translate, 156 s", 156.0);
+        assert!((w.fraction() - tshare).abs() < 1e-9);
+        // fewer pipelines to make this time: the step's expected length scales with them
+        w.feed("83553 pipelines known, 41776 made before (ea092c075040b227, on NVIDIA GeForce RTX 5070 Ti), 0 bad; 41777 to make, 16 processes", 157.0);
+        let exp = w.expected_s(Phase::Warm).unwrap();
+        assert!((exp - 2240.0 * 41777.0 / 83553.0).abs() < 1e-6, "{exp}");
+        // known lengths: the time left is given from the start of the step
+        let p = w.progress(160.0);
+        assert!(p.left_s.is_some_and(|l| l > 1000.0) && !p.left_unknown, "{p:?}");
+        let mut c = w.clone();
+        // the share already shown never goes back
+        let before = c.fraction();
+        c.feed("into the pipeline library: 10 pipelines", 170.0);
+        assert!(c.fraction() >= before);
+        // with no earlier run at all: the fixed split favours the pipelines
+        let s = PreloadWatch { steps: three_steps(), phase: Some(Phase::Translate), ..Default::default() };
+        let w3 = s.weights(&three_steps());
+        assert!(w3[1] > w3[0] + w3[2], "{w3:?}");
+    }
+
+    #[test]
+    fn a_count_above_the_expected_total_is_never_shown_as_done_over_total() {
+        let mut w = PreloadWatch { steps: vec![Phase::Translate], ..Default::default() };
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, ..Default::default() });
+        w.feed("25000 shaders in the cache, 152 s", 152.0);
+        w.feed("25776 shaders in the cache, 159 s", 159.0);
+        assert_eq!(w.step(), "translating shaders: 25,776 so far, the last ones");
+        assert!(w.fraction() <= 0.99);
+        let t = texts_of(&w.progress(160.0));
+        assert!(!t.iter().any(|l| l.contains("of about 25,769")), "{t:?}");
+        // the final line: done, the count it gives
+        w.feed("25776 shaders in the cache, 209 do not translate, 156 s", 161.0);
+        assert_eq!(w.step(), "translating shaders: 25,776 done");
+        let t = texts_of(&w.progress(161.0));
+        assert!(!t.iter().any(|l| l.contains("0 s left")), "{t:?}");
+    }
+
+    #[test]
+    fn the_full_preload_is_opt_in() {
+        // longroad's table, prefix substituted
+        let prof = json!({"prewarm": {"mode": "commands",
+            "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "env": {"LONGROAD_EARLY_DEPTH": "1"}}],
+            "full": {"mode": "explicit-preload", "cold_env": {"LONGROAD_PRELOAD": "1"}}}});
+        let s = Spec::from_profile(&prof).unwrap();
+        assert_eq!(s.mode, Mode::Commands);
+        assert!(s.full_available && !s.full && s.cold_env.is_empty());
+        assert_eq!(s.commands.len(), 1);
+        assert_eq!(s.commands[0].env, vec![("LONGROAD_EARLY_DEPTH".to_string(), "1".to_string())]);
+        assert!(s.steps.is_empty());
+        // the default launch sets no full-preload variable
+        let mut env = IndexMap::new();
+        let mut argv: Vec<String> = vec!["longroad.exe".into(), "play".into()];
+        adjust_launch(&mut argv, &mut env, Some("--set"), &s, false, true);
+        assert!(!env.contains_key("LONGROAD_PRELOAD"));
+        // opted in: the layer's own full preload, no commands
+        let f = Spec::from_profile_with(&prof, true).unwrap();
+        assert_eq!(f.mode, Mode::ExplicitPreload);
+        assert!(f.full && f.commands.is_empty());
+        assert_eq!(f.steps, three_steps());
+        adjust_launch(&mut argv, &mut env, Some("--set"), &f, false, true);
+        assert_eq!(env.get("LONGROAD_PRELOAD").map(String::as_str), Some("1"));
+        // a profile without a full table ignores the opt-in
+        let v = Spec::from_profile_with(&json!({"prewarm": {"mode": "play-preload"}}), true).unwrap();
+        assert!(!v.full && !v.full_available && v.mode == Mode::PlayPreload);
     }
 }

@@ -247,6 +247,20 @@ pub struct PreloadProgress {
     /// the game): "starting, 0:07" instead of a percentage.
     #[serde(default)]
     pub starting: bool,
+    /// The sub-step (translating shaders, making pipelines, the library): its number from 1 and
+    /// how many there are (0: not told), how long it has run and its own time left.
+    #[serde(default)]
+    pub part: u8,
+    #[serde(default)]
+    pub parts: u8,
+    #[serde(default)]
+    pub step_elapsed_s: f64,
+    #[serde(default)]
+    pub step_left_s: Option<f64>,
+    /// No time left can be told (a later sub-step of unknown length, or no count to go by):
+    /// "time left unknown", never a made-up number.
+    #[serde(default)]
+    pub left_unknown: bool,
 }
 
 /// The warm-up's one overall progress when it has a precompile step before the game route; and
@@ -398,20 +412,45 @@ pub fn preload_lines(p: &PreloadProgress) -> Vec<Line> {
     let pct = (p.fraction.clamp(0.0, 1.0) * 100.0).floor();
     let pct = if p.fraction < 1.0 { pct.min(99.0) } else { pct };
     let left = match p.left_s {
+        // never "0 s left" (owner, 2026-12-04: "it says '0s left' for a lot of time")
+        Some(l) if l < 1.0 => "finishing".into(),
         Some(l) if p.eta_rough => format!("about {} left (rough estimate)", min_s(l)),
         Some(l) => format!("about {} left", min_s(l)),
         None if p.starting => "time left: not known yet".into(),
+        None if p.left_unknown => "time left unknown".into(),
         None => "time left: estimating\u{2026}".into(),
     };
     let filled = ((p.fraction.clamp(0.0, 1.0) * 20.0).round()) as usize;
     let bar: String = "\u{2588}".repeat(filled) + &"\u{2591}".repeat(20 - filled);
-    let step = if p.step.is_empty() { "Starting".to_string() } else { p.step.clone() };
+    let step = if p.step.is_empty() { "Starting".to_string() } else { upper_first(&p.step) };
     // one set of numbers for the headline and the bar line: before the first shader there is no
     // percentage, only "starting" and the time since the command began
     let share = if p.starting { format!("starting, {}", clock(p.elapsed_s)) } else { format!("{pct:.0} %") };
+    // the step's own line: what it does, its part, how long it has run and its own time left
+    // (owner, 2026-12-04: "no mention of amount of time on current step")
+    let step_line = if p.parts > 0 {
+        let part = if p.parts > 1 { format!(" (part {} of {})", p.part.max(1), p.parts) } else { String::new() };
+        let own_left = match p.step_left_s {
+            Some(l) if l < 1.0 => "finishing".into(),
+            Some(l) => format!("about {} left", min_s(l)),
+            None => "time left unknown".into(),
+        };
+        format!("{step}{part} \u{b7} {} so far \u{b7} {own_left}", clock(p.step_elapsed_s))
+    } else {
+        format!("{step}: {} so far (the game window opens after it)", clock(p.elapsed_s))
+    };
     vec![Line::new(Style::Big, format!("Precompiling shaders before the game starts: {share} \u{b7} {left}")),
          Line::new(Style::Normal, format!("Progress: {bar} {share}")),
-         Line::new(Style::Normal, format!("{step}: {} so far (the game window opens after it)", clock(p.elapsed_s)))]
+         Line::new(Style::Normal, step_line)]
+}
+
+/// "making pipelines" -> "Making pipelines".
+fn upper_first(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => String::new(),
+    }
 }
 
 /// The "Now" value of the status line, fed while the game runs: the median frame time of the last

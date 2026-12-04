@@ -108,11 +108,18 @@ pub(crate) fn translator_of(profile: &layers::Profile, exe_tokens: Option<&[Stri
     prewarm::translator_match(cache_translator, stamp_tokens.as_deref(), exe_tokens)
 }
 
+/// The full preload is asked (opt-in, off by default: owner, 2026-12-04): the launcher's setting
+/// or `[prewarm] full_preload = true`.
+pub(crate) fn full_preload_asked(cfg: &Value, setting: bool) -> bool {
+    setting || cfg["prewarm"]["full_preload"].as_bool() == Some(true)
+}
+
 /// The plan, or None when the profile has no `[prewarm]` table or `[prewarm] enabled = false`.
+/// `full_preload`: the opt-in full preload ([`full_preload_asked`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, layer_exe: &Path, game_exe: &Path, croot: &Path, cache_dir: &Path,
-                   cache_state: &str) -> Option<Plan> {
-    let spec = prewarm::Spec::from_profile(&profile.data)?;
+                   cache_state: &str, full_preload: bool) -> Option<Plan> {
+    let spec = prewarm::Spec::from_profile_with(&profile.data, full_preload)?;
     let pc = &cfg["prewarm"];
     if pc["enabled"].as_bool() == Some(false) {
         return None;
@@ -133,7 +140,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
     // something precompiles before the game: the layer's own preload (with its text), the
     // explicit switch, or the commands
     let preloads = gate_ok && (!spec.commands.is_empty() || spec.mode != prewarm::Mode::Commands);
-    let mut rec = json!({"mode": spec.mode, "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
+    let mut rec = json!({"mode": spec.mode, "full_preload": {"asked": full_preload, "available": spec.full_available, "used": spec.full}, "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
                          "seed": Value::Null, "skip_warmup": Value::Null});
     let mut seed = None;
     let mut skip_warmup_why = None;
@@ -241,11 +248,47 @@ pub(crate) struct Tail {
     pos: u64,
     part: String,
     pub watch: prewarm::PreloadWatch,
+    /// The cache's `pipelines/warm-done.txt` (one line per pipeline made, appended by the layer's
+    /// pipeline processes): read from where it was when the watch began, newlines counted.
+    done_file: Option<PathBuf>,
+    done_pos: u64,
+    done_lines: u64,
 }
+
+/// The pipelines made so far are appended here by the VIctory family's `warm` (one line each).
+pub(crate) const WARM_DONE: &str = "warm-done.txt";
 
 impl Tail {
     pub(crate) fn new(path: PathBuf) -> Tail {
-        Tail { path, pos: 0, part: String::new(), watch: prewarm::PreloadWatch::default() }
+        Tail { path, pos: 0, part: String::new(), watch: prewarm::PreloadWatch::default(), done_file: None, done_pos: 0, done_lines: 0 }
+    }
+
+    /// Also counts the pipelines the layer writes into `<cache>/pipelines/warm-done.txt` (the
+    /// cheapest live count between its lines, which come every 1000 pipelines).
+    pub(crate) fn with_pipelines(mut self, cache_dir: &Path) -> Tail {
+        let f = cache_dir.join(prewarm::PIPELINES).join(WARM_DONE);
+        self.done_pos = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+        self.done_file = Some(f);
+        self
+    }
+
+    /// Reads what was added to warm-done.txt since the last call (about once a second).
+    pub(crate) fn poll_pipelines(&mut self, now_s: f64) {
+        let Some(path) = self.done_file.as_ref() else { return };
+        let Ok(mut f) = std::fs::File::open(path) else { return };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if len < self.done_pos {
+            // rewritten (another fingerprint's lines dropped): count on from its new end
+            self.done_pos = len;
+        }
+        if len > self.done_pos && f.seek(SeekFrom::Start(self.done_pos)).is_ok() {
+            let mut buf = vec![];
+            if f.take(4 << 20).read_to_end(&mut buf).is_ok() {
+                self.done_pos += buf.len() as u64;
+                self.done_lines += buf.iter().filter(|b| **b == b'\n').count() as u64;
+            }
+        }
+        self.watch.observe_pipeline_file(self.done_lines, now_s);
     }
 
     /// New complete lines since the last call; returns the watch's events.
@@ -275,17 +318,7 @@ impl Tail {
     }
 
     pub(crate) fn progress(&self, now_s: f64) -> bench_core::status::PreloadProgress {
-        let rough = self.watch.counting_to_total().is_some() && self.watch.count_eta(now_s).is_some_and(|e| e.1);
-        bench_core::status::PreloadProgress {
-            fraction: self.watch.fraction(),
-            left_s: self.watch.left_s(now_s),
-            eta_rough: rough,
-            step: self.watch.step(),
-            elapsed_s: self.watch.origin_s.or(self.watch.started_s).map(|s| (now_s - s).max(0.0)).unwrap_or(0.0),
-            indeterminate: self.watch.indeterminate(),
-            count: self.watch.shaders,
-            starting: self.watch.counting_to_total().is_some() && self.watch.shaders.unwrap_or(0) <= self.watch.files_base.unwrap_or(0),
-        }
+        self.watch.progress(now_s)
     }
 }
 
@@ -300,6 +333,16 @@ pub(crate) struct CmdEnv {
     pub vals: IndexMap<String, String>,
     /// the game build's shader total and this layer's earlier curve, where known
     pub expect: Option<bench_core::shadertotals::Expect>,
+}
+
+/// The sub-steps a pre-launch command goes through, by its name: `shaders` translates only;
+/// `warm` makes pipelines (a library step it prints is added when seen); others: as seen.
+pub(crate) fn command_steps(name: &str) -> Vec<prewarm::Phase> {
+    match name {
+        "shaders" => vec![prewarm::Phase::Translate],
+        "warm" => vec![prewarm::Phase::Warm],
+        _ => vec![],
+    }
 }
 
 /// Files in the cache's shader folders (`<cache>/shaders/<2 hex>/<file>`): directory entries only,
@@ -334,10 +377,17 @@ pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&V
     let mut store = bench_core::shadertotals::Store::parse(&std::fs::read_to_string(&path).unwrap_or_default());
     let mut changed = false;
     for w in watches {
+        // the sub-steps' own lengths (the pipelines only from the layer's own "N made in S s")
+        let untranslated = w["shaders_untranslated"].as_u64().filter(|_| w["translate_s"].as_f64().is_some());
+        let (pipes_s, pipes) = (w["warm_s"].as_f64(), w["pipelines_made"].as_u64());
+        if untranslated.is_some() || pipes_s.is_some() || w["library_s"].as_f64().is_some() {
+            store.record_steps(sha, layer, untranslated, pipes_s, pipes.filter(|_| pipes_s.is_some()), w["library_s"].as_f64());
+            changed = true;
+        }
         let (Some(total), Some(secs)) = (w["translate_total"].as_u64(), w["translate_s"].as_f64()) else { continue };
         let curve: Vec<(f64, u64)> = serde_json::from_value(w["curve"].clone()).unwrap_or_default();
         store.record(sha, layer, total, secs, curve);
-        if let Some(u) = w["shaders_untranslated"].as_u64() {
+        if let Some(u) = untranslated {
             store.set_untranslated(sha, u);
         }
         changed = true;
@@ -375,7 +425,11 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             continue;
         }
         let out_file = run_dir.join(format!("prewarm-{}-{}.txt", n + 1, if c.name.is_empty() { "command" } else { &c.name }));
-        let spec = winproc::LaunchSpec { exe: ce.exe.clone(), args: args.clone(), cwd: ce.cwd.clone(), env: ce.env.clone(), env_clear: ce.env_clear,
+        let mut env = ce.env.clone();
+        for (k, v) in &c.env {
+            env.insert(k.clone(), v.clone());
+        }
+        let spec = winproc::LaunchSpec { exe: ce.exe.clone(), args: args.clone(), cwd: ce.cwd.clone(), env, env_clear: ce.env_clear,
                                          stdout_path: Some(out_file.clone()), desktop: ce.desktop.clone() };
         // a cache that already holds every shader the game translates, from this translator: the
         // `shaders` command would only read the whole game again
@@ -403,9 +457,10 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
                 continue;
             }
         };
-        let mut tail = Tail::new(out_file.clone());
+        let mut tail = Tail::new(out_file.clone()).with_pipelines(cache_dir);
         tail.watch.expect = ce.expect.clone();
         tail.watch.origin_s = Some(t0);
+        tail.watch.steps = command_steps(&c.name);
         let mut last_tick = Instant::now() - Duration::from_secs(2);
         let mut last_count = Instant::now() - Duration::from_secs(2);
         let outcome = loop {
@@ -413,6 +468,7 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             if last_count.elapsed() >= Duration::from_secs(1) {
                 last_count = Instant::now();
                 tail.watch.observe_files(count_shader_files(cache_dir), now());
+                tail.poll_pipelines(now());
             }
             for e in tail.poll(now()) {
                 ev(e);
