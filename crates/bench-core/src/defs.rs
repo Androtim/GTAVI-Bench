@@ -22,7 +22,7 @@ pub const SAVE_MANIFEST_V1_0: &str = include_str!("../../../saves/benchmark-save
 pub const PRESET_SCHEMA: &str = "gtavi-bench/preset/1.0.0";
 pub const SCENARIO_SCHEMA: &str = "gtavi-bench/scenario/1.0.0";
 pub const PROFILE_SCHEMA: &str = "gtavi-bench/layer-profile/1.0.0";
-pub const MAX_FIXED_LENGTH_S: f64 = 240.0;
+pub const MAX_FIXED_LENGTH_S: f64 = 300.0;
 
 pub const SETTING_FIELDS: [&str; 10] = ["console_profile", "output_width", "output_height", "upscaler", "upscaler_mode",
     "framegen", "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"];
@@ -462,7 +462,12 @@ pub fn check_shots(d: &Value) -> Vec<String> {
         if (cam == "static") != (kind == "hold") {
             out.push(format!("shot {sid}: camera {cam} but its measure segment is a {kind}"));
         }
-        if let Some(c) = s_of(shot, "category") {
+        if s_of(shot, "category") == Some("streaming") {
+            // 0.6.0: a streaming shot is a fast camera run, so it moves
+            if cam != "moving" {
+                out.push(format!("shot {sid}: category streaming but camera {cam} (a streaming shot moves)"));
+            }
+        } else if let Some(c) = s_of(shot, "category") {
             let area = s_of(shot, "area").unwrap_or_default();
             if c != format!("{area}-{cam}") {
                 out.push(format!("shot {sid}: category {c} but area {area} and camera {cam}"));
@@ -533,7 +538,7 @@ pub struct TimelineEntry {
     pub role: String,
 }
 
-/// The path's timeline: settle, warm-up, then its segments (the fixed, at most 240 s shot timeline).
+/// The path's timeline: settle, warm-up, then its segments (the fixed, at most 300 s shot timeline).
 pub fn plan(path: &Value) -> Vec<TimelineEntry> {
     let mut t = 0.0;
     let mut out = vec![];

@@ -13,7 +13,7 @@
 //!              desktop input); world entry and readiness from the per-frame log or the 5 s stats
 //!              line (>= 1000 draws/frame for 15 s, then quiet); Start now / `start.now` fallback
 //!   path       camera pinned through the local camera map (4 Hz hold read-back), then the fixed
-//!              shot timeline (<= 240 s) on the harness clock with markers; collectors throughout
+//!              shot timeline (<= 300 s) on the harness clock with markers; collectors throughout
 //!   close      unmute, close request to the game's own window, wait, then stop that process only
 //!   report     run.json, the report (validated) and its Markdown summary in the run folder
 //!

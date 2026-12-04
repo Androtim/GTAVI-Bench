@@ -886,7 +886,7 @@
         "categories": {
           "type": "object",
           "additionalProperties": false,
-          "description": "1.5.0 (additive): the shots summarised by category (area x camera): their ids, counts, measured time and frames pooled over their measured windows (all of the category's shots, as the run's frame_time pools all measured windows).",
+          "description": "1.5.0 (additive): the shots summarised by category (area x camera): their ids, counts, measured time and frames pooled over their measured windows (all of the category's shots, as the run's frame_time pools all measured windows). Optional `streaming` (additive): the streaming shots (fast camera runs), present only when the path has one; those windows are left out of the run's frame_time, framegen and presents.",
           "properties": {
             "indoor-static": {
               "type": "object",
@@ -1012,6 +1012,47 @@
               }
             },
             "outdoor-moving": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shots",
+                "shots_total",
+                "shots_valid",
+                "measured_s",
+                "dynamic_content_shots",
+                "frame_time"
+              ],
+              "properties": {
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "shots_total": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "shots_valid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "measured_s": {
+                  "type": "number"
+                },
+                "dynamic_content_shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Shots whose view varies run to run (passing traffic): higher variance between runs."
+                },
+                "frame_time": {
+                  "$ref": "#/$defs/frameStats"
+                }
+              }
+            },
+            "streaming": {
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -2118,6 +2159,7 @@
             "SHOT_UNSCOUTED",
             "CAMERA_PATH_UNAVAILABLE",
             "SHOT_NOT_READY",
+            "STREAMING_NOT_READY",
             "MANUAL_START",
             "READY_NOT_DETECTED",
             "PROFILE_FORCED",
@@ -2326,9 +2368,10 @@
             "indoor-static",
             "indoor-moving",
             "outdoor-static",
-            "outdoor-moving"
+            "outdoor-moving",
+            "streaming"
           ],
-          "description": "1.5.0 (additive): area x camera."
+          "description": "1.5.0 (additive): area x camera. Or `streaming` (additive), the path's streaming category."
         },
         "dynamic_content": {
           "type": [

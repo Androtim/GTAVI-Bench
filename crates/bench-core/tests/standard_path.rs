@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The repository's standard path: many unique shots, each a real shot of at least 10 s, a few
-//! moving, indoor and outdoor, one indoor-to-outdoor cut, at most 240 s, and every pose derivable
+//! moving, indoor and outdoor, one indoor-to-outdoor cut, a busy road, exactly 5 minutes (300 s; owner 2026-12-04),
+//! every steady-state measured window the same length, one streaming run measured on its own, and every pose derivable
 //! from the one captured pose (kitchen) that the local camera map holds.
 
 use bench_core::campath::{self, CameraPlan, Frame};
@@ -30,7 +31,7 @@ fn v(fr: &Frame, i: usize) -> [f64; 3] {
 }
 
 #[test]
-fn the_standard_path_is_many_unique_real_shots_within_240_s() {
+fn the_standard_path_is_many_unique_real_shots_in_five_minutes() {
     let d = standard();
     assert_eq!(d["schema"], "gtavi-bench/camera-path/1.3.0");
     assert_eq!(d["status"], "scouted");
@@ -38,33 +39,53 @@ fn the_standard_path_is_many_unique_real_shots_within_240_s() {
     assert_eq!(defs::validate_against(&d, "camera-path.schema.json"), Vec::<String>::new());
 
     let shots = defs::path_shots(&d);
-    assert!((16..=18).contains(&shots.len()), "{} shots", shots.len());
+    assert!((13..=16).contains(&shots.len()), "{} shots", shots.len());
     let timeline = defs::plan(&d);
     let total = timeline.iter().map(|e| e.end).fold(0.0f64, f64::max);
     assert_eq!(Some(total), d["fixed_length_s"].as_f64());
-    assert!(total <= 240.0, "{total}");
+    assert_eq!(total, 300.0, "the benchmark lasts 5 minutes");
     let first = timeline.iter().find(|e| e.measured).unwrap().start;
     assert!(first <= 2.0, "the first shot starts at once: {first}");
 
     let mut moving = 0;
     let mut cats = std::collections::BTreeSet::new();
+    let mut measured = std::collections::BTreeSet::new();
+    let mut long_settles = 0;
+    let mut streaming_shots = 0;
     for s in &shots {
         let id = s["id"].as_str().unwrap();
         assert_eq!(s["status"], "scouted", "{id}");
         assert!(s["title"].as_str().map(|t| t.len() > 8).unwrap_or(false), "{id}: a human name");
-        assert_eq!(s["category"].as_str().unwrap(), format!("{}-{}", s["area"].as_str().unwrap(), s["camera"].as_str().unwrap()));
+        let streaming = s["category"] == "streaming";
+        if streaming {
+            assert_eq!(s["camera"], "moving", "{id}: a streaming run moves");
+        } else {
+            assert_eq!(s["category"].as_str().unwrap(), format!("{}-{}", s["area"].as_str().unwrap(), s["camera"].as_str().unwrap()));
+        }
         cats.insert(s["category"].as_str().unwrap().to_string());
         let m = timeline.iter().find(|e| e.shot.as_deref() == Some(id) && e.measured).unwrap();
-        assert!(m.end - m.start >= 10.0, "{id}: measured {} s", m.end - m.start);
+        assert!(m.end - m.start >= 8.0, "{id}: measured {} s", m.end - m.start);
+        if streaming {
+            streaming_shots += 1;
+        } else {
+            measured.insert(((m.end - m.start) * 1000.0).round() as i64);
+        }
         moving += (s["camera"] == "moving") as usize;
-        // settles: short after a jump
+        // settles: short after a jump; one longer settle allowed for the far jump to the road
         for e in timeline.iter().filter(|e| e.shot.as_deref() == Some(id) && !e.measured) {
-            assert!((1.5..=2.0).contains(&(e.end - e.start)), "{id}: settle {}", e.end - e.start);
+            let d = e.end - e.start;
+            assert!((1.5..=8.0).contains(&d), "{id}: settle {d}");
+            long_settles += (d > 2.0) as usize;
         }
     }
-    assert!((3..=4).contains(&moving), "{moving} moving shots");
-    assert_eq!(cats.len(), 4, "{cats:?}");
-    assert!(shots.iter().any(|s| s["dynamic_content"] == "traffic"), "a road shot with traffic");
+    assert_eq!(measured.len(), 1, "every steady-state shot measures the same length: {measured:?}");
+    assert_eq!(streaming_shots, 1, "one streaming run (owner: test texture and world streaming)");
+    assert!(long_settles <= 1, "{long_settles} long settles");
+    assert!((3..=6).contains(&moving), "{moving} moving shots");
+    assert_eq!(cats.len(), 5, "{cats:?}");
+    let traffic = shots.iter().filter(|s| s["dynamic_content"] == "traffic").count();
+    assert!((1..=3).contains(&traffic), "{traffic} traffic shots (owner: one or two busy-road shots)");
+    assert!(shots.iter().any(|s| s["id"].as_str().unwrap().contains("road") && s["dynamic_content"] == "traffic"), "a busy-road shot");
 
     // one indoor-to-outdoor cut, about 4 s, and indoor shots never follow outdoor ones
     let transitions: Vec<_> = timeline.iter().filter(|e| e.role == "transition").collect();

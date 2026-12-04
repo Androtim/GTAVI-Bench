@@ -1,14 +1,14 @@
 {
   "schema": "gtavi-bench/camera-path/1.3.0",
   "id": "standard",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "status": "scouted",
-  "title": "Standard run: 16 unique shots (12 static, 4 moving; indoor and outdoor), fixed 226 s",
-  "description": "The one benchmark scenario. 16 distinct views from one frozen save, picked from the 2026-12-03 scouting survey (val5) for variety: rooms inside the house, the house from several sides and distances, the streets and the road next to it, and the water and islands. Every shot measures 12 s after a 2 s unmeasured settle; the single indoor-to-outdoor cut gets a 4 s unmeasured transition instead. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the spawn interior is resident, one cut only, static before moving outside, and the crane (which streams the most) last. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher.",
+  "title": "Standard run: 15 unique shots (9 static, 6 moving; indoor and outdoor; busy road), fixed 5 minutes (300 s)",
+  "description": "The one benchmark scenario. 15 distinct views from one frozen save: rooms inside the house, the house from two sides and from across the lot, the streets next to it, a busy road with traffic, and the bay. Every steady-state shot measures 18 s after a 2 s unmeasured settle; 1 streaming shot (a fast run down the busy road, then a hold) is measured on its own and left out of the run's steady-state frame time; the single indoor-to-outdoor cut gets a 4 s unmeasured transition instead, and the jump to the road an 8 s settle. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the spawn interior is resident, one cut only. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): the redundant house, water and junction views of 0.5.0 are gone, the busy road is in, 5 minutes in all.",
   "game_build": "1.0.2.1",
   "save": "benchmark-save-v1.0",
   "area": "mixed",
-  "fixed_length_s": 226.0,
+  "fixed_length_s": 300.0,
   "clock": {
     "pin_time_of_day": true,
     "time_of_day": "12:00",
@@ -69,16 +69,6 @@
       "scouting": "val5 2026-12-03: scout-d15-az270-back."
     },
     {
-      "id": "house-stairs",
-      "title": "House: stairs to the deck, from above",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "15 m out on the other side, looking down at the stairs, the deck and the roof, the canal on the right.",
-      "scouting": "val5 2026-12-03: scout-d15-az045-back."
-    },
-    {
       "id": "house-yard-wide",
       "title": "House, yard and drive from across the lot",
       "area": "outdoor",
@@ -109,17 +99,6 @@
       "scouting": "val5 2026-12-03: scout-d35-az000-out."
     },
     {
-      "id": "road-junction",
-      "title": "Road junction with the stop sign (traffic)",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "15 m out toward the road next to the house: a junction with a stop sign and a long stretch of road where traffic passes (a van drove through during scouting).",
-      "scouting": "val5 2026-12-03: scout-d15-az315-out; the longest stretch of road with a moving vehicle among the street candidates.",
-      "dynamic_content": "traffic"
-    },
-    {
       "id": "side-street",
       "title": "Side street with parked cars",
       "area": "outdoor",
@@ -138,26 +117,6 @@
       "status": "scouted",
       "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
       "scouting": "val5 2026-12-03: scout-d15-az180-out."
-    },
-    {
-      "id": "three-islands",
-      "title": "Open water and three islands",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "35 m out over the bay: wide open water, clouds and three wooded islands on the horizon.",
-      "scouting": "val5 2026-12-03: scout-d35-az135-out."
-    },
-    {
-      "id": "house-doors",
-      "title": "House: sliding doors onto the deck",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "15 m out, face-on to the sliding doors and the deck chairs, the satellite dish and the street behind.",
-      "scouting": "val5 2026-12-03: scout-d15-az090-back."
     },
     {
       "id": "house-orbit",
@@ -188,6 +147,39 @@
       "status": "scouted",
       "description": "35 m out toward the road: the camera rises 8 m and tilts down 10 degrees over the blue house, the flame tree, the power pole and the road, where traffic passes (a pickup drove through during scouting).",
       "scouting": "val5 2026-12-03: start frame scout-d35-az315-out; the rise goes up into open sky past the power lines (not scouted as a move: confirm in the next launch's video).",
+      "dynamic_content": "traffic"
+    },
+    {
+      "id": "busy-road-junction",
+      "title": "Quiet junction facing the busy road (traffic)",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "About 140 m from the house: a quiet side road with a stop marking and a speed sign, looking down it at the busy multi-lane road where traffic passes (owner's pick: on a road, not busy, but near a busy road and facing it).",
+      "scouting": "owner-play 2026-12-04 06:44:11 (owner mark 'save again', same spot as 06:43:32 about 11 m away): the rendered camera read from memory; derived from kitchen with the 32 m cell words resolved.",
+      "dynamic_content": "traffic"
+    },
+    {
+      "id": "busy-road-aerial",
+      "title": "Busy road from above, slow glide (traffic)",
+      "area": "outdoor",
+      "camera": "moving",
+      "category": "outdoor-moving",
+      "status": "scouted",
+      "description": "About 22 m above the ground, gliding 88 m in a straight line at constant speed between the owner's two views of the busy multi-lane road (gantry signs, shops), always aimed down at the same point of the road, so the traffic stays in view the whole way.",
+      "scouting": "owner-play 2026-12-04 06:45:06 and 06:45:55 (owner: 'the camera is gonna need to be higher in the sky and aimed downwards', 'same road from a different angle / you can prob animate between the two'): both ends raised 24 m; the aim point is where the two marks' headings cross.",
+      "dynamic_content": "traffic"
+    },
+    {
+      "id": "busy-road-streaming",
+      "title": "Fast run down the busy road (streaming test)",
+      "area": "outdoor",
+      "camera": "moving",
+      "category": "streaming",
+      "status": "scouted",
+      "description": "A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
+      "scouting": "owner-play 2026-12-04 06:45:55 (mark 4) and 06:48:16 (mark 5), owner: 'quickly animating between this one and the prev mark would be a good idea to test texture streaming & world streaming'; track = the owner's own drive (poses.csv), turn-around skipped, smoothed, resampled to uniform arc length",
       "dynamic_content": "traffic"
     }
   ],
@@ -282,7 +274,7 @@
         ],
         "offset_frame": "camera"
       },
-      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 1 at 6 s"
+      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 1 at 9 s"
     },
     "kitchen-dolly-k2": {
       "position_m": null,
@@ -301,7 +293,7 @@
         ],
         "offset_frame": "camera"
       },
-      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 2 at 12 s"
+      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 2 at 18 s"
     },
     "house-ladder": {
       "position_m": null,
@@ -325,29 +317,6 @@
         ]
       },
       "source": "derived (1.3.0): House: back deck with the ladder, bay behind"
-    },
-    "house-stairs": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          10.607,
-          10.607,
-          3.0
-        ],
-        "look_at_offset_m": [
-          0,
-          0,
-          0
-        ]
-      },
-      "source": "derived (1.3.0): House: stairs to the deck, from above"
     },
     "house-yard-wide": {
       "position_m": null,
@@ -412,26 +381,6 @@
       },
       "source": "derived (1.3.0): Street of bungalows over a white roof"
     },
-    "road-junction": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          10.607,
-          -10.607,
-          3.0
-        ],
-        "heading_deg": 315.0,
-        "pitch_deg": -5.0
-      },
-      "source": "derived (1.3.0): Road junction with the stop sign (traffic)"
-    },
     "side-street": {
       "position_m": null,
       "forward": null,
@@ -471,49 +420,6 @@
         "pitch_deg": -5.0
       },
       "source": "derived (1.3.0): Islands past the dock"
-    },
-    "three-islands": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          -24.749,
-          24.749,
-          3.0
-        ],
-        "heading_deg": 135.0,
-        "pitch_deg": -5.0
-      },
-      "source": "derived (1.3.0): Open water and three islands"
-    },
-    "house-doors": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          0.0,
-          15.0,
-          3.0
-        ],
-        "look_at_offset_m": [
-          0,
-          0,
-          0
-        ]
-      },
-      "source": "derived (1.3.0): House: sliding doors onto the deck"
     },
     "house-orbit-k0": {
       "position_m": null,
@@ -559,7 +465,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 1 at 3 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 1 at 4.5 s"
     },
     "house-orbit-k2": {
       "position_m": null,
@@ -582,7 +488,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 2 at 6 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 2 at 9 s"
     },
     "house-orbit-k3": {
       "position_m": null,
@@ -605,7 +511,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 3 at 9 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 3 at 13.5 s"
     },
     "house-orbit-k4": {
       "position_m": null,
@@ -628,7 +534,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 4 at 12 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 4 at 18 s"
     },
     "bay-pan-k0": {
       "position_m": null,
@@ -668,7 +574,7 @@
         "heading_deg": 90.0,
         "pitch_deg": -5.0
       },
-      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 1 at 6 s"
+      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 1 at 9 s"
     },
     "bay-pan-k2": {
       "position_m": null,
@@ -688,7 +594,7 @@
         "heading_deg": 110.0,
         "pitch_deg": -5.0
       },
-      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 2 at 12 s"
+      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 2 at 18 s"
     },
     "flame-tree-crane-k0": {
       "position_m": null,
@@ -728,7 +634,802 @@
         "heading_deg": 315.0,
         "pitch_deg": -15.0
       },
-      "source": "derived (1.3.0): Blue house and flame tree, crane up (traffic), keyframe 1 at 12 s"
+      "source": "derived (1.3.0): Blue house and flame tree, crane up (traffic), keyframe 1 at 18 s"
+    },
+    "busy-road-junction": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          126.076,
+          -66.735,
+          -1.847
+        ],
+        "heading_deg": 309.38,
+        "pitch_deg": -8.11
+      },
+      "source": "derived (1.3.0): Quiet junction facing the busy road; owner-play mark 06:44:11"
+    },
+    "busy-road-aerial-k0": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          178.621,
+          -98.004,
+          22.0
+        ],
+        "look_at_offset_m": [
+          232.0,
+          -136.0,
+          -4.0
+        ]
+      },
+      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 0 at 0 s"
+    },
+    "busy-road-aerial-k1": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          171.883,
+          -118.883,
+          22.0
+        ],
+        "look_at_offset_m": [
+          232.0,
+          -136.0,
+          -4.0
+        ]
+      },
+      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 1 at 4.5 s"
+    },
+    "busy-road-aerial-k2": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          165.145,
+          -139.762,
+          22.0
+        ],
+        "look_at_offset_m": [
+          232.0,
+          -136.0,
+          -4.0
+        ]
+      },
+      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 2 at 9 s"
+    },
+    "busy-road-aerial-k3": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          158.406,
+          -160.641,
+          22.0
+        ],
+        "look_at_offset_m": [
+          232.0,
+          -136.0,
+          -4.0
+        ]
+      },
+      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 3 at 13.5 s"
+    },
+    "busy-road-aerial-k4": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          151.668,
+          -181.52,
+          22.0
+        ],
+        "look_at_offset_m": [
+          232.0,
+          -136.0,
+          -4.0
+        ]
+      },
+      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 4 at 18 s"
+    },
+    "busy-road-streaming-k0": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          151.668,
+          -181.52,
+          2.144
+        ],
+        "heading_deg": 29.7,
+        "pitch_deg": -8.2
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 0 at 0 s"
+    },
+    "busy-road-streaming-k1": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          164.702,
+          -179.831,
+          2.256
+        ],
+        "heading_deg": 20.83,
+        "pitch_deg": -8.15
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 1 at 0.25 s"
+    },
+    "busy-road-streaming-k2": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          177.63,
+          -182.95,
+          2.468
+        ],
+        "heading_deg": 6.85,
+        "pitch_deg": -8.1
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 2 at 0.5 s"
+    },
+    "busy-road-streaming-k3": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          190.718,
+          -183.996,
+          2.481
+        ],
+        "heading_deg": 16.85,
+        "pitch_deg": -8.05
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 3 at 0.75 s"
+    },
+    "busy-road-streaming-k4": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          203.142,
+          -179.178,
+          2.486
+        ],
+        "heading_deg": 22.86,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 4 at 1 s"
+    },
+    "busy-road-streaming-k5": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          215.141,
+          -173.638,
+          2.447
+        ],
+        "heading_deg": 34.47,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 5 at 1.25 s"
+    },
+    "busy-road-streaming-k6": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          219.921,
+          -164.417,
+          3.346
+        ],
+        "heading_deg": 111.02,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 6 at 1.5 s"
+    },
+    "busy-road-streaming-k7": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          217.627,
+          -152.581,
+          4.397
+        ],
+        "heading_deg": 69.14,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 7 at 1.75 s"
+    },
+    "busy-road-streaming-k8": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          224.243,
+          -141.005,
+          3.879
+        ],
+        "heading_deg": 58.99,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 8 at 2 s"
+    },
+    "busy-road-streaming-k9": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          231.308,
+          -129.697,
+          3.239
+        ],
+        "heading_deg": 57.37,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 9 at 2.25 s"
+    },
+    "busy-road-streaming-k10": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          238.564,
+          -118.511,
+          2.965
+        ],
+        "heading_deg": 56.96,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 10 at 2.5 s"
+    },
+    "busy-road-streaming-k11": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          245.728,
+          -107.266,
+          2.902
+        ],
+        "heading_deg": 59.06,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 11 at 2.75 s"
+    },
+    "busy-road-streaming-k12": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          252.115,
+          -95.566,
+          2.875
+        ],
+        "heading_deg": 63.76,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 12 at 3 s"
+    },
+    "busy-road-streaming-k13": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          257.584,
+          -83.409,
+          2.853
+        ],
+        "heading_deg": 67.31,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 13 at 3.25 s"
+    },
+    "busy-road-streaming-k14": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          262.489,
+          -71.01,
+          2.94
+        ],
+        "heading_deg": 69.32,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 14 at 3.5 s"
+    },
+    "busy-road-streaming-k15": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          267.067,
+          -58.487,
+          3.106
+        ],
+        "heading_deg": 70.42,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 15 at 3.75 s"
+    },
+    "busy-road-streaming-k16": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          271.43,
+          -45.887,
+          3.291
+        ],
+        "heading_deg": 71.47,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 16 at 4 s"
+    },
+    "busy-road-streaming-k17": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          275.481,
+          -33.185,
+          3.324
+        ],
+        "heading_deg": 73.36,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 17 at 4.25 s"
+    },
+    "busy-road-streaming-k18": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          279.087,
+          -20.348,
+          3.11
+        ],
+        "heading_deg": 75.02,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 18 at 4.5 s"
+    },
+    "busy-road-streaming-k19": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          282.421,
+          -7.438,
+          2.832
+        ],
+        "heading_deg": 75.98,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 19 at 4.75 s"
+    },
+    "busy-road-streaming-k20": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          285.547,
+          5.524,
+          2.696
+        ],
+        "heading_deg": 76.55,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 20 at 5 s"
+    },
+    "busy-road-streaming-k21": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          288.81,
+          18.452,
+          2.958
+        ],
+        "heading_deg": 75.56,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 21 at 5.25 s"
+    },
+    "busy-road-streaming-k22": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          292.001,
+          31.397,
+          3.281
+        ],
+        "heading_deg": 78.11,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 22 at 5.5 s"
+    },
+    "busy-road-streaming-k23": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          294.279,
+          44.534,
+          3.144
+        ],
+        "heading_deg": 81.28,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 23 at 5.75 s"
+    },
+    "busy-road-streaming-k24": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          296.076,
+          57.746,
+          3.102
+        ],
+        "heading_deg": 82.81,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 24 at 6 s"
+    },
+    "busy-road-streaming-k25": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          297.69,
+          70.982,
+          3.091
+        ],
+        "heading_deg": 83.3,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 25 at 6.25 s"
+    },
+    "busy-road-streaming-k26": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          299.128,
+          84.238,
+          3.024
+        ],
+        "heading_deg": 84.45,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 26 at 6.5 s"
+    },
+    "busy-road-streaming-k27": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          300.288,
+          97.52,
+          2.955
+        ],
+        "heading_deg": 85.77,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 27 at 6.75 s"
+    },
+    "busy-road-streaming-k28": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          301.118,
+          110.828,
+          2.874
+        ],
+        "heading_deg": 86.81,
+        "pitch_deg": -8.0
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 28 at 7 s"
+    },
+    "busy-road-streaming-k29": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          301.748,
+          124.147,
+          2.797
+        ],
+        "heading_deg": 88.87,
+        "pitch_deg": -7.05
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 29 at 7.25 s"
+    },
+    "busy-road-streaming-k30": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          301.915,
+          137.478,
+          2.711
+        ],
+        "heading_deg": 90.91,
+        "pitch_deg": -6.1
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 30 at 7.5 s"
+    },
+    "busy-road-streaming-k31": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          301.598,
+          150.808,
+          2.599
+        ],
+        "heading_deg": 91.41,
+        "pitch_deg": -5.15
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 31 at 7.75 s"
+    },
+    "busy-road-streaming-k32": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          301.148,
+          164.135,
+          2.524
+        ],
+        "heading_deg": 91.3,
+        "pitch_deg": -4.2
+      },
+      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 33 at 10 s"
     }
   },
   "segments": [
@@ -748,7 +1449,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "bedroom-doorway",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -768,7 +1469,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "kitchen-terrarium",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -788,18 +1489,18 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "kitchen-dolly-k0"
         },
         {
-          "t_s": 6.0,
+          "t_s": 9.0,
           "pose": "kitchen-dolly-k1"
         },
         {
-          "t_s": 12.0,
+          "t_s": 18.0,
           "pose": "kitchen-dolly-k2"
         }
       ],
@@ -821,28 +1522,8 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "house-ladder",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "house-stairs-settle",
-      "shot": "house-stairs",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "house-stairs",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "house-stairs",
-      "shot": "house-stairs",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 12.0,
-      "pose": "house-stairs",
       "description": "Measured: static view, camera and clock pinned."
     },
     {
@@ -861,7 +1542,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "house-yard-wide",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -881,7 +1562,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "neighbour-canal",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -901,28 +1582,8 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "bungalow-street",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "road-junction-settle",
-      "shot": "road-junction",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "road-junction",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "road-junction",
-      "shot": "road-junction",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 12.0,
-      "pose": "road-junction",
       "description": "Measured: static view, camera and clock pinned."
     },
     {
@@ -941,7 +1602,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "side-street",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -961,48 +1622,8 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "pose": "dock-islands",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "three-islands-settle",
-      "shot": "three-islands",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "three-islands",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "three-islands",
-      "shot": "three-islands",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 12.0,
-      "pose": "three-islands",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "house-doors-settle",
-      "shot": "house-doors",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "house-doors",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "house-doors",
-      "shot": "house-doors",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 12.0,
-      "pose": "house-doors",
       "description": "Measured: static view, camera and clock pinned."
     },
     {
@@ -1021,26 +1642,26 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "house-orbit-k0"
         },
         {
-          "t_s": 3.0,
+          "t_s": 4.5,
           "pose": "house-orbit-k1"
         },
         {
-          "t_s": 6.0,
+          "t_s": 9.0,
           "pose": "house-orbit-k2"
         },
         {
-          "t_s": 9.0,
+          "t_s": 13.5,
           "pose": "house-orbit-k3"
         },
         {
-          "t_s": 12.0,
+          "t_s": 18.0,
           "pose": "house-orbit-k4"
         }
       ],
@@ -1063,18 +1684,18 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "bay-pan-k0"
         },
         {
-          "t_s": 6.0,
+          "t_s": 9.0,
           "pose": "bay-pan-k1"
         },
         {
-          "t_s": 12.0,
+          "t_s": 18.0,
           "pose": "bay-pan-k2"
         }
       ],
@@ -1097,19 +1718,239 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 12.0,
+      "duration_s": 18.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "flame-tree-crane-k0"
         },
         {
-          "t_s": 12.0,
+          "t_s": 18.0,
           "pose": "flame-tree-crane-k1"
         }
       ],
       "interpolation": "linear",
       "description": "Measured: played by the tool's path player (written into the pinned frame, 500 Hz)."
+    },
+    {
+      "id": "busy-road-junction-settle",
+      "shot": "busy-road-junction",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 8.0,
+      "pose": "busy-road-junction",
+      "description": "Unmeasured: the camera has just jumped here; the view settles. A longer settle: the road is the farthest jump from the spawn."
+    },
+    {
+      "id": "busy-road-junction",
+      "shot": "busy-road-junction",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 18.0,
+      "pose": "busy-road-junction",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
+      "id": "busy-road-aerial-settle",
+      "shot": "busy-road-aerial",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 2.0,
+      "pose": "busy-road-aerial-k0",
+      "description": "Unmeasured: the camera has just jumped here; the view settles."
+    },
+    {
+      "id": "busy-road-aerial",
+      "shot": "busy-road-aerial",
+      "role": "measure",
+      "kind": "move",
+      "measured": true,
+      "duration_s": 18.0,
+      "keyframes": [
+        {
+          "t_s": 0.0,
+          "pose": "busy-road-aerial-k0"
+        },
+        {
+          "t_s": 4.5,
+          "pose": "busy-road-aerial-k1"
+        },
+        {
+          "t_s": 9.0,
+          "pose": "busy-road-aerial-k2"
+        },
+        {
+          "t_s": 13.5,
+          "pose": "busy-road-aerial-k3"
+        },
+        {
+          "t_s": 18.0,
+          "pose": "busy-road-aerial-k4"
+        }
+      ],
+      "interpolation": "linear",
+      "description": "Measured: played by the tool's path player (written into the pinned frame, 500 Hz)."
+    },
+    {
+      "id": "busy-road-streaming-settle",
+      "shot": "busy-road-streaming",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 2.0,
+      "pose": "busy-road-streaming-k0",
+      "description": "Unmeasured: the camera has just jumped here; the view settles."
+    },
+    {
+      "id": "busy-road-streaming",
+      "shot": "busy-road-streaming",
+      "role": "measure",
+      "kind": "move",
+      "measured": true,
+      "duration_s": 10.0,
+      "keyframes": [
+        {
+          "t_s": 0.0,
+          "pose": "busy-road-streaming-k0"
+        },
+        {
+          "t_s": 0.25,
+          "pose": "busy-road-streaming-k1"
+        },
+        {
+          "t_s": 0.5,
+          "pose": "busy-road-streaming-k2"
+        },
+        {
+          "t_s": 0.75,
+          "pose": "busy-road-streaming-k3"
+        },
+        {
+          "t_s": 1.0,
+          "pose": "busy-road-streaming-k4"
+        },
+        {
+          "t_s": 1.25,
+          "pose": "busy-road-streaming-k5"
+        },
+        {
+          "t_s": 1.5,
+          "pose": "busy-road-streaming-k6"
+        },
+        {
+          "t_s": 1.75,
+          "pose": "busy-road-streaming-k7"
+        },
+        {
+          "t_s": 2.0,
+          "pose": "busy-road-streaming-k8"
+        },
+        {
+          "t_s": 2.25,
+          "pose": "busy-road-streaming-k9"
+        },
+        {
+          "t_s": 2.5,
+          "pose": "busy-road-streaming-k10"
+        },
+        {
+          "t_s": 2.75,
+          "pose": "busy-road-streaming-k11"
+        },
+        {
+          "t_s": 3.0,
+          "pose": "busy-road-streaming-k12"
+        },
+        {
+          "t_s": 3.25,
+          "pose": "busy-road-streaming-k13"
+        },
+        {
+          "t_s": 3.5,
+          "pose": "busy-road-streaming-k14"
+        },
+        {
+          "t_s": 3.75,
+          "pose": "busy-road-streaming-k15"
+        },
+        {
+          "t_s": 4.0,
+          "pose": "busy-road-streaming-k16"
+        },
+        {
+          "t_s": 4.25,
+          "pose": "busy-road-streaming-k17"
+        },
+        {
+          "t_s": 4.5,
+          "pose": "busy-road-streaming-k18"
+        },
+        {
+          "t_s": 4.75,
+          "pose": "busy-road-streaming-k19"
+        },
+        {
+          "t_s": 5.0,
+          "pose": "busy-road-streaming-k20"
+        },
+        {
+          "t_s": 5.25,
+          "pose": "busy-road-streaming-k21"
+        },
+        {
+          "t_s": 5.5,
+          "pose": "busy-road-streaming-k22"
+        },
+        {
+          "t_s": 5.75,
+          "pose": "busy-road-streaming-k23"
+        },
+        {
+          "t_s": 6.0,
+          "pose": "busy-road-streaming-k24"
+        },
+        {
+          "t_s": 6.25,
+          "pose": "busy-road-streaming-k25"
+        },
+        {
+          "t_s": 6.5,
+          "pose": "busy-road-streaming-k26"
+        },
+        {
+          "t_s": 6.75,
+          "pose": "busy-road-streaming-k27"
+        },
+        {
+          "t_s": 7.0,
+          "pose": "busy-road-streaming-k28"
+        },
+        {
+          "t_s": 7.25,
+          "pose": "busy-road-streaming-k29"
+        },
+        {
+          "t_s": 7.5,
+          "pose": "busy-road-streaming-k30"
+        },
+        {
+          "t_s": 7.75,
+          "pose": "busy-road-streaming-k31"
+        },
+        {
+          "t_s": 8.0,
+          "pose": "busy-road-streaming-k32"
+        },
+        {
+          "t_s": 10.0,
+          "pose": "busy-road-streaming-k32"
+        }
+      ],
+      "interpolation": "linear",
+      "description": "Measured as a streaming test, apart from the steady-state shots: a fast run at constant speed, then a hold at the end (played by the tool's path player)."
     }
   ]
 }

@@ -142,7 +142,7 @@ def check_path_semantics(d: dict) -> list[str]:
     return out
 
 
-MAX_FIXED_LENGTH_S = 240.0
+MAX_FIXED_LENGTH_S = 300.0
 
 
 def segment_poses(seg: dict) -> list[str]:
@@ -179,7 +179,11 @@ def check_shots(d: dict) -> list[str]:
             out.append(f"shot {shot['id']}: its measure segment is not measured")
         if (shot["camera"] == "static") != (m["kind"] == "hold"):
             out.append(f"shot {shot['id']}: camera {shot['camera']} but its measure segment is a {m['kind']}")
-        if "category" in shot and shot["category"] != f"{shot['area']}-{shot['camera']}":
+        if shot.get("category") == "streaming":
+            # 0.6.0: a streaming shot is a fast camera run, so it moves
+            if shot["camera"] != "moving":
+                out.append(f"shot {shot['id']}: category streaming but camera {shot['camera']} (a streaming shot moves)")
+        elif "category" in shot and shot["category"] != f"{shot['area']}-{shot['camera']}":
             out.append(f"shot {shot['id']}: category {shot['category']} but area {shot['area']} and camera {shot['camera']}")
         if shot["status"] == "scouted":
             for s in mine:

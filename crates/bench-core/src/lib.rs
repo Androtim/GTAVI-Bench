@@ -10,6 +10,7 @@ pub mod campath;
 pub mod defs;
 pub mod detect;
 pub mod framelogs;
+pub mod imagecheck;
 pub mod layers;
 pub mod nav;
 pub mod presents;

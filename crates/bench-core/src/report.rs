@@ -529,6 +529,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];
     let mut windows: Vec<(f64, f64)> = vec![];
+    // the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
+    let mut steady: Vec<(f64, f64)> = vec![];
     for seg in &timeline {
         let (a, b) = (t0 + seg.start, t0 + seg.end);
         // without a held pin from `cut` on, the segment's data stop there
@@ -551,6 +553,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         }
         compile_rows.push(Value::Object(row));
         let shot = seg.shot.as_ref().and_then(|s| shot_of.get(s));
+        let streaming = shot.map(|s| is_streaming(s)).unwrap_or(false);
         if seg.measured {
             if let Some(sh) = shot {
                 if sh.get("status").and_then(|v| v.as_str()) != Some("scouted") && !sh.get("implicit").map(truthy).unwrap_or(false) {
@@ -571,7 +574,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
             if !draws.is_empty() {
                 let mn = draws.iter().copied().fold(f64::MAX, f64::min);
-                if mn < READY_DRAWS {
+                if mn < READY_DRAWS && streaming {
+                    flags.add("STREAMING_NOT_READY", "warn", format!("the world was not ready during the streaming run (down to {:.0} draws a frame): what a streaming shot measures, not a fault", mn), Some(id));
+                    sf.push("STREAMING_NOT_READY");
+                } else if mn < READY_DRAWS {
                     flags.add("SHOT_NOT_READY", "invalid", format!("the scene was not ready in the measured window (down to {:.0} draws a frame); the harness never extends a shot", mn), Some(id));
                     sf.push("SHOT_NOT_READY");
                 }
@@ -582,6 +588,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("SHADERS_COMPILED_DURING_MEASUREMENT");
             }
             windows.push((a, b));
+            if !streaming {
+                steady.push((a, b));
+            }
             if ft.frames == 0 {
                 flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", Some(id));
                 sf.push("SEGMENT_INCOMPLETE");
@@ -677,7 +686,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
 
     // --- run summary
-    let run_ft = pooled_frame_time(run, &windows);
+    let run_ft = pooled_frame_time(run, &steady);
     let wa = windows.iter().map(|w| w.0).fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.min(x)))).unwrap_or(t0);
     let wb = windows.iter().map(|w| w.1).fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x)))).unwrap_or(t0);
     let (run_mem, _) = memory_block(run, wa, wb);
@@ -701,7 +710,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let ser_or = |k: &str, f: &dyn Fn() -> Value| m.map(|s| s[k].clone()).unwrap_or_else(|| f());
         shot_rows.push(json!({
             "id": sid, "title": sh.get("title").cloned().unwrap_or(Value::Null), "area": sh["area"], "camera": sh["camera"],
-            "category": format!("{}-{}", py_str(&sh["area"]), py_str(&sh["camera"])),
+            "category": shot_category(sh),
             "dynamic_content": sh.get("dynamic_content").cloned().unwrap_or(Value::Null), "status": sh["status"],
             "planned": {
                 "start_s": if mine.is_empty() { num(0.0) } else { num(round(mine.iter().map(|x| x.start).fold(f64::MAX, f64::min), 3)) },
@@ -729,11 +738,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "shots_total": shot_rows.len(), "shots_valid": shot_rows.iter().filter(|s| s["valid"] == json!(true)).count(),
         "fixed_length_s": path.data.get("fixed_length_s").cloned().unwrap_or(Value::Null),
         "timeline_s": num(round(timeline.iter().map(|x| x.end).fold(0.0f64, f64::max), 3)),
-        "frame_time": ser(&run_ft), "framegen": framegen_block(run, &windows), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
+        "frame_time": ser(&run_ft), "framegen": framegen_block(run, &steady), "memory": run_mem, "cpu": cpu_block(run, wa, wb), "gpu": gpu_block(run, wa, wb),
         "process_io": io_block(run, wa, wb),
     });
     summary["categories"] = categories(run, &shot_rows, &timeline, t0, pin_cut);
-    if let Some(p) = presents_block(run, &windows) {
+    if let Some(p) = presents_block(run, &steady) {
         summary["presents"] = p;
     }
 
@@ -1021,12 +1030,25 @@ fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
 }
 
 pub const CATEGORIES: [&str; 4] = ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"];
+/// 0.6.0 paths: a fast camera run that measures streaming (hitches, disk reads, texture uploads). Its shots are
+/// summarised in their own category and left out of the run's steady-state frame_time, framegen and presents.
+pub const STREAMING: &str = "streaming";
+
+fn is_streaming(shot: &Value) -> bool {
+    shot.get("category").and_then(|v| v.as_str()) == Some(STREAMING)
+}
+
+/// A shot's category: the path's `streaming`, else area x camera.
+fn shot_category(shot: &Value) -> String {
+    if is_streaming(shot) { STREAMING.into() } else { format!("{}-{}", py_str(&shot["area"]), py_str(&shot["camera"])) }
+}
 
 /// The shots summarised by category (area x camera): ids, counts, measured time and frames pooled
 /// over their measured windows (cut where the camera pin failed or was lost: `cut`).
 fn categories(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntry], t0: f64, cut: Option<f64>) -> Value {
     let mut out = Map::new();
-    for cat in CATEGORIES {
+    let streaming = shot_rows.iter().any(|r| r["category"] == json!(STREAMING));
+    for cat in CATEGORIES.iter().copied().chain(streaming.then_some(STREAMING)) {
         let rows: Vec<&Value> = shot_rows.iter().filter(|r| r["category"] == json!(cat)).collect();
         let windows: Vec<(f64, f64)> = rows.iter()
             .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))

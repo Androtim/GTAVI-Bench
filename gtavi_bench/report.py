@@ -342,6 +342,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     segments = []
     compile_rows = []
     measured_windows = []
+    # the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
+    steady_windows = []
     for seg in timeline:
         a, b = t0 + seg["start"], t0 + seg["end"]
         # without a held pin from the cut on, the segment's data stop there
@@ -357,6 +359,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                     {"status": "not_measured", "lines": None, "lines_with_compiles": None, "max_being_made": None})
         compile_rows.append({"id": seg["id"], "measured": seg["measured"], **compiles})
         shot = shot_of.get(seg.get("shot") or "")
+        streaming = bool(shot) and _is_streaming(shot)
         if seg["measured"]:
             if shot and shot["status"] != "scouted" and not shot.get("implicit"):
                 flags.add("SHOT_UNSCOUTED", "invalid", "the shot's poses are placeholders: it ran its time slot unmeasurable",
@@ -368,7 +371,11 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", "no path player in the layer: the moving shot held its "
                           "first keyframe instead of moving", seg["id"])
                 sflags.append("CAMERA_PATH_UNAVAILABLE")
-            if draws and min(draws) < READY_DRAWS:
+            if draws and min(draws) < READY_DRAWS and streaming:
+                flags.add("STREAMING_NOT_READY", "warn", f"the world was not ready during the streaming run (down to "
+                          f"{min(draws):.0f} draws a frame): what a streaming shot measures, not a fault", seg["id"])
+                sflags.append("STREAMING_NOT_READY")
+            elif draws and min(draws) < READY_DRAWS:
                 flags.add("SHOT_NOT_READY", "invalid", f"the scene was not ready in the measured window (down to "
                           f"{min(draws):.0f} draws a frame); the harness never extends a shot", seg["id"])
                 sflags.append("SHOT_NOT_READY")
@@ -378,6 +385,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                           f"{compiles['lines']} stats lines, up to {compiles['max_being_made']} at once)", seg["id"])
                 sflags.append("SHADERS_COMPILED_DURING_MEASUREMENT")
             measured_windows.append((a, b))
+            if not streaming:
+                steady_windows.append((a, b))
             if ft["frames"] == 0:
                 flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", seg["id"])
                 sflags.append("SEGMENT_INCOMPLETE")
@@ -457,11 +466,11 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
 
     # --- run summary over all measured segments
     if run.frames is not None:
-        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in measured_windows)]
+        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in steady_windows)]
         run_ft = frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
     else:
         pooled_lines = [l for l in (run.summary_lines or [])
-                        if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in measured_windows)]
+                        if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in steady_windows)]
         run_ft = summary_stats(pooled_lines) if pooled_lines else empty_stats("approx_per_second_summary")
     wa = min((a for a, _ in measured_windows), default=t0)
     wb = max((b for _, b in measured_windows), default=t0)
@@ -479,7 +488,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         m = by_id.get(meas["id"]) if meas else None
         shot_rows.append({
             "id": sh["id"], "title": sh.get("title"), "area": sh["area"], "camera": sh["camera"],
-            "category": f"{sh['area']}-{sh['camera']}", "dynamic_content": sh.get("dynamic_content"), "status": sh["status"],
+            "category": _shot_category(sh), "dynamic_content": sh.get("dynamic_content"), "status": sh["status"],
             "planned": {"start_s": round(min(x["start"] for x in mine), 3) if mine else 0.0,
                         "settle_s": round(sum(x["end"] - x["start"] for x in mine if not x["measured"]), 3),
                         "measured_s": round(meas["end"] - meas["start"], 3) if meas else 0.0,
@@ -499,7 +508,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                "shots_total": len(shot_rows), "shots_valid": sum(1 for s in shot_rows if s["valid"]),
                "fixed_length_s": path.data.get("fixed_length_s"),
                "timeline_s": round(max((x["end"] for x in timeline), default=0.0), 3),
-               "frame_time": run_ft, "framegen": framegen_block(run, measured_windows),
+               "frame_time": run_ft, "framegen": framegen_block(run, steady_windows),
                "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb),
                "categories": _categories(run, shot_rows, timeline, t0, pin_cut)}
@@ -653,6 +662,18 @@ def shader_cache_block(meta: dict, profile, rows: list[dict]) -> dict:
 
 
 CATEGORIES = ("indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving")
+# 0.6.0 paths: a fast camera run that measures streaming (hitches, disk reads, texture uploads). Its shots are
+# summarised in their own category and left out of the run's steady-state frame_time and framegen.
+STREAMING = "streaming"
+
+
+def _is_streaming(shot) -> bool:
+    return shot.get("category") == STREAMING
+
+
+def _shot_category(shot) -> str:
+    """A shot's category: the path's `streaming`, else area x camera."""
+    return STREAMING if _is_streaming(shot) else f"{shot['area']}-{shot['camera']}"
 
 
 def _pooled_frame_time(run, windows):
@@ -668,7 +689,8 @@ def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:
     (cut where the camera pin failed or was lost: `cut`)."""
     seg = {x["id"]: x for x in timeline}
     out = {}
-    for cat in CATEGORIES:
+    streaming = any(r["category"] == STREAMING for r in shot_rows)
+    for cat in (*CATEGORIES, *((STREAMING,) if streaming else ())):
         rows = [r for r in shot_rows if r["category"] == cat]
         windows = [(t0 + seg[r["measured_segment"]]["start"],
                     min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))

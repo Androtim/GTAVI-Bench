@@ -85,20 +85,27 @@ def test_capability_matrices_are_complete():
 
 def test_standard_is_many_unique_shots():
     p = load_path("standard").data
-    assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 240
+    assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 300
     shots = path_shots(p)
-    assert 16 <= len(shots) <= 18 and len({s["id"] for s in shots}) == len(shots)
-    assert all(s["status"] == "scouted" and s["category"] == f"{s['area']}-{s['camera']}" for s in shots)
-    assert {s["category"] for s in shots} == {"indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"}
-    assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 4
-    assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == ["road-junction", "flame-tree-crane"]
+    # 0.6.0 (owner 2026-12-04): redundant shots cut, a busy road with traffic in, exactly 5 minutes
+    assert 13 <= len(shots) <= 16 and len({s["id"] for s in shots}) == len(shots)
+    assert all(s["status"] == "scouted" for s in shots)
+    assert all(s["category"] == (f"{s['area']}-{s['camera']}" if s["category"] != "streaming" else "streaming") for s in shots)
+    assert {s["category"] for s in shots} == {"indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving", "streaming"}
+    assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 6
+    assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == [
+        "flame-tree-crane", "busy-road-junction", "busy-road-aerial", "busy-road-streaming"]
+    assert not {"house-stairs", "house-doors", "three-islands", "road-junction"} & {s["id"] for s in shots}
     t = plan(p)
-    assert t[-1]["end"] == p["fixed_length_s"] == 226.0
-    assert all(x["end"] - x["start"] >= 10.0 for x in t if x["measured"])
+    assert t[-1]["end"] == p["fixed_length_s"] == 300.0
+    assert all(x["end"] - x["start"] >= 8.0 for x in t if x["measured"])
+    streaming = {s["id"] for s in shots if s["category"] == "streaming"}
+    assert len({x["end"] - x["start"] for x in t if x["measured"] and x["shot"] not in streaming}) == 1   # one steady length
     assert [x["role"] for x in t].count("transition") == 1
     cut = next(x for x in t if x["role"] == "transition")
     assert cut["end"] - cut["start"] == 4.0
-    assert all(x["end"] - x["start"] == 2.0 for x in t if x["role"] == "settle")
+    settles = [x["end"] - x["start"] for x in t if x["role"] == "settle"]
+    assert sum(d != 2.0 for d in settles) == 1 and max(settles) == 8.0   # one long settle: the jump to the road
     assert all(x["shot"] for x in t if x["role"] != "transition")
     areas = [s["area"] for s in shots]
     assert areas[0] == "indoor" and sum(a != b for a, b in zip(areas, areas[1:])) == 1   # one cut only
@@ -112,8 +119,8 @@ def test_shot_rules():
     assert check_shots(p) == []
     longer = dict(p, segments=[dict(p["segments"][0], duration_s=15.0), *p["segments"][1:]])
     assert any("adds up" in x for x in check_shots(longer))
-    over = dict(p, fixed_length_s=300.0)
-    assert any("over 240" in x for x in check_shots(over)) and validate_against(over, "camera-path.schema.json")
+    over = dict(p, fixed_length_s=360.0)
+    assert any("over 300" in x for x in check_shots(over)) and validate_against(over, "camera-path.schema.json")
     two = dict(p, segments=[*p["segments"], dict(p["segments"][1], id="indoor-static-2")], fixed_length_s=280.0)
     assert any("exactly one measure" in x for x in check_shots(two))
     measured_transition = dict(p, segments=[dict(s, measured=True) if s["role"] == "transition" else s for s in p["segments"]])
