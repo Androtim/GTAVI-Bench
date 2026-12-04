@@ -84,12 +84,25 @@ pub struct Assets {
     pub backdrop_jpg: Option<Vec<u8>>,
 }
 
-/// The run's file name without extension: "GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>".
+/// The run's file name without extension (the HTML, the result PNG, `-mosaic.jpg`):
+/// "GTAVI-Bench <layer>", no date (owner, 2026-12-04: the run folder's name carries it). The
+/// layer is the identity's slug as in the run folder's name; without an identity, the exe's stem,
+/// else the detected layer name or profile id.
 pub fn file_base(rep: &Value) -> String {
-    let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.+".contains(c) { c } else { '-' }).collect::<String>();
-    // the layer's identity (name and release, as in the run folder's name), else its profile name
-    let layer = rep.pointer("/provenance/layer/identity").and_then(|id| crate::layerid::run_slug(id, None))
-        .unwrap_or_else(|| clean(rep.pointer("/provenance/layer/name").or(rep.pointer("/provenance/layer/profile/id")).and_then(Value::as_str).unwrap_or("layer")));
+    format!("GTAVI-Bench {}", layer_slug(rep))
+}
+
+fn layer_slug(rep: &Value) -> String {
+    let slug = |s: &str| Some(crate::layerid::slugify(s, 32)).filter(|s| !s.is_empty());
+    let id = rep.pointer("/provenance/layer/identity");
+    id.and_then(|id| crate::layerid::run_slug(id, None))
+        .or_else(|| id.and_then(|id| id.get("exe")).and_then(Value::as_str).and_then(|e| slug(e.rsplit_once('.').map(|x| x.0).unwrap_or(e))))
+        .or_else(|| rep.pointer("/provenance/layer/name").or(rep.pointer("/provenance/layer/profile/id")).and_then(Value::as_str).and_then(slug))
+        .unwrap_or_else(|| "layer".into())
+}
+
+/// The HTML's title: "GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>" (the date stays for browser tabs).
+pub fn title_base(rep: &Value) -> String {
     let id = rep.pointer("/run/run_id").and_then(Value::as_str).unwrap_or("");
     // run ids start with the local time: 20261204-044214
     let when = match (id.get(0..8), id.get(9..15)) {
@@ -97,7 +110,7 @@ pub fn file_base(rep: &Value) -> String {
             format!("{}-{}-{} {}-{}-{}", &d[0..4], &d[4..6], &d[6..8], &t[0..2], &t[2..4], &t[4..6]),
         _ => rep.pointer("/run/started_utc").and_then(Value::as_str).map(|s| s.get(..19).unwrap_or(s).replace(['T', ':'], "-")).unwrap_or_else(|| "run".into()),
     };
-    format!("GTAVI-Bench {layer} {when}")
+    format!("{} {when}", file_base(rep))
 }
 
 /// A per-frame series for the graphs: each measured segment's frames (seconds from its start,
@@ -409,7 +422,7 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     if rep.get("score").is_none() {
         rep["score"] = sc.clone();
     }
-    let title = format!("{} \u{2014} {}", file_base(&rep), d.headline);
+    let title = format!("{} \u{2014} {}", title_base(&rep), d.headline);
     let mut h = format!("<!DOCTYPE html>\n<html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">\
         <meta name=generator content=\"{HTML_SCHEMA}\"><title>{}</title><style>{CSS}</style></head><body><main>", esc(&title));
     if let Some(png) = &assets.card_png {
@@ -571,12 +584,18 @@ mod tests {
     }
 
     #[test]
-    fn file_base_from_the_run_id() {
+    fn file_base_is_the_layer_without_a_date() {
         let rep = json!({"run": {"run_id": "20261204-044214-standard-series-x-default"}, "provenance": {"layer": {"name": "kilo nvidia/x"}}});
-        assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-x 2026-12-04 04-42-14");
-        // with the identity: its name and release, and the run id carrying the layer still parses
+        assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-x");
+        assert_eq!(title_base(&rep), "GTAVI-Bench kilo-nvidia-x 2026-12-04 04-42-14");
+        // with the identity: its name and release; the title's date still parses from the run id
         let rep = json!({"run": {"run_id": "20261204-093709-kilo-nvidia-landing13-standard-series-x-default"},
             "provenance": {"layer": {"name": "victory", "identity": {"name": "kilo-nvidia", "git": {"release": "landing13"}}}}});
-        assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-landing13 2026-12-04 09-37-09");
+        assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-landing13");
+        assert_eq!(title_base(&rep), "GTAVI-Bench kilo-nvidia-landing13 2026-12-04 09-37-09");
+        // an identity with no usable name: the exe's stem
+        let rep = json!({"provenance": {"layer": {"name": "x", "identity": {"name": "###", "exe": "Victory.exe"}}}});
+        assert_eq!(file_base(&rep), "GTAVI-Bench victory");
+        assert_eq!(file_base(&json!({})), "GTAVI-Bench layer");
     }
 }

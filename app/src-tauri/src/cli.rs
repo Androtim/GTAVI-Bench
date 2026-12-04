@@ -561,7 +561,7 @@ fn print_score(out: &mut dyn Write, d: &bench_core::score::Display) -> std::io::
     Ok(())
 }
 
-/// The run HTML in a folder ("GTAVI-Bench <layer> <date>.html").
+/// The run HTML in a folder ("GTAVI-Bench <layer>.html"; older runs: "GTAVI-Bench <layer> <date>.html").
 fn run_html_in(dir: &Path) -> Option<PathBuf> {
     std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
         p.file_name().map(|n| { let n = n.to_string_lossy(); n.starts_with("GTAVI-Bench ") && n.ends_with(".html") }).unwrap_or(false)

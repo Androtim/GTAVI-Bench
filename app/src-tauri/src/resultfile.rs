@@ -457,7 +457,7 @@ mod tests {
         let d = run_folder("keep", true);
         let f = finalize(&d, &opts(true, true, true));
         assert!(f.problems.is_empty(), "{:?}", f.problems);
-        let base = "GTAVI-Bench victory 2026-12-04 04-42-14";
+        let base = "GTAVI-Bench victory";
         assert_eq!(top(&d), vec![format!("{base}-mosaic.jpg"), format!("{base}.html"), format!("{base}.png"), "data".to_string()]);
         for n in ["report.json", "run.json", "frames.csv", "video.mp4", "stills", "layer-data"] {
             assert!(d.join("data").join(n).exists(), "{n}");

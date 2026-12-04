@@ -1101,9 +1101,11 @@ times, the shots' thumbnails, the result image and its backdrop are embedded as 
 type="application/json">` blocks and data URLs. Next to it are the result image `<run>.png` and,
 when "Stills mosaic" is on (`[output] stills_mosaic`, `--stills-mosaic`), `<run>-mosaic.jpg`.
 The mosaic is about 3840 px wide and is skipped with a note when there are no stills.
-`<run>` is `GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>`, with the same `<layer>` slug as the
-folder name (falling back to the report's layer name or profile id); the HTML title starts with
-it.
+`<run>` is `GTAVI-Bench <layer>`, with the same `<layer>` slug as the folder name and no date
+(owner, 2026-12-04: the run folder's name carries it); without an identity, the exe's stem, else
+the report's layer name or profile id. The HTML title adds the date (`GTAVI-Bench <layer>
+<YYYY-MM-DD HH-MM-SS>`) for browser tabs. Older runs' `GTAVI-Bench <layer> <date>.html` files
+still load.
 
 How the folder is finalized:
 
