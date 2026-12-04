@@ -4,6 +4,13 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## Unreleased
+
+### Fixed
+
+- Checking a compat layer and loading a preset no longer take minutes on a source folder with many builds (kilo-nvidia: 81 s per check, three checks per layer pick, two per preset change). Detection lists the folder without opening each file, does not enter cargo's helper folders (`deps`, `build`, `.fingerprint`, `incremental`, `examples`), `.git`, `node_modules`, nested repositories or worktrees, or the other `target/<name>/` builds while `target/release` holds one, and reads only the executable it chooses (other candidates only when that is not a known layer build). The answer is reused for the preset's settings and the shader cache (2 minutes, while the folder, `target/release` and the chosen exe are unchanged); exe strings, its SHA-256 and the warm-up mark's BLAKE3 hash are remembered by path, size and time.
+- "Loading the preset…" and "Checking the compat layer…" always end: on an answer, an error, a drawing error or after 90 s, with a message saying what it was reading; after 2 s the line says "Still loading the preset… N s (reading <file>)". A failed preset check shows its error under the preset instead of an empty line; a failed or timed-out shader-cache check shows the cache as unknown with the reason.
+
 ## [0.5.7] - Unreleased
 
 ### Fixed

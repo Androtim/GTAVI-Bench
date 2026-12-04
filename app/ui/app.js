@@ -29,7 +29,9 @@
     layerBusy: false,                   // detect_layer is running: layer field locked, Run greyed out
     settingsBusy: false,                // effective_settings + the cache check: preset locked, Run greyed out
     running: false,                     // a run or a warm-up-only pass is going: Run and Warm up shaders greyed out
+    activity: null,                     // what the slow check is reading ({what, seconds}), for the "Still …" lines
   };
+  const since = { layer: 0, settings: 0 };   // when the running layer / preset check started (ms)
   // Request ids per kind of question: an answer to a superseded question is dropped.
   const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest() };
   let keptLayer = "";                   // the saved layer: kept in the config file (the CLI uses it) until one is picked here
@@ -50,6 +52,30 @@
   }
 
   // ---------------------------------------------------------------- checks
+  // Every check is bounded (L.CHECK_LIMIT_S): past it, the check ends with a message saying what it
+  // was reading, never an endless spinner; a late answer to the latest question is still used.
+  const LIMIT_MS = L.CHECK_LIMIT_S * 1000;
+  function callLimited(name, args, what) {
+    return L.timed(call(name, args), LIMIT_MS, () => L.timeoutError(what, L.CHECK_LIMIT_S, st.activity));
+  }
+
+  // While a check runs: ask the service once a second what it is reading, and redraw the busy lines.
+  let activityTimer = null;
+  function watchActivity() {
+    if (activityTimer) return;
+    activityTimer = setInterval(async () => {
+      if (!st.layerBusy && !st.settingsBusy) { clearInterval(activityTimer); activityTimer = null; st.activity = null; return; }
+      const a = await call("check_activity");
+      st.activity = a.ok || null;
+      safeRender();
+    }, 1000);
+  }
+
+  // A drawing error must never leave a check's busy state behind (the preset stayed locked).
+  function safeRender() {
+    try { render(); } catch (e) { console.error("render failed", e); }
+  }
+
   // Every check runs in the app's background threads (commands.rs); while the layer or the preset
   // is being checked, its field is locked and Run is greyed out (L.runState).
   async function checkLayer() {
@@ -57,13 +83,18 @@
     req.ident.begin();                  // drop a pending identity answer for the old layer
     st.layerPath = cfg.layerPath; st.det = null; st.detErr = null; st.cache = null; st.layerId = null;
     st.layerBusy = !!cfg.layerPath.trim();
+    since.layer = Date.now();
     renderLayerName();
-    render();
+    safeRender();
     if (st.layerBusy) {
-      const r = await call("detect_layer", { path: cfg.layerPath });
-      if (!req.layer.isLatest(my)) return;
-      st.det = r.ok || null; st.detErr = r.err || null;
-      st.layerBusy = false;
+      watchActivity();
+      try {
+        const r = await callLimited("detect_layer", { path: cfg.layerPath }, "Checking the compat layer");
+        if (!req.layer.isLatest(my)) return;
+        st.det = r.ok || null; st.detErr = r.err || null;
+      } finally {
+        if (req.layer.isLatest(my)) st.layerBusy = false;
+      }
     }
     if (st.det && st.det.exe) identifyLayer(st.det);
     await checkSettings();
@@ -122,17 +153,25 @@
 
   // The preset's settings, then the shader cache for them: the preset field is locked and Run
   // greyed out until both have answered (or a newer check took over).
+  // The busy state always ends: on an answer, an error, a time-out (L.CHECK_LIMIT_S) or a drawing
+  // error; a superseded check leaves it to the newer one, which ends it the same way.
   async function checkSettings() {
     const my = req.settings.begin();
     st.settingsBusy = true;
-    render();
-    const r = await call("effective_settings", { presetId: cfg.presetId, overrides: cfg.overrides, layer: cfg.layerPath || null });
-    if (!req.settings.isLatest(my)) return;
-    st.eff = r.ok || null; st.effErr = r.err || null;
-    await checkCache();
-    if (!req.settings.isLatest(my)) return;
-    st.settingsBusy = false;
-    render();
+    since.settings = Date.now();
+    safeRender();
+    watchActivity();
+    try {
+      const r = await callLimited("effective_settings", { presetId: cfg.presetId, overrides: cfg.overrides, layer: cfg.layerPath || null },
+        "Loading the preset");
+      if (!req.settings.isLatest(my)) return;
+      st.eff = r.ok || null; st.effErr = r.err || null;
+      await checkCache();
+    } catch (e) {
+      if (req.settings.isLatest(my)) st.effErr = { code: "error", message: `The preset could not be loaded: ${(e && e.message) || e}` };
+    } finally {
+      if (req.settings.isLatest(my)) { st.settingsBusy = false; safeRender(); }
+    }
   }
 
   async function checkCache() {
@@ -140,11 +179,13 @@
     st.cache = null;
     const lv = L.layerView(st.layerPath, st.det, st.detErr), gv = L.gameView(st.gamePath, st.game, st.gameErr);
     if (L.shouldCheckCache(lv, gv) && !st.effErr) {
-      const r = await call("check_shader_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides });
+      const r = await callLimited("check_shader_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides },
+        "Checking the shader cache");
       if (!req.cache.isLatest(my)) return;
-      st.cache = r.ok || null;
+      // an error or a time-out: say so in the notice (state unknown) instead of waiting for ever
+      st.cache = r.ok || { state: "unknown", message: r.err.message, notes: [] };
     }
-    render();
+    safeRender();
   }
 
   // ---------------------------------------------------------------- rendering
@@ -154,9 +195,10 @@
     renderGame(L.gameView(st.gamePath, st.game, st.gameErr));
     renderRunState();
     const s = L.settingsLine(st.eff);
-    $("settings-line").replaceChildren(...(st.settingsBusy
-      ? [el("span", { class: "spinner", "aria-hidden": "true" }), "Loading the preset…"] : [s.line]));
-    $("settings-line").classList.toggle("loading", st.settingsBusy);
+    const pl = L.presetLine(st, (Date.now() - since.settings) / 1000);
+    $("settings-line").replaceChildren(...(pl.busy ? [el("span", { class: "spinner", "aria-hidden": "true" }), pl.text] : [pl.text]));
+    $("settings-line").classList.toggle("loading", pl.busy);
+    $("settings-line").classList.toggle("error", pl.error);
     const pb = st.settingsBusy ? null : L.presetBlocker(st);
     $("preset-blocker").hidden = !pb;
     $("preset-blocker").textContent = pb ? pb.text : "";
@@ -205,7 +247,8 @@
     box.replaceChildren();
     if (lv.state === "empty") { box.append(el("div", { class: "hint empty" }, lv.hint)); return; }
     if (lv.state === "checking") {
-      box.append(el("div", { class: "hint loading" }, el("span", { class: "spinner", "aria-hidden": "true" }), "Checking the compat layer…"));
+      box.append(el("div", { class: "hint loading" }, el("span", { class: "spinner", "aria-hidden": "true" }),
+        st.layerBusy ? L.busyText("Checking the compat layer", (Date.now() - since.layer) / 1000, st.activity) : "Checking the compat layer…"));
       return;
     }
     if (lv.state === "error") { box.append(el("div", { class: "inline-msg error" }, lv.message)); return; }

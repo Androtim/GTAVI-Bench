@@ -2,6 +2,7 @@
 //! GTAVI-Bench desktop app: a Tauri v2 window over the [`service::Service`] trait, and the same
 //! executable as a command line when started with arguments.
 
+pub mod activity;
 pub mod cli;
 pub mod clues;
 pub mod commands;

@@ -317,3 +317,78 @@ test("the hands-off card is for a Run, never for a warm-up-only job", () => {
   assert.equal(L.handsOffShown(false), true);   // Run (with or without its own warm-up pass)
   assert.equal(L.handsOffShown(true), false);   // the Warm up shaders button
 });
+
+// ---------------------------------------------------------------- presethang: bounded checks
+test("a check's answer, failure or silence always ends: timed never hangs and never rejects", async () => {
+  assert.deepEqual(await L.timed(Promise.resolve({ ok: 1 }), 50, () => ({ code: "timeout", message: "t" })), { ok: 1 });
+  const never = new Promise(() => {});
+  assert.deepEqual(await L.timed(never, 20, () => ({ code: "timeout", message: "late" })), { err: { code: "timeout", message: "late" } });
+  const r = await L.timed(Promise.reject(new Error("boom")), 50, () => ({}));
+  assert.equal(r.err.code, "error");
+  assert.match(r.err.message, /boom/);
+});
+
+test("busy lines say what is being read once a check takes a while", () => {
+  assert.equal(L.busyText("Loading the preset", 0.5, null), "Loading the preset…");
+  assert.equal(L.busyText("Loading the preset", 12.7, { what: "reading target/release/victory.exe (21 MB)", seconds: 3 }),
+    "Still loading the preset… 12 s (reading target/release/victory.exe (21 MB))");
+  assert.equal(L.busyText("Checking the compat layer", 5, null), "Still checking the compat layer… 5 s");
+  assert.ok(L.CHECK_LIMIT_S >= 30 && L.CHECK_LIMIT_S <= 180, "bounded, but long enough for a cold hard disk");
+  const e = L.timeoutError("Loading the preset", 90, { what: "hashing victory.exe" });
+  assert.equal(e.code, "timeout");
+  assert.equal(e.message, "Loading the preset took more than 90 s (last step: hashing victory.exe). Pick it again to retry.");
+});
+
+test("the preset line: busy text, then the error or the summary", () => {
+  const eff = { kind: "base", settings: [] };
+  assert.deepEqual(L.presetLine({ settingsBusy: true, activity: null }, 0), { busy: true, error: false, text: "Loading the preset…" });
+  const err = L.presetLine({ settingsBusy: false, eff: null, effErr: { code: "timeout", message: "Loading the preset took more than 90 s." } }, 99);
+  assert.deepEqual(err, { busy: false, error: true, text: "Loading the preset took more than 90 s." }, "an error is shown, not an empty line");
+  assert.deepEqual(L.presetLine({ settingsBusy: false, eff, effErr: null }, 0), { busy: false, error: false, text: "Base preset, locked" });
+});
+
+// The launcher's checkSettings pattern (app.js): request ids, a bounded call, and the busy state
+// ended in `finally` by the latest request only.
+function settingsChecker(callFor, limitMs) {
+  const st = { settingsBusy: false, eff: null, effErr: null };
+  const req = L.latest();
+  async function check(answer, renderThrows) {
+    const my = req.begin();
+    st.settingsBusy = true;
+    try {
+      const r = await L.timed(callFor(answer), limitMs, () => L.timeoutError("Loading the preset", limitMs / 1000, null));
+      if (!req.isLatest(my)) return;
+      st.eff = r.ok || null; st.effErr = r.err || null;
+      if (renderThrows) throw new Error("render failed");
+    } catch (e) {
+      if (req.isLatest(my)) st.effErr = { code: "error", message: String(e.message) };
+    } finally {
+      if (req.isLatest(my)) st.settingsBusy = false;
+    }
+  }
+  return { st, check };
+}
+
+test("the preset's busy state clears on an answer, an error, a hung service and a superseded check", async () => {
+  const delay = (ms, v) => new Promise((res) => setTimeout(() => res(v), ms));
+  // a service that never answers (the 0.5.7 hang): the check ends with a time-out message
+  let c = settingsChecker(() => new Promise(() => {}), 30);
+  await c.check("x");
+  assert.equal(c.st.settingsBusy, false);
+  assert.equal(c.st.effErr.code, "timeout");
+  // a failing step after the answer (a drawing error): still cleared, with the error
+  c = settingsChecker((a) => Promise.resolve({ ok: a }), 1000);
+  await c.check("x", true);
+  assert.equal(c.st.settingsBusy, false);
+  assert.match(c.st.effErr.message, /render failed/);
+  // the preset changed while the first check was still running: the older answer is dropped,
+  // the newer one ends the busy state
+  c = settingsChecker((a) => delay(a === "old" ? 60 : 10, { ok: a }), 1000);
+  const first = c.check("old"), second = c.check("new");
+  await second;
+  assert.equal(c.st.settingsBusy, false);
+  assert.equal(c.st.eff, "new");
+  await first;
+  assert.equal(c.st.eff, "new", "a slow old answer never overwrites the newer one");
+  assert.equal(c.st.settingsBusy, false);
+});

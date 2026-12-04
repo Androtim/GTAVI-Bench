@@ -232,6 +232,14 @@ pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game:
     off_main(state.svc.clone(), move |s| s.check_shader_cache(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
 }
 
+/// What the slow checks (layer detection, the preset's settings, the shader cache) are reading
+/// right now, for the page's "still checking … (reading …)" line: `{what, seconds}` or null.
+/// Quick (a lock and a copy), so it runs on the calling thread.
+#[tauri::command]
+pub fn check_activity() -> Option<serde_json::Value> {
+    crate::activity::current().map(|(what, s)| serde_json::json!({"what": what, "seconds": s}))
+}
+
 #[tauri::command]
 pub async fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
     off_main(state.svc.clone(), |s| s.shots()).await
@@ -412,6 +420,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         list_settings,
         effective_settings,
         check_shader_cache,
+        check_activity,
         shots,
         start_run,
         cancel_run,

@@ -322,8 +322,8 @@ impl RealService {
 
     /// Detection of a layer path: bench-core's verdict and support indicator.
     pub(crate) fn detection(&self, path: &Path) -> ServiceResult<(detect::Detection, detect::Support, detect::Clues)> {
-        let clues = crate::clues::extract(path, &self.src);
-        let det = detect::detect(&clues, &self.src).map_err(|e| err("io", format!("detection failed: {e}")))?;
+        // remembered for a while (the layer check, the preset's settings and the shader cache ask in a row)
+        let (det, clues) = crate::clues::detect_cached(path, &self.src).map_err(|e| err("io", format!("detection failed: {e}")))?;
         let folder = if path.is_file() { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
         let sup = detect::support(&det, &host(), &folder.to_string_lossy().replace('\\', "/"), None);
         Ok((det, sup, clues))
@@ -481,9 +481,14 @@ pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path
 fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
     -> Value {
     let spec = profile.data.get("shader_cache").cloned().unwrap_or(json!({}));
-    let layer_sha = layer_exe.and_then(bench_win::clues::sha256_file);
+    let step = crate::activity::doing(match layer_exe {
+        Some(e) => format!("hashing {}", e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        None => "reading the shader cache".to_string(),
+    });
+    let layer_sha = layer_exe.and_then(bench_win::clues::sha256_file_cached);
     let mut listing = shadercache::CacheListing { configured: true, exists: cache_dir.is_dir(), ..Default::default() };
     if listing.exists {
+        step.now(format!("listing the shader cache in {}", cache_dir.display()));
         list_dir(cache_dir, cache_dir, &mut listing.entries);
         let stamp_file = cache_dir.join(shadercache::STAMP);
         if stamp_file.is_file() {
@@ -498,6 +503,7 @@ fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings:
         vals.insert("home".to_string(), home.to_string_lossy().into_owned());
         let dir = PathBuf::from(layers::expand(marks, &vals));
         let n = std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count() as u64).unwrap_or(0);
+        step.now("checking the warm-up marks");
         let mut mark = bench_win::shadercache::victory_mark(&dir, exe);
         let mut found_in_user_home = false;
         // a fresh tool-owned home has no marks: a preload finished in the user's own layer home
