@@ -1,10 +1,10 @@
 {
   "schema": "gtavi-bench/camera-path/1.3.0",
   "id": "standard",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "status": "scouted",
-  "title": "Standard run: 10 shots, each testing something different (indoor, swamp, busy road, a night flight and the city at night), dawn to night, fixed 4 minutes 13 s (253 s)",
-  "description": "The one benchmark scenario. 10 views from one frozen save, each chosen to test something the others do not: one room inside the house, the swamp 1.5 km away, the house from across the lot, a busy road with traffic (from above and a fast streaming run), a night flight to the city, a fast run down a city road, the city-centre intersection and the centre from 150 m. Every steady-state shot measures 16 s after a fixed unmeasured settle (2 s after a short move, longer where the clock changes or the camera jumps far); the 3 streaming runs are measured on their own and left out of the run's steady-state frame time. Lighting runs through the day once, never back: the indoor shot at midday, dawn (06:15, 2 shots), day (12:00, 2 incl. indoor), dusk (19:45, 2), night (23:00, 4); the tool sets and holds each shot's time from the start of its settle. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): shot selection reworked for core rendering far from the spawn (owner: too many redundant shots); 5 minutes in all. 1.0.0 (2026-12-04): the junction drift and the bridge aerial removed (owner: \"we do 10 shots now\"); 253 s in all; a different shot set, so not comparable with earlier versions.",
+  "title": "Standard run: 10 shots, each testing something different (indoor, house yard, busy road, a night flight, the city at night, and the swamp last), fixed 4 minutes 13 s (253 s)",
+  "description": "The one benchmark scenario. 10 views from one frozen save, each chosen to test something the others do not: one room inside the house, the house from across the lot, a busy road with traffic (from above and a fast streaming run), a night flight to the city, a fast run down a city road, the city-centre intersection, the centre from 150 m, and last the swamp 1.5 km from the house (from above and a wide shot from a rooftop). Every steady-state shot measures 16 s after a fixed unmeasured settle (2 s after a short move, longer where the clock changes or the camera jumps far); the 3 streaming runs are measured on their own and left out of the run's steady-state frame time. Order: the kitchen, the house yard, the busy road (overhead, then the streaming run), the night flight to the city, the city road, the city-centre intersection and the centre from 150 m, then the two swamp shots last because the swamp is 1.5 km from the house and 5 km from the city centre, far from the rest. Lighting runs forward through one day and night: midday (indoor, house yard), dusk (19:45, 2 shots), night (23:00, 4), then dawn (06:15, the 2 swamp shots, the clock set forward past midnight); the tool sets and holds each shot's time from the start of its settle, and the swamp's 14 s settle covers the jump and the clock change. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): shot selection reworked for core rendering far from the spawn (owner: too many redundant shots); 5 minutes in all. 1.0.0 (2026-12-04): the junction drift and the bridge aerial removed (owner: \"we do 10 shots now\"); 253 s in all; a different shot set, so not comparable with earlier versions. 2.0.0 (2026-12-04): the swamp shots moved from 2nd and 3rd to last (owner: \"the swamp tests should come last, after all the other scenes, because of how theyre far away from the rest\"); the same 10 shots and 253 s, but the streaming state and clock sequence per shot changed, so not comparable with 1.x.",
   "game_build": "1.0.2.1",
   "save": "benchmark-save-v1.0",
   "area": "mixed",
@@ -37,35 +37,6 @@
       "status": "scouted",
       "description": "Tests indoor rendering: interior lighting, shadows and parallax in a small room (the one indoor shot). The classic kitchen view (window, fridge, pantry door) pushed 2 m forward over 12 s, the camera staying inside the room.",
       "scouting": "val5 2026-12-03: scout-move-indoor-dolly (the same 2 m in 8 s) stayed inside the kitchen."
-    },
-    {
-      "id": "swamp-aerial",
-      "title": "Swamp, 10 m up looking down",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
-      "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
-      "time_of_day": "06:15",
-      "requires": [
-        "focus"
-      ]
-    },
-    {
-      "id": "swamp-village-wide",
-      "title": "Swamp shacks from a rooftop, wide",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
-      "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
-      "fov_deg": 67,
-      "time_of_day": "06:15",
-      "requires": [
-        "focus"
-      ]
     },
     {
       "id": "house-yard-wide",
@@ -161,6 +132,35 @@
       "requires": [
         "focus"
       ]
+    },
+    {
+      "id": "swamp-aerial",
+      "title": "Swamp, 10 m up looking down",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+      "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
+      "time_of_day": "06:15",
+      "requires": [
+        "focus"
+      ]
+    },
+    {
+      "id": "swamp-village-wide",
+      "title": "Swamp shacks from a rooftop, wide",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+      "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
+      "fov_deg": 67,
+      "time_of_day": "06:15",
+      "requires": [
+        "focus"
+      ]
     }
   ],
   "poses": {
@@ -246,46 +246,6 @@
         "offset_frame": "camera"
       },
       "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 2 at 12 s"
-    },
-    "swamp-aerial": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          -1120.351,
-          973.745,
-          9.465
-        ],
-        "heading_deg": 110.98,
-        "pitch_deg": -30.0
-      },
-      "source": "derived (1.3.0): mark 11 +10 m, owner heading kept (110.98 deg), pitch -7.1 -> -30 deg (down onto the swamp)"
-    },
-    "swamp-village-wide": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          -1114.113,
-          1058.467,
-          7.259
-        ],
-        "heading_deg": -16.83,
-        "pitch_deg": -21.64
-      },
-      "source": "derived (1.3.0): mark 12 +5 m, orientation bytes kept; fov 67 deg (owner: wider) overrides the normal-view tail FOV 49.55"
     },
     "house-yard-wide": {
       "position_m": null,
@@ -4833,6 +4793,46 @@
       },
       "source": "derived (1.3.0): pinned live 08:30:31-08:31:51 (marks/shot-city-night-aerial.json); normal-view FOV 49.55"
     },
+    "swamp-aerial": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          -1120.351,
+          973.745,
+          9.465
+        ],
+        "heading_deg": 110.98,
+        "pitch_deg": -30.0
+      },
+      "source": "derived (1.3.0): mark 11 +10 m, owner heading kept (110.98 deg), pitch -7.1 -> -30 deg (down onto the swamp)"
+    },
+    "swamp-village-wide": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          -1114.113,
+          1058.467,
+          7.259
+        ],
+        "heading_deg": -16.83,
+        "pitch_deg": -21.64
+      },
+      "source": "derived (1.3.0): mark 12 +5 m, orientation bytes kept; fov 67 deg (owner: wider) overrides the normal-view tail FOV 49.55"
+    },
     "owner-pullback5": {
       "position_m": null,
       "forward": null,
@@ -4894,49 +4894,9 @@
       "role": "transition",
       "kind": "hold",
       "measured": false,
-      "duration_s": 12.0,
-      "pose": "swamp-aerial",
-      "description": "Unmeasured: the single indoor-to-outdoor cut, a 1.5 km jump to the swamp and the clock to dawn (dawn)."
-    },
-    {
-      "id": "swamp-aerial",
-      "shot": "swamp-aerial",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 16.0,
-      "pose": "swamp-aerial",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "swamp-village-wide-settle",
-      "shot": "swamp-village-wide",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 4.0,
-      "pose": "swamp-village-wide",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: 85 m from the previous view (dawn)."
-    },
-    {
-      "id": "swamp-village-wide",
-      "shot": "swamp-village-wide",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 16.0,
-      "pose": "swamp-village-wide",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "house-yard-wide-settle",
-      "shot": "house-yard-wide",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 10.0,
+      "duration_s": 8.0,
       "pose": "house-yard-wide",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: the 1.5 km jump back to the house and the clock to midday (day)."
+      "description": "Unmeasured: the single indoor-to-outdoor cut, from the kitchen out to the yard 35 m from the house (day, the clock stays at midday)."
     },
     {
       "id": "house-yard-wide",
@@ -5976,6 +5936,46 @@
       "measured": true,
       "duration_s": 16.0,
       "pose": "city-night-aerial",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
+      "id": "swamp-aerial-settle",
+      "shot": "swamp-aerial",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 14.0,
+      "pose": "swamp-aerial",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the 5 km jump from the city centre back to the swamp, the last and farthest shot, and the clock to dawn (dawn)."
+    },
+    {
+      "id": "swamp-aerial",
+      "shot": "swamp-aerial",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 16.0,
+      "pose": "swamp-aerial",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
+      "id": "swamp-village-wide-settle",
+      "shot": "swamp-village-wide",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 4.0,
+      "pose": "swamp-village-wide",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: 85 m from the previous view (dawn)."
+    },
+    {
+      "id": "swamp-village-wide",
+      "shot": "swamp-village-wide",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 16.0,
+      "pose": "swamp-village-wide",
       "description": "Measured: static view, camera and clock pinned."
     }
   ],

@@ -95,8 +95,8 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "1.0.0",
-    "sha256": "fbabbe4373ae81891397087c4f600c3f1843ab7b1518875bbf445fa45848d185",
+    "version": "2.0.0",
+    "sha256": "28814476ada401b0ec1c638b852c0f093cf426ae31911311549598f41a783eb2",
     "status": "scouted"
    },
    "plan": [
@@ -140,62 +140,18 @@
      "kind": "hold",
      "measured": false,
      "start": 18.0,
-     "end": 30.0,
-     "pose": "swamp-aerial",
+     "end": 26.0,
+     "pose": "house-yard-wide",
      "keyframes": null,
      "shot": null,
      "role": "transition"
     },
     {
-     "id": "swamp-aerial",
-     "kind": "hold",
-     "measured": true,
-     "start": 30.0,
-     "end": 46.0,
-     "pose": "swamp-aerial",
-     "keyframes": null,
-     "shot": "swamp-aerial",
-     "role": "measure"
-    },
-    {
-     "id": "swamp-village-wide-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 46.0,
-     "end": 50.0,
-     "pose": "swamp-village-wide",
-     "keyframes": null,
-     "shot": "swamp-village-wide",
-     "role": "settle"
-    },
-    {
-     "id": "swamp-village-wide",
-     "kind": "hold",
-     "measured": true,
-     "start": 50.0,
-     "end": 66.0,
-     "pose": "swamp-village-wide",
-     "keyframes": null,
-     "shot": "swamp-village-wide",
-     "role": "measure"
-    },
-    {
-     "id": "house-yard-wide-settle",
-     "kind": "hold",
-     "measured": false,
-     "start": 66.0,
-     "end": 76.0,
-     "pose": "house-yard-wide",
-     "keyframes": null,
-     "shot": "house-yard-wide",
-     "role": "settle"
-    },
-    {
      "id": "house-yard-wide",
      "kind": "hold",
      "measured": true,
-     "start": 76.0,
-     "end": 92.0,
+     "start": 26.0,
+     "end": 42.0,
      "pose": "house-yard-wide",
      "keyframes": null,
      "shot": "house-yard-wide",
@@ -205,8 +161,8 @@
      "id": "busy-road-overhead-settle",
      "kind": "hold",
      "measured": false,
-     "start": 92.0,
-     "end": 98.0,
+     "start": 42.0,
+     "end": 48.0,
      "pose": "busy-road-overhead",
      "keyframes": null,
      "shot": "busy-road-overhead",
@@ -216,8 +172,8 @@
      "id": "busy-road-overhead",
      "kind": "hold",
      "measured": true,
-     "start": 98.0,
-     "end": 114.0,
+     "start": 48.0,
+     "end": 64.0,
      "pose": "busy-road-overhead",
      "keyframes": null,
      "shot": "busy-road-overhead",
@@ -227,8 +183,8 @@
      "id": "busy-road-streaming-settle",
      "kind": "hold",
      "measured": false,
-     "start": 114.0,
-     "end": 116.0,
+     "start": 64.0,
+     "end": 66.0,
      "pose": "busy-road-streaming-k0",
      "keyframes": null,
      "shot": "busy-road-streaming",
@@ -238,8 +194,8 @@
      "id": "busy-road-streaming",
      "kind": "move",
      "measured": true,
-     "start": 116.0,
-     "end": 126.0,
+     "start": 66.0,
+     "end": 76.0,
      "pose": "busy-road-streaming-k0",
      "keyframes": [
       {
@@ -386,8 +342,8 @@
      "id": "flyover-m1-m10-settle",
      "kind": "hold",
      "measured": false,
-     "start": 126.0,
-     "end": 140.0,
+     "start": 76.0,
+     "end": 90.0,
      "pose": "flyover-m1-m10-k0",
      "keyframes": null,
      "shot": "flyover-m1-m10",
@@ -397,8 +353,8 @@
      "id": "flyover-m1-m10",
      "kind": "move",
      "measured": true,
-     "start": 140.0,
-     "end": 181.0,
+     "start": 90.0,
+     "end": 131.0,
      "pose": "flyover-m1-m10-k0",
      "keyframes": [
       {
@@ -1025,8 +981,8 @@
      "id": "city-road-streaming-settle",
      "kind": "hold",
      "measured": false,
-     "start": 181.0,
-     "end": 196.0,
+     "start": 131.0,
+     "end": 146.0,
      "pose": "city-road-streaming-k0",
      "keyframes": null,
      "shot": "city-road-streaming",
@@ -1036,8 +992,8 @@
      "id": "city-road-streaming",
      "kind": "move",
      "measured": true,
-     "start": 196.0,
-     "end": 207.0,
+     "start": 146.0,
+     "end": 157.0,
      "pose": "city-road-streaming-k0",
      "keyframes": [
       {
@@ -1200,8 +1156,8 @@
      "id": "city-centre-intersection-settle",
      "kind": "hold",
      "measured": false,
-     "start": 207.0,
-     "end": 217.0,
+     "start": 157.0,
+     "end": 167.0,
      "pose": "city-centre-intersection",
      "keyframes": null,
      "shot": "city-centre-intersection",
@@ -1211,8 +1167,8 @@
      "id": "city-centre-intersection",
      "kind": "hold",
      "measured": true,
-     "start": 217.0,
-     "end": 233.0,
+     "start": 167.0,
+     "end": 183.0,
      "pose": "city-centre-intersection",
      "keyframes": null,
      "shot": "city-centre-intersection",
@@ -1222,8 +1178,8 @@
      "id": "city-night-aerial-settle",
      "kind": "hold",
      "measured": false,
-     "start": 233.0,
-     "end": 237.0,
+     "start": 183.0,
+     "end": 187.0,
      "pose": "city-night-aerial",
      "keyframes": null,
      "shot": "city-night-aerial",
@@ -1233,11 +1189,55 @@
      "id": "city-night-aerial",
      "kind": "hold",
      "measured": true,
-     "start": 237.0,
-     "end": 253.0,
+     "start": 187.0,
+     "end": 203.0,
      "pose": "city-night-aerial",
      "keyframes": null,
      "shot": "city-night-aerial",
+     "role": "measure"
+    },
+    {
+     "id": "swamp-aerial-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 203.0,
+     "end": 217.0,
+     "pose": "swamp-aerial",
+     "keyframes": null,
+     "shot": "swamp-aerial",
+     "role": "settle"
+    },
+    {
+     "id": "swamp-aerial",
+     "kind": "hold",
+     "measured": true,
+     "start": 217.0,
+     "end": 233.0,
+     "pose": "swamp-aerial",
+     "keyframes": null,
+     "shot": "swamp-aerial",
+     "role": "measure"
+    },
+    {
+     "id": "swamp-village-wide-settle",
+     "kind": "hold",
+     "measured": false,
+     "start": 233.0,
+     "end": 237.0,
+     "pose": "swamp-village-wide",
+     "keyframes": null,
+     "shot": "swamp-village-wide",
+     "role": "settle"
+    },
+    {
+     "id": "swamp-village-wide",
+     "kind": "hold",
+     "measured": true,
+     "start": 237.0,
+     "end": 253.0,
+     "pose": "swamp-village-wide",
+     "keyframes": null,
+     "shot": "swamp-village-wide",
      "role": "measure"
     }
    ],
@@ -1251,35 +1251,6 @@
      "status": "scouted",
      "description": "Tests indoor rendering: interior lighting, shadows and parallax in a small room (the one indoor shot). The classic kitchen view (window, fridge, pantry door) pushed 2 m forward over 12 s, the camera staying inside the room.",
      "scouting": "val5 2026-12-03: scout-move-indoor-dolly (the same 2 m in 8 s) stayed inside the kitchen."
-    },
-    {
-     "id": "swamp-aerial",
-     "title": "Swamp, 10 m up looking down",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
-     "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
-     "time_of_day": "06:15",
-     "requires": [
-      "focus"
-     ]
-    },
-    {
-     "id": "swamp-village-wide",
-     "title": "Swamp shacks from a rooftop, wide",
-     "area": "outdoor",
-     "camera": "static",
-     "category": "outdoor-static",
-     "status": "scouted",
-     "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
-     "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
-     "fov_deg": 67,
-     "time_of_day": "06:15",
-     "requires": [
-      "focus"
-     ]
     },
     {
      "id": "house-yard-wide",
@@ -1372,6 +1343,35 @@
      "dynamic_content": "traffic",
      "hero": true,
      "time_of_day": "23:00",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "swamp-aerial",
+     "title": "Swamp, 10 m up looking down",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+     "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
+     "time_of_day": "06:15",
+     "requires": [
+      "focus"
+     ]
+    },
+    {
+     "id": "swamp-village-wide",
+     "title": "Swamp shacks from a rooftop, wide",
+     "area": "outdoor",
+     "camera": "static",
+     "category": "outdoor-static",
+     "status": "scouted",
+     "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+     "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
+     "fov_deg": 67,
+     "time_of_day": "06:15",
      "requires": [
       "focus"
      ]
@@ -2240,428 +2240,6 @@
       }
      ]
     }
-   }
-  },
-  "jaxe-amd": {
-   "version": "1.0.0",
-   "status": "unverified",
-   "title": "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only",
-   "file": "leonida.toml",
-   "capabilities": {
-    "settings": [
-     "console_profile",
-     "output_resolution",
-     "upscaler",
-     "upscaler_mode",
-     "framegen",
-     "ray_tracing",
-     "window_mode"
-    ],
-    "key_file_input": "JAXE_KEYS_FILE (same line format as the VIctory family)",
-    "live_settings": null,
-    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
-    "clock_pin": "external: the title's clock-pause flag (same map)",
-    "weather_pin": null,
-    "time_of_day": null,
-    "teleport": null,
-    "camera_path_player": null,
-    "frame_log": null,
-    "frame_log_summary": "stats-line-5s",
-    "graceful_close": "sc-close",
-    "effective_settings_readback": null,
-    "shader_compile_log": null,
-    "launch": true
-   },
-   "capability_lines": [
-    "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
-    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: external: the title's clock-pause flag (same map)",
-    "title-screen press: JAXE_KEYS_FILE (same line format as the VIctory family)",
-    "compile count: not measured",
-    "settings read back: no"
-   ],
-   "save_env": "JAXE_DATA_DIR",
-   "launchable": true,
-   "data": {
-    "schema": "gtavi-bench/layer-profile/1.0.0",
-    "version": "1.0.0",
-    "licence_of_layer": "GPL-3.0",
-    "detect": {
-     "exe_names": [
-      "jaxe.exe"
-     ],
-     "exe_dirs": [
-      "d3d12/target/diag",
-      "d3d12/target/release"
-     ],
-     "cargo_crates": [
-      "jaxe-gpu",
-      "jaxe-hle",
-      "jaxe-loader",
-      "jaxe-menu"
-     ],
-     "files": [
-      "d3d12/crates/jaxe-gpu/Cargo.toml",
-      "d3d12/crates/jaxe-hle/Cargo.toml",
-      "d3d12/crates/jaxe-loader/Cargo.toml",
-      "jaxe.example.toml",
-      "d3d12/jaxe.example.toml",
-      "fidelityfx/amd_fidelityfx_upscaler_dx12.dll",
-      "D3D12/D3D12Core.dll",
-      "jaxe Launcher.cmd"
-     ],
-     "text_markers": {
-      "README.md": "JAXE_"
-     },
-     "exe_strings": {
-      "JAXE_KEYS_FILE": -2,
-      "JAXE_DATA_DIR": 2,
-      "JAXE_TELEPORT": 2,
-      "JAXE_FRAME_TIMES": 1,
-      "JAXE_FSR_4K": 3,
-      "JAXE_FSR_PC": 1,
-      "JAXE_DLSS": -2
-     },
-     "priority": 3,
-     "exe_strings_required": [
-      "JAXE_FSR_4K"
-     ]
-    },
-    "capability_evidence": {
-     "key_file_input": "JAXE_KEYS_FILE",
-     "frame_log": "JAXE_FRAME_TIMES",
-     "teleport": "JAXE_TELEPORT"
-    },
-    "save": {
-     "data_env": "JAXE_DATA_DIR",
-     "layout": "victory-data"
-    },
-    "launch": {
-     "supported": true,
-     "argv": [
-      "{layer_exe}",
-      "run",
-      "{game_exe}",
-      "--execute"
-     ],
-     "cwd": "{run}",
-     "play_log": "stdout",
-     "scrub_env": [
-      "JAXE_"
-     ],
-     "make_dirs": [
-      "{home}/localappdata"
-     ],
-     "env": {
-      "LOCALAPPDATA": "{home}/localappdata",
-      "NO_COLOR": "1",
-      "JAXE_LOG": "info",
-      "JAXE_CACHE_DIR": "{cache}",
-      "JAXE_DATA_DIR": "{save}",
-      "JAXE_KEYS_FILE": "{run}/keys.txt",
-      "JAXE_FRAME_TIMES": "{run}/frame-times.txt"
-     },
-     "runtime": {
-      "env": "JAXE_FIDELITYFX_DIR",
-      "file": "amd_fidelityfx_upscaler_dx12.dll",
-      "search": [
-       "{parent_env}",
-       "{layer}/fidelityfx",
-       "{layer}/ffx"
-      ],
-      "flag": "FSR_UNAVAILABLE",
-      "wanted_when": [
-       {
-        "upscaler": "fsr"
-       }
-      ]
-     }
-    },
-    "capabilities": {
-     "settings": [
-      "console_profile",
-      "output_resolution",
-      "upscaler",
-      "upscaler_mode",
-      "framegen",
-      "ray_tracing",
-      "window_mode"
-     ],
-     "key_file_input": "JAXE_KEYS_FILE (same line format as the VIctory family)",
-     "live_settings": "",
-     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
-     "clock_pin": "external: the title's clock-pause flag (same map)",
-     "weather_pin": "",
-     "time_of_day": "",
-     "teleport": "",
-     "camera_path_player": "",
-     "frame_log": "",
-     "frame_log_summary": "stats-line-5s",
-     "graceful_close": "sc-close",
-     "effective_settings_readback": "",
-     "shader_compile_log": ""
-    },
-    "camera": {
-     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*jaxe-image-[0-9a-f]+(?:-p[0-9a-f]+)?\\.dll"
-    },
-    "frame_log": {
-     "kind": "frame-epoch-us",
-     "switch": "JAXE_FRAME_TIMES",
-     "note": "lines '<frame> <microseconds since 1970>', flushed about every second; exact alignment with the harness clock"
-    },
-    "map": [
-     {
-      "setting": "console_profile",
-      "channel": "cli",
-      "key": "--console",
-      "values": {
-       "series-x": "series-x",
-       "series-s": "series-s"
-      }
-     },
-     {
-      "setting": "output_resolution",
-      "channel": "env",
-      "key": "JAXE_OUTPUT",
-      "values": {
-       "1920x1080": "1920x1080",
-       "2560x1440": "2560x1440",
-       "3840x2160": "3840x2160"
-      }
-     },
-     {
-      "setting": "upscaler",
-      "when": {
-       "upscaler": "dlss"
-      },
-      "channel": "env",
-      "key": "JAXE_DLSS_QUALITY",
-      "from": "upscaler_mode",
-      "values": {
-       "quality": "quality",
-       "balanced": "balanced",
-       "performance": "performance",
-       "ultraperformance": "ultra"
-      }
-     },
-     {
-      "setting": "upscaler_mode",
-      "channel": "none",
-      "value": ""
-     },
-     {
-      "setting": "framegen",
-      "when": {
-       "framegen": "off"
-      },
-      "channel": "none",
-      "value": ""
-     },
-     {
-      "setting": "framegen",
-      "when": {
-       "framegen": [
-        "2x",
-        "3x",
-        "4x",
-        "5x",
-        "6x"
-       ]
-      },
-      "channel": "env",
-      "key": "JAXE_FRAME_GEN",
-      "values": {
-       "2x": "2",
-       "3x": "3",
-       "4x": "4",
-       "5x": "5",
-       "6x": "6"
-      }
-     },
-     {
-      "setting": "ray_tracing",
-      "when": {
-       "ray_tracing": "off"
-      },
-      "channel": "none",
-      "value": ""
-     },
-     {
-      "setting": "ray_tracing",
-      "when": {
-       "ray_tracing": [
-        "software",
-        "hardware"
-       ]
-      },
-      "channel": "env",
-      "key": "JAXE_BVH_BUILDER",
-      "value": "1"
-     },
-     {
-      "setting": "ray_tracing",
-      "when": {
-       "ray_tracing": "hardware"
-      },
-      "channel": "env",
-      "key": "JAXE_HW_RT",
-      "value": "1"
-     },
-     {
-      "setting": "frame_cap_fps",
-      "channel": "env",
-      "key": "JAXE_FPS_CAP",
-      "values": {
-       "0": "0",
-       "30": "30",
-       "60": "60",
-       "120": "120"
-      }
-     },
-     {
-      "setting": "window_mode",
-      "when": {
-       "window_mode": "windowed"
-      },
-      "channel": "none",
-      "value": ""
-     },
-     {
-      "setting": "window_mode",
-      "when": {
-       "window_mode": "borderless"
-      },
-      "channel": "env",
-      "key": "JAXE_FULLSCREEN",
-      "value": "1"
-     },
-     {
-      "setting": "upscaler",
-      "when": {
-       "upscaler": "fsr"
-      },
-      "channel": "env",
-      "key": "JAXE_FSR_PC",
-      "value": "1"
-     },
-     {
-      "setting": "upscaler_mode",
-      "when": {
-       "upscaler": "fsr"
-      },
-      "channel": "env",
-      "key": "JAXE_FSR_4K",
-      "values": {
-       "quality": "quality",
-       "balanced": "balanced",
-       "performance": "performance"
-      }
-     },
-     {
-      "setting": "framegen",
-      "when": {
-       "framegen": "off"
-      },
-      "channel": "env",
-      "key": "JAXE_FIDELITYFX_FRAMEGEN",
-      "value": "0"
-     },
-     {
-      "setting": "window_mode",
-      "channel": "env",
-      "key": "JAXE_WINDOW_MODE",
-      "values": {
-       "windowed": "windowed",
-       "borderless": "borderless"
-      }
-     }
-    ],
-    "upscaling": {
-     "vendors": [
-      "amd"
-     ],
-     "upscalers": {
-      "dlss": [],
-      "fsr": [
-       "quality",
-       "balanced",
-       "performance"
-      ],
-      "xess": []
-     },
-     "note": "AMD's PC FidelityFX upscaler through JAXE_FSR_4K (quality, balanced, performance or 0), at 3840x2160 on the Series X profile; the Series S 1080p path of its launcher is not used by the tool"
-    },
-    "constraint": [
-     {
-      "forbid": {
-       "upscaler": "dlss",
-       "upscaler_mode": "dlaa"
-      },
-      "message": "no DLAA mode in this lineage's DLSS switch"
-     },
-     {
-      "forbid": {
-       "upscaler": [
-        "title",
-        "none"
-       ]
-      },
-      "message": "turning DLSS off is a launch-script switch whose variable the survey did not name"
-     },
-     {
-      "forbid": {
-       "upscaler": "dlss"
-      },
-      "message": "upscaler: jaxe's AMD build has no DLSS (its upscaler is AMD FSR)"
-     },
-     {
-      "forbid": {
-       "framegen": [
-        "2x",
-        "3x",
-        "4x",
-        "5x",
-        "6x"
-       ]
-      },
-      "message": "framegen: this build's frame generation is AMD FSR FG (JAXE_FIDELITYFX_FRAMEGEN), not mapped"
-     },
-     {
-      "forbid": {
-       "ray_tracing": "hardware"
-      },
-      "message": "ray_tracing: no hardware ray tracing switch in this build (software BVH builder only)"
-     },
-     {
-      "when": {
-       "upscaler": "fsr"
-      },
-      "require": {
-       "console_profile": "series-x",
-       "output_resolution": "3840x2160"
-      },
-      "message": "upscaler=fsr: the tool sets this build's FSR at the Series X profile's 3840x2160 output only"
-     }
-    ],
-    "id": "jaxe-amd",
-    "prefix": "JAXE",
-    "status": "unverified",
-    "title": "jaxe AMD build (jaxe-amd release): JAXE_* switches, AMD FSR 4K through JAXE_FSR_4K, 5 s averages only",
-    "notes": {
-     "launcher": "the release's `jaxe Launcher.cmd` starts jaxe.ps1 (PowerShell launcher, jaxe.ini beside it, an AMD-card check); the tool runs jaxe.exe itself: run --console <c> <game exe> --execute",
-     "d3d12": "the release ships its own D3D12 runtime (D3D12/D3D12Core.dll; the exe names ./D3D12/ as its D3D12SDKPath, which Windows resolves beside the exe, not the working folder)",
-     "frame_log": "this build writes JAXE_FRAME_TIMES_FILE as CSV with elapsed_s,dt_ms,draws (seconds, not the csv-header reader's elapsed_ms): not used; frame times from the 5 s line",
-     "input": "no JAXE_KEYS_FILE in this build (only the timed JAXE_KEYS list): no key-file input"
-    },
-    "evidence": [
-     {
-      "repo": "github.com/eikkapine/victory-amd",
-      "commit": "d284ef9612a2cbd271c98080fe464aabd7c88015",
-      "note": "release v2026.12.03.1 (tag commit; zip jaxe-amd-v2026.12.03.1.zip sha256 7ad9a0b3..., jaxe.exe sha256 ebf23e38...) read statically 2026-12-04, never run: jaxe.ps1 starts jaxe.exe run --console <series-x|series-s> <game exe> --execute with JAXE_FIDELITYFX_DIR=<root>/fidelityfx, JAXE_FSR_PC=1, JAXE_FSR_4K=<quality>, JAXE_WINDOW_MODE, JAXE_FIDELITYFX_FRAMEGEN; the exe has JAXE_FSR_4K, JAXE_FSR_PC, JAXE_FSR_VERSION, JAXE_OUTPUT, JAXE_DATA_DIR, JAXE_CACHE_DIR, JAXE_BVH_BUILDER, JAXE_KEYS (timed list), JAXE_FRAME_TIMES_FILE; no JAXE_KEYS_FILE, JAXE_DLSS, JAXE_TELEPORT, JAXE_FRAME_GEN, JAXE_FPS_CAP, JAXE_FULLSCREEN or JAXE_HW_RT"
-     }
-    ]
    }
   },
   "jaxe-amd": {
@@ -25521,8 +25099,8 @@
  "scenario": {
   "ref": {
    "id": "standard",
-   "version": "0.4.0",
-   "sha256": "7fc87032c6cbdbe8d4ff02ce6bf55f84c9a11bf378769b8db9a1569d0efca3c8",
+   "version": "0.5.0",
+   "sha256": "4f7291d2cd52c0e9239df29282121076f8c9c65ba79eb09f8ef6206db1081cce",
    "status": "ready"
   },
   "path": "standard",

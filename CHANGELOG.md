@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.5.7] - Unreleased
 
+### Changed
+
+- Standard path 2.0.0 (owner 2026-12-04: "the swamp tests should come last, after all the other scenes, because of how theyre far away from the rest"): the two swamp shots (`swamp-aerial`, `swamp-village-wide`) now run last, after the city shots, instead of 2nd and 3rd. The order is the kitchen, the house yard, the busy road (overhead, streaming run), the night flight, the city road, the city-centre intersection, the city from 150 m, then the swamp. The same 10 shots and 253 s; the indoor-to-outdoor cut is 8 s (was 12 s), the swamp's first settle is 14 s (the 5 km jump from the city, the clock set forward from 23:00 to dawn 06:15). A major version: each shot's streaming state and the clock sequence changed, so reports of path 2.0.0 and 1.x are "not comparable". Scenario 0.5.0.
+
 ### Fixed
 
 - The warm-up percent no longer reads 100 % while the warm-up runs: it is at most 99 % until the route is done and the shaders have drained, and the overlay and the app read the same number. With a pipeline total learned from earlier warm-ups it is pipelines made over that total; on a first warm-up (or once the total is passed with the route still playing) it is "about N %" by time, and the time left is a plain time (not "under a minute") while the route is still ahead. The learned total also carries over to another path of the same game build (a reordered route), so the next warm-up starts from it and the cache stamp's `expected` is filled.
