@@ -626,13 +626,13 @@ mod tests {
         let mut e = WarmEstimator::new(false).with_expectation(Expectation { settle_s: 100.0, after_extra_s: 20.0, made: Some(800.0), route_saved_s: 0.0, basis: Basis::ThisLayer, runs: 1 });
         e.start(0.0);
         for i in 0..=200 {
-            e.frame_counts(i as f64, Some(50.0), Some(2.0));
+            e.frame_counts(i as f64, Some(50.0), Some(2.0 * i as f64));
         }
         let p = e.progress(200.0, 0.0, 300.0, false);
         assert!(!p.guess, "{p:?}");
-        assert!((p.fraction - 402.0 / 800.0).abs() < 1e-9, "{p:?}");
+        assert!((p.fraction - 400.0 / 800.0).abs() < 1e-9, "{p:?}");
         for i in 201..=600 {
-            e.frame_counts(i as f64, Some(50.0), Some(2.0));
+            e.frame_counts(i as f64, Some(50.0), Some(2.0 * i as f64));
         }
         let p = e.progress(600.0, 0.0, 300.0, false);
         assert!(p.guess, "the learned total is reached: by time now {p:?}");

@@ -363,13 +363,14 @@ pub fn is_layer_like(x: &ExeClues) -> bool {
 
 /// The layer executables of a release folder, best first: names a profile knows, then exes carrying
 /// a layer's switch strings; launchers, installers and build helpers are skipped; each group
-/// shallower first, then by path (case-insensitive).
+/// shallower first, then a `release` folder before other ones (`target/release` before
+/// `target/debug`), then by path (case-insensitive).
 fn release_exes(c: &Clues, names: &[String], folder_parts: &[String], skip: Option<&str>) -> Vec<String> {
     let mut cands: Vec<&Entry> = c.entries.iter()
         .filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe") && e.rel.split('/').count() <= RELEASE_DEPTH)
         .filter(|e| Some(e.rel.as_str()) != skip && !helper_rel(folder_parts, &e.rel) && !is_launcher_name(&e.rel))
         .collect();
-    cands.sort_by_key(|e| (e.rel.split('/').count(), e.rel.to_lowercase()));
+    cands.sort_by_key(|e| (e.rel.split('/').count(), !base(parent(&e.rel)).eq_ignore_ascii_case("release"), e.rel.to_lowercase()));
     let named: Vec<String> = cands.iter().filter(|e| names.contains(&base(&e.rel).to_lowercase())).map(|e| e.rel.clone()).collect();
     let like = cands.iter()
         .filter(|e| !named.contains(&e.rel))

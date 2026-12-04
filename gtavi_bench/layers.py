@@ -270,11 +270,13 @@ def _release_exes(folder: Path, names: set[str], needles: set[str], skip: Path |
                   use_cache: bool = True) -> list[Path]:
     """The layer executables of a release folder, best first: names a profile knows, then exes
     carrying a layer's switch strings; launchers, installers and build helpers are skipped; each
-    group shallower first, then by path."""
+    group shallower first, then a `release` folder before other ones, then by path."""
     from . import exeinfo
     cands = []
     for depth in range(1, RELEASE_DEPTH + 1):
-        for f in sorted(folder.glob("/".join(["*"] * depth)), key=lambda p: str(p.relative_to(folder)).lower().replace("\\", "/")):
+        # a `release` folder before other ones (target/release before target/debug), then by path
+        for f in sorted(folder.glob("/".join(["*"] * depth)),
+                        key=lambda p: (p.parent.name.lower() != "release", str(p.relative_to(folder)).lower().replace("\\", "/"))):
             if f.suffix.lower() == ".exe" and f.is_file() and f != skip and not _is_helper(f) and not is_launcher_name(f.name):
                 cands.append(f)
     named = [f for f in cands if f.name.lower() in names]

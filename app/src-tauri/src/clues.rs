@@ -53,8 +53,11 @@ pub fn walk(root: &Path) -> Vec<Entry> {
         DIRS_READ.with(|n| n.set(n.get() + 1));
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         let mut items: Vec<std::fs::DirEntry> = rd.filter_map(|e| e.ok()).collect();
-        // a Git worktree or another repository inside the folder: listed, not entered
-        let nested_repo = depth > 1 && items.iter().any(|e| e.file_name() == ".git");
+        // a Git worktree or another repository inside the folder: listed (by its parent), not entered:
+        // none of its paths are clues of this layer
+        if depth > 1 && items.iter().any(|e| e.file_name() == ".git") {
+            return;
+        }
         let in_target = depth == 2 && dir.file_name().map(|n| n.eq_ignore_ascii_case("target")).unwrap_or(false);
         if in_target {
             // release first: whether it holds a program decides whether the others are entered
@@ -71,7 +74,7 @@ pub fn walk(root: &Path) -> Vec<Entry> {
             let md = e.metadata().ok();
             out.push(Entry { rel: rel.clone(), dir: is_dir, mtime: secs(md.and_then(|m| m.modified().ok())) });
             let name = e.file_name().to_string_lossy().into_owned();
-            let enter = is_dir && depth < DEPTH && !nested_repo && !SKIP_DIRS.contains(&name.to_lowercase().as_str())
+            let enter = is_dir && depth < DEPTH && !SKIP_DIRS.contains(&name.to_lowercase().as_str())
                 && !helper_dir(root_parts, &rel, &name)
                 && !(in_target && release_built && !name.eq_ignore_ascii_case("debug"));
             if enter {
