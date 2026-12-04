@@ -124,6 +124,8 @@ pub(crate) struct Ctx {
     camera_map: Option<PathBuf>,
     /// The camera pin's signature-scan cache (`<tool home>\cache\camera-scan`, bench-win `SigCache`).
     scan_cache: PathBuf,
+    /// The learned shader warm-up lengths (`<tool home>\cache\warmup-stats.json`, bench-core `warmstats`).
+    warm_stats: PathBuf,
     saves_root: Option<PathBuf>,
     overlay: bool,
     overlay_hide: bool,
@@ -184,6 +186,12 @@ pub(crate) fn warmup_decision(cache: &str, asked: WarmupMode) -> Option<(bool, V
     };
     Some((warm, json!({"event": "warmup-decision", "shader_cache": cache, "asked": asked_word, "warmup_pass": warm,
                        "forced": warm && asked == WarmupMode::Proceed, "reason": why})))
+}
+
+/// The learned warm-up lengths' key (bench_core::warmstats): the path's game build and id.
+fn warm_key(path: &Value) -> (String, String) {
+    let s = |k: &str| path.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    (s("game_build"), s("id"))
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -280,6 +288,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         profile, layer_exe, game_exe, scenario, path, preset, overrides, settings: resolved.settings.clone(),
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
         scan_cache: svc.home.join("cache").join("camera-scan"),
+        warm_stats: svc.home.join("cache").join("warmup-stats.json"),
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
         video: video_wanted(req.video, &cfg),
@@ -1355,13 +1364,15 @@ struct NowSource {
     play: Option<framewatch::Tail>,
     acc: st::NowFrames,
     last_poll: Option<Instant>,
-    /// Per-frame rows with pipeline totals since the last take: (host epoch, queued, made)
+    /// Per-frame rows with pipeline counts since the last take: (host epoch, queued, made)
     pipes: Vec<(f64, Option<f64>, Option<f64>)>,
 }
 
 impl NowSource {
     /// The overlay refresh is 4 times a second: read the tail at most this often.
     const POLL_EVERY: Duration = Duration::from_millis(200);
+    /// Rows with pipeline counts kept between takes (minutes of frames at a high frame rate).
+    const PIPES_KEPT: usize = 100_000;
 
     fn new(frames: Option<framewatch::FrameTail>, play: Option<framewatch::Tail>) -> NowSource {
         NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![] }
@@ -1375,9 +1386,13 @@ impl NowSource {
                 let fed = ft.feed(&lines, host_s);
                 let rows: Vec<(f64, f64)> = fed.iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
                 self.acc.push_frames(&rows, host_s);
-                if let Some(r) = fed.iter().rev().find(|r| r.pipe_queued.is_some() || r.pipe_made.is_some()) {
+                // every row: a per-frame `pipe_made` (Darner's) is summed by the warm-up's estimator
+                for r in fed.iter().filter(|r| r.pipe_queued.is_some() || r.pipe_made.is_some()) {
                     self.pipes.push((r.seen_at, r.pipe_queued, r.pipe_made));
-                    self.pipes.truncate(64);
+                }
+                if self.pipes.len() > Self::PIPES_KEPT {
+                    let extra = self.pipes.len() - Self::PIPES_KEPT;
+                    self.pipes.drain(..extra);
                 }
             }
         } else if let Some(t) = self.play.as_mut() {
@@ -1473,7 +1488,7 @@ impl WarmTrack {
     }
 
     /// The progress at `t`; `planned_s`: the route's planned length (before ready).
-    fn progress(&self, t: f64, planned_s: f64) -> st::WarmProgress {
+    fn progress(&mut self, t: f64, planned_s: f64) -> st::WarmProgress {
         let (done, len) = self.route_at(t);
         if self.route.is_none() {
             // before ready: none of the planned route played yet
@@ -1504,8 +1519,9 @@ impl Progress<'_> {
             wt.poll();
             if matches!(s.stage, st::Stage::Settling | st::Stage::CameraSetup | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
                 let w = wt.progress(now(), self.timed_s.get());
-                // the warm-up's time left is the pass's: the game closes after it
-                warm_left = w.left_s.filter(|_| wt.route.is_some());
+                // the warm-up's time left is the pass's: the game closes after it (the same
+                // smoothed, clamped estimate before ready as after)
+                warm_left = w.left_s;
                 warm_fraction = Some(w.fraction);
                 s.warm = Some(w);
             }
@@ -2220,8 +2236,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         probe = ShotProbe::new(w.play.clone(), Some(log_local), crit.draws_min);
         if warmup_pass {
             let declared = vstr(&caps["shader_compile_log"]) == "stats-line-being-made" && w.play.is_some();
-            *pr.warm.borrow_mut() = Some(WarmTrack { play: w.play.clone(), local: Some(log_local), est: bench_core::warmprog::WarmEstimator::new(declared),
-                route: None, draining: false, last_poll: None });
+            // what this warm-up is expected to take: this layer's earlier warm-ups of this game
+            // build and path, else other layers', else the shipped default (bench_core::warmstats)
+            let (build, path_id) = warm_key(&ctx.path.data);
+            let expect = bench_core::warmstats::WarmStats::load(&ctx.warm_stats).expect(&build, &path_id, &ctx.profile.id);
+            let mut est = bench_core::warmprog::WarmEstimator::new(declared).with_expectation(expect);
+            est.drain_cap_s = Some(f(&tmo, "warmup_drain_s"));
+            ev.ev(json!({"event": "warmup-expected", "basis": expect.basis, "runs": expect.runs, "settle_s": expect.settle_s,
+                         "after_route_s": expect.after_extra_s, "route_s": pr.timed_s.get(), "total_s": expect.total_s(pr.timed_s.get()),
+                         "game_build": build, "path": path_id, "layer": ctx.profile.id}));
+            *pr.warm.borrow_mut() = Some(WarmTrack { play: w.play.clone(), local: Some(log_local), est, route: None, draining: false, last_poll: None });
         }
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
             Some(f(&tmo, "world_entry_s")), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
@@ -2436,6 +2460,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         if let Some(w) = pr.warm.borrow_mut().as_mut() {
             // the warm-up's route: from ready, the pin offset and the timeline
             w.est.start(world_t.unwrap_or(ready_t.unwrap()));
+            w.est.ready(ready_t.unwrap());
             w.route = Some((ready_t.unwrap(), pr.timed_s.get()));
         }
 
@@ -3050,6 +3075,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if let Some(sm) = summary {
                 ev.ev(json!({"event": "warmup-summary", "summary": sm}));
                 *warm_sum.borrow_mut() = Some(sm);
+            }
+            // learn this warm-up's length for the next estimate (bench_core::warmstats)
+            let rec = pr.warm.borrow().as_ref().and_then(|w| w.est.record(&ctx.profile.id, t_end, w.route.map(|r| r.1).unwrap_or(0.0), Some(t_end - t_route_end), drained));
+            if let Some(rec) = rec {
+                let (build, path_id) = warm_key(&ctx.path.data);
+                let mut stats = bench_core::warmstats::WarmStats::load(&ctx.warm_stats);
+                stats.add(&build, &path_id, rec.clone());
+                let saved = stats.save(&ctx.warm_stats);
+                ev.ev(json!({"event": "warmup-learned", "record": rec, "game_build": build, "path": path_id,
+                             "saved": saved.is_ok(), "error": saved.err().map(|e| e.to_string())}));
             }
         }
         Ok(())

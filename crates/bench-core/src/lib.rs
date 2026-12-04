@@ -37,6 +37,7 @@ pub mod status;
 pub mod stream;
 pub mod summarize;
 pub mod warmprog;
+pub mod warmstats;
 
 pub use defs::{Loaded, Source, TimelineEntry};
 pub use detect::{Clues, Detection, Support};

@@ -17,6 +17,12 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
   measured shot: "streaming had not settled during the move before this shot".
 - TOTAL TIME LEFT counts down through the waits and names the wait. A gated segment's time of day
   is set inside the streaming hold.
+- The "Warming shaders" time left is steady: it starts from the warm-ups recorded before (this
+  layer's, else other layers', for the same game build and path, in `cache\warmup-stats.json`;
+  else a default), counts down with the clock, rises at most 1 min per 30 s, and stays between the
+  route still to play and 1.5 times the expected length. A layer's first warm-up shows it rounded
+  ("about 15 min") with "First warm-up for this layer: estimate improves as it goes". Darner's
+  per-frame `pipe_made` counts are summed (they were read as a running total).
 - Release folders are detected (the layer's own exe, never the release's launchers); victory-bogdy
   runs as an env-only VIctory fork. Layer names for releases without git come from the release
   files, folder and archive names. Result file names carry the layer, not the date.
