@@ -135,7 +135,7 @@ pub fn gather(exe: &Path, family: Option<&str>, user_label: Option<String>) -> I
         exe_path: exe.to_string_lossy().into_owned(),
         family: family.map(String::from),
         link_time_utc: layerid::pe_link_time(&head).map(layerid::utc_of_epoch),
-        sha256: crate::clues::sha256_file(exe),
+        sha256: crate::clues::sha256_file_cached(exe),
         git: git_of(folder, mtime),
         release_files: release_files(folder),
     }

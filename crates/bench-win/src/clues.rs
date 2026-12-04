@@ -243,6 +243,26 @@ pub fn sha256_file(path: &Path) -> Option<String> {
     Some(hex::encode(h.finalize()))
 }
 
+/// [`sha256_file`], remembered by path, size and modification time: the launcher hashes the layer
+/// exe on every layer or preset change (a rebuild changes the size or the time).
+pub fn sha256_file_cached(path: &Path) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
+    static CACHE: OnceLock<Mutex<HashMap<Key, String>>> = OnceLock::new();
+    let meta = std::fs::metadata(path).ok()?;
+    let key = (path.to_path_buf(), meta.len(), meta.modified().ok());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(h) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return Some(h);
+    }
+    let h = sha256_file(path)?;
+    if let Ok(mut m) = cache.lock() {
+        m.insert(key, h.clone());
+    }
+    Some(h)
+}
+
 fn utf16le(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect()
 }

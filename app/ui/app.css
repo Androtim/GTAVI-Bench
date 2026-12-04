@@ -251,6 +251,7 @@ input::placeholder { color: var(--muted); opacity: .8; }
   border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .hint.loading, #settings-line.loading { color: var(--muted); }
+#settings-line.error { color: var(--red); white-space: normal; }
 input.busy, input[readonly].busy { opacity: .6; cursor: progress; }
 select:disabled { opacity: .6; cursor: progress; }
 .btn-primary:disabled, .btn-primary:disabled:hover { background: var(--accent); border-color: var(--accent); }
