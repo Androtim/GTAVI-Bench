@@ -38,7 +38,7 @@ fn rows(run: &runfolder::RunData) -> Vec<PresentRow> {
     (0..n).map(|i| {
         let state = if i % 10 == 9 { "discarded" } else if i % 50 == 25 { "unknown" } else { "displayed" };
         PresentRow { t: a + i as f64 / 120.0, state: state.into(), mode: if i % 2 == 0 { Mode::ComposedFlip } else { Mode::HardwareIndependentFlip },
-                     display_latency_ms: (state == "displayed").then_some(12.5) }
+                     display_latency_ms: (state == "displayed").then_some(12.5), swap_chain: None }
     }).collect()
 }
 

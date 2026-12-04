@@ -345,3 +345,21 @@ def test_no_distinguishing_clue_picks_the_generic_profile_not_a_fork_by_priority
             (rt / f).write_text("//", encoding="utf-8")
         (rt / "Cargo.toml").write_text("[workspace]", encoding="utf-8")
         assert detect(rt, use_cache=False).profile.id == "revictory"
+
+
+def test_a_layer_without_a_frame_log_is_supported_where_bench_can_capture_presents():
+    """victory-menu: the reference's front-end without a per-frame log. Green where the tool may read
+    present events (it measures every frame itself); amber, with the reason, where it may not."""
+    from gtavi_bench.layers import NO_PRESENT_CAPTURE
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        menu = det(exe(t / "menu/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_HOME", "victory-settings.txt", "Log: "))
+        assert (menu.profile.id, menu.profile.status) == ("victory-menu", "supported")
+        s = support(menu, vendors=NVIDIA, platform="windows", present_capture=True)
+        assert (s["level"], s["reasons"]) == ("ok", [])
+        s = support(menu, vendors=NVIDIA, platform="windows", present_capture=False)
+        assert (s["level"], s["reasons"]) == ("partial", [NO_PRESENT_CAPTURE])
+        # a layer with its own per-frame log needs no capture
+        ref = det(exe(t / "ref/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_HOME", "victory-settings.txt",
+                      "Log: ", "VICTORY_BENCH_CSV", "VICTORY_LIVE_FILE", "VICTORY_DATA_DIR"))
+        assert support(ref, vendors=NVIDIA, platform="windows", present_capture=False)["level"] == "ok"

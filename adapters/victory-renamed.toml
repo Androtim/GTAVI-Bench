@@ -225,8 +225,8 @@ note = "its experimental 'FSR 4' frame-generation type (SIXMOON_PC_FSR) runs AMD
 [[variant]]
 id = "longroad"
 prefix = "LONGROAD"
-status = "partial"
-title = "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only"
+status = "supported"            # Darner's play flags (validated in game on `darner`); no per-frame log, so Bench measures frame times from present events (2026-12-04); not itself run by Bench yet
+title = "longroad (VIctory fork, LONGROAD_* switches): frame times measured by Bench"
 [[variant.constraint]]
 forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
 message = "longroad offers no DLSS ultraperformance mode"
@@ -253,8 +253,8 @@ repo = "https://github.com/Lesloo/longroad"
 [[variant]]
 id = "blackbebe"
 prefix = "BLACKBEBE"
-status = "partial"
-title = "blackbebec (VIctory fork, BLACKBEBE_* switches): 5 s averages only"
+status = "supported"            # Darner's play flags (validated in game on `darner`); no per-frame log, so Bench measures frame times from present events (2026-12-04); not itself run by Bench yet
+title = "blackbebec (VIctory fork, BLACKBEBE_* switches): frame times measured by Bench"
 [[variant.constraint]]
 forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
 message = "blackbebec offers no DLSS ultraperformance mode"

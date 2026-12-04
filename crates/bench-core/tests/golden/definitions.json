@@ -1477,7 +1477,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -2696,7 +2696,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -2797,7 +2797,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -2895,7 +2895,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -2987,7 +2987,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -3074,7 +3074,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -3138,7 +3138,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -3231,7 +3231,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -3321,7 +3321,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -3408,7 +3408,7 @@
    },
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -3503,7 +3503,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -3881,7 +3881,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -4245,7 +4245,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -4590,7 +4590,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -4951,7 +4951,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -5222,7 +5222,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -5520,7 +5520,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -5806,7 +5806,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -6028,7 +6028,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, framegen, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -6636,7 +6636,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -6957,8 +6957,8 @@
   },
   "longroad": {
    "version": "1.0.0",
-   "status": "partial",
-   "title": "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only",
+   "status": "supported",
+   "title": "longroad (VIctory fork, LONGROAD_* switches): frame times measured by Bench",
    "file": "victory-renamed.toml",
    "capabilities": {
     "settings": [
@@ -6989,7 +6989,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -7311,8 +7311,8 @@
     ],
     "id": "longroad",
     "prefix": "LONGROAD",
-    "status": "partial",
-    "title": "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only",
+    "status": "supported",
+    "title": "longroad (VIctory fork, LONGROAD_* switches): frame times measured by Bench",
     "prewarm": {
      "mode": "explicit-preload",
      "cold_env": {
@@ -7337,8 +7337,8 @@
   },
   "blackbebe": {
    "version": "1.0.0",
-   "status": "partial",
-   "title": "blackbebec (VIctory fork, BLACKBEBE_* switches): 5 s averages only",
+   "status": "supported",
+   "title": "blackbebec (VIctory fork, BLACKBEBE_* switches): frame times measured by Bench",
    "file": "victory-renamed.toml",
    "capabilities": {
     "settings": [
@@ -7369,7 +7369,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -7681,8 +7681,8 @@
     ],
     "id": "blackbebe",
     "prefix": "BLACKBEBE",
-    "status": "partial",
-    "title": "blackbebec (VIctory fork, BLACKBEBE_* switches): 5 s averages only",
+    "status": "supported",
+    "title": "blackbebec (VIctory fork, BLACKBEBE_* switches): frame times measured by Bench",
     "evidence": [
      {
       "repo": "github.com/fxceless/blackbebec",
@@ -8101,8 +8101,8 @@
   },
   "victory-menu": {
    "version": "1.1.0",
-   "status": "partial",
-   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+   "status": "supported",
+   "title": "VIctory, play front-end without a per-frame log (F1b): frame times measured by Bench",
    "file": "victory.toml",
    "capabilities": {
     "settings": [
@@ -8133,7 +8133,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -8480,8 +8480,8 @@
      }
     ],
     "id": "victory-menu",
-    "status": "partial",
-    "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+    "status": "supported",
+    "title": "VIctory, play front-end without a per-frame log (F1b): frame times measured by Bench",
     "evidence": [
      {
       "repo": "github.com/CHECK6960/Victory-Nvidia-optimized",
@@ -8525,7 +8525,7 @@
    },
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",

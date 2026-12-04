@@ -12,7 +12,10 @@ use serde_json::{json, Map, Value};
 pub const CAPABILITY_KEYS: [&str; 13] = ["key_file_input", "live_settings", "camera_pin", "clock_pin", "weather_pin", "time_of_day",
     "teleport", "camera_path_player", "frame_log", "frame_log_summary", "graceful_close", "effective_settings_readback",
     "shader_compile_log"];
-pub const STATUSES: [&str; 7] = ["reference", "unverified", "partial", "stub", "unsupported", "generic", "fallback"];
+/// `supported`: the launch and settings interface was validated in game on its family's reference
+/// profile and the frame times are per frame (the layer's log, or Bench's present capture); this
+/// exact layer was not itself run by Bench (`reference` is).
+pub const STATUSES: [&str; 8] = ["reference", "supported", "unverified", "partial", "stub", "unsupported", "generic", "fallback"];
 const APPENDED: [&str; 3] = ["map", "constraint", "evidence"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -661,7 +664,7 @@ pub fn capability_lines(p: &Profile) -> Vec<String> {
     let settings: Vec<String> = p.cap("settings").and_then(|v| v.as_array()).into_iter().flatten().map(py_str).collect();
     vec![
         format!("settings controlled: {} (others: SETTINGS_UNCONTROLLED)", if settings.is_empty() { "none".into() } else { settings.join(", ") }),
-        format!("per-frame log: {}", c("frame_log").unwrap_or_else(|| "no (5 s averages: APPROXIMATE_FRAME_TIMES)".into())),
+        format!("per-frame log: {}", c("frame_log").unwrap_or_else(|| "no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)".into())),
         format!("camera pin: {}", c("camera_pin").unwrap_or_else(|| "no: runs are refused (CAMERA_NOT_PINNED)".into())),
         format!("moving shots: {}", c("camera_path_player").unwrap_or_else(|| "no path player (CAMERA_PATH_UNAVAILABLE)".into())),
         format!("clock pin: {}", c("clock_pin").unwrap_or_else(|| "no (CLOCK_NOT_PINNED)".into())),

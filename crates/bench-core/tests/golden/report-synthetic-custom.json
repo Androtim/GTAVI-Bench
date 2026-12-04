@@ -482,7 +482,9 @@
   "kind": "per_frame_csv",
   "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
   "boundary_rule": "a frame belongs to the segment containing its present time",
-  "exact": true
+  "exact": true,
+  "by": "layer",
+  "label": "from the layer's log"
  },
  "process_scope": {
   "pid": 4242,

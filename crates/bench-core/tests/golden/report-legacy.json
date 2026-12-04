@@ -647,7 +647,9 @@
   "kind": "per_second_log_summary",
   "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
   "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment",
-  "exact": false
+  "exact": false,
+  "by": "layer",
+  "label": "from the layer's log (per-second summaries: approximate)"
  },
  "process_scope": {
   "pid": 17384,

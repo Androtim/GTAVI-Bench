@@ -251,7 +251,7 @@ fn shader_cache_matches_python() {
 fn detection_matches_python() {
     let g = load("detect.json");
     let src = Source::embedded();
-    let host = detect::Host { platform: "windows".into(), gpu_vendors: vec!["nvidia".into()] };
+    let host = detect::Host { platform: "windows".into(), gpu_vendors: vec!["nvidia".into()], present_capture: true };
     // GTAVI_BENCH_BLESS_DETECT=<file>: write the Rust records and support lines there instead of
     // comparing (the Python prototype no longer leads; review the diff before committing it)
     let bless = std::env::var_os("GTAVI_BENCH_BLESS_DETECT");

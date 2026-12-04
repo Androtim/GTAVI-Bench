@@ -147,7 +147,9 @@ impl Coalescer {
 
 #[tauri::command]
 pub fn app_info(state: State<'_, AppState>) -> AppInfo {
-    state.svc.app_info()
+    let mut i = state.svc.app_info();
+    i.elevated = bench_win::etw::elevated();
+    i
 }
 
 /// Run service work on a blocking worker thread, never on the main (window) thread: Tauri runs
@@ -285,6 +287,36 @@ pub fn restart_app<R: Runtime>(app: AppHandle<R>) -> ServiceResult<()> {
     bench_win::updater::restart(&exe).map_err(|e| ServiceError::new("io", e.to_string()))?;
     app.exit(0);
     Ok(())
+}
+
+/// What "Run with elevated privileges" did: `started` (this instance is closing) or why not.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevateResult {
+    pub started: bool,
+    pub cancelled: bool,
+    pub message: String,
+}
+
+/// "Run with elevated privileges": start this exe again elevated (Windows shows its UAC prompt;
+/// the person answers it) with this instance's files and environment, and close this one once the
+/// elevated one runs. The page saves the config (layer, preset, settings) before calling this.
+/// Declined: nothing changes, and the launcher says frame times will be 5 s averages.
+#[tauri::command]
+pub async fn relaunch_elevated<R: Runtime>(app: AppHandle<R>) -> ServiceResult<ElevateResult> {
+    let exe = std::env::current_exe().map_err(|e| ServiceError::new("io", e.to_string()))?;
+    let params = crate::elevate::Handoff::current().command_line();
+    let outcome = tauri::async_runtime::spawn_blocking(move || crate::elevate::relaunch(&exe, &params))
+        .await
+        .map_err(|e| ServiceError::new("io", e.to_string()))?;
+    Ok(match outcome {
+        crate::elevate::Outcome::Started => {
+            app.exit(0);
+            ElevateResult { started: true, cancelled: false, message: "GTAVI-Bench is starting elevated".into() }
+        }
+        crate::elevate::Outcome::Cancelled => ElevateResult { started: false, cancelled: true, message: crate::elevate::CANCELLED.into() },
+        crate::elevate::Outcome::Failed(why) => ElevateResult { started: false, cancelled: false, message: format!("{why}: frame times will be 5 s averages") },
+    })
 }
 
 #[tauri::command]
@@ -429,6 +461,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         check_updates,
         install_update,
         restart_app,
+        relaunch_elevated,
         load_config,
         save_config,
         pick_path,

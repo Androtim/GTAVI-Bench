@@ -8,7 +8,7 @@
 - Layer profile victory (reference), exe 130778840dbd, commit unknown; game build 1.0.2.1 exe e95020b2fa4a; GPU NVIDIA GeForce RTX 5070 Ti
 - System specs: not recorded for this run
 - Launch to first 3D frame 77.8 s; exit graceful (0.5 s)
-- Frame times: per_second_log_summary (approximate)
+- Frame times: from the layer's log (per-second summaries: approximate) (per_second_log_summary, approximate)
 - Validity: **valid**
   - info APPROXIMATE_FRAME_TIMES: frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds
   - info LAYER_COMMIT_UNKNOWN: the run folder does not record the layer's source commit

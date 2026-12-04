@@ -643,6 +643,7 @@ commit) and a status:
 | Status | Meaning |
 |---|---|
 | `reference` | checked against the layer the earlier in-house runs used |
+| `supported` | the launch and settings interface of a Bench-validated `reference` profile (same front-end), with per-frame times from the layer's log or measured by the tool from the game's present events; this exact layer not yet run by Bench. Green only where the tool may read present events (elevated, or Performance Log Users), else amber with the reason |
 | `unverified` | taken from the layer's documented interface (an interface survey of 68 public layer repositories); never run by this project |
 | `partial` | drivable, with gaps (typically: only 5 s average frame times, or settings left uncontrolled) |
 | `stub` | recognised; cannot launch yet (a TODO names what is missing) |
@@ -748,7 +749,7 @@ Missing capabilities degrade instead of failing:
 | `camera_pin` | the run is refused (red in the launcher): GTAVI-Bench measures only with a verified camera pin (owner, 2026-12-04) |
 | `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
-| `frame_log` | the 5 s average line only: the plan says so; frame statistics come from the stats lines' interval averages (frame source `stats_line_average`, method `approx_stats_line_average`, hitch bounds `estimate`; defect 31) and the per-second summary of the reference layer from its summaries; both give `APPROXIMATE_FRAME_TIMES` |
+| `frame_log` | the tool measures the frame times itself from the game's present events (its ETW capture, run.json `external_tools.present_etw` status `measured`): frame source `present_events`, `by` = `bench`, exact per frame. Without that capture, the 5 s average line only: the plan says so; frame statistics come from the stats lines' interval averages (frame source `stats_line_average`, method `approx_stats_line_average`, hitch bounds `estimate`; defect 31) and the per-second summary of the reference layer from its summaries; both give `APPROXIMATE_FRAME_TIMES` |
 | `key_file_input` | used only for the menu confirm press that loads the save; without it, a layer that does not reach the world by itself stops at its menu (world entry times out) |
 | `shader_compile_log` | compiles during the run are `not_measured` |
 | `effective_settings_readback` | settings cannot be checked (`CAPABILITY_MISSING`) |

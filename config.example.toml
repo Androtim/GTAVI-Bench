@@ -102,7 +102,8 @@ presentmon = true             # used when installed (displayed frames, framegen)
 presentmon_path = ""          # your PresentMon exe or its folder; empty: PATH. Needs admin or Performance Log Users
 gpu_engine = true             # PDH "GPU Engine" utilisation of the game PID (3D, compute, copy, video)
 present_etw = "auto"          # the tool's own present capture (ETW) when PresentMon is not used: displayed
-                              # frames and present modes. "auto" tries it on every run; true/false force it.
+                              # frames and present modes, and the frame times of a layer that logs none
+                              # (it then runs beside PresentMon too). "auto" tries it on every run; true/false force it.
                               # Windows lets only administrators and members of Performance Log Users start
                               # the session; without that it is skipped (reason in the report), no elevation prompt
 pretest_seconds = 12          # host state sampled before each launch (secondary context)

@@ -558,7 +558,8 @@ pub(crate) fn host() -> detect::Host {
         }).collect();
         vendors.sort();
         vendors.dedup();
-        detect::Host { platform: "windows".into(), gpu_vendors: vendors }
+        // whether the tool may capture present events (a token check only: nothing is started)
+        detect::Host { platform: "windows".into(), gpu_vendors: vendors, present_capture: bench_win::etw::rights().is_ok() }
     }).clone()
 }
 
@@ -608,6 +609,28 @@ fn cap_state(v: Option<&Value>) -> CapabilityState {
     }
 }
 
+/// The "Run with elevated privileges" button's line, when [`crate::elevate::offer`] says so.
+fn elevate_offer(p: &layers::Profile, level: SupportLevel) -> Option<String> {
+    let has_log = p.cap("frame_log").map(|v| !vstr(v).is_empty()).unwrap_or(false);
+    crate::elevate::offer(host().present_capture, has_log, level != SupportLevel::Unsupported).then(|| crate::elevate::NOTE.to_string())
+}
+
+/// The "Frame log" row of a layer without a per-frame log: Bench measures every frame from the
+/// game's present events when this account may capture them; else the layer's 5 s averages.
+fn frame_log_row(mut fl: Capability, has_summary: bool, present_capture: bool) -> Capability {
+    if fl.state != CapabilityState::Missing {
+        return fl;
+    }
+    if present_capture {
+        fl.state = CapabilityState::Works;
+        fl.note = "the layer logs no frames: Bench measures every frame from the game's present events".into();
+    } else {
+        fl.state = if has_summary { CapabilityState::Degraded } else { CapabilityState::Missing };
+        fl.note = format!("{} (frame times will be the layer's 5 s averages)", bench_core::presents::NO_CAPTURE_RIGHTS);
+    }
+    fl
+}
+
 fn capabilities(p: &layers::Profile) -> Vec<Capability> {
     let caps = p.capabilities();
     let row = |name: &str, key: &str, missing: &str| {
@@ -629,11 +652,7 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
         Some(how) => format!("no key file: the layer presses A on the title screen itself ({how})"),
         None => "no key file: press A on the title screen yourself or use Start test now".into(),
     }));
-    let mut fl = row("Frame log", "frame_log", "no per-frame log: frame times come from the layer's 5 s averages (approximate)");
-    if fl.state == CapabilityState::Missing && caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false) {
-        fl.state = CapabilityState::Degraded;
-    }
-    out.push(fl);
+    out.push(frame_log_row(row("Frame log", "frame_log", ""), caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false), host().present_capture));
     out.push(row("Shader-compile count", "shader_compile_log", "pipelines compiled during the run are not counted"));
     out.push(row("Camera pinning", "camera_pin", "no camera control: runs are refused (GTAVI-Bench measures only with a pinned camera)"));
     out.push(row("Clock pinning", "clock_pin", "the game clock is not pinned (flagged when it moves)"));
@@ -648,6 +667,7 @@ impl Service for RealService {
             default_output_dir: self.default_output().to_string_lossy().into_owned(),
             config_path: self.config_path().to_string_lossy().into_owned(),
             service: "real".into(),
+            elevated: false,
         }
     }
 
@@ -660,7 +680,7 @@ impl Service for RealService {
                 profile_status: "unsupported".into(),
                 support: Support { level: SupportLevel::Unsupported,
                     reasons: vec![if shown.trim().is_empty() { "No compat layer picked.".into() } else { "The path does not exist.".into() }],
-                    suggestion: None },
+                    suggestion: None, elevate: None },
                 capabilities: vec![], facts: vec![], evidence: vec![],
             });
         }
@@ -720,6 +740,7 @@ impl Service for RealService {
                 level,
                 reasons,
                 suggestion: det.suggestion.as_ref().map(|s| folder.join(s).to_string_lossy().into_owned()),
+                elevate: elevate_offer(&det.profile, level),
             },
             capabilities: capabilities(&det.profile),
             facts,

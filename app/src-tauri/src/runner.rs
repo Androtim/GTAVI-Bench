@@ -856,7 +856,9 @@ struct ExtTools {
 }
 
 impl ExtTools {
-    fn start(coll: &Value, presentmon_path: &str, pid: u32, run_dir: &Path) -> ExtTools {
+    /// `frames_from_presents`: the layer logs no frames, so the tool's own present capture runs even
+    /// beside PresentMon (its every-present times are the report's frame times).
+    fn start(coll: &Value, presentmon_path: &str, pid: u32, run_dir: &Path, frames_from_presents: bool) -> ExtTools {
         let on = |k: &str| coll[k].as_bool() != Some(false);
         let mut pm = None;
         let mut qpc = (0, 0, 0.0);
@@ -879,7 +881,7 @@ impl ExtTools {
                 }
             }
         };
-        let (etw, etw_info) = native_presents(coll, pm.is_some(), pid);
+        let (etw, etw_info) = native_presents(coll, pm.is_some() && !frames_from_presents, pid);
         let nv_stop = Arc::new(AtomicBool::new(false));
         let mut nv = None;
         let nv_info = if !on("nvidia_smi") {
@@ -996,10 +998,11 @@ fn etw_setting(v: &Value) -> EtwSetting {
 }
 
 /// What to do about missing rights, in the report's words.
-const ETW_HOW_TO: &str = "to measure displayed and generated frames, run GTAVI-Bench as administrator or add this account to the     \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
+const ETW_HOW_TO: &str = "to measure every frame of a layer that logs none, and displayed and generated frames, run GTAVI-Bench as administrator or add this account to the \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
 
 /// The tool's own present capture (`[collectors] present_etw`): an ETW real-time session on the
-/// game PID, started only when PresentMon is not measuring. Automatic by default: tried on every run,
+/// game PID, started when PresentMon is not measuring, and always for a layer without a per-frame
+/// log (`presentmon_running` is then passed as false): its presents are that run's frame times. Automatic by default: tried on every run,
 /// and when Windows refuses (only administrators and Performance Log Users may start one) the run
 /// goes on without it and says why (an info flag, never an error, never an elevation prompt).
 /// `"synthetic"` (a test seam for the end-to-end tests) feeds made-up events; the report names that
@@ -2846,7 +2849,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         // the user's own PresentMon / nvidia-smi for the measured window (when installed)
         pr.send(cam_phase, cam_label, Some("starting the frame-time tools".into()), None, None, None, None, camera_setup_status(t_cam));
-        ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
+        // a layer that logs no frames gets its frame times from the game's presents (the tool's own capture)
+        let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
+        ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
         let tz = now();
         t0 = Some(tz);
         // how long the camera setup took (beyond the path's pin offset): the next pass expects it

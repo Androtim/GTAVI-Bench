@@ -85,6 +85,10 @@ pub struct Support {
     pub reasons: Vec<String>,
     /// A built executable to use instead (source trees): shown as "Use <path> instead".
     pub suggestion: Option<String>,
+    /// Shown with a "Run with elevated privileges" button beside the reasons (the one-line why):
+    /// this account may not read present events and the layer logs no frames. None: no button.
+    #[serde(default)]
+    pub elevate: Option<String>,
 }
 
 /// The detected layer profile. Read-only: the user never picks a profile.
@@ -559,6 +563,9 @@ pub struct AppInfo {
     pub config_path: String,
     /// "mock" until the integrator swaps in the real implementation.
     pub service: String,
+    /// This instance runs elevated (the window title says "(elevated)").
+    #[serde(default)]
+    pub elevated: bool,
 }
 
 // ---------------------------------------------------------------- CLI-only operations

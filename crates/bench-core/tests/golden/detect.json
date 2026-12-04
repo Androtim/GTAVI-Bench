@@ -69,7 +69,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 130
@@ -136,7 +135,7 @@
   },
   "record": {
    "profile": "victory-menu",
-   "status": "partial",
+   "status": "supported",
    "score": 7,
    "content": 6,
    "confidence": "high",
@@ -160,7 +159,6 @@
     "real_input_ignored": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 80
@@ -169,19 +167,16 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
    "profile": "victory-menu",
-   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
-   "reasons": [
-    "partial support",
-    "5 s stats only: approximate frame times"
-   ],
+   "title": "VIctory, play front-end without a per-frame log (F1b): frame times measured by Bench",
+   "reasons": [],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -253,7 +248,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 113
@@ -269,13 +263,12 @@
    "title": "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages only",
    "reasons": [
     "unverified profile: never validated by this tool",
-    "5 s stats only: approximate frame times",
     "no key file: the layer presses A on the title screen itself (its own automation, unverified in game)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -351,7 +344,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 78
@@ -367,13 +359,12 @@
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
     "unverified profile: never validated by this tool",
-    "5 s stats only: approximate frame times",
     "no key file: the layer presses A on the title screen itself (its own automation, unverified in game)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -446,7 +437,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 93
@@ -466,7 +456,7 @@
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -538,7 +528,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "darner.exe",
     "bytes": 75
@@ -603,7 +592,7 @@
   },
   "record": {
    "profile": "longroad",
-   "status": "partial",
+   "status": "supported",
    "score": 7,
    "content": 6,
    "confidence": "high",
@@ -624,7 +613,6 @@
     "key_file_input": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "longroad.exe",
     "bytes": 65
@@ -633,19 +621,16 @@
   },
   "suggestion": null,
   "support": {
-   "level": "partial",
-   "color": "amber",
-   "word": "PARTIAL",
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
    "profile": "longroad",
-   "title": "longroad (VIctory fork, LONGROAD_* switches): 5 s averages only",
-   "reasons": [
-    "partial support",
-    "5 s stats only: approximate frame times"
-   ],
+   "title": "longroad (VIctory fork, LONGROAD_* switches): frame times measured by Bench",
+   "reasons": [],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -717,7 +702,6 @@
     "teleport": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "leonida.exe",
     "bytes": 58
@@ -732,13 +716,12 @@
    "profile": "leonida",
    "title": "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport",
    "reasons": [
-    "unverified profile: never validated by this tool",
-    "5 s stats only: approximate frame times"
+    "unverified profile: never validated by this tool"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -824,7 +807,6 @@
     "requires:VICTORY_FULLSCREEN": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 23
@@ -842,13 +824,12 @@
     "partial support",
     "identified by its file name only",
     "conflicting clues: also looks like victory-base, hitman-v7, revictory",
-    "5 s stats only: approximate frame times",
     "no key file: press A on the title screen yourself (or use Start test now)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -935,7 +916,6 @@
     "requires:VICTORY_FULLSCREEN": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 9
@@ -953,13 +933,12 @@
     "partial support",
     "identified by its file name only",
     "conflicting clues: also looks like victory-base, hitman-v7, revictory",
-    "5 s stats only: approximate frame times",
     "no key file: press A on the title screen yourself (or use Start test now)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, ray_tracing, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -1073,7 +1052,6 @@
     "requires:VICTORY_BVH_BUILDER": "not checked"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -1087,12 +1065,12 @@
    "profile": "revictory",
    "title": "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only",
    "reasons": [
-    "This is source code, not a build: build it first (see the layer's README)"
+    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -1160,7 +1138,6 @@
     "key_file_input": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "zephyr.exe",
     "bytes": 108
@@ -1176,13 +1153,12 @@
    "title": "Unknown VIctory-derived fork (ZEPHYR_* switches), inferred from its executable's strings",
    "reasons": [
     "unverified profile: never validated by this tool",
-    "untested fork (ZEPHYR_* switches) inferred from its strings",
-    "5 s stats only: approximate frame times"
+    "untested fork (ZEPHYR_* switches) inferred from its strings"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -1266,7 +1242,6 @@
     "requires:VICTORY_BVH_BUILDER": "missing"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 114
@@ -1284,13 +1259,12 @@
     "unverified profile: never validated by this tool",
     "low-confidence detection",
     "conflicting clues: the executable also contains VICTORY_KEYS_FILE, VICTORY_HOME",
-    "5 s stats only: approximate frame times",
     "no key file: the layer presses A on the title screen itself (its own automation, unverified in game)"
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, ray_tracing (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -1345,7 +1319,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "notepad.exe",
     "bytes": 14
@@ -1365,7 +1338,7 @@
    "suggestion": null,
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -1422,7 +1395,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -1436,12 +1408,12 @@
    "profile": "unknown",
    "title": "Unknown layer (no profile matched)",
    "reasons": [
-    "This is source code, not a build: build it first (see the layer's README)"
+    "This is source code, not a build: pick the built exe (usually target\\release\\<name>.exe) or a release folder. To build it, see the layer's README."
    ],
    "suggestion": null,
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -1535,7 +1507,7 @@
    "score": 6,
    "content": 5,
    "confidence": "high",
-   "kind": "source",
+   "kind": "build",
    "evidence": [
     "executable named victory.exe",
     "exe contains VICTORY_KEYS_FILE",
@@ -1550,6 +1522,7 @@
    ],
    "alternatives": [],
    "notes": [
+    "source folder: its build target/release/victory.exe is used",
     "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ],
    "inferred_prefix": null,
@@ -1559,7 +1532,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 43
@@ -1568,15 +1540,13 @@
   },
   "suggestion": "src/target/release/victory.exe",
   "support": {
-   "level": "unsupported",
-   "color": "red",
-   "word": "UNSUPPORTED",
+   "level": "ok",
+   "color": "green",
+   "word": "OK",
    "profile": "victory",
    "title": "VIctory, play front-end with per-frame log (F1a)",
-   "reasons": [
-    "This is source code, not a build: use src/target/release/victory.exe instead"
-   ],
-   "suggestion": "src/target/release/victory.exe",
+   "reasons": [],
+   "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: csv-header",
@@ -1679,7 +1649,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory-0123.exe",
     "bytes": 26
@@ -1699,7 +1668,7 @@
    "suggestion": null,
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -1833,7 +1802,6 @@
     "frame_log": "found"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": "victory.exe",
     "bytes": 43
@@ -1942,7 +1910,7 @@
   },
   "record": {
    "profile": "victory-menu",
-   "status": "partial",
+   "status": "supported",
    "score": 5,
    "content": 5,
    "confidence": "low",
@@ -1967,7 +1935,6 @@
     "real_input_ignored": "not checked"
    },
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -1981,14 +1948,14 @@
    "color": "red",
    "word": "UNSUPPORTED",
    "profile": "victory-menu",
-   "title": "VIctory, play front-end without a per-frame log (F1b): 5 s averages only",
+   "title": "VIctory, play front-end without a per-frame log (F1b): frame times measured by Bench",
    "reasons": [
-    "This is source code, not a build: build it first (see the layer's README)"
+    "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."
    ],
    "suggestion": null,
    "details": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
@@ -2029,7 +1996,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -2048,7 +2014,7 @@
    "suggestion": null,
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
@@ -2089,7 +2055,6 @@
    "inferred_prefix": null,
    "capability_evidence": {},
    "override": false,
-   "detected_profile": null,
    "exe": {
     "name": null
    },
@@ -2108,7 +2073,7 @@
    "suggestion": null,
    "details": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
-    "per-frame log: no (5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
     "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",

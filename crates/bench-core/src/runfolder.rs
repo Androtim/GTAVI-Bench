@@ -98,6 +98,9 @@ pub struct RunData {
     pub process_name: String,
     pub pid: Option<i64>,
     pub frames: Option<Vec<(f64, f64)>>,
+    /// `frames` were measured by the tool from the game's presents, not read from the layer's log
+    /// (the layer logs none per frame): [`FRAMES_BY_ETW`] or [`FRAMES_BY_PRESENTMON`]; None: the layer's own
+    pub frames_by: Option<String>,
     /// present-trace.csv (displayed frames, generated ones included), when recorded
     pub presents: Option<Vec<(f64, f64)>>,
     /// why `presents` is None
@@ -203,6 +206,7 @@ pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
     let layout = detect_layout(folder)?;
     let mut run = if layout == NATIVE_SCHEMA { load_native(folder)? } else { load_legacy(folder)? };
     load_present_trace(&mut run, folder);
+    frames_from_presents(&mut run);
     for (name, which) in [("system.json", 0), ("pretest.json", 1)] {
         let f = folder.join(name);
         if f.is_file() {
@@ -214,6 +218,37 @@ pub fn load(folder: &Path, hash_video: bool) -> Result<RunData, String> {
     run.video = video(folder, hash_video);
     video_details(folder, &run.meta, &mut run.video);
     Ok(run)
+}
+
+/// Frame times measured by the tool from the game's presents (its own ETW capture's `presents.csv`).
+pub const FRAMES_BY_ETW: &str = "etw-native";
+/// Frame times taken from the user's own PresentMon (its displayed frames, `present-trace.csv`).
+pub const FRAMES_BY_PRESENTMON: &str = "PresentMon";
+
+/// A layer without a per-frame log: the frame times come from the game's presents, measured by the
+/// tool itself, so the report's statistics are per frame and exact instead of the layer's 5 s
+/// averages. Only from a capture the runner recorded as `measured` (run.json `external_tools`): the
+/// tool's own ETW capture (every Present call of the main swap chain, `MsBetweenPresents`), else the
+/// user's PresentMon (displayed frames only). A layer's own per-frame log always wins.
+fn frames_from_presents(run: &mut RunData) {
+    if run.frames.is_some() {
+        return;
+    }
+    let measured = |k: &str| run.meta.pointer(&format!("/external_tools/{k}/status")).and_then(|v| v.as_str()) == Some("measured");
+    if measured("present_etw") {
+        let f = run.present_rows.as_deref().map(crate::presents::frames_from_presents).unwrap_or_default();
+        if !f.is_empty() {
+            run.frames = Some(f);
+            run.frames_by = Some(FRAMES_BY_ETW.into());
+            return;
+        }
+    }
+    if measured("presentmon") {
+        if let Some(p) = run.presents.as_ref().filter(|p| !p.is_empty()) {
+            run.frames = Some(p.clone());
+            run.frames_by = Some(FRAMES_BY_PRESENTMON.into());
+        }
+    }
 }
 
 /// The layer's present trace (one row per Present call, generated frames included), for the

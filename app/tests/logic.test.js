@@ -400,3 +400,12 @@ test("the preset's busy state clears on an answer, an error, a hung service and 
   assert.equal(c.st.eff, "new", "a slow old answer never overwrites the newer one");
   assert.equal(c.st.settingsBusy, false);
 });
+
+test("the elevation button follows the service's offer, never for an unsupported layer", () => {
+  const withOffer = (level, elevate) => L.layerView("x", { ...det(level), support: { ...det(level).support, elevate } }, null).elevate;
+  assert.equal(withOffer("partial", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");
+  assert.equal(withOffer("supported", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");
+  assert.equal(withOffer("unsupported", "needed to measure frame times for this layer"), null);
+  assert.equal(withOffer("partial", null), null);
+  assert.equal(L.layerView("x", det("partial"), null).elevate, null, "no offer from the service: no button");
+});

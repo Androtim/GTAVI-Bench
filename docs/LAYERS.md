@@ -13,13 +13,40 @@ research library) and the six layers the owner builds from source (`GTAVI-owner-
 
 | Status | Meaning for a run |
 |---|---|
-| **supported** | detected with high confidence, every PortWatch/Series X setting mapped, per-frame frame times, camera pin, validated by a Bench run (`reference`) |
-| **partial** | detected and launchable; something is missing and the launcher says what (typical: 5 s average frame times only, a setting left to the layer, no key file) |
+| **supported** | detected with high confidence, every PortWatch/Series X setting mapped, per-frame frame times, camera pin; validated by a Bench run (`reference`), or the launch and settings interface of a Bench-validated reference with frame times Bench measures itself (`supported`, see below) |
+| **partial** | detected and launchable; something is missing and the launcher says what (typical: a setting left to the layer, no key file, or no per-frame log on an account that may not read present events) |
 | **unsupported** | recognised, but a run is refused (no launch interface, wrong OS/GPU, not playable) |
 | **unknown** | no profile matches: the launcher shows "Not a known compat layer" |
 
 "Partial" is never shown as supported: the launcher lists the missing pieces
 (`SETTINGS_UNCONTROLLED`, `APPROXIMATE_FRAME_TIMES`, `CAPABILITY_MISSING`, ...).
+
+## Frame times measured by Bench (etwframes, 2026-12-04)
+
+A layer that writes no per-frame log no longer needs one. Bench reads the game's own present events
+(an in-process ETW session on the DXGI, DxgKrnl and Win32k providers, nothing downloaded) and takes
+the time between consecutive Present calls on the game's main swap chain as its frame times, dropped
+presents included (PresentMon's `MsBetweenPresents`). They feed the same statistics, hitch counts and
+score as a layer's own log; the report says who measured them (`frame_time_source.by` = `bench`,
+label "measured by Bench from present events"; a layer's own log is `by` = `layer`, "from the
+layer's log"). A layer's own per-frame log always wins; a capture that did not count as measured
+(no present seen, more than 5 % unknown, lost events) is never used, and the report's
+`APPROXIMATE_FRAME_TIMES` flag then says why.
+
+**Rights.** Windows lets only elevated programs and members of the Performance Log Users group read
+present events. Without either, the launcher shows the amber reason "Bench can't measure frame times
+for this layer: Windows only lets elevated programs or members of Performance Log Users read present
+events (frame times will be 5 s averages)" and a **Run with elevated privileges** button (only for a
+layer without a per-frame log, only when the account cannot capture). The button saves the layer,
+preset and settings, starts GTAVI-Bench again through Windows' UAC prompt (the person answers it)
+with the same `%LOCALAPPDATA%`, `GTAVI_BENCH_HOME` and working folder, and closes the unelevated
+window once the elevated one runs; its title ends in "(elevated)". Declining the prompt changes
+nothing. The one-time alternative without elevation: an administrator adds the account to
+**Performance Log Users** (Computer Management, Local Users and Groups, or
+`net localgroup "Performance Log Users" <user> /add`), then the user signs out and back in.
+
+So "supported" for these layers depends on the host: the profile's status is static, and on an
+account that may not capture the launcher shows the host-dependent amber instead of green.
 
 ## Families
 
@@ -83,7 +110,8 @@ Coverage of the 79 repositories, by the profile's status:
 | | Before | After (re-surveyed) |
 |---|---|---|
 | supported (reference profile: `victory`, `darner`) | 11 | 11 |
-| partial (`victory-base`, `victory-menu`, `victory-env`, `blackbebe`, `longroad`) | 37 | 36 |
+| supported, frame times measured by Bench (`victory-menu`, `longroad`, `blackbebe`; etwframes) | | 12 |
+| partial (`victory-base`, `victory-env`; `victory-menu`, `blackbebe`, `longroad` before etwframes) | 37 | 24 |
 | partial, unverified (`victory-fsr4k`, `leonida`, `victory-intel`, `victory-xess`, `jaxe-amd`, `sixmoon`, `victory-bogdy`, `hitman-v7`, `revictory`, `razda4a-xen`) | 20 | 19 |
 | unsupported (stubs `nova`, `vesper`, `leila`, `percyscarlett`; `openscarlett`, `fitgirl`, `midrange-lab`, `arc-b580-notes`; `victory-xmem` on Windows) | 4 | 11 |
 | unknown | 7 | 2 (Project-Wanted, kelvaroq: README-only checkouts) |
@@ -91,8 +119,15 @@ Coverage of the 79 repositories, by the profile's status:
 Within "partial", the env-lineage forks whose executable has the switches now get DLSS, its mode,
 frame generation off and the window mode driven (`requires`, below): IVlime-1.0, OceanDrive,
 VIctory-RTX3050-4gb, foxhound, momsbisburi, victory-rhi, hotscarlett (DLSS); momsbisburi,
-victory-3080, Vertex, Vice-Tay-v2 (`VICTORY_FULLSCREEN`). None moves to "supported": no env-lineage
-fork writes per-frame times (5 s averages only), which "supported" needs.
+victory-3080, Vertex, Vice-Tay-v2 (`VICTORY_FULLSCREEN`). None moves to "supported": with frame
+times now measured by Bench, what keeps them partial is the settings (output resolution and frame
+cap left to the layer, DLSS missing in most forks, open item 1).
+
+With etwframes, the three profiles whose only gap was the per-frame log (`victory-menu`: 10
+repositories; `longroad`; `blackbebe`) are `supported`: they use the launch and settings interface
+of a Bench-validated reference (`victory`, `darner`) and Bench measures their frame times. None of
+them has been run by Bench yet: their first run is the in-game check (frame times from present
+events agree with the layer's 5 s lines, every setting applied).
 
 All 79 were recognised as *some* profile or as unknown before; what changes is that three to six
 repositories stop being scored as a wrong sibling. Detection confidence on a source tree alone is
@@ -102,7 +137,7 @@ repositories stop being scored as a wrong sibling. Detection confidence on a sou
 | Profile (before) | Repositories | After | Missing for "supported" |
 |---|---|---|---|
 | `victory` (reference) | 0Arbor0-Arbor-mix, Broadside-RT, DuskHound-4070, LinkoArts-build, VIbecoded-NVIDIA, VIctory-Hydra, VIctory-MA, VIctory-NVIDIA, VIctory-SandBar, kilo-nvidia | same | nothing on a build that has `VICTORY_BENCH_CSV`; a fork without it falls to `victory-menu` |
-| `victory-menu` | MiniVI, NVIctory, VIctory-Nvidia-Fire, VIctory-cycle-vi, Victory-Nvidia-optimized-orig, Whiplash-NVIDIA, fxceless-victory, miranda, victory-stas, victory-tapin | same | per-frame frame log; shader preload not declared (unverified per fork) |
+| `victory-menu` | MiniVI, NVIctory, VIctory-Nvidia-Fire, VIctory-cycle-vi, Victory-Nvidia-optimized-orig, Whiplash-NVIDIA, fxceless-victory, miranda, victory-stas, victory-tapin | `supported` (etwframes) | a first Bench run; shader preload not declared (unverified per fork) |
 | `victory-intel` | VIctory-INTEL | same | per-frame frame log; XeSS Ultra Quality |
 | `victory-base` | IVlime-1.0, LINUX-NVIDIA-VI, Marvisak-VIctory, OceanDrive, VIctory-LITE, VIctory-RTX3050-4gb, VIctory-StrixHalo, VKtory, VictoryArch, codec-d-cool_fox, foxhound, hotscarlett, klbf-lab, momsbisburi, rtx-vi, tinygusie2-victory-amd, victory-3080, victory-rhi, ztrx | same | DLSS, its mode, frame generation off and window mode driven where the exe has the switches (IVlime-1.0, OceanDrive, RTX3050-4gb, foxhound, hotscarlett, momsbisburi, victory-rhi; window: momsbisburi, victory-3080); output resolution and frame cap left to the layer (open item 1); per-frame frame log |
 | `victory-base` | HITMAN-V7 | `hitman-v7` (verified: `Play-V7.cmd`, `Launcher-V7.cmd`, `early-keys.txt`) | output resolution switch; per-frame frame log |
@@ -113,7 +148,7 @@ repositories stop being scored as a wrong sibling. Detection confidence on a sou
 | `victory-xess` | VIctory-Intel-Arc | same | DLSS/FSR; per-frame frame log |
 | `victory-bogdy` | victory-bogdy | same | unverified interface |
 | `darner` (reference) | Darner | same | nothing (Bench-validated) |
-| `longroad`, `sixmoon`, `blackbebe` | longroad, sixmoon, blackbebec | same | per-frame frame log |
+| `longroad`, `sixmoon`, `blackbebe` | longroad, sixmoon, blackbebec | longroad and blackbebe `supported` (etwframes); sixmoon same | longroad, blackbebe: a first Bench run; sixmoon: its interface (unverified) |
 | `leonida` | kuma, mandy | same | in-game confirmation of `LEONIDA_DLSS_QUALITY` value names and the held-state key file |
 | `jaxe-amd` | eikkapine-victory-amd | same | DLSS (AMD build); in-game confirmation |
 | stubs | Nova-ImperialSpy (`nova`), vesper | same | no launch interface described |
@@ -182,6 +217,7 @@ never a fork profile by its priority alone.
    (`victory-xess`, a `files_required`: a VIctory-Intel-Arc source tree scores 3 lower in the app)
    and `crates/victory-gpu/src/host/frame_log.rs` (`victory`, `victory-menu` files/absent/lacks).
    Fix: a depth-4 mark of the same meaning, or the walk probing the profiles' marked paths.
-5. **Per-frame frame times** exist only for `victory`, `darner`, `leonida`/`jaxe` and `jaxe-amd`;
-   every other family is averaged over 5 s (`APPROXIMATE_FRAME_TIMES`). This needs the layer to
-   write frame times, not a tool change.
+5. **Per-frame frame times**: the layer's own log exists only for `victory`, `darner`,
+   `leonida`/`jaxe` and `jaxe-amd`; every other family now gets them from Bench's present capture
+   (etwframes), on an account that may read present events (elevated, or Performance Log Users).
+   Elsewhere they stay 5 s averages (`APPROXIMATE_FRAME_TIMES`). Not yet checked in game.
