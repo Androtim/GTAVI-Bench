@@ -1001,3 +1001,91 @@ mod release_tests {
         assert_eq!(d.profile.data["launch"]["argv"][1], "run");
     }
 }
+
+#[cfg(test)]
+mod layercompat_tests {
+    //! Source builds beside their tree and settings gated on the executable's strings (layercompat,
+    //! 2026-12-04), as synthetic clues: no real binaries.
+    use super::*;
+
+    fn exe(found: &[&str]) -> ExeClues {
+        ExeClues { found: Some(found.iter().map(|s| s.to_string()).collect()), bytes: 1000, ..Default::default() }
+    }
+
+    fn entry(rel: &str, dir: bool, mtime: f64) -> Entry {
+        Entry { rel: rel.into(), dir, mtime }
+    }
+
+    /// A Darner source tree with nothing built inside and its build in ../target/release.
+    fn darner_src(beside: &[(&str, f64)]) -> Clues {
+        let mut c = Clues { exists: true, folder: "C:/owner/darner/src".into(), ..Default::default() };
+        for (rel, dir) in [("Cargo.toml", false), ("crates", true), ("crates/darner-gpu", true), ("crates/darner-gpu/Cargo.toml", false),
+                           ("crates/darner-hle", true), ("crates/darner-hle/Cargo.toml", false), ("crates/darner-loader", true),
+                           ("crates/darner-loader/Cargo.toml", false), ("apps", true), ("apps/darner", true), ("apps/darner/src", true),
+                           ("apps/darner/src/play.rs", false), ("darner.example.toml", false)] {
+            c.entries.push(entry(rel, dir, 0.0));
+        }
+        let strings = ["DARNER_KEYS_FILE", "DARNER_DATA_DIR", "DARNER_HOME", "darner-settings.txt", "DARNER_BENCH_CSV", "Log: "];
+        for (rel, mt) in beside {
+            c.beside.push(entry(rel, false, *mt));
+            c.exes.insert(rel.to_string(), exe(&strings));
+        }
+        c
+    }
+
+    #[test]
+    fn source_folder_uses_the_build_beside_it() {
+        let d = detect(&darner_src(&[("../target/release/darner.exe", 10.0), ("../target/release/xtask.exe", 20.0)]), &Source::embedded()).unwrap();
+        assert_eq!((d.kind.as_str(), d.exe.as_deref(), d.profile.id.as_str()), ("build", Some("../target/release/darner.exe"), "darner"));
+        assert!(d.notes.iter().any(|n| n.contains("the target folder beside the source tree")), "{:?}", d.notes);
+        assert_eq!(d.confidence, "high");
+        // nothing beside: still source code, not a build
+        let d = detect(&darner_src(&[]), &Source::embedded()).unwrap();
+        assert_eq!((d.kind.as_str(), d.exe.as_deref()), ("source", None));
+    }
+
+    #[test]
+    fn beside_pick_prefers_known_names_then_release_then_newest() {
+        let names = vec!["darner.exe".to_string()];
+        let e = |r: &str, t: f64| entry(r, false, t);
+        assert_eq!(pick_beside(&[e("../target/release/xtask.exe", 9.0), e("../target/debug/darner.exe", 1.0)], &names).as_deref(),
+                   Some("../target/debug/darner.exe"));
+        assert_eq!(pick_beside(&[e("../target/debug/darner.exe", 9.0), e("../target/release/darner.exe", 1.0)], &names).as_deref(),
+                   Some("../target/release/darner.exe"));
+        assert_eq!(pick_beside(&[e("../target/release/Launcher.exe", 9.0)], &names), None);
+    }
+
+    fn gated() -> Profile {
+        Profile { id: "t".into(), version: "1".into(), status: "partial".into(), title: "t".into(), file: "t.toml".into(),
+            data: json!({
+                "capabilities": {"settings": ["console_profile", "upscaler", "upscaler_mode"]},
+                "setting_evidence": {"upscaler": "VICTORY_DLSS", "upscaler_mode": "VICTORY_DLSS_MODE"},
+                "map": [{"setting": "console_profile", "channel": "cli", "key": "--console", "value": "series-x"},
+                        {"setting": "upscaler", "channel": "env", "key": "VICTORY_DLSS", "value": "1"},
+                        {"setting": "upscaler_mode", "channel": "env", "key": "VICTORY_DLSS_MODE", "value": "quality"}]}) }
+    }
+
+    #[test]
+    fn a_setting_counts_only_when_the_exe_has_its_switch() {
+        let p = gated();
+        let found = vec!["VICTORY_DLSS".to_string()];
+        let (q, status, notes) = with_capability_evidence(&p, Some(&found));
+        assert!(q.supports_setting("upscaler") && !q.supports_setting("upscaler_mode"));
+        assert_eq!(status["setting:upscaler"], "found");
+        assert_eq!(status["setting:upscaler_mode"], "missing");
+        assert!(notes.iter().any(|n| n.starts_with("upscaler_mode left to the layer")), "{notes:?}");
+        let rules = q.data["map"].as_array().unwrap();
+        assert!(rules.iter().all(|r| r["setting"] != "upscaler_mode") && rules.len() == 2);
+        // the mapping then reports it uncontrolled, never applied
+        let mut s = indexmap::IndexMap::new();
+        s.insert("upscaler_mode".to_string(), json!("quality"));
+        let m = crate::layers::map_settings(&q, &s);
+        assert_eq!(m.uncontrolled, vec!["upscaler_mode".to_string()]);
+        // not checked (no readable exe): the profile is kept as written
+        let (q, status, _) = with_capability_evidence(&p, None);
+        assert!(q.supports_setting("upscaler_mode"));
+        assert_eq!(status["setting:upscaler"], "not checked");
+        // the switch strings are looked for in executables
+        assert!(all_needles(&[p]).contains(&"VICTORY_DLSS_MODE".to_string()));
+    }
+}
