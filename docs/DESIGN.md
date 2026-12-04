@@ -627,11 +627,41 @@ at by the user in `config.toml` and never bundled.
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
 | `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
 | `presentmon` | implemented, used when installed | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
+| `present_etw` | implemented, opt-in | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
+| `gpu_engine` | implemented | game PID: GPU engine utilisation (PDH "GPU Engine", `Utilization Percentage`) by kind: 3D, compute, copy, video decode, video encode, busiest; `gpuengine.csv`, the first collection only primes the rates |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
 | `video` | implemented | Windows Graphics Capture of the game window only, Media Foundation H.264 MP4 (see "Video") |
 
 Loading times (`run.timeline_s`: launch to window, menu, world, t0) and per-segment process disk
 I/O are reported where the run recorded them.
+
+**Present capture.** Displayed frames (and so generated frames) need a record of every present
+and its fate. The user's own PresentMon is preferred. When it is turned off, not found or not
+started, `[collectors] present_etw = true` makes the tool run its own: an ETW real-time session
+("GTAVI-Bench presents", started and stopped by the run) on the providers PresentMon uses
+(Microsoft-Windows-DXGI, Microsoft-Windows-DxgKrnl and Microsoft-Windows-Win32k), filtered by event
+id and then by the game PID, decoded with our own code (`bench_core::presents`, PresentMon's public
+documentation as reference, none of its code).
+- Model: a DXGI Present_Start/Stop pair on a thread is one present call. The kernel's
+  PresentHistory, Flip, Blit, MMIOFlip and VSync events of that thread give its mode and
+  scan-out time. Win32k's composition tokens (Confirmed, Retired, Discarded) follow a composed
+  present to the screen.
+- Fates: a present is displayed (at scan-out, or at token Confirmed for composed presents),
+  discarded (failed call, occluded, replaced before scan-out, token Discarded) or unknown (no
+  outcome within 2 s). `DXGI_PRESENT_TEST` calls are not presents. Modes use PresentMon's names.
+- Guard: the capture checks each event layout against the system's manifests (TDH) before it
+  starts. It counts as `failed` when it saw no present or no displayed present, when more than 5 %
+  of presents stay unknown, or when the session lost events.
+- Rights: Windows lets only administrators and members of Performance Log Users start such a
+  session. The tool never asks for elevation. Without the rights the capture is refused cleanly
+  (`no_rights`, with the reason), and an administrator can add the account to Performance Log
+  Users (effective at the next sign-in).
+- In run.json: `external_tools.present_etw` holds the status (`measured`, `failed`, `no_rights`,
+  `disabled`, `not_needed` when PresentMon ran), the reason, the source, the counts, lost
+  events, the tracker's counters and the rights check. `present_trace.source` names where the
+  displayed series came from.
+- In the report: `present_capture` and `presents` (see "Versioning", 1.6.0).
+- The self-test reports, as information only, whether this account could start the session.
 
 ## Frame-time metrics (definitions `gtavi-bench/stats/1`)
 
@@ -658,6 +688,7 @@ Reported per measured segment and for the run, for the exact game process (the g
 - hard faults (count and rate) from the process's own counter, or `not_measured`; all page faults (soft and hard) separately as a churn signal only;
 - paged-out bytes: always `not_measured`, never inferred from commit minus working set;
 - GPU dedicated and shared usage for the process, separately (shared GPU memory is system RAM and may overlap the working set; never added);
+- the process's GPU engine utilisation (`gpu.process_engines`, PDH "GPU Engine" of the game PID): per kind, the busiest engine of that kind; separate from the whole-card `gpu` fields that come from nvidia-smi;
 - process CPU as % of all logical processors.
 
 Machine-wide numbers (available memory, host CPU, disk busy, the layer's own memory-pressure messages) go in `host_context`, marked `secondary`: they are context, not the game's usage and never evidence of a saving.
@@ -764,6 +795,15 @@ Described, not copied; the earlier tooling stays where it is.
   with its name, category and the traffic note.
   Camera paths `1.3.0` add a shot's `category` (must match area and camera) and `dynamic_content`
   (`traffic`); the standard path 0.5.0 is the first to use them.
+  **1.6.0** (minor, additive, optional fields only): `present_capture` (where displayed frames came
+  from: `presentmon`, `etw-native` or null, with PresentMon's and the own capture's status and
+  reason); `presents` in measured segments and `run_summary` (the game PID's presents from the own
+  capture: presented, displayed, discarded, unknown, by mode, present-to-screen ms);
+  `gpu.process_engines` (the game PID's GPU engine utilisation); the collectors `gpu_engine` and
+  `present_etw`. `FG_DISPLAYED_NOT_MEASURED` is not raised when the own capture measured the
+  displayed frames, and its detail gives both sources' reasons otherwise. `schema/report.schema.json`
+  validates 1.5.0 and 1.6.0; summary.md gains a displayed-frames source line, a presents line and a
+  process GPU engines line when they exist. These fields have no Python counterpart.
   1.1.0 to 1.4.0 reports still validate against `schema/report-1.4.schema.json` (the validators
   pick the file by `schema`), and summarize/compare read both names.
 - Presets, paths and scenarios carry their own semantic versions; results are comparable only within the same major version and the report records each file's SHA-256.

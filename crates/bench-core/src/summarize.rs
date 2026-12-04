@@ -105,6 +105,19 @@ pub fn summarize(r: &Value) -> String {
                 py_str(&fg["rendered_frames"]), py_str(&fg["displayed_frames"]), f(&fg["ratio"], 3)));
         }
     }
+    // 1.6.0: where displayed frames came from, and the presents of the tool's own capture
+    if let Some(pc) = r.get("present_capture").filter(|v| truthy(v)) {
+        let e = &pc["present_etw"];
+        let src = if pc["displayed_source"].is_null() { "not measured".to_string() } else { py_str(&pc["displayed_source"]) };
+        let why = |t: &Value| if t["reason"].is_null() { py_str(&t["status"]) } else { format!("{} ({})", py_str(&t["status"]), py_str(&t["reason"])) };
+        out.push(format!("- Displayed frames: {src}; PresentMon {}; own ETW capture {}", why(&pc["presentmon"]), why(e)));
+    }
+    if let Some(p) = r["run_summary"].get("presents").filter(|v| truthy(v)) {
+        let modes: Vec<String> = p["modes"].as_object().into_iter().flatten().map(|(k, v)| format!("{k} {}", py_str(v))).collect();
+        out.push(format!("- Presents (measured windows): {} presented, {} displayed, {} discarded, {} unknown; {}; present to screen ms (median / peak) {}",
+            py_str(&p["presented"]), py_str(&p["displayed"]), py_str(&p["discarded"]), py_str(&p["unknown"]),
+            if modes.is_empty() { "no mode".to_string() } else { modes.join(", ") }, stat(&p["display_latency_ms"], 2)));
+    }
     out.push(format!("- Validity: **{}**", if truthy(&v["valid"]) { "valid" } else { "INVALID" }));
     for fl in v["flags"].as_array().into_iter().flatten() {
         let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();
@@ -144,6 +157,10 @@ pub fn summarize(r: &Value) -> String {
     out.push(String::new());
     out.push("Paged-out bytes: not measured. Shared GPU memory is system RAM and is not added to the working set.".into());
     out.push(format!("Process CPU (% of all logical processors, median / peak): {}", stat(&r["run_summary"]["cpu"]["process_pct_of_all_logical"], 1)));
+    if let Some(e) = r["run_summary"]["gpu"].get("process_engines").filter(|v| truthy(v)) {
+        out.push(format!("Process GPU engines (% busy, median / peak): 3D {}, compute {}, copy {}, video decode {}, busiest {}",
+            stat(&e["engine_3d_pct"], 1), stat(&e["compute_pct"], 1), stat(&e["copy_pct"], 1), stat(&e["video_decode_pct"], 1), stat(&e["busiest_pct"], 1)));
+    }
     let hc = &r["host_context"];
     out.extend(["".into(), "## Host context (secondary: not the game's usage)".into(), "".into()]);
     if let Some(a) = hc.get("available_physical_mib") {

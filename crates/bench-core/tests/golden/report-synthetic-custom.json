@@ -1,5 +1,5 @@
 {
- "schema": "gtavi-bench/report/1.5.0",
+ "schema": "gtavi-bench/report/1.6.0",
  "report_id": "synthetic-native/indoor/e025d68f6d45",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
@@ -284,6 +284,22 @@
    "implementation": "implemented",
    "status": "measured",
    "source": "Windows Graphics Capture of the game window, Media Foundation H.264",
+   "interval_s": null,
+   "external_tool": null
+  },
+  {
+   "name": "gpu_engine",
+   "implementation": "implemented",
+   "status": "not_measured",
+   "source": "PDH GPU Engine utilisation of the game PID",
+   "interval_s": 1.0,
+   "external_tool": null
+  },
+  {
+   "name": "present_etw",
+   "implementation": "implemented",
+   "status": "not_measured",
+   "source": "ETW real-time session: DXGI, DxgKrnl and Win32k present events of the game PID",
    "interval_s": null,
    "external_tool": null
   }

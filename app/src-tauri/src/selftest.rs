@@ -103,6 +103,30 @@ pub fn run(svc: &RealService) -> ServiceResult<SelftestResult> {
         }
         Ok(format!("{} saves, {n} files match their manifests", crate::saves::NAMES.len()))
     })());
+    check("present tracker", (|| {
+        // made-up DXGI, DxgKrnl and Win32k events of a composed flip at 100 fps, every tenth discarded
+        use bench_core::presents::{record_counts, synthetic_composed_flip, EventIn, Tracker};
+        let f = 10_000_000;
+        let mut t = Tracker::new(100, f);
+        for e in synthetic_composed_flip(100, 7, f, f, 100.0, 0, 200, 10) {
+            t.feed(&EventIn { provider: e.0, id: e.1, version: e.2, pid: e.3, tid: e.4, qpc: e.5, ptr64: true, data: &e.6 });
+        }
+        let (recs, _) = t.finish_all();
+        let c = record_counts(&recs);
+        if (c.presented, c.displayed, c.discarded, c.unknown) != (200, 180, 20, 0) {
+            return Err(format!("{} presented, {} displayed, {} discarded, {} unknown (want 200, 180, 20, 0)", c.presented, c.displayed, c.discarded, c.unknown));
+        }
+        Ok("200 synthetic presents: 180 displayed, 20 discarded".into())
+    })());
+    // information only: whether this account could start the tool's own present capture
+    check("present capture (ETW)", Ok({
+        let layouts = bench_win::etw::check_layouts();
+        let rights = match bench_win::etw::rights().and_then(|how| bench_win::etw::probe().map(|_| how)) {
+            Ok(how) => format!("available ({how})"),
+            Err(why) => format!("not available to this account, PresentMon or present_etw would not start: {why}"),
+        };
+        if layouts.is_empty() { format!("{rights}; event layouts match this Windows") } else { format!("{rights}; event layouts differ, the capture would refuse: {}", layouts.join("; ")) }
+    }));
     lines.push(format!("selftest: {}", if ok { "all checks passed" } else { "FAILED" }));
     Ok(SelftestResult { ok, lines })
 }

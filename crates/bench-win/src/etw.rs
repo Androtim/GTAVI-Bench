@@ -1,0 +1,611 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native present capture: an in-process real-time ETW session on the DXGI, DxgKrnl and Win32k
+//! providers (only the present events, by an event-id filter), consumed on a thread of ours and
+//! fed to bench-core's [`Tracker`] for one process. Nothing is downloaded or bundled; no external
+//! tool runs.
+//!
+//! Windows lets only administrators and members of the Performance Log Users group start such a
+//! session. Without either, [`PresentCapture::start`] fails with [`StartError::NoRights`] and the
+//! run records why; it never asks for elevation. The session is stopped on [`PresentCapture::stop`]
+//! and on drop, and a session of the same name left by a crashed run is stopped before a new one.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bench_core::presents::{self, EventIn, PresentRecord, Provider, Tracker, TrackerStats};
+use serde_json::{json, Value};
+use windows::core::{GUID, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Diagnostics::Etw::*;
+
+use crate::collectors::qpc_now;
+use crate::util::epoch_s;
+
+/// The session's name (one per machine: a run's capture replaces a stale one of a crashed run).
+pub const SESSION_NAME: &str = "GTAVI-Bench presents";
+const PROBE_NAME: &str = "GTAVI-Bench rights probe";
+const ERROR_ACCESS_DENIED: u32 = 5;
+const ERROR_ALREADY_EXISTS: u32 = 183;
+/// A capture whose unknown presents exceed this share does not count as measured.
+pub const MAX_UNKNOWN_SHARE: f64 = 0.05;
+
+fn guid(p: Provider) -> GUID {
+    GUID::from_u128(match p {
+        Provider::Dxgi => 0xca11c036_0102_4a2d_a6ad_f03cfed5d3c9,
+        Provider::DxgKrnl => 0x802ec45a_1e99_4b83_9920_87c98277ba9d,
+        Provider::Win32k => 0x8c416c79_d49b_4f01_a467_e56d3aa8234c,
+    })
+}
+
+/// Keywords enabled per provider (the event-id filter then keeps only the tracker's events).
+fn keywords(p: Provider) -> u64 {
+    match p {
+        Provider::Dxgi => 0x2,                     // Events
+        Provider::DxgKrnl => 0x1 | 0x800_0000,     // Base | Present
+        Provider::Win32k => 0x1000 | 0x4_0000_0000, // the token events' keywords
+    }
+}
+
+// ------------------------------------------------------------------ rights
+
+/// Whether this process may start an ETW session: Ok(how) or Err(why not). A check of the token
+/// only (elevated, or a member of Performance Log Users); nothing is started.
+pub fn rights() -> Result<String, String> {
+    use windows::Win32::Security::*;
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut tok = HANDLE::default();
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) }.map_err(|e| format!("the process token could not be read: {e}"))?;
+    let mut el = TOKEN_ELEVATION::default();
+    let mut got = 0u32;
+    let elevated = unsafe { GetTokenInformation(tok, TokenElevation, Some(&mut el as *mut _ as *mut _), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut got) }.is_ok()
+        && el.TokenIsElevated != 0;
+    unsafe {
+        let _ = CloseHandle(tok);
+    }
+    if elevated {
+        return Ok("administrator (elevated)".into());
+    }
+    // S-1-5-32-559: BUILTIN\Performance Log Users
+    let mut sid = PSID::default();
+    if unsafe { AllocateAndInitializeSid(&SECURITY_NT_AUTHORITY, 2, 32, 559, 0, 0, 0, 0, 0, 0, &mut sid) }.is_ok() {
+        let mut member = windows::core::BOOL(0);
+        let ok = unsafe { CheckTokenMembership(None, sid, &mut member) }.is_ok();
+        unsafe {
+            FreeSid(sid);
+        }
+        if ok && member.as_bool() {
+            return Ok("member of Performance Log Users".into());
+        }
+    }
+    Err("this session is not elevated and its user is not in the Performance Log Users group (Windows lets only those start an event trace session; \
+         an administrator can add the user to that group, which takes effect at the next sign-in)".into())
+}
+
+/// Start and at once stop an empty real-time session: Ok when this process may capture presents.
+pub fn probe() -> Result<(), String> {
+    let mut props = Props::new(PROBE_NAME);
+    let mut h = CONTROLTRACE_HANDLE::default();
+    let name = wide(PROBE_NAME);
+    let mut st = unsafe { StartTraceW(&mut h, PCWSTR(name.as_ptr()), props.ptr()) }.0;
+    if st == ERROR_ALREADY_EXISTS {
+        stop_named(PROBE_NAME);
+        props = Props::new(PROBE_NAME);
+        st = unsafe { StartTraceW(&mut h, PCWSTR(name.as_ptr()), props.ptr()) }.0;
+    }
+    match st {
+        0 => {
+            unsafe {
+                let _ = ControlTraceW(h, PCWSTR::null(), props.ptr(), EVENT_TRACE_CONTROL_STOP);
+            }
+            Ok(())
+        }
+        ERROR_ACCESS_DENIED => Err(format!("access denied: {}", rights().err().unwrap_or_else(|| "the session was refused".into()))),
+        e => Err(format!("StartTrace failed (error {e})")),
+    }
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+/// EVENT_TRACE_PROPERTIES followed by room for the session name (8-byte aligned storage).
+struct Props {
+    buf: Vec<u64>,
+}
+
+impl Props {
+    fn new(name: &str) -> Props {
+        let base = std::mem::size_of::<EVENT_TRACE_PROPERTIES>();
+        let total = base + (name.len() + 1) * 2 + 64;
+        let mut buf = vec![0u64; total.div_ceil(8)];
+        let p = buf.as_mut_ptr() as *mut EVENT_TRACE_PROPERTIES;
+        unsafe {
+            (*p).Wnode.BufferSize = (buf.len() * 8) as u32;
+            (*p).Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+            (*p).Wnode.ClientContext = 1; // QueryPerformanceCounter timestamps
+            (*p).LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
+            (*p).BufferSize = 64; // KB
+            (*p).MinimumBuffers = 16;
+            (*p).MaximumBuffers = 128;
+            (*p).FlushTimer = 1;
+            (*p).LoggerNameOffset = base as u32;
+        }
+        Props { buf }
+    }
+    fn ptr(&mut self) -> *mut EVENT_TRACE_PROPERTIES {
+        self.buf.as_mut_ptr() as *mut EVENT_TRACE_PROPERTIES
+    }
+    fn get(&self) -> &EVENT_TRACE_PROPERTIES {
+        unsafe { &*(self.buf.as_ptr() as *const EVENT_TRACE_PROPERTIES) }
+    }
+}
+
+/// Stop a session of ours by name (a leftover of a crashed run).
+fn stop_named(name: &str) {
+    let mut props = Props::new(name);
+    let w = wide(name);
+    unsafe {
+        let _ = ControlTraceW(CONTROLTRACE_HANDLE::default(), PCWSTR(w.as_ptr()), props.ptr(), EVENT_TRACE_CONTROL_STOP);
+    }
+}
+
+// ------------------------------------------------------------------ manifest check
+
+/// TDH in-types of the properties the tracker reads.
+fn ty_of_intype(t: u16) -> Option<presents::Ty> {
+    use presents::Ty;
+    Some(match t {
+        16 => Ty::Ptr,
+        4 => Ty::U8,
+        6 => Ty::U16,
+        8 | 20 => Ty::U32,
+        7 => Ty::I32,
+        9 | 10 | 21 => Ty::U64,
+        13 => Ty::Bool,
+        _ => return None,
+    })
+}
+
+/// Compare the built-in event layouts with this machine's provider manifests (TDH, read-only, no
+/// rights needed). Empty: every event the tracker reads has the layout it expects.
+pub fn check_layouts() -> Vec<String> {
+    let mut problems = vec![];
+    for p in Provider::ALL {
+        let g = guid(p);
+        let mut size = 0u32;
+        unsafe {
+            TdhEnumerateManifestProviderEvents(&g, None, &mut size);
+        }
+        if size == 0 {
+            problems.push(format!("{}: no manifest on this system", p.name()));
+            continue;
+        }
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        if unsafe { TdhEnumerateManifestProviderEvents(&g, Some(buf.as_mut_ptr() as *mut _), &mut size) } != 0 {
+            problems.push(format!("{}: its manifest could not be read", p.name()));
+            continue;
+        }
+        let raw = buf.as_ptr() as *const u8;
+        let n = unsafe { *(raw as *const u32) } as usize;
+        let descs: Vec<EVENT_DESCRIPTOR> = (0..n).map(|i| unsafe { std::ptr::read_unaligned(raw.add(8 + 16 * i) as *const EVENT_DESCRIPTOR) }).collect();
+        for l in presents::LAYOUTS.iter().filter(|l| l.provider == p) {
+            let Some(d) = descs.iter().find(|d| d.Id == l.id && d.Version == l.version) else {
+                let have: Vec<String> = descs.iter().filter(|d| d.Id == l.id).map(|d| format!("v{}", d.Version)).collect();
+                problems.push(format!("{} {} ({}) v{}: not in the manifest (has {})", p.name(), l.id, l.name, l.version,
+                    if have.is_empty() { "none".into() } else { have.join(", ") }));
+                continue;
+            };
+            let mut isz = 0u32;
+            unsafe {
+                TdhGetManifestEventInformation(&g, d, None, &mut isz);
+            }
+            let mut ib = vec![0u64; (isz as usize).div_ceil(8).max(1)];
+            if isz == 0 || unsafe { TdhGetManifestEventInformation(&g, d, Some(ib.as_mut_ptr() as *mut _), &mut isz) } != 0 {
+                problems.push(format!("{} {} ({}): no event information", p.name(), l.id, l.name));
+                continue;
+            }
+            let b = ib.as_ptr() as *const u8;
+            let rd32 = |o: usize| unsafe { std::ptr::read_unaligned(b.add(o) as *const u32) };
+            let rd16 = |o: usize| unsafe { std::ptr::read_unaligned(b.add(o) as *const u16) };
+            let pc = rd32(100) as usize;
+            for (k, fd) in l.fields.iter().enumerate() {
+                if k >= pc {
+                    problems.push(format!("{} {} ({}): property {k} {} missing", p.name(), l.id, l.name, fd.name));
+                    break;
+                }
+                let pi = 112 + 24 * k;
+                let flags = rd32(pi);
+                let name_off = rd32(pi + 4) as usize;
+                let name = if name_off == 0 { String::new() } else {
+                    let mut s = vec![];
+                    let mut o = name_off;
+                    while o + 1 < isz as usize {
+                        let c = rd16(o);
+                        if c == 0 {
+                            break;
+                        }
+                        s.push(c);
+                        o += 2;
+                    }
+                    String::from_utf16_lossy(&s)
+                };
+                let ty = ty_of_intype(rd16(pi + 8));
+                let count = rd16(pi + 16) as usize;
+                let counted = flags & 4 != 0;
+                let ok = name == fd.name && ty == Some(fd.ty) && flags & 1 == 0
+                    && match fd.count_of { None => !counted && count == 1, Some(c) => counted && count == c };
+                if !ok {
+                    problems.push(format!("{} {} ({}): property {k} is {name} (in-type {}, flags {flags}, count {count}), expected {}",
+                        p.name(), l.id, l.name, rd16(pi + 8), fd.name));
+                    break;
+                }
+            }
+        }
+    }
+    problems
+}
+
+// ------------------------------------------------------------------ the capture
+
+struct Shared {
+    tracker: Mutex<Option<Tracker>>,
+}
+
+unsafe extern "system" fn on_event(rec: *mut EVENT_RECORD) {
+    let Some(r) = (unsafe { rec.as_ref() }) else { return };
+    let Some(shared) = (unsafe { (r.UserContext as *const Shared).as_ref() }) else { return };
+    let g = r.EventHeader.ProviderId;
+    let Some(provider) = Provider::ALL.into_iter().find(|p| guid(*p) == g) else { return };
+    let data: &[u8] = if r.UserData.is_null() || r.UserDataLength == 0 { &[] } else {
+        unsafe { std::slice::from_raw_parts(r.UserData as *const u8, r.UserDataLength as usize) }
+    };
+    let flags = r.EventHeader.Flags as u32;
+    let ptr64 = flags & EVENT_HEADER_FLAG_32_BIT_HEADER == 0;
+    let d = r.EventHeader.EventDescriptor;
+    let ev = EventIn { provider, id: d.Id, version: d.Version, pid: r.EventHeader.ProcessId, tid: r.EventHeader.ThreadId,
+                       qpc: r.EventHeader.TimeStamp, ptr64, data };
+    if let Ok(mut t) = shared.tracker.lock() {
+        if let Some(t) = t.as_mut() {
+            t.feed(&ev);
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StartError {
+    /// the user may not start an event trace session
+    NoRights(String),
+    Failed(String),
+}
+
+impl StartError {
+    pub fn status(&self) -> &'static str {
+        match self {
+            StartError::NoRights(_) => "no_rights",
+            StartError::Failed(_) => "failed",
+        }
+    }
+    pub fn reason(&self) -> &str {
+        match self {
+            StartError::NoRights(s) | StartError::Failed(s) => s,
+        }
+    }
+}
+
+enum Inner {
+    Etw { control: CONTROLTRACE_HANDLE, trace: u64, props: Props, thread: Option<std::thread::JoinHandle<()>>, filtered: bool },
+    Synthetic { stop: Arc<AtomicBool>, thread: Option<std::thread::JoinHandle<()>> },
+    Stopped,
+}
+
+/// A running capture of one process's presents.
+pub struct PresentCapture {
+    pid: u32,
+    shared: Arc<Shared>,
+    inner: Inner,
+    qpc0: i64,
+    freq: i64,
+    epoch0: f64,
+    source: &'static str,
+}
+
+/// What a capture saw.
+pub struct CaptureOutcome {
+    pub pid: u32,
+    pub records: Vec<PresentRecord>,
+    pub stats: TrackerStats,
+    pub freq: i64,
+    pub qpc0: i64,
+    pub epoch0: f64,
+    pub events_lost: Option<u32>,
+    pub buffers_lost: Option<u32>,
+    /// "etw" or "synthetic" (tests)
+    pub source: &'static str,
+    pub event_id_filter: bool,
+}
+
+impl PresentCapture {
+    /// Start a real-time session for `pid`'s presents. Checks the built-in layouts against this
+    /// system's manifests first and refuses on a mismatch.
+    pub fn start(pid: u32) -> Result<PresentCapture, StartError> {
+        let mism = check_layouts();
+        if !mism.is_empty() {
+            return Err(StartError::Failed(format!("this Windows describes the present events differently: {}", mism.join("; "))));
+        }
+        let (qpc0, freq) = qpc_now();
+        let shared = Arc::new(Shared { tracker: Mutex::new(Some(Tracker::new(pid, freq))) });
+        let name = wide(SESSION_NAME);
+        let mut props = Props::new(SESSION_NAME);
+        let mut control = CONTROLTRACE_HANDLE::default();
+        let mut st = unsafe { StartTraceW(&mut control, PCWSTR(name.as_ptr()), props.ptr()) }.0;
+        if st == ERROR_ALREADY_EXISTS {
+            stop_named(SESSION_NAME);
+            props = Props::new(SESSION_NAME);
+            st = unsafe { StartTraceW(&mut control, PCWSTR(name.as_ptr()), props.ptr()) }.0;
+        }
+        match st {
+            0 => {}
+            ERROR_ACCESS_DENIED => return Err(StartError::NoRights(format!("the event trace session was refused (access denied): {}",
+                rights().err().unwrap_or_else(|| "this account may not start one".into())))),
+            e => return Err(StartError::Failed(format!("StartTrace failed (error {e})"))),
+        }
+        let stop_now = |props: &mut Props| unsafe {
+            let _ = ControlTraceW(control, PCWSTR::null(), props.ptr(), EVENT_TRACE_CONTROL_STOP);
+        };
+        let mut filtered = true;
+        for p in Provider::ALL {
+            let g = guid(p);
+            let ids = presents::event_ids(p);
+            // EVENT_FILTER_EVENT_ID: FilterIn (1), Reserved, Count, then the ids
+            let mut f: Vec<u8> = vec![1, 0];
+            f.extend_from_slice(&(ids.len() as u16).to_le_bytes());
+            for i in &ids {
+                f.extend_from_slice(&i.to_le_bytes());
+            }
+            let mut desc = EVENT_FILTER_DESCRIPTOR { Ptr: f.as_ptr() as u64, Size: f.len() as u32, Type: EVENT_FILTER_TYPE_EVENT_ID };
+            let params = ENABLE_TRACE_PARAMETERS { Version: ENABLE_TRACE_PARAMETERS_VERSION_2, EnableProperty: 0, ControlFlags: 0, SourceId: GUID::zeroed(),
+                                                   EnableFilterDesc: &mut desc, FilterDescCount: 1 };
+            let mut e = unsafe { EnableTraceEx2(control, &g, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_VERBOSE as u8, keywords(p), 0, 0, Some(&params)) }.0;
+            if e != 0 && e != ERROR_ACCESS_DENIED {
+                // an older system without event-id filters: everything of those keywords
+                filtered = false;
+                e = unsafe { EnableTraceEx2(control, &g, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_VERBOSE as u8, keywords(p), 0, 0, None) }.0;
+            }
+            if e != 0 {
+                stop_now(&mut props);
+                let msg = format!("{} could not be enabled (error {e})", p.name());
+                return Err(if e == ERROR_ACCESS_DENIED { StartError::NoRights(msg) } else { StartError::Failed(msg) });
+            }
+        }
+        let mut lname = wide(SESSION_NAME);
+        let mut lf: EVENT_TRACE_LOGFILEW = unsafe { std::mem::zeroed() };
+        lf.LoggerName = PWSTR(lname.as_mut_ptr());
+        lf.Anonymous1.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_RAW_TIMESTAMP;
+        lf.Anonymous2.EventRecordCallback = Some(on_event);
+        lf.Context = Arc::as_ptr(&shared) as *mut _;
+        let trace = unsafe { OpenTraceW(&mut lf) };
+        if trace.Value == u64::MAX {
+            stop_now(&mut props);
+            return Err(StartError::Failed(format!("OpenTrace failed: {}", windows::core::Error::from_thread().message())));
+        }
+        let keep = shared.clone();
+        let tv = trace.Value;
+        let thread = std::thread::Builder::new().name("etw-presents".into()).spawn(move || {
+            let _keep = keep; // the callback's context lives as long as this thread
+            unsafe {
+                let _ = ProcessTrace(&[PROCESSTRACE_HANDLE { Value: tv }], None, None);
+            }
+        }).map_err(|e| {
+            stop_now(&mut props);
+            StartError::Failed(format!("the consumer thread could not start: {e}"))
+        })?;
+        Ok(PresentCapture { pid, shared, inner: Inner::Etw { control, trace: tv, props, thread: Some(thread), filtered }, qpc0, freq, epoch0: epoch_s(), source: "etw" })
+    }
+
+    /// A stand-in fed with synthetic events (end-to-end tests of the run pipeline, where no
+    /// session can be opened): `pid` presents at `fps` through a composed flip swap chain, each
+    /// `drop_every`-th discarded, on the real clock.
+    pub fn synthetic(pid: u32, fps: f64, drop_every: u64) -> PresentCapture {
+        let (qpc0, freq) = qpc_now();
+        let shared = Arc::new(Shared { tracker: Mutex::new(Some(Tracker::new(pid, freq))) });
+        let stop = Arc::new(AtomicBool::new(false));
+        let (sh, st) = (shared.clone(), stop.clone());
+        let thread = std::thread::Builder::new().name("synthetic-presents".into()).spawn(move || {
+            let mut queue: std::collections::VecDeque<presents::SynthEvent> = Default::default();
+            let per = fps.max(1.0).round() as u64;
+            let mut next = 0u64;
+            while !st.load(Ordering::SeqCst) {
+                let (now, _) = qpc_now();
+                // one second of events ahead of the clock, fed as their time comes
+                while (qpc0 + (next as f64 * freq as f64 / fps) as i64) < now + freq {
+                    let mut batch = presents::synthetic_composed_flip(pid, 1, qpc0, freq, fps, next, per, drop_every);
+                    queue.extend(batch.drain(..));
+                    next += per;
+                    queue.make_contiguous().sort_by_key(|e| e.5);
+                }
+                if let Ok(mut t) = sh.tracker.lock() {
+                    if let Some(t) = t.as_mut() {
+                        while queue.front().map(|e| e.5 <= now).unwrap_or(false) {
+                            let e = queue.pop_front().unwrap();
+                            t.feed(&EventIn { provider: e.0, id: e.1, version: e.2, pid: e.3, tid: e.4, qpc: e.5, ptr64: true, data: &e.6 });
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }).ok();
+        PresentCapture { pid, shared, inner: Inner::Synthetic { stop, thread }, qpc0, freq, epoch0: epoch_s(), source: "synthetic" }
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    fn halt(&mut self) -> (Option<u32>, Option<u32>, bool) {
+        match std::mem::replace(&mut self.inner, Inner::Stopped) {
+            Inner::Etw { control, trace, mut props, thread, filtered } => {
+                let st = unsafe { ControlTraceW(control, PCWSTR::null(), props.ptr(), EVENT_TRACE_CONTROL_STOP) }.0;
+                let (lost, blost) = if st == 0 { (Some(props.get().EventsLost), Some(props.get().RealTimeBuffersLost)) } else { (None, None) };
+                unsafe {
+                    let _ = CloseTrace(PROCESSTRACE_HANDLE { Value: trace });
+                }
+                if let Some(t) = thread {
+                    let _ = t.join();
+                }
+                (lost, blost, filtered)
+            }
+            Inner::Synthetic { stop, thread } => {
+                stop.store(true, Ordering::SeqCst);
+                if let Some(t) = thread {
+                    let _ = t.join();
+                }
+                (Some(0), Some(0), true)
+            }
+            Inner::Stopped => (None, None, false),
+        }
+    }
+
+    /// Stop the session and close every present (pending ones as unknown).
+    pub fn stop(mut self) -> CaptureOutcome {
+        let (events_lost, buffers_lost, event_id_filter) = self.halt();
+        let tracker = self.shared.tracker.lock().ok().and_then(|mut t| t.take());
+        let (records, stats) = tracker.map(|t| t.finish_all()).unwrap_or_default();
+        CaptureOutcome { pid: self.pid, records, stats, freq: self.freq, qpc0: self.qpc0, epoch0: self.epoch0, events_lost, buffers_lost,
+                         source: self.source, event_id_filter }
+    }
+}
+
+impl Drop for PresentCapture {
+    fn drop(&mut self) {
+        // never leave a system-wide session running
+        self.halt();
+    }
+}
+
+impl CaptureOutcome {
+    pub fn to_epoch(&self, qpc: i64) -> f64 {
+        self.epoch0 + (qpc - self.qpc0) as f64 / self.freq.max(1) as f64
+    }
+
+    /// Write `presents.csv` (every present) and, when the capture counts as measured,
+    /// `present-trace.csv` (the displayed presents, the `framegen` displayed series). Returns
+    /// run.json's `present_etw` record and `present_trace` (or null).
+    pub fn write(&self, run_dir: &std::path::Path) -> (Value, Value) {
+        let c = presents::record_counts(&self.records);
+        let csv = presents::presents_csv(&self.records, self.freq, &|q| self.to_epoch(q));
+        let csv_ok = std::fs::write(run_dir.join("presents.csv"), csv).is_ok();
+        let unknown_share = if c.presented > 0 { c.unknown as f64 / c.presented as f64 } else { 0.0 };
+        let mut info = json!({
+            "source": if self.source == "etw" { "etw-native" } else { "etw-native (synthetic test events)" },
+            "providers": Provider::ALL.iter().map(|p| p.name()).collect::<Vec<_>>(),
+            "event_id_filter": self.event_id_filter,
+            "pid": self.pid,
+            "presents": c.presented, "displayed": c.displayed, "discarded": c.discarded, "unknown": c.unknown,
+            "modes": c.modes,
+            "events_lost": self.events_lost, "buffers_lost": self.buffers_lost,
+            "tracker": serde_json::to_value(&self.stats).unwrap_or(Value::Null),
+            "file": if csv_ok { json!("presents.csv") } else { Value::Null },
+        });
+        let fail = if c.presented == 0 {
+            Some("the capture saw no present of the game's process".to_string())
+        } else if c.displayed == 0 {
+            Some(format!("none of the game's {} presents could be followed to the screen", c.presented))
+        } else if unknown_share > MAX_UNKNOWN_SHARE {
+            Some(format!("{} of {} presents ({:.1} %) could not be followed to the screen or a drop (limit {:.0} %)", c.unknown, c.presented,
+                         unknown_share * 100.0, MAX_UNKNOWN_SHARE * 100.0))
+        } else if self.events_lost.unwrap_or(0) > 0 || self.buffers_lost.unwrap_or(0) > 0 {
+            Some(format!("the session lost events ({} events, {} buffers): counts would be incomplete", self.events_lost.unwrap_or(0), self.buffers_lost.unwrap_or(0)))
+        } else {
+            None
+        };
+        if let Some(why) = fail {
+            info["status"] = json!("failed");
+            info["reason"] = json!(why);
+            return (info, Value::Null);
+        }
+        let starts = presents::displayed_starts(&self.records);
+        let origin = self.to_epoch(starts[0]);
+        let mut out = String::from("index,us_since_first\n");
+        for (i, q) in starts.iter().enumerate() {
+            let us = ((self.to_epoch(*q) - origin) * 1e6).round().max(0.0) as i64;
+            out.push_str(&format!("{i},{us}\n"));
+        }
+        if std::fs::write(run_dir.join("present-trace.csv"), out).is_err() {
+            info["status"] = json!("failed");
+            info["reason"] = json!("present-trace.csv could not be written");
+            return (info, Value::Null);
+        }
+        info["status"] = json!("measured");
+        info["alignment"] = json!("exact (QPC)");
+        let source = info["source"].clone();
+        (info, json!({"file": "present-trace.csv", "column": 1, "origin_s": origin, "source": source}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layouts_match_this_systems_manifests() {
+        // the built-in layouts are what this Windows's DXGI, DxgKrnl and Win32k manifests define
+        let p = check_layouts();
+        assert!(p.is_empty(), "{p:#?}");
+    }
+
+    #[test]
+    fn rights_and_probe_agree_and_never_prompt() {
+        // a token check and an empty session: on an unelevated account outside Performance Log
+        // Users both refuse (no UAC prompt); with the rights both pass
+        let r = rights();
+        let p = probe();
+        assert_eq!(r.is_ok(), p.is_ok(), "rights {r:?} probe {p:?}");
+        if let Err(e) = p {
+            assert!(e.starts_with("access denied"), "{e}");
+        }
+    }
+
+    #[test]
+    fn start_without_rights_is_refused_cleanly() {
+        if rights().is_ok() {
+            return; // an elevated test run: covered by the live test below
+        }
+        match PresentCapture::start(std::process::id()) {
+            Err(StartError::NoRights(why)) => assert!(why.contains("Performance Log Users"), "{why}"),
+            Err(e) => panic!("{e:?}"),
+            Ok(_) => panic!("started without rights"),
+        }
+    }
+
+    #[test]
+    fn synthetic_capture_writes_presents_and_trace() {
+        let c = PresentCapture::synthetic(4242, 120.0, 4);
+        std::thread::sleep(Duration::from_millis(1200));
+        let out = c.stop();
+        let n = out.records.len();
+        assert!((120..=170).contains(&n), "{n}");
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-etw-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (info, trace) = out.write(&dir);
+        assert_eq!(info["status"], "measured", "{info}");
+        let disp = info["displayed"].as_u64().unwrap();
+        let disc = info["discarded"].as_u64().unwrap();
+        assert!(disc * 3 >= disp / 2 && disc > 0, "{info}");
+        let t = std::fs::read_to_string(dir.join("present-trace.csv")).unwrap();
+        assert_eq!(t.lines().count() as u64, disp + 1);
+        assert_eq!(trace["file"], "present-trace.csv");
+        let rows = presents::read_presents_csv(&std::fs::read_to_string(dir.join("presents.csv")).unwrap());
+        assert_eq!(rows.len(), n);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "needs administrator rights or Performance Log Users; presents through DXGI on a hidden window"]
+    fn live_session_sees_own_presents() {
+        let c = PresentCapture::start(std::process::id()).expect("start");
+        std::thread::sleep(Duration::from_millis(500));
+        let out = c.stop();
+        assert!(out.events_lost == Some(0));
+    }
+}

@@ -11,7 +11,7 @@ use crate::stats::{empty_stats, framegen_stats, frame_stats, series_stat, summar
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA_ID: &str = "gtavi-bench/report/1.5.0";
+pub const SCHEMA_ID: &str = "gtavi-bench/report/1.6.0";
 /// Earlier report versions, checked against `schema/report-1.4.schema.json`.
 pub const OLD_SCHEMA_IDS: [&str; 4] = ["gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0"];
 /// The program's version, from the one place it is set: `[workspace.package] version`.
@@ -29,7 +29,7 @@ const READY_DRAWS: f64 = 1000.0;
 pub type Report = Value;
 
 /// The collectors the harness knows (name, implementation status, source, interval, external tool).
-pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 8] = [
+pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 10] = [
     ("host_state", "implemented", "GlobalMemoryStatusEx + PDH counters", Some(1.0), None),
     ("process_memory", "implemented", "GetProcessMemoryInfo + system process list + GetProcessIoCounters", Some(1.0), None),
     ("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None),
@@ -38,6 +38,9 @@ pub const COLLECTORS: [(&str, &str, &str, Option<f64>, Option<&str>); 8] = [
     ("presentmon", "implemented", "PresentMon CSV (displayed presents, for framegen)", None, Some("PresentMon")),
     ("shader_compiles", "stub", "layer log pattern", None, None),
     ("video", "implemented", "Windows Graphics Capture of the game window, Media Foundation H.264", None, None),
+    // 1.6.0
+    ("gpu_engine", "implemented", "PDH GPU Engine utilisation of the game PID", Some(1.0), None),
+    ("present_etw", "implemented", "ETW real-time session: DXGI, DxgKrnl and Win32k present events of the game PID", None, None),
 ];
 
 /// `datetime.fromtimestamp(t, utc)` formatted `%Y-%m-%dT%H:%M:%S.mmmZ` (milliseconds, truncated).
@@ -161,7 +164,49 @@ fn gpu_block(run: &RunData, a: f64, b: f64) -> Value {
     if !vram.is_empty() {
         m.insert("memory_used_mib".into(), sstat(&vram, 1));
     }
+    // 1.6.0: the game PID's own GPU engine utilisation (PDH "GPU Engine"), when sampled
+    let eng: Vec<&IndexMap<String, Option<f64>>> = run.gpu_engine.iter().filter(|r| r.get("t").copied().flatten().map(|t| a <= t && t < b).unwrap_or(false)).collect();
+    if !eng.is_empty() {
+        let mut e = Map::new();
+        e.insert("source".into(), json!("PDH GPU Engine (game PID; each kind is its busiest engine)"));
+        for k in ["engine_3d_pct", "compute_pct", "copy_pct", "video_decode_pct", "video_encode_pct", "busiest_pct"] {
+            e.insert(k.into(), sstat(&eng.iter().filter_map(|r| r.get(k).copied().flatten()).collect::<Vec<_>>(), 1));
+        }
+        m.insert("process_engines".into(), Value::Object(e));
+    }
     Value::Object(m)
+}
+
+/// 1.6.0: where displayed frames came from: the user's PresentMon, else the tool's own ETW capture
+/// (`[collectors] present_etw`), with each one's status and reason as the runner recorded them.
+fn present_capture(run: &RunData) -> Option<Value> {
+    let ext = run.meta.get("external_tools")?;
+    let etw = ext.get("present_etw").filter(|v| truthy(v))?;
+    let pm = ext.get("presentmon").cloned().unwrap_or(Value::Null);
+    let have = run.presents.as_ref().map(|p| !p.is_empty()).unwrap_or(false);
+    let source = if !have { Value::Null } else if pm["status"] == "measured" { json!("presentmon") } else if etw["status"] == "measured" { etw.get("source").cloned().unwrap_or(json!("etw-native")) } else { Value::Null };
+    let brief = |v: &Value| json!({"status": v.get("status").cloned().unwrap_or(Value::Null), "reason": v.get("reason").cloned().unwrap_or(Value::Null)});
+    let mut e = brief(etw);
+    for k in ["source", "events_lost", "rights"] {
+        if let Some(x) = etw.get(k) {
+            e[k] = x.clone();
+        }
+    }
+    Some(json!({"displayed_source": source, "presentmon": brief(&pm), "present_etw": e}))
+}
+
+/// 1.6.0: the presents of the game PID with their call time in any of `windows` (presents.csv,
+/// the tool's own ETW capture): how many were displayed, discarded or of unknown fate, by mode.
+fn presents_block(run: &RunData, windows: &[(f64, f64)]) -> Option<Value> {
+    let rows = run.present_rows.as_ref()?;
+    let inside = |t: f64| windows.iter().any(|(a, b)| *a <= t && t < *b);
+    let c = crate::presents::counts(rows.iter().filter(|r| inside(r.t)).map(|r| (r.state.as_str(), r.mode)));
+    let lat: Vec<f64> = rows.iter().filter(|r| inside(r.t) && r.state == "displayed").filter_map(|r| r.display_latency_ms).collect();
+    Some(json!({
+        "source": run.meta.pointer("/external_tools/present_etw/source").cloned().unwrap_or(json!("etw-native")),
+        "presented": c.presented, "displayed": c.displayed, "discarded": c.discarded, "unknown": c.unknown,
+        "modes": c.modes, "display_latency_ms": sstat(&lat, 2),
+    }))
 }
 
 fn io_block(run: &RunData, a: f64, b: f64) -> Value {
@@ -289,6 +334,8 @@ fn collectors_report(run: &RunData) -> Vec<Value> {
         "nvidia_smi" => !run.gpu_telemetry.is_empty(),
         "presentmon" => run.meta.pointer("/external_tools/presentmon/status").and_then(|v| v.as_str()) == Some("measured") && run.presents.is_some(),
         "video" => run.video.get("present").map(truthy).unwrap_or(false),
+        "gpu_engine" => !run.gpu_engine.is_empty(),
+        "present_etw" => run.meta.pointer("/external_tools/present_etw/status").and_then(|v| v.as_str()) == Some("measured") && run.presents.is_some(),
         _ => false,
     };
     COLLECTORS.iter().map(|(n, imp, src, iv, tool)| json!({"name": n, "implementation": imp,
@@ -431,9 +478,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                                ("nvidia_smi", "GPU_TELEMETRY_NOT_MEASURED", "GPU clocks, power, temperature and memory were not measured")] {
         if let Some(t) = run.meta.pointer(&format!("/external_tools/{tool}")) {
             let status = t["status"].as_str().unwrap_or("");
-            let measured = status == "measured" && (tool != "presentmon" || run.presents.as_ref().map(|p| !p.is_empty()).unwrap_or(false));
+            let have_presents = run.presents.as_ref().map(|p| !p.is_empty()).unwrap_or(false);
+            // displayed frames come from PresentMon or, when it is not used, the tool's own ETW capture (1.6.0)
+            let etw = run.meta.pointer("/external_tools/present_etw");
+            let etw_measured = tool == "presentmon" && etw.and_then(|e| e["status"].as_str()) == Some("measured");
+            let measured = (status == "measured" || etw_measured) && (tool != "presentmon" || have_presents);
             if !measured {
-                flags.add(code, "info", format!("{what}: {}", t["reason"].as_str().unwrap_or(status)), None);
+                let mut why = t["reason"].as_str().unwrap_or(status).to_string();
+                if let Some(e) = etw.filter(|_| tool == "presentmon") {
+                    let es = e["status"].as_str().unwrap_or("");
+                    why = format!("PresentMon: {why}; the tool's own capture: {}", e["reason"].as_str().unwrap_or(es));
+                }
+                flags.add(code, "info", format!("{what}: {why}"), None);
             }
         }
     }
@@ -619,6 +675,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "context": {"draws_per_frame": ser(&draw_stat), "boundary_units_excluded": straddle},
             "flags": sfs,
         }));
+        if let Some(p) = presents_block(run, &[(a, b)]) {
+            segments.last_mut().unwrap()["presents"] = p;
+        }
     }
 
     // --- run summary
@@ -678,6 +737,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "process_io": io_block(run, wa, wb),
     });
     summary["categories"] = categories(run, &shot_rows, &timeline, t0);
+    if let Some(p) = presents_block(run, &windows) {
+        summary["presents"] = p;
+    }
 
     // --- host context
     let in_w = |t: f64| wa <= t && t < wb;
@@ -873,6 +935,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     if let Some(tg) = title_gate {
         report["run"]["title_gate"] = tg;
+    }
+    if let Some(pc) = present_capture(run) {
+        report["present_capture"] = pc;
     }
     report["provenance"]["save"] = json!({"name": scenario.data.get("save").cloned().unwrap_or(Value::Null), "tree_sha256": pv("save_tree_sha256")});
     Ok(report)

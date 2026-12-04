@@ -13,6 +13,7 @@ pub mod collectors;
 pub mod console;
 pub mod desktop;
 pub mod emergency;
+pub mod etw;
 pub mod framewatch;
 pub mod gates;
 pub mod keyfile;

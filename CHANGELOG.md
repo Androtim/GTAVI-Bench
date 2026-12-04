@@ -24,8 +24,16 @@ First public release. Set the date when the release is published.
 - A status overlay on the game: shot name, time left, and live numbers.
 - Process memory (private commit, working set), CPU, GPU and disk collectors; `nvidia-smi` and
   PresentMon are used when installed.
-- Reports with a versioned JSON schema (1.5.0), a Markdown summary, validation and a two-report
+- Reports with a versioned JSON schema (1.6.0), a Markdown summary, validation and a two-report
   comparison with noise caveats.
+- The tool's own present capture, for displayed and generated frames without PresentMon
+  (`[collectors] present_etw = true`, off by default): an ETW session on the game's DXGI, DxgKrnl
+  and Win32k present events. Windows allows it only for administrators and members of Performance
+  Log Users; the tool never asks for elevation and records why the capture did not run. Report
+  schema 1.6.0 adds `present_capture` and per-window `presents` counts (displayed, discarded,
+  unknown, by present mode).
+- The game process's GPU engine use (3D, compute, copy, video) from Windows performance counters,
+  in `gpuengine.csv` and the report's `gpu.process_engines`.
 - Shader cache state checks before a run.
 - Video recording of the game window (checkbox "Record a video of the game window"): `video.mp4`,
   `video-markers.json`, a still per shot in `stills\` and a contact sheet, `stills\contact.jpg`.
