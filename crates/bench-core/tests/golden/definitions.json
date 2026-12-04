@@ -817,7 +817,7 @@
      "frame_cap_fps",
      "window_mode"
     ],
-    "key_file_input": "LEONIDA_KEYS_FILE (same line format as the VIctory family)",
+    "key_file_input": "LEONIDA_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)",
     "live_settings": null,
     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "clock_pin": "external: the title's clock-pause flag (same map)",
@@ -827,7 +827,7 @@
     "camera_path_player": null,
     "frame_log": "frame-epoch-us",
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": null,
     "launch": true
@@ -838,7 +838,7 @@
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
-    "title-screen press: LEONIDA_KEYS_FILE (same line format as the VIctory family)",
+    "title-screen press: LEONIDA_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)",
     "compile count: not measured",
     "settings read back: no"
    ],
@@ -898,6 +898,7 @@
      ],
      "cwd": "{run}",
      "play_log": "stdout",
+     "keys_file_format": "held",
      "scrub_env": [
       "LEONIDA_"
      ],
@@ -939,7 +940,7 @@
       "frame_cap_fps",
       "window_mode"
      ],
-     "key_file_input": "LEONIDA_KEYS_FILE (same line format as the VIctory family)",
+     "key_file_input": "LEONIDA_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)",
      "live_settings": "",
      "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
      "clock_pin": "external: the title's clock-pause flag (same map)",
@@ -949,7 +950,7 @@
      "camera_path_player": "",
      "frame_log": "frame-epoch-us",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": ""
     },
@@ -1165,7 +1166,7 @@
     "camera_path_player": null,
     "frame_log": "frame-epoch-us",
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": null,
     "launch": true
@@ -1273,7 +1274,7 @@
      "camera_path_player": "",
      "frame_log": "frame-epoch-us",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": ""
     },
@@ -2021,7 +2022,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -2116,7 +2117,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -2205,7 +2206,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -2298,7 +2299,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -2379,7 +2380,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -2538,7 +2539,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made",
      "title_press": "timed VICTORY_KEYS list (no key file)"
@@ -2677,7 +2678,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -2794,7 +2795,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made",
      "title_press": "the layer's own VICTORY_BENCH wait_world step"
@@ -2899,7 +2900,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -2991,7 +2992,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -3086,7 +3087,7 @@
     "camera_path_player": null,
     "frame_log": "csv-header",
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -3229,7 +3230,7 @@
      "camera_path_player": "",
      "frame_log": "csv-header",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -3444,7 +3445,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -3583,7 +3584,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -3780,7 +3781,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -3919,7 +3920,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -4136,7 +4137,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -4275,7 +4276,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -4479,7 +4480,7 @@
     "camera_path_player": null,
     "frame_log": "csv-header",
     "frame_log_summary": "victory-play-log",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": "victory-play-log",
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -4621,7 +4622,7 @@
      "camera_path_player": "",
      "frame_log": "csv-header",
      "frame_log_summary": "victory-play-log",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "victory-play-log",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -4859,7 +4860,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": "victory-play-log",
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -4999,7 +5000,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "victory-play-log",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -16688,7 +16689,7 @@
   "ref": {
    "id": "standard",
    "version": "0.3.0",
-   "sha256": "f185e80d1f2e2d70ca65bdb657faea2c1f441db840b8106d4d852b6cbddbf898",
+   "sha256": "3035052e85c2268b19256a38d43bfb32365f3fb4fd4a89434e360fa10bc44fe9",
    "status": "ready"
   },
   "path": "standard",

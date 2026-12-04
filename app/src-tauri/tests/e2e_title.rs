@@ -113,3 +113,30 @@ fn the_title_gate_against_the_fake_game() {
     assert_eq!(kill.len(), 1);
     assert_eq!(kill[0]["graceful"], true, "{}", kill[0]);
 }
+
+/// Defect 30 (Run 12, longroad): behind its loading screen the layer drew thousands a frame while it
+/// made pipelines in bursts, with a 0 count between bursts, in longroad's stats-line wording. Ready
+/// must wait for the counts to stay at 0 (ready_compile_quiet_s), so it comes after the loading
+/// screen; each measured shot starts with a check (`shot-check`) that passes in the world.
+#[test]
+fn a_loading_screen_drawing_like_the_world_is_not_ready() {
+    let tmp = tempfile::tempdir().unwrap();
+    let loading_s = 6.0;
+    let c = run_case(tmp.path(), &format!("loading_s = {loading_s}\nstats_wording = host-pipeline\n"));
+    assert_eq!(c.run.status, RunStatus::Completed, "{:?}", c.run);
+    let key_t = events(&c, "key")[0]["t"].as_f64().expect("the press time");
+    let ready = events(&c, "ready");
+    assert_eq!(ready.len(), 1, "{ready:?}");
+    let ready_t = ready[0]["t"].as_f64().unwrap();
+    // the world starts 0.5 s + loading_s after the press
+    assert!(ready_t - key_t >= 0.5 + loading_s, "ready {:.1} s after the press: still on the loading screen: {}", ready_t - key_t, ready[0]);
+    assert_eq!(ready[0]["checks"]["no_compiles"], "applied (quiet window)", "{}", ready[0]);
+    // 3.5 s holds at least three of the fake's 1 s stats lines, so always a burst while loading
+    assert_eq!(ready[0]["criteria"]["compile_quiet_s"], 3.5, "{}", ready[0]);
+    let checks = events(&c, "shot-check");
+    assert_eq!(checks.len(), 16, "one check per measured shot");
+    assert!(checks.iter().all(|e| e["ok"] == true && e["stats"]["draws"] == 3000.0), "{checks:?}");
+    let rep: Value = serde_json::from_str(&std::fs::read_to_string(c.dir.join("report.json")).unwrap()).unwrap();
+    assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
+    assert!(!rep["validity"]["flags"].to_string().contains("SHOT_NOT_READY"), "{}", rep["validity"]["flags"]);
+}

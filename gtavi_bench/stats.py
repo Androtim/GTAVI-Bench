@@ -211,6 +211,35 @@ def summary_stats(lines: Sequence[SummaryLine]) -> dict:
     }
 
 
+def summary_from_averages(pts: Sequence[tuple[float, float, float]]) -> list[SummaryLine]:
+    """Defect 31: summary lines from a layer's stats lines (t, fps, ms), when it logs no per-second
+    ``frame times:`` lines (HITMAN-V7, ReVIctory, Leonida). Each line covers the span since the
+    previous one with every frame at the interval's mean (see ``mark_averaged``)."""
+    out = []
+    for (t0, _, _), (t, fps, ms) in zip(pts, pts[1:]):
+        span = t - t0
+        if not span > 0 or not ms > 0:
+            continue
+        n = math.floor(fps * span + 0.5) if fps > 0 else math.floor(span * 1000.0 / ms + 0.5)
+        out.append(SummaryLine(t_end=t, span_s=span, frames=max(int(n), 1), median_ms=ms, p95_ms=ms, p99_ms=ms,
+                               longest_ms=ms, over_50=int(ms > 50.0), over_100=int(ms > 100.0)))
+    return out
+
+
+AVERAGED_METHOD = "approx_stats_line_average"
+
+
+def mark_averaged(st: dict) -> dict:
+    """Label statistics built from ``summary_from_averages`` lines: every value is an estimate."""
+    st["method"] = AVERAGED_METHOD
+    for h in st["hitches"].values():
+        if h["count"] is not None:
+            h["bound"] = "estimate"
+    if st["frames"] > 0 and "max_ms" not in st["approximate_fields"]:
+        st["approximate_fields"].append("max_ms")
+    return st
+
+
 def series_stat(values: Sequence[float], nd: int = 3) -> dict:
     """median / peak / samples of a sampled series (memory, CPU)."""
     v = [float(x) for x in values]

@@ -25,7 +25,7 @@ from pathlib import Path
 from . import framelogs
 from .framelogs import parse_stats_line
 from .scrub import scrub
-from .stats import SummaryLine
+from .stats import SummaryLine, summary_from_averages
 
 NATIVE_SCHEMA = "gtavi-bench/run/1"
 
@@ -67,6 +67,7 @@ class RunData:
     presents: list[tuple[float, float]] | None = None        # present-trace.csv (displayed frames), when recorded
     presents_reason: str | None = None                        # why `presents` is None
     summary_lines: list[SummaryLine] | None = None
+    summary_from_stats: bool = False   # summary_lines built from the stats lines' averages (defect 31)
     host_lines: list[dict] = field(default_factory=list)      # per-5 s layer stats (fps, draws)
     procmem: list[dict] = field(default_factory=list)         # epoch + byte counters (+ cumulative faults)
     gpumem: list[tuple[float, float | None, float | None]] = field(default_factory=list)  # epoch, dedicated, shared bytes
@@ -317,6 +318,10 @@ def _parse_play_log(run: RunData, path: Path) -> None:
             m = _ADAPTER.search(line)
             if m and run.adapter is None:
                 run.adapter = m.group(1).strip()
+    # defect 31: no per-second ``frame times:`` lines: the stats lines readiness reads, as averages
+    if not lines and len(run.host_lines) > 1:
+        lines = summary_from_averages([(h["t"], h["fps"], h["ms"]) for h in run.host_lines])
+        run.summary_from_stats = bool(lines)
     run.summary_lines = lines
 
 

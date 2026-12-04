@@ -11,6 +11,20 @@
 - Frame times: per_frame_csv (exact)
 - Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
 - Validity: **valid**
+  - info LOAD_CACHE_NOT_WARM: the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state
+
+## Loading (load times and loading performance, not the shots' frame times)
+
+| phase | seconds | frames | mean ms | p95 | p99 | >=100 | >=250 | >=1000 | longest ms | commit GiB med / peak | WS GiB med / peak | private WS GiB med / peak | hard faults | process CPU % med / peak | busiest core % med / peak | GPU % med / peak | VRAM GiB dedicated / shared peak | disk read MiB/s med / peak | MiB read | compile lines (with compiles) | max being made |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Launch to game window | 5.0 | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+| Game window to title screen shown | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+| Title press to first world frame (the world load) | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+| First world frame to ready (the scene settling) | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m | n/m |
+
+Totals: launch to title screen shown not measured; launch to first world frame 97.0 s; launch to ready not measured; launch to the path's start (t0) 100.0 s.
+Shader cache at launch: unknown (load times compare only between equal cache states); title presses: not recorded. n/m = not measured.
+Not measured: Game window to title screen shown: no title_detected event (no title gate: the layer has no draw counts, or the world came first); Title press to first world frame (the world load): no tool press on the title (the title gate never pressed, or the layer pressed by itself); First world frame to ready (the scene settling): no ready event (the run stopped before the scene settled).
 
 ## Frame times (measured segments)
 

@@ -220,20 +220,28 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
 
 fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
     let mut warmed = None;
+    let mut warm_prev: Option<Value> = None;
     if warm_first {
-        let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None);
-        if !w.graceful || w.failure.is_some() {
+        let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None, None);
+        // defect 29: an ungraceful exit alone does not skip the measured run when the warm-up wrote
+        // its cache (stamped by run_once); a failure, or no cache written, does
+        if w.failure.is_some() {
             return finish(ctl, w, "The warm-up pass failed; the measured run was skipped.");
         }
+        if !w.graceful && !w.warm_cache_grew {
+            return finish(ctl, w, "The warm-up pass did not close gracefully and its shader cache did not grow; the measured run was skipped.");
+        }
         warmed = Some(true);
+        warm_prev = w.warm_summary.clone();
     } else if cold {
         warmed = Some(false);
     }
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
-            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()] };
+            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()],
+            loading: vec![], loading_cache: None };
     }
-    let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed);
+    let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed, warm_prev);
     finish(ctl, r, "")
 }
 
@@ -254,6 +262,7 @@ fn finish(ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
         report_path: o.report.map(|p| p.to_string_lossy().into_owned()), shots: o.shots,
         private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
+        loading: o.loading, loading_cache: o.loading_cache,
     }
 }
 
@@ -394,6 +403,94 @@ struct Outcome {
     flags: Vec<String>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
+    /// A warm-up pass that reached its end without a failure but did not close gracefully, whose
+    /// shader cache grew: it is stamped and the measured run goes on (defect 29)
+    warm_cache_grew: bool,
+    /// the report's loading phases, for the results screen
+    loading: Vec<LoadingPhase>,
+    loading_cache: Option<String>,
+    /// A warm-up pass: its record (duration, route, drain wait, compile totals), carried into the
+    /// measured run's run.json (`warmup_summary`) and so its report's `run.loading.warmup`
+    warm_summary: Option<Value>,
+}
+
+/// The results screen's loading lines from the report's `run.loading`: each phase's time and its
+/// main figures; a phase not measured says why.
+fn loading_phases(ld: &Value) -> Vec<LoadingPhase> {
+    let fx = |v: &Value, nd: usize| v.as_f64().map(|x| format!("{x:.nd$}"));
+    ld["phases"].as_array().into_iter().flatten().map(|p| {
+        if p["status"] != "measured" {
+            return LoadingPhase { label: vstr(&p["label"]), seconds: None, detail: format!("not measured: {}", vstr(&p["reason"])) };
+        }
+        let st = &p["stats"];
+        let mut d: Vec<String> = vec![];
+        let ft = &st["frame_time"];
+        if ft["status"] == "measured" {
+            d.push(format!("{} frames, p95 {} ms, longest {} ms, {} frames of 250 ms or more", vstr(&ft["frames"]), fx(&ft["p95_ms"], 1).unwrap_or_default(),
+                fx(&ft["longest_ms"], 0).unwrap_or_default(), vstr(&ft["ge_250ms"])));
+        } else {
+            d.push("frame times not measured".into());
+        }
+        let c = &st["memory"]["private_commit_gib"];
+        if c["status"] == "measured" {
+            d.push(format!("commit peak {} GiB", fx(&c["peak"], 2).unwrap_or_default()));
+        }
+        let io = &st["disk_read"];
+        if io["status"] == "measured" {
+            d.push(format!("disk read {} MiB/s median, {} MiB in all", fx(&io["mib_per_s_median"], 1).unwrap_or_default(), fx(&io["total_mib"], 0).unwrap_or_default()));
+        }
+        let cp = &st["compiles"];
+        if cp["status"] == "measured" {
+            d.push(format!("pipelines being made: up to {}", vstr(&cp["max_being_made"])));
+        }
+        LoadingPhase { label: vstr(&p["label"]), seconds: p["s"].as_f64(), detail: d.join("; ") }
+    }).chain(warmup_line(&ld["warmup"])).collect()
+}
+
+/// The results screen's shader warm-up line from `run.loading.warmup` (none when no warm-up ran).
+fn warmup_line(w: &Value) -> Option<LoadingPhase> {
+    let label = "Shader warm-up pass (first world frame to the end of its route and compiles)".to_string();
+    if w.is_null() {
+        return None;
+    }
+    if w["status"] != "measured" {
+        return Some(LoadingPhase { label, seconds: None, detail: format!("not measured: {}", vstr(&w["reason"])) });
+    }
+    let mut d = vec![format!("route {}", st::min_s(w["route_s"].as_f64().unwrap_or(0.0)))];
+    match (w["drain_s"].as_f64(), w["drained"].as_bool()) {
+        (Some(x), Some(true)) if x > 0.0 => d.push(format!("then {} waiting for the compiles to finish", st::min_s(x))),
+        (Some(x), Some(false)) => d.push(format!("then {} waiting for the compiles, given up with {} still being made", st::min_s(x), vstr(&w["compiles"]["being_made_at_end"]))),
+        _ => {}
+    }
+    let c = &w["compiles"];
+    if c["status"] == "measured" {
+        d.push(format!("up to {} pipelines being made", vstr(&c["max_being_made"])));
+        if let Some(r) = c["peak_rate_per_s"].as_f64() {
+            d.push(format!("up to {r:.1} made per second"));
+        }
+        if let Some(m) = c["made_total"].as_f64() {
+            d.push(format!("{m:.0} made"));
+        }
+    } else {
+        d.push("compile count not available for this layer".into());
+    }
+    Some(LoadingPhase { label, seconds: w["duration_s"].as_f64(), detail: d.join("; ") })
+}
+
+/// Bytes of every file under the shader cache folder, the tool's stamp left out.
+fn cache_bytes(dir: &Path) -> u64 {
+    fn walk(d: &Path, top: bool) -> u64 {
+        let Ok(rd) = std::fs::read_dir(d) else { return 0 };
+        rd.filter_map(|e| e.ok()).map(|e| {
+            let p = e.path();
+            match e.metadata() {
+                Ok(m) if m.is_dir() => walk(&p, false),
+                Ok(m) if !(top && e.file_name().to_string_lossy() == shadercache::STAMP) => m.len(),
+                _ => 0,
+            }
+        }).sum()
+    }
+    walk(dir, true)
 }
 
 /// events.jsonl / markers.jsonl
@@ -853,6 +950,86 @@ impl Watch {
     }
 }
 
+/// Defect 30 (c, d): the state as each measured shot starts. The newest stats line (draws,
+/// pipelines being made) from its own tail of the play log (Watch is not polled while measuring,
+/// so the report's clock alignment is unchanged), and the picture: not uniform (black, faded) and
+/// not one of the pictures seen before the world (loading art). A shot that starts not ready is
+/// recorded (`shot-check`, ok false) and the report marks it SHOT_NOT_READY; the shot is not
+/// extended or retried (the fixed timeline).
+struct ShotProbe {
+    play: Option<framewatch::Tail>,
+    local: Option<bench_core::framelogs::LocalClock>,
+    /// newest stats line: (UTC epoch, draws, pipelines being made)
+    last: Option<(f64, f64, Option<i64>)>,
+    before: bench_core::picture::BeforeWorld,
+    pcrit: bench_core::picture::PictureCriteria,
+    last_ref: f64,
+    draws_min: f64,
+}
+
+impl ShotProbe {
+    /// A stats line older than this at a shot's start is not judged.
+    const STATS_MAX_AGE_S: f64 = 15.0;
+    /// A recorder picture older than this is not judged.
+    const PICTURE_MAX_AGE_S: f64 = 2.0;
+
+    fn new(play: Option<framewatch::Tail>, local: Option<bench_core::framelogs::LocalClock>, draws_min: f64) -> ShotProbe {
+        ShotProbe { play, local, last: None, before: Default::default(), pcrit: Default::default(), last_ref: 0.0, draws_min }
+    }
+
+    fn thumb(rec: Option<&bench_win::video::Recorder>, t: f64) -> Option<(f64, bench_core::picture::Thumb)> {
+        let (pt, w, h, b) = rec?.latest_frame()?;
+        if t - pt > Self::PICTURE_MAX_AGE_S {
+            return None;
+        }
+        bench_core::picture::Thumb::from_nv12(&b, w as usize, h as usize).map(|th| (pt, th))
+    }
+
+    /// Keep the current picture as one seen before the world (at most once a second).
+    fn before_world(&mut self, rec: Option<&bench_win::video::Recorder>, t: f64) {
+        if t - self.last_ref < 1.0 {
+            return;
+        }
+        self.last_ref = t;
+        if let Some((pt, th)) = Self::thumb(rec, t) {
+            self.before.add(pt, th, &self.pcrit);
+        }
+    }
+
+    /// The `shot-check` event for a measured segment starting at `t`.
+    fn check(&mut self, rec: Option<&bench_win::video::Recorder>, segment: &str, shot: Option<&str>, t: f64) -> Value {
+        if let Some(tail) = self.play.as_mut() {
+            for line in tail.lines() {
+                if !bench_core::framelogs::is_stats_line(&line) {
+                    continue;
+                }
+                if let Some(h) = bench_core::framelogs::parse_stats_line(&line) {
+                    let te = bench_core::framelogs::log_time(&line, self.local.as_ref()).unwrap_or(t);
+                    self.last = Some((te, h.draws, h.making));
+                }
+            }
+        }
+        let mut why: Vec<String> = vec![];
+        let stats = self.last.filter(|l| t - l.0 <= Self::STATS_MAX_AGE_S);
+        if let Some((_, d, mk)) = stats {
+            if d < self.draws_min {
+                why.push(format!("{d:.0} draws a frame in the newest stats line"));
+            }
+            if let Some(n) = mk.filter(|n| *n > 0) {
+                why.push(format!("{n} pipelines being made"));
+            }
+        }
+        let pic = Self::thumb(rec, t).map(|(_, th)| bench_core::picture::judge(&th, &self.before, &self.pcrit));
+        if let Some(w) = pic.as_ref().and_then(|v| v.why.clone()) {
+            why.push(w);
+        }
+        json!({"event": "shot-check", "t": t, "segment": segment, "shot": shot, "ok": why.is_empty(),
+               "why": (!why.is_empty()).then(|| why.join("; ")),
+               "stats": stats.map(|(te, d, mk)| json!({"t": te, "draws": d, "being_made": mk})),
+               "picture": pic.map(|v| v.record()), "before_world_pictures": self.before.thumbs.len()})
+    }
+}
+
 /// The status line's "Now" value, from its own tail of the per-frame log (or of the play log's
 /// average line when there is no per-frame log). Separate from [`Watch`] on purpose: refreshing it
 /// while measuring never consumes Watch's rows or adds clock-alignment samples, so the report
@@ -862,6 +1039,8 @@ struct NowSource {
     play: Option<framewatch::Tail>,
     acc: st::NowFrames,
     last_poll: Option<Instant>,
+    /// Per-frame rows with pipeline totals since the last take: (host epoch, queued, made)
+    pipes: Vec<(f64, Option<f64>, Option<f64>)>,
 }
 
 impl NowSource {
@@ -869,7 +1048,7 @@ impl NowSource {
     const POLL_EVERY: Duration = Duration::from_millis(200);
 
     fn new(frames: Option<framewatch::FrameTail>, play: Option<framewatch::Tail>) -> NowSource {
-        NowSource { frames, play, acc: Default::default(), last_poll: None }
+        NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![] }
     }
 
     /// Read what is new, seen at host time `host_s`.
@@ -877,8 +1056,13 @@ impl NowSource {
         if let Some(ft) = self.frames.as_mut() {
             let lines = ft.tail.lines();
             if !lines.is_empty() {
-                let rows: Vec<(f64, f64)> = ft.feed(&lines, host_s).iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
+                let fed = ft.feed(&lines, host_s);
+                let rows: Vec<(f64, f64)> = fed.iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
                 self.acc.push_frames(&rows, host_s);
+                if let Some(r) = fed.iter().rev().find(|r| r.pipe_queued.is_some() || r.pipe_made.is_some()) {
+                    self.pipes.push((r.seen_at, r.pipe_queued, r.pipe_made));
+                    self.pipes.truncate(64);
+                }
             }
         } else if let Some(t) = self.play.as_mut() {
             for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
@@ -924,6 +1108,63 @@ struct Progress<'a> {
     shot_names: Vec<String>,
     /// The "Now" frame time (set once the logs are known).
     now_src: std::cell::RefCell<Option<NowSource>>,
+    /// A warm-up pass: the shader warm-up's progress and time left (set once the logs are known).
+    warm: std::cell::RefCell<Option<WarmTrack>>,
+}
+
+/// The warm-up pass's progress (owner, 2026-12-04: a progress % and the time left while the tool
+/// warms shaders): its own tail of the play log's stats lines (Watch is not polled while the route
+/// plays) and the per-frame log's `pipe_queued`/`pipe_made` (through [`NowSource`]) feed a
+/// [`bench_core::warmprog::WarmEstimator`]. Started at the first world frame; the route is the
+/// timed part after ready (pin offset and timeline); `draining` after the route while the pass
+/// waits for the pipelines still being made.
+struct WarmTrack {
+    play: Option<framewatch::Tail>,
+    local: Option<bench_core::framelogs::LocalClock>,
+    est: bench_core::warmprog::WarmEstimator,
+    /// (host epoch the route starts: ready, its length in seconds)
+    route: Option<(f64, f64)>,
+    draining: bool,
+    last_poll: Option<Instant>,
+}
+
+impl WarmTrack {
+    const POLL_EVERY: Duration = Duration::from_millis(500);
+
+    fn poll(&mut self) {
+        if self.last_poll.is_some_and(|t| t.elapsed() < Self::POLL_EVERY) {
+            return;
+        }
+        self.last_poll = Some(Instant::now());
+        let Some(tail) = self.play.as_mut() else { return };
+        for line in tail.lines() {
+            if !bench_core::framelogs::is_stats_line(&line) {
+                continue;
+            }
+            if let Some(h) = bench_core::framelogs::parse_stats_line(&line) {
+                let te = bench_core::framelogs::log_time(&line, self.local.as_ref()).unwrap_or_else(now);
+                self.est.stats_line(te, h.making);
+            }
+        }
+    }
+
+    /// The route played so far and its length, at `t`.
+    fn route_at(&self, t: f64) -> (f64, f64) {
+        match self.route {
+            Some((start, len)) => ((t - start).clamp(0.0, len), len),
+            None => (0.0, 0.0),
+        }
+    }
+
+    /// The progress at `t`; `planned_s`: the route's planned length (before ready).
+    fn progress(&self, t: f64, planned_s: f64) -> st::WarmProgress {
+        let (done, len) = self.route_at(t);
+        if self.route.is_none() {
+            // before ready: none of the planned route played yet
+            return self.est.progress(t, 0.0, planned_s.max(0.0), false);
+        }
+        self.est.progress(t, if self.draining { len } else { done }, len, self.draining)
+    }
 }
 
 impl Progress<'_> {
@@ -934,6 +1175,26 @@ impl Progress<'_> {
         s.warmup_pass = self.warmup;
         if let Some(ns) = self.now_src.borrow_mut().as_mut() {
             ns.refresh(&mut s);
+            let pipes = std::mem::take(&mut ns.pipes);
+            if let Some(wt) = self.warm.borrow_mut().as_mut() {
+                for (t, q, m) in pipes {
+                    wt.est.frame_counts(t, q, m);
+                }
+            }
+        }
+        let mut warm_fraction = None;
+        if let Some(wt) = self.warm.borrow_mut().as_mut().filter(|w| w.est.started_s.is_some()) {
+            wt.poll();
+            if matches!(s.stage, st::Stage::Settling | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
+                let w = wt.progress(now(), self.timed_s.get());
+                if let Some(left) = w.left_s.filter(|_| wt.route.is_some()) {
+                    // the warm-up's time left is the pass's: the game closes after it
+                    s.total_left_s = Some(left);
+                    s.total_estimated = true;
+                }
+                warm_fraction = Some(w.fraction);
+                s.warm = Some(w);
+            }
         }
         s.warnings = self.warnings.clone();
         if s.total_left_s.is_none() {
@@ -956,6 +1217,7 @@ impl Progress<'_> {
             progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
             frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(), lines: lines.clone(),
+            warmup_fraction: warm_fraction,
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
             // follow moves and resizes of the game window (the overlay's own thread only paints)
@@ -968,14 +1230,19 @@ impl Progress<'_> {
     }
 }
 
-fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>) -> Outcome {
+#[allow(clippy::too_many_arguments)]
+fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>,
+            warm_prev: Option<Value>) -> Outcome {
     let prof = &ctx.profile;
     let caps = prof.capabilities().clone();
+    // defect 29: the profile's close request (longroad, ReVIctory and Leonida end only on SC_CLOSE)
+    let close_method = winproc::CloseMethod::from_capability(caps["graceful_close"].as_str().unwrap_or("wm-close"));
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
         warmup: warmup_pass, typical: st::Typical::from_config(&ctx.cfg["overlay"]), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
-        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None) };
+        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
+        warm: std::cell::RefCell::new(None) };
     {
         // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run
         let tl = defs::plan(&ctx.path.data);
@@ -994,6 +1261,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
                          "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0,
+                         "ready_compile_quiet_s": 10.0, "ready_max_frame_ms": 1000.0, "ready_settle_s": 30.0,
                          "world_draws_window_s": 1.0, "title_draws_min": 9.0, "title_peak_min": 20.0, "title_peak_median_min": 6.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
                          "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
                          "title_max_presses": 3.0, "title_timeout_s": 240.0});
@@ -1001,7 +1269,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // report) before the watchdog ends the run; run_slack_s: added to the sum of every phase's
     // limit for the whole run's
     let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0,
-                         "post_run_s": 240.0, "run_slack_s": 1800.0});
+                         "post_run_s": 240.0, "run_slack_s": 1800.0,
+                         "warmup_drain_s": 300.0});
     let merged = |base: &Value, over: Option<&Value>| {
         let mut b = base.as_object().cloned().unwrap_or_default();
         for (k, v) in over.and_then(|o| o.as_object()).into_iter().flatten() {
@@ -1058,6 +1327,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // ---- shader cache before the run (a warm-up pass may have changed it)
     let layer_sha = bench_win::clues::sha256_file(&ctx.layer_exe).unwrap_or_default();
     let layer_version = crate::real::layer_version(&ctx.cfg, prof, &ctx.detection, &layer_sha);
+    let cache_bytes_before = if warmup_pass { cache_bytes(&ctx.cache_dir) } else { 0 };
     let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
         &format!("<cache>/{}", ctx.scenario.id));
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
@@ -1264,7 +1534,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             let um = audio::set_process_mute(pid, false);
             ev.ev(json!({"event": "mute", "by": "fatal-error handler", "unmuted_sessions": um.sessions, "error": um.error}));
-            let close = winproc::close_pid_gracefully(pid, grace);
+            let close = winproc::close_pid_gracefully_with(pid, grace, close_method);
             let mut k = serde_json::to_value(&close).unwrap_or(json!({}));
             k["event"] = json!("kill");
             k["by"] = json!("fatal-error handler");
@@ -1290,7 +1560,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let sampler_stop = Arc::new(AtomicBool::new(false));
     let wd = {
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
-            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s");
+            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
+            + if warmup_pass { f(&tmo, "warmup_drain_s") } else { 0.0 };
         let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
         let (sstop, mstop, rstop) = (sampler_stop.clone(), mute_stop.clone(), readback_stop.clone());
         Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
@@ -1337,6 +1608,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
+    let mut probe = ShotProbe::new(None, None, 1000.0);
     let mut pin: Option<bench_win::camera::CameraPin> = None;
     let mut title_base: Option<u64> = None;
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
@@ -1352,8 +1624,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut window_visible = false;
     let mut title_presses: Vec<f64> = vec![];
     let mut title_first_frame: Option<f64> = None;
+    // a warm-up pass's record (duration, route, drain wait, compile totals): run.json's warmup_summary
+    let warm_sum: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
 
     let body = (|| -> Result<(), String> {
+        // the collectors from the launch on (loading is measured too: the owner, 2026-12-04), not
+        // from the window or the recorder's start (val9: the recorder started 18 s after launch)
+        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // window
         let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
         let win = loop {
@@ -1398,7 +1675,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             video_error = Some("the game window is hidden: Windows Graphics Capture needs a shown window".into());
             ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
         }
-        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // the progress overlay on the game window (never on a hidden window)
         if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
@@ -1466,6 +1742,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         });
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
+        probe = ShotProbe::new(w.play.clone(), Some(log_local), crit.draws_min);
+        if warmup_pass {
+            let declared = vstr(&caps["shader_compile_log"]) == "stats-line-being-made" && w.play.is_some();
+            *pr.warm.borrow_mut() = Some(WarmTrack { play: w.play.clone(), local: Some(log_local), est: bench_core::warmprog::WarmEstimator::new(declared),
+                route: None, draining: false, last_poll: None });
+        }
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
             Some(f(&tmo, "world_entry_s")), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
 
@@ -1474,7 +1756,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // title_retry_s later (at most title_max_presses). A layer with no draw counts: one press a
         // fixed boot_press_after_s after its first frame.
         let keys = match (&keys_path, caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false)) {
-            (Some(p), true) => keyfile::KeyFile::new(p).ok(),
+            (Some(p), true) => keyfile::KeyFile::with_format(p, keyfile::KeyFormat::from_profile(launch_spec["keys_file_format"].as_str().unwrap_or(""))).ok(),
             _ => None,
         };
         let boot: Vec<String> = nav["boot_press"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
@@ -1574,6 +1856,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
             let hit = loop {
                 w.poll();
+                if w.nav.latest_draws().is_none_or(|d| d < crit.draws_min) || w.nav.latest_making().is_some_and(|n| n > 0) {
+                    probe.before_world(recorder.as_ref(), now()); // defect 30: loading pictures
+                }
                 if manual() {
                     break Some((now(), true));
                 }
@@ -1608,10 +1893,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     let src_name = w.source().map(|s| s.2).unwrap_or("");
                     ready_info["world_source"] = json!(src_name);
                     ev.ev(json!({"event": "first_3d_frame", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
+                    if let Some(w) = pr.warm.borrow_mut().as_mut() {
+                        w.est.start(wt);
+                    }
                     let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
                     let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
                     let rt = loop {
                         w.poll();
+                        if w.nav.latest_draws().is_none_or(|d| d < crit.draws_min) || w.nav.latest_making().is_some_and(|n| n > 0) {
+                            probe.before_world(recorder.as_ref(), now());
+                        }
                         if let Some((_, Some(rt), _, _)) = w.source() {
                             break (rt, false);
                         }
@@ -1665,6 +1956,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ready_info["source"] = Value::Null;
             ev.ev(json!({"event": "world-assumed", "t": t, "after_s": t - t_launch}));
             ev.ev(json!({"event": "ready", "t": t, "method": method}));
+        }
+
+        if let Some(w) = pr.warm.borrow_mut().as_mut() {
+            // the warm-up's route: from ready, the pin offset and the timeline
+            w.est.start(world_t.unwrap_or(ready_t.unwrap()));
+            w.route = Some((ready_t.unwrap(), pr.timed_s.get()));
         }
 
         // ---- the path: the fixed timeline
@@ -1889,6 +2186,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
+            if seg.measured {
+                ev.ev(probe.check(recorder.as_ref(), &seg.id, seg.shot.as_deref(), now()));
+            }
             if let Err(lost) = wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                 ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
                 return Err(match lost {
@@ -1901,6 +2201,50 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));
+            }
+        }
+        if warmup_pass {
+            // the warm-up's last part (owner, 2026-12-04): the pipelines still being made when the
+            // route ends finish before the close, at most warmup_drain_s; a layer without compile
+            // counts, or an empty queue, closes after the route
+            let cap = f(&tmo, "warmup_drain_s");
+            let t_route_end = now();
+            let q_end = pr.warm.borrow().as_ref().and_then(|w| w.est.queue_at(t_route_end));
+            if let Some(w) = pr.warm.borrow_mut().as_mut() {
+                w.draining = true;
+            }
+            let mut drained = None;
+            if q_end.is_some_and(|q| q > 0.0) && cap > 0.0 {
+                drained = Some(false);
+                loop {
+                    let so_far = now() - t_route_end;
+                    let latest = pr.warm.borrow().as_ref().and_then(|w| w.est.latest_queue());
+                    if latest.is_some_and(|(t, q)| t > t_route_end && q <= 0.0) {
+                        drained = Some(true);
+                        break;
+                    }
+                    if cancelled() {
+                        return Err("cancelled".into());
+                    }
+                    if !proc.running() {
+                        return Err("the process exited while the warm-up waited for the shaders being made".into());
+                    }
+                    if so_far > cap {
+                        break;
+                    }
+                    pr.send(RunPhase::Warmup, "Warming up shaders", Some("waiting for the shaders still being made".into()), None, None, None, Some(cap - so_far),
+                        st::Status { stage: st::Stage::WarmupDrain, wait_so_far_s: Some(so_far), wait_limit_s: Some(cap), ..Default::default() });
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+            let t_end = now();
+            let left_at_end = pr.warm.borrow().as_ref().and_then(|w| w.est.latest_queue()).map(|l| l.1);
+            ev.ev(json!({"event": "warmup-drain", "being_made_at_route_end": q_end, "waited_s": t_end - t_route_end, "drained": drained,
+                         "being_made_at_end": left_at_end, "limit_s": cap}));
+            let summary = pr.warm.borrow().as_ref().map(|w| w.est.summary(t_end, w.route.map(|r| r.1).unwrap_or(0.0), Some(t_end - t_route_end), drained));
+            if let Some(sm) = summary {
+                ev.ev(json!({"event": "warmup-summary", "summary": sm}));
+                *warm_sum.borrow_mut() = Some(sm);
             }
         }
         Ok(())
@@ -1976,6 +2320,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "video": video,
             "save": save_info, "shader_cache": svc_state,
             "warmup_pass": warmup_pass, "warmup_before": warmup_before,
+            // the warm-up's record: this pass's own, or the pass before this measured run (report run.loading.warmup)
+            "warmup_summary": if warmup_pass { warm_sum.borrow().clone() } else { warm_prev.clone() },
             "collectors_enabled": collectors_enabled,
             "external_tools": external_tools, "present_trace": present_trace,
             "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
@@ -2069,7 +2415,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
     wd.note("asking the game to close");
     // bounded inside: the close request, `close_graceful_s`, then the process is stopped
-    let close = winproc::close_gracefully(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")));
+    let close = winproc::close_gracefully_with(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")), close_method);
     // the overlay showed the final message until the game closed
     if let Some(o) = pr.overlay.take() {
         wd.note("closing the overlay");
@@ -2172,9 +2518,33 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.commit_peak = l.commit_peak.map(|v| (v * 100.0).round() / 100.0);
         out.ws_peak = l.ws_peak.map(|v| (v * 100.0).round() / 100.0);
     }
-    if close.graceful && failure.is_none() {
+    // defect 29: a warm-up pass that closed ungracefully (its title ignored the close request) but
+    // ran to its end and grew the cache still warmed it: stamped, and the measured run goes on
+    if warmup_pass && !close.graceful && failure.is_none() {
+        let after = cache_bytes(&ctx.cache_dir);
+        out.warm_cache_grew = after > cache_bytes_before;
+        ev.ev(json!({"event": "warmup-cache", "graceful": false, "bytes_before": cache_bytes_before, "bytes_after": after,
+                     "grew": out.warm_cache_grew, "measured_run": if out.warm_cache_grew { "goes on" } else { "skipped" },
+                     "note": "the warm-up did not close gracefully; its cache counts as warmed only when it grew"}));
+    }
+    if (close.graceful && failure.is_none()) || out.warm_cache_grew {
         let st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
         let _ = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st);
+    }
+    // which shot or loading phase each raw row belongs to: segment/shot/role/phase columns in the
+    // per-frame and sampler CSVs (the collectors have stopped; the per-frame file only once the
+    // game has exited)
+    let game_gone = !proc.running();
+    match runfolder::load(&run_dir, false) {
+        Ok(rd) => {
+            let w = report::segment_windows(&rd, &ctx.path.data).unwrap_or_default();
+            let phases = report::load_marks(&rd).phase_windows();
+            let files = bench_core::segcols::annotate_folder(&run_dir, &rd.meta, &w, &phases, game_gone);
+            ev.ev(json!({"event": "segment-columns", "columns": bench_core::segcols::COLUMNS, "segments": w.len(), "loading_phases": phases.len(), "files": files}));
+        }
+        Err(e) => {
+            ev.ev(json!({"event": "segment-columns", "skipped": format!("the run folder did not load: {e}")}));
+        }
     }
     if t0.is_none() {
         if failure.as_deref().is_some_and(|f| f.starts_with("TITLE_NOT_REACHED")) {
@@ -2183,6 +2553,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.reason = Some(failure.unwrap_or_else(|| "the path did not start".into()));
         return out;
     }
+    out.warm_summary = warm_sum.borrow().clone();
     write_report(ctx, &run_dir, &mut out, failure, warmup_pass);
     out
 }
@@ -2215,6 +2586,8 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             out.flags = rep["validity"]["flags"].as_array().into_iter().flatten().filter_map(|f| f["code"].as_str().map(String::from)).collect();
             out.flags.sort();
             out.flags.dedup();
+            out.loading = loading_phases(&rep["run"]["loading"]);
+            out.loading_cache = rep["run"]["loading"]["shader_cache_at_launch"].as_str().map(String::from);
             out.shots_total = rep["run_summary"]["shots_total"].as_u64().unwrap_or(0);
             out.shots_valid = rep["run_summary"]["shots_valid"].as_u64().unwrap_or(0);
             out.shots = rep["shots"].as_array().into_iter().flatten().map(|s| {
@@ -2326,7 +2699,7 @@ fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path
         match bench_win::camera::locate_title_image(m, pid) {
             Ok(loc) => {
                 let from_log = play_log.and_then(|p| base_from_log(p, regex));
-                ev.ev(json!({"event": "title-image", "base": format!("{:#x}", loc.base), "how": loc.how, "candidates": loc.candidates,
+                ev.ev(json!({"event": "title-image", "base": format!("{:#x}", loc.base), "how": loc.how, "examined": loc.examined, "matches": loc.matches,
                              "log_base": from_log.map(|b| format!("{b:#x}")), "log_agrees": from_log.map(|b| b == loc.base)}));
                 return Ok(loc.base);
             }

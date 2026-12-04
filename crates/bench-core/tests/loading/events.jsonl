@@ -1,0 +1,8 @@
+{"t":1000.0,"event":"launch","pid":4242}
+{"t":1004.764,"event":"window","after_s":4.764}
+{"t":1019.437,"event":"title_detected","after_first_frame_s":10.993}
+{"t":1019.58,"event":"key","key":"Enter","press":1}
+{"t":1020.39,"event":"title-passed"}
+{"t":1054.93,"event":"first_3d_frame"}
+{"t":1073.284,"event":"ready","method":"automatic"}
+{"t":1076.702,"event":"camera-pin","pinned":true}

@@ -171,7 +171,7 @@
     "camera_path_player": null,
     "frame_log": "csv-header",
     "frame_log_summary": "victory-play-log",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": "victory-play-log",
     "shader_compile_log": "stats-line-being-made",
     "launch": true

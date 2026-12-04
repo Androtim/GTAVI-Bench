@@ -317,13 +317,16 @@ struct Shared {
     /// Set by [`Recorder::stop`] when the capture thread does not answer: the encoder finishes the
     /// MP4 with the frames it has instead of waiting for the capture's queue to close.
     finish_now: AtomicBool,
+    /// The newest captured picture (NV12, output size) and its harness time (epoch seconds): the
+    /// runner's picture check (defect 30). An `Arc` swap per captured frame, no copy.
+    latest: Mutex<Option<(f64, Arc<Vec<u8>>)>>,
 }
 
 impl Shared {
     fn new() -> Shared {
         Shared { stills: Mutex::new(vec![]), start_epoch: Mutex::new(None), stage: Mutex::new("starting"), enc_stage: Mutex::new("starting"),
                  size: Mutex::new((0, 0)), ticks: AtomicU64::new(0), written: AtomicU64::new(0), window_closed: AtomicBool::new(false),
-                 finish_now: AtomicBool::new(false) }
+                 finish_now: AtomicBool::new(false), latest: Mutex::new(None) }
     }
     fn set(m: &Mutex<&'static str>, s: &'static str) {
         *m.lock().unwrap_or_else(|e| e.into_inner()) = s;
@@ -459,6 +462,13 @@ impl Recorder {
         if !s.iter().any(|r| r.id == id) {
             s.push(StillReq { id: id.into(), label: label.into(), t, taken: None });
         }
+    }
+
+    /// The newest captured picture: (harness time, width, height, NV12 bytes), once a frame was
+    /// captured. Cheap (an `Arc` clone).
+    pub fn latest_frame(&self) -> Option<(f64, u32, u32, Arc<Vec<u8>>)> {
+        let l = self.shared.latest.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        l.map(|(t, b)| (t, self.out.0, self.out.1, b))
     }
 
     /// The harness time of the video's first frame (once recording).
@@ -880,6 +890,7 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
             Ok(Some(b)) => {
                 captured += 1;
                 current = Arc::new(b);
+                *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some((epoch(), current.clone()));
             }
             Ok(None) => {}
             Err(e) => {

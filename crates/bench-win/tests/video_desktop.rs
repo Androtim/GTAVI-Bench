@@ -59,6 +59,11 @@ fn record(dir: &Path, startup: &str, size: &str, secs: f64, fps: u32) -> (VideoR
     rec.still_at("shot-b", "Shot B (outdoor moving, traffic)", t + secs * 0.6);
     rec.still_at("never", "after the end", t + 999.0);
     std::thread::sleep(Duration::from_secs_f64(secs));
+    // defect 30: the newest picture for the runner's picture check (the painted bar: not uniform)
+    let (lt, lw, lh, lb) = rec.latest_frame().expect("a captured picture");
+    assert!(lt >= t && lb.len() >= (lw * lh) as usize, "{lt} {lw}x{lh} {}", lb.len());
+    let th = bench_core::picture::Thumb::from_nv12(&lb, lw as usize, lh as usize).expect("thumbnail");
+    assert!(th.spread() >= bench_core::picture::PictureCriteria::default().uniform_spread, "spread {}", th.spread());
     let r = rec.stop();
     let cpu = proc_cpu_s() - cpu0;
     let c = close_gracefully(&p, Duration::from_secs(10));

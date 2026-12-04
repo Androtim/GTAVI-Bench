@@ -29,6 +29,12 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
                report-from-run ──► report.json (schema/report.schema.json) ──► validate / summarize / compare
 ```
 
+**Which shot or loading phase a raw row belongs to.** After the game has closed and the collectors have stopped, and before the report is built, the runner appends four columns, `segment`, `shot`, `role` and `phase`, to the per-frame CSV (`frames.csv`, or the file run.json's `frame_log` names when its kind is `csv-header`) and to every sampler CSV (`procmem.csv`, `gpumem.csv`, `host.csv`, `gpu.csv`, `gpuengine.csv`, `presents.csv`; `camera-hold.csv` already has a `segment` column and is left as it is). They come from the same segment windows the report cuts (bench-core `report::segment_windows`: the path's planned timeline placed at t0; a row belongs to the segment whose `[start, end)` holds its time: `epoch`/`epoch_s`/`t`, or for frames the frame log's origin plus `elapsed_ms`). `segment` is the segment id, `shot` the shot id (empty for settle and transition segments), `role` the segment's role (`settle`, `measure`, ...), `phase` the loading phase (`launch_to_window`, `window_to_title`, `press_to_first_world_frame`, `first_world_frame_to_ready`, from the same marks as the report's `run.loading`); each is empty outside its windows and on rows without a time. Each row keeps its bytes (the cells are appended), every reader finds its columns by name, a file that already has a `segment` column is not touched again, and the per-frame file is left alone while the game process is still running (the layer may still write it). Other frame logs keep their format (`frame-epoch-us` text, the present trace): their readers expect fixed fields. Event `segment-columns` lists each file with its rows inside segments, or why it was skipped. The planned windows are used as they are: rows after a lost camera pin keep their segment, while the report stops counting there. The report's `source_files` hashes are those of the annotated files.
+
+**Shader warm-up progress.** The owner, 2026-12-04: "when the tool warms shaders i want a progress % (or progress bar) and a time estimate on how much it's remaining". A warm-up pass starts at its first world frame and has two parts: the route (from ready, the pin offset and the timeline: a known length) and the compile queue. After the route the pass waits for the pipelines still being made, at most `[timeouts] warmup_drain_s` (300 s; a layer without compile counts, or an empty queue, closes at once). `bench_core::warmprog::WarmEstimator` reads the queue from the play log's stats line ("(N being made)", its own tail: Watch is not polled while the route plays) or, when a per-frame log has `pipe_queued`/`pipe_made` columns (no layer writes them as of 2026-12-04; kilo-nvidia's frames.csv is `frame,elapsed_ms,frame_ms,draws`), queued minus made. The compile rate is how fast the queue fell (or `made` rose) over the newest 20 s, at least 8 s of samples, smoothed; while the queue grows the last rate is kept. Time left = route left + queue / rate; progress = elapsed / (elapsed + time left), at most 99 % until done. No made-up number: until a rate is known (and the queue is not empty) the time left reads "estimating…", a queue count older than 20 s is not current, and a layer without counts shows the route's progress labelled "compile count not available for this layer". The overlay and the run screen (the same `status::overlay_lines`) show "Warming shaders: 42 % · about 3 min 10 s left", a bar, and the compile line; the run screen's bar follows `RunProgress.warmup_fraction`; TOTAL TIME LEFT takes the warm-up's time left. The pass writes `warmup-drain` and `warmup-summary` events and run.json `warmup_summary` (duration from the first world frame, route, drain wait and whether it drained, compile totals: samples, samples with compiles, most being made, made total where logged, peak rate, being made at the end); the measured run's run.json carries the pass's record, and both reports have it as `run.loading.warmup` (with `pass`), in summary.md's Loading section and on the results screen. Test: `crates/bench-core/tests/warmup.rs` replays Run 12's recorded warm-up stats lines (longroad, 1211 being made at the first world frame, drained in about 150 s).
+
+**Loading (`run.loading`).** The owner, 2026-12-04: "do we measure & save load time? time to get into world?", "perf during the loading of the game is actually pretty important". The collectors (process memory, GPU memory and engines, host and process CPU, process I/O) start right after the launch, before the window wait (until 2026-12-04 they started after the window and the video recorder: val9's started 18 s after launch). The report cuts four loading phases between the run's events: launch to game window (`launch`, `window`), game window to title screen shown (`title_detected`), title press to first world frame (the last tool `key` before `title-passed`, then `first_3d_frame`: the world load) and first world frame to ready (`ready`: the scene settling). Each has its wall-clock seconds and the shots' measurements over its window: frame times from the layer's per-frame log (frames, mean, p95, p99, frames of 100/250/1000 ms or more, the longest), the game PID's private commit, working set and private working set (median and peak), hard faults, process CPU and the busiest core, GPU utilisation (nvidia-smi, else the game PID's busiest engine), dedicated and shared GPU memory, process disk reads (MiB/s median and peak, MiB in all) and pipeline compiles from the stats lines (lines, lines with compiles, most being made at once; a running total is not logged, so `total_made` is not_measured). `totals` gives launch to title, to first world frame, to ready and to t0. Anything missing is `not_measured` with the reason (`s` null), never 0. The block also records the shader cache state at launch, whether a warm-up pass ran first and the title presses; load times compare only between runs with the same cache state, and a cache that was not warm adds the info flag `LOAD_CACHE_NOT_WARM`. summary.md shows a Loading table before the frame times and the results screen a Loading block after the shots. The reference values from the existing events: val9 (our layer, stale cache) window 13.3 s, title 31.3 s, first world frame 64.0 s, ready 83.4 s from launch; Darner (warm) 4.8, 19.4, 54.9, 73.3 s.
+
 | Module | Role |
 |---|---|
 | `gtavi_bench/definitions.py` | load and check presets, camera paths (JSON Schema + semantic checks) and scenarios; build a path's timeline |
@@ -196,9 +202,13 @@ jump are not measured; static before moving outside, so each move starts from vi
 the crane last, so whatever it streams cannot disturb a later shot.
 
 **Fixed durations.** The harness never extends a shot. Every settle, measured window and
-transition starts at its planned time from path t0. A shot whose scene is not ready (the layer's
-stats line inside the measured window shows under 1,000 draws a frame) is flagged `SHOT_NOT_READY`
-and invalid, not waited for. An unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
+transition starts at its planned time from path t0. A shot whose scene is not ready is flagged
+`SHOT_NOT_READY` and invalid, not waited for or retried: the layer's stats line inside the measured
+window shows under 1,000 draws a frame; or the window holds a frame of 2 s or more (a per-frame
+time, or a stats-line interval average; Run 13, a cold cache); or the check as the measured
+window starts (`shot-check` event: the newest stats line's draws and pipelines being made, and the
+video recorder's picture, which must be neither uniform (black, faded) nor one of the pictures
+seen before the world, such as loading art) failed (defect 30). An unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
 (invalid); a moving shot without a path player holds its first keyframe and is flagged
 `CAMERA_PATH_UNAVAILABLE` (invalid). The other shots stay valid.
 
@@ -343,8 +353,14 @@ The fixed timeline starts only when the game is in the world **and** the scene h
    first to fire wins (first ready, else first in the world), and `run.readiness.source` names it
    (`frame log`, `stats line`, or `manual start.now`; `world_source` the one that found the world).
 2. **Ready (quiet):** then, over the last `ready_quiet_s` (5 s): still in the world; the latest
-   compile reading is 0 ("`(<n> being made)`" in the stats line); and the median frame time
-   within `ready_frame_time_tolerance` (15 %) of the median of the 5 s before.
+   compile reading is 0 ("`(<n> being made)`" in the stats line, in every wording: "draws or
+   dispatches", "without a host pipeline"; ReVIctory's "pipe=<n> making"), and no pipeline was
+   made in the last `ready_compile_quiet_s` (10 s; longroad drew thousands a frame behind its
+   loading screen while it made pipelines in bursts, defect 30); the median frame time within
+   `ready_frame_time_tolerance` (15 %) of the median of the 5 s before; and no frame time (per
+   frame, or a stats line's average) over `ready_max_frame_ms` (1000) in the last `ready_settle_s`
+   (30 s; HITMAN-V7's cold cache gave 7-14 s frames, two ~200 ms lines, ready, then a 10 s frame
+   in the first shot).
 
 | Profile family | Source of the signal |
 |---|---|
@@ -375,6 +391,15 @@ No threshold changed. Run folders from before the rename have a `world` event an
 accept both, and 1.1.0 to 1.4.0 reports keep `launch_to_world_s`, `world_to_ready_s`, `world_to_t0_s`.
 
 A warm-up pass (when chosen) is the same sequence with its report flagged `WARMUP_PASS`; a failed warm-up skips the measured run.
+A warm-up that ran to its end but did not close gracefully skips it only when its shader cache did
+not grow; when it grew, the cache is stamped and the measured run goes on (`warmup-cache` event,
+defect 29).
+
+**Closing.** The profile's `graceful_close` names the close request posted to the game window:
+`sc-close` (WM_SYSCOMMAND SC_CLOSE, every VIctory-family profile: each fork's title ends on it,
+and longroad, blackbebec, ReVIctory and mandy only on it) or `wm-close` (WM_CLOSE). When the
+process has not exited after a third of `close_graceful_s`, the other request is posted (`kill`
+event `method`, `fallback`); after the timeout the process is stopped.
 
 **Fake game.** `tests/test_engine.py` runs the whole sequence against `tests/fakegame.py` at 1/20
 of the real durations (the full 226 s timeline is opt-in with `GTAVI_BENCH_SLOW=1`): reference
@@ -456,7 +481,7 @@ Missing capabilities degrade instead of failing:
 | `camera_pin` | the run is refused (red in the launcher): GTAVI-Bench measures only with a verified camera pin (owner, 2026-12-04) |
 | `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
-| `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
+| `frame_log` | the 5 s average line only: the plan says so; frame statistics come from the stats lines' interval averages (frame source `stats_line_average`, method `approx_stats_line_average`, hitch bounds `estimate`; defect 31) and the per-second summary of the reference layer from its summaries; both give `APPROXIMATE_FRAME_TIMES` |
 | `key_file_input` | used only for the menu confirm press that loads the save; without it, a layer that does not reach the world by itself stops at its menu (world entry times out) |
 | `shader_compile_log` | compiles during the run are `not_measured` |
 | `effective_settings_readback` | settings cannot be checked (`CAPABILITY_MISSING`) |
@@ -475,7 +500,7 @@ Missing capabilities degrade instead of failing:
 | Capability | What the harness needs | VIctory family |
 |---|---|---|
 | Launch | command line, environment, settings file for a preset | `victory.exe play <game> --set NAME=VALUE ...`; the preset becomes a settings-menu file in a per-run `VICTORY_HOME` (the layer applies that file over its command line, so a private home keeps the user's own menu choices out of the run); `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` point at the run's cache and save copy |
-| Input without focus | a file the layer polls | `VICTORY_KEYS_FILE`: lines `<key> [<hold s> [<after s>]]`, read every 50 ms, delivered as keyboard keys and as the first pad's buttons |
+| Input without focus | a file the layer polls | `VICTORY_KEYS_FILE`: lines `<key> [<hold s> [<after s>]]`, read every 50 ms, delivered as keyboard keys and as the first pad's buttons; Leonida's `LEONIDA_KEYS_FILE` (diagnostics builds) is a held state instead: the keys named in the file are held while named, so with the profile's `[launch] keys_file_format = "held"` a press writes the key alone, waits its hold (at least 0.2 s) and empties the file (defect 33: Run 15's appended `Enter 0.2` held Enter down for good) |
 | Live settings and markers | change a switch while running | `VICTORY_LIVE_FILE`, read every 100 ms; the layer logs a stretch line at each change |
 | Camera pin | hold the rendered camera at a pose | external: the title's per-frame camera publish is patched out in memory (process suspended for each write) and the pose written into the camera frame; build-specific addresses come from a local map file, not from this repository |
 | Clock pin | pause time of day | external: the title's clock-pause flag, set while pinned |
@@ -700,9 +725,10 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PATH_UNSCOUTED` | invalid | the whole path is unscouted (a `partial` path flags its shots instead) |
 | `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
 | `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot was not played (no pin and no layer player, or the tool's player refused it: a keyframe without bytes, keyframes in different sectors) |
-| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
+| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame, a frame of 2 s or more falls in it, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
 | `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
+| `LOAD_CACHE_NOT_WARM` | info | the shader cache was not warm at launch: the run's load times and loading performance compare only with runs that started with the same cache state |
 | `TITLE_GATE_MANUAL` | warn | the title screen was left, but not within `title_retry_s` of one of the tool's presses (a press by hand, or the game moved on by itself) |
 | `TITLE_NOT_REACHED` | run failure | no title screen within `title_timeout_s` of the layer's first frame: no report, the run result carries the flag |
 | `READY_NOT_DETECTED` | warn | the layer gives no ready signal: the timeline started after a fixed wait |

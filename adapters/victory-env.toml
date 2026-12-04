@@ -53,7 +53,7 @@ teleport = ""
 camera_path_player = ""
 frame_log = ""
 frame_log_summary = "stats-line-5s"
-graceful_close = "wm-close"
+graceful_close = "sc-close"     # WM_SYSCOMMAND SC_CLOSE first: every VIctory-family title ends on it (hle lifecycle.rs: VIctory, kilo, Darner, HITMAN-V7, longroad, blackbebec, ReVIctory, mandy), some only on it; WM_CLOSE after a third of close_graceful_s (defect 29)
 effective_settings_readback = ""
 shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 
