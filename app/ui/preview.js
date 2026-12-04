@@ -128,7 +128,7 @@
             parts: [["frame_rate", "Frame rate", 598, "POOR", "#f59e0b"], ["smoothness", "Smoothness (frame-time consistency)", 201, "BAD", "#ef4444"],
               ["memory", "Memory", 910, "MEH", "#eab308"], ["loading", "Loading", 779, "MEH", "#eab308"], ["streaming", "Streaming", null, null, null]]
               .map(([id, label, points, judge, judgeColour]) => ({ id, label, points, judge, judgeColour, text: "", weightPct: 0 })),
-            gameRam: { value: "16.1 GiB", label: "", detail: "Working set 16.1 / 16.4 GiB · private working set 6.6 / 6.8 GiB · private commit 24.5 / 25.0 GiB · dedicated VRAM 11.9 / 12.2 GiB (median / peak)" },
+            gameRam: { value: "24.5 GiB", label: "RAM committed (game process, private commit median)", detail: "Private commit 24.5 / 25.0 GiB · in RAM now (working set) 16.1 / 16.4 GiB · private working set 6.6 / 6.8 GiB · dedicated VRAM 11.9 / 12.2 GiB (median / peak)" },
             pcRam: { low: true, text: "PC: 32 GB RAM · 16.6 GiB available at start · 0.5 GiB median available while measuring" },
             gpu: "RTX 5070 Ti 16 GB", bottleneck: { kind: "cpu", text: "CPU-bound: busiest core 94 %, GPU 68 %" },
             paging: { perS: 7.1, high: false, text: "paging 7.1 hard faults/s (game process, 1575 total)" } } } } });
