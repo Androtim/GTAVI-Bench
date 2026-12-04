@@ -275,8 +275,18 @@ fn video_details(folder: &Path, meta: &Value, v: &mut Value) {
     if folder.join("video-markers.json").is_file() {
         v["markers"] = json!("video-markers.json");
     }
-    let stills: Vec<String> = rec.and_then(|r| r["stills"].as_array()).into_iter().flatten()
+    // the shot stills: the stills worker's stills.json (2026-12-04, independent of the video), or an
+    // older run's recorder stills
+    let sj: Option<Value> = folder.join("stills.json").is_file().then(|| serde_json::from_str(&read_text(&folder.join("stills.json"))).ok()).flatten();
+    let from_json: Vec<String> = sj.as_ref().and_then(|d| d["shots"].as_array()).into_iter().flatten()
         .filter_map(|s| s["file"].as_str()).filter(|f| folder.join(f).is_file()).map(String::from).collect();
+    let stills: Vec<String> = if !from_json.is_empty() { from_json } else {
+        rec.and_then(|r| r["stills"].as_array()).into_iter().flatten()
+            .filter_map(|s| s["file"].as_str()).filter(|f| folder.join(f).is_file()).map(String::from).collect()
+    };
+    if let Some(h) = sj.as_ref().and_then(|d| d["hero"]["file"].as_str()).filter(|f| folder.join(f).is_file()) {
+        v["hero_still"] = json!(h);
+    }
     if !stills.is_empty() {
         v["stills"] = json!(stills);
     }
