@@ -3,8 +3,8 @@
   "id": "standard",
   "version": "0.6.0",
   "status": "scouted",
-  "title": "Standard run: 15 unique shots (9 static, 6 moving; indoor and outdoor; busy road), fixed 5 minutes (300 s)",
-  "description": "The one benchmark scenario. 15 distinct views from one frozen save: rooms inside the house, the house from two sides and from across the lot, the streets next to it, a busy road with traffic, and the bay. Every steady-state shot measures 18 s after a 2 s unmeasured settle; 1 streaming shot (a fast run down the busy road, then a hold) is measured on its own and left out of the run's steady-state frame time; the single indoor-to-outdoor cut gets a 4 s unmeasured transition instead, and the jump to the road an 8 s settle. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Order: indoor first while the spawn interior is resident, one cut only. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): the redundant house, water and junction views of 0.5.0 are gone, the busy road is in, 5 minutes in all.",
+  "title": "Standard run: 16 shots (11 static, 5 moving; indoor, house area, swamp, busy road, a night flight to the city), dawn to night, fixed 5 minutes (300 s)",
+  "description": "The one benchmark scenario. 16 distinct views from one frozen save: rooms inside the house, the house and the streets next to it, the bay, a swamp 1.5 km away, a junction facing a busy road with traffic, a night flight from the house area to the city centre and the city centre at night from 150 m. Every steady-state shot measures 12 s after a fixed unmeasured settle (2 s for a short move, longer where the clock changes or the camera jumps far); the flight is measured as a streaming test and left out of the run's steady-state frame time. Lighting runs through the day once, never back: indoor at midday, then dawn (06:15, 2 shots), day (12:00, 10 shots incl. indoor), dusk (19:45, 2), night (23:00, 2); the tool sets and holds each shot's time at the start of its settle. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): the redundant views of 0.5.0 are gone; the busy road, the swamp, the flight and the night city are in; 5 minutes in all.",
   "game_build": "1.0.2.1",
   "save": "benchmark-save-v1.0",
   "area": "mixed",
@@ -14,7 +14,7 @@
     "time_of_day": "12:00",
     "pin_weather": false,
     "weather": null,
-    "notes": "The clock is paused and set to 12:00 for the whole run (0.2.0; 0.1.0 kept the save's own time, 08:03:07 in earlier in-house runs, so runs from different saves were not comparable). Weather is not pinned yet: the outdoor shots record the save's weather until the camera map has a weather section."
+    "notes": "The clock is paused and set to 12:00 for the run (0.2.0); 0.6.0: a shot's own time_of_day (dawn 06:15, dusk 19:45, night 23:00) is set and held from the start of its settle. Weather is not pinned yet: the outdoor shots record the save's weather until the camera map has a weather section."
   },
   "timing": {
     "world_entry_to_pin_s": 3.0,
@@ -66,7 +66,8 @@
       "category": "outdoor-static",
       "status": "scouted",
       "description": "15 m out, looking back at the house: the deck with the ladder and the door, the bay and the far bridge behind. First view after the single indoor-to-outdoor cut.",
-      "scouting": "val5 2026-12-03: scout-d15-az270-back."
+      "scouting": "val5 2026-12-03: scout-d15-az270-back.",
+      "time_of_day": "06:15"
     },
     {
       "id": "house-yard-wide",
@@ -76,7 +77,8 @@
       "category": "outdoor-static",
       "status": "scouted",
       "description": "35 m out: the whole house on stilts with its deck and umbrella, the yard, the drive with a parked car and the canal.",
-      "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view)."
+      "scouting": "val5 2026-12-03: scout-d35-az090-back (no interaction prompt in view).",
+      "time_of_day": "06:15"
     },
     {
       "id": "neighbour-canal",
@@ -97,26 +99,6 @@
       "status": "scouted",
       "description": "35 m out, looking over a flat white roof at a street of bungalows with parked cars and a flame tree.",
       "scouting": "val5 2026-12-03: scout-d35-az000-out."
-    },
-    {
-      "id": "side-street",
-      "title": "Side street with parked cars",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "35 m out: a side street of white houses, parked cars and a car under a green cover.",
-      "scouting": "val5 2026-12-03: scout-d35-az270-out."
-    },
-    {
-      "id": "dock-islands",
-      "title": "Islands past the dock",
-      "area": "outdoor",
-      "camera": "static",
-      "category": "outdoor-static",
-      "status": "scouted",
-      "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
-      "scouting": "val5 2026-12-03: scout-d15-az180-out."
     },
     {
       "id": "house-orbit",
@@ -150,6 +132,44 @@
       "dynamic_content": "traffic"
     },
     {
+      "id": "swamp-aerial",
+      "title": "Swamp, 10 m up looking down",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+      "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
+      "requires": [
+        "focus"
+      ]
+    },
+    {
+      "id": "swamp-village-wide",
+      "title": "Swamp shacks from a rooftop, wide",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+      "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
+      "fov_deg": 67,
+      "requires": [
+        "focus"
+      ]
+    },
+    {
+      "id": "dock-islands",
+      "title": "Islands past the dock",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "15 m out over the water: a dock on the left, a pier post, and the mangrove islands across calm water.",
+      "scouting": "val5 2026-12-03: scout-d15-az180-out.",
+      "time_of_day": "19:45"
+    },
+    {
       "id": "busy-road-junction",
       "title": "Quiet junction facing the busy road (traffic)",
       "area": "outdoor",
@@ -158,29 +178,39 @@
       "status": "scouted",
       "description": "About 140 m from the house: a quiet side road with a stop marking and a speed sign, looking down it at the busy multi-lane road where traffic passes (owner's pick: on a road, not busy, but near a busy road and facing it).",
       "scouting": "owner-play 2026-12-04 06:44:11 (owner mark 'save again', same spot as 06:43:32 about 11 m away): the rendered camera read from memory; derived from kitchen with the 32 m cell words resolved.",
-      "dynamic_content": "traffic"
+      "dynamic_content": "traffic",
+      "time_of_day": "19:45"
     },
     {
-      "id": "busy-road-aerial",
-      "title": "Busy road from above, slow glide (traffic)",
-      "area": "outdoor",
-      "camera": "moving",
-      "category": "outdoor-moving",
-      "status": "scouted",
-      "description": "About 22 m above the ground, gliding 88 m in a straight line at constant speed between the owner's two views of the busy multi-lane road (gantry signs, shops), always aimed down at the same point of the road, so the traffic stays in view the whole way.",
-      "scouting": "owner-play 2026-12-04 06:45:06 and 06:45:55 (owner: 'the camera is gonna need to be higher in the sky and aimed downwards', 'same road from a different angle / you can prob animate between the two'): both ends raised 24 m; the aim point is where the two marks' headings cross.",
-      "dynamic_content": "traffic"
-    },
-    {
-      "id": "busy-road-streaming",
-      "title": "Fast run down the busy road (streaming test)",
+      "id": "flyover-m1-m10",
+      "title": "Flight from the house area to the city centre at night (streaming test)",
       "area": "outdoor",
       "camera": "moving",
       "category": "streaming",
       "status": "scouted",
-      "description": "A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
-      "scouting": "owner-play 2026-12-04 06:45:55 (mark 4) and 06:48:16 (mark 5), owner: 'quickly animating between this one and the prev mark would be a good idea to test texture streaming & world streaming'; track = the owner's own drive (poses.csv), turn-around skipped, smoothed, resampled to uniform arc length",
-      "dynamic_content": "traffic"
+      "description": "A flight of 5297 m in 38.0 s (139.4 m/s, constant ground speed) from 200 m above mark 1 toward the city centre (mark 10), descending to 150 m, with a gentle S and a few degrees of yaw and pitch sway, then a 3 s hold, at night. Measured as a streaming test. Needs the streaming focus to follow the camera.",
+      "scouting": "owner 2026-12-04 ~07:20: 'add a shot where we're way above mark 1 and we go towards mark 10 / to simulate flying kinda / you can move the cam around a bit while doing it'; flown live 07:40 (flyover v2, 200-150 m); owner ~08:30: the city shots at night",
+      "dynamic_content": "traffic",
+      "time_of_day": "23:00",
+      "requires": [
+        "focus"
+      ]
+    },
+    {
+      "id": "city-night-aerial",
+      "title": "City centre at night from 150 m, towards the towers",
+      "area": "outdoor",
+      "camera": "static",
+      "category": "outdoor-static",
+      "status": "scouted",
+      "description": "150 m above the city-centre intersection (mark 10), looking 108 deg west of north-ish towards the tall buildings around mark 7, pitch -15 deg: lit towers, freeway interchange with traffic lights to the horizon.",
+      "scouting": "owner-play 2026-12-04 08:30:31 (owner: 'aerial now please', then 'oh that current shot is great'); rendered live with the full bench state at 23:00",
+      "dynamic_content": "traffic",
+      "hero": true,
+      "time_of_day": "23:00",
+      "requires": [
+        "focus"
+      ]
     }
   ],
   "poses": {
@@ -274,7 +304,7 @@
         ],
         "offset_frame": "camera"
       },
-      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 1 at 9 s"
+      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 1 at 6 s"
     },
     "kitchen-dolly-k2": {
       "position_m": null,
@@ -293,7 +323,7 @@
         ],
         "offset_frame": "camera"
       },
-      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 2 at 18 s"
+      "source": "derived (1.3.0): Kitchen, slow dolly toward the fridge, keyframe 2 at 12 s"
     },
     "house-ladder": {
       "position_m": null,
@@ -381,46 +411,6 @@
       },
       "source": "derived (1.3.0): Street of bungalows over a white roof"
     },
-    "side-street": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          -0.0,
-          -35.0,
-          3.0
-        ],
-        "heading_deg": 270.0,
-        "pitch_deg": -5.0
-      },
-      "source": "derived (1.3.0): Side street with parked cars"
-    },
-    "dock-islands": {
-      "position_m": null,
-      "forward": null,
-      "up": null,
-      "right": null,
-      "yaw_deg": null,
-      "pitch_deg": null,
-      "fov_deg": null,
-      "derive": {
-        "from": "kitchen",
-        "offset_m": [
-          -15.0,
-          0.0,
-          3.0
-        ],
-        "heading_deg": 180.0,
-        "pitch_deg": -5.0
-      },
-      "source": "derived (1.3.0): Islands past the dock"
-    },
     "house-orbit-k0": {
       "position_m": null,
       "forward": null,
@@ -465,7 +455,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 1 at 4.5 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 1 at 3 s"
     },
     "house-orbit-k2": {
       "position_m": null,
@@ -488,7 +478,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 2 at 9 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 2 at 6 s"
     },
     "house-orbit-k3": {
       "position_m": null,
@@ -511,7 +501,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 3 at 13.5 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 3 at 9 s"
     },
     "house-orbit-k4": {
       "position_m": null,
@@ -534,7 +524,7 @@
           0
         ]
       },
-      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 4 at 18 s"
+      "source": "derived (1.3.0): House, slow orbit round the stilts deck, keyframe 4 at 12 s"
     },
     "bay-pan-k0": {
       "position_m": null,
@@ -574,7 +564,7 @@
         "heading_deg": 90.0,
         "pitch_deg": -5.0
       },
-      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 1 at 9 s"
+      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 1 at 6 s"
     },
     "bay-pan-k2": {
       "position_m": null,
@@ -594,7 +584,7 @@
         "heading_deg": 110.0,
         "pitch_deg": -5.0
       },
-      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 2 at 18 s"
+      "source": "derived (1.3.0): Bay and the bridge, slow pan, keyframe 2 at 12 s"
     },
     "flame-tree-crane-k0": {
       "position_m": null,
@@ -634,7 +624,67 @@
         "heading_deg": 315.0,
         "pitch_deg": -15.0
       },
-      "source": "derived (1.3.0): Blue house and flame tree, crane up (traffic), keyframe 1 at 18 s"
+      "source": "derived (1.3.0): Blue house and flame tree, crane up (traffic), keyframe 1 at 12 s"
+    },
+    "swamp-aerial": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          -1120.351,
+          973.745,
+          9.465
+        ],
+        "heading_deg": 110.98,
+        "pitch_deg": -30.0
+      },
+      "source": "derived (1.3.0): mark 11 +10 m, owner heading kept (110.98 deg), pitch -7.1 -> -30 deg (down onto the swamp); re-derived from kitchen with the owner mark's world position"
+    },
+    "swamp-village-wide": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          -1114.113,
+          1058.467,
+          7.259
+        ],
+        "heading_deg": -16.83,
+        "pitch_deg": -21.64
+      },
+      "source": "derived (1.3.0): mark 12 +5 m, orientation bytes kept; fov 67 deg (owner: wider) overrides the normal-view tail FOV 49.55; re-derived from kitchen with the owner mark's world position"
+    },
+    "dock-islands": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          -15.0,
+          0.0,
+          3.0
+        ],
+        "heading_deg": 180.0,
+        "pitch_deg": -5.0
+      },
+      "source": "derived (1.3.0): Islands past the dock"
     },
     "busy-road-junction": {
       "position_m": null,
@@ -656,7 +706,7 @@
       },
       "source": "derived (1.3.0): Quiet junction facing the busy road; owner-play mark 06:44:11"
     },
-    "busy-road-aerial-k0": {
+    "flyover-m1-m10-k0": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -667,19 +717,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          178.621,
-          -98.004,
-          22.0
+          117.494,
+          -59.475,
+          197.899
         ],
-        "look_at_offset_m": [
-          232.0,
-          -136.0,
-          -4.0
-        ]
+        "heading_deg": 74.88,
+        "pitch_deg": -22.0
       },
-      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 0 at 0 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 0 at 0 s"
     },
-    "busy-road-aerial-k1": {
+    "flyover-m1-m10-k1": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -690,19 +737,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          171.883,
-          -118.883,
-          22.0
+          126.522,
+          -25.813,
+          197.899
         ],
-        "look_at_offset_m": [
-          232.0,
-          -136.0,
-          -4.0
-        ]
+        "heading_deg": 75.559,
+        "pitch_deg": -21.665
       },
-      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 1 at 4.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 1 at 0.25 s"
     },
-    "busy-road-aerial-k2": {
+    "flyover-m1-m10-k2": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -713,19 +757,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          165.145,
-          -139.762,
-          22.0
+          135.402,
+          7.889,
+          197.899
         ],
-        "look_at_offset_m": [
-          232.0,
-          -136.0,
-          -4.0
-        ]
+        "heading_deg": 76.228,
+        "pitch_deg": -21.345
       },
-      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 2 at 9 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 2 at 0.5 s"
     },
-    "busy-road-aerial-k3": {
+    "flyover-m1-m10-k3": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -736,19 +777,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          158.406,
-          -160.641,
-          22.0
+          144.137,
+          41.63,
+          197.899
         ],
-        "look_at_offset_m": [
-          232.0,
-          -136.0,
-          -4.0
-        ]
+        "heading_deg": 76.874,
+        "pitch_deg": -21.056
       },
-      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 3 at 13.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 3 at 0.75 s"
     },
-    "busy-road-aerial-k4": {
+    "flyover-m1-m10-k4": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -759,19 +797,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          151.668,
-          -181.52,
-          22.0
+          152.728,
+          75.41,
+          197.899
         ],
-        "look_at_offset_m": [
-          232.0,
-          -136.0,
-          -4.0
-        ]
+        "heading_deg": 77.489,
+        "pitch_deg": -20.811
       },
-      "source": "derived (1.3.0): Busy road from above, slow glide, keyframe 4 at 18 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 4 at 1 s"
     },
-    "busy-road-streaming-k0": {
+    "flyover-m1-m10-k5": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -782,16 +817,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          151.668,
-          -181.52,
-          2.144
+          161.181,
+          109.227,
+          197.899
         ],
-        "heading_deg": 29.7,
-        "pitch_deg": -8.2
+        "heading_deg": 78.062,
+        "pitch_deg": -20.623
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 0 at 0 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 5 at 1.25 s"
     },
-    "busy-road-streaming-k1": {
+    "flyover-m1-m10-k6": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -802,16 +837,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          164.702,
-          -179.831,
-          2.256
+          169.502,
+          143.08,
+          197.899
         ],
-        "heading_deg": 20.83,
-        "pitch_deg": -8.15
+        "heading_deg": 78.584,
+        "pitch_deg": -20.501
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 1 at 0.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 6 at 1.5 s"
     },
-    "busy-road-streaming-k2": {
+    "flyover-m1-m10-k7": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -822,16 +857,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          177.63,
-          -182.95,
-          2.468
+          177.696,
+          176.967,
+          197.899
         ],
-        "heading_deg": 6.85,
-        "pitch_deg": -8.1
+        "heading_deg": 79.048,
+        "pitch_deg": -20.451
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 2 at 0.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 7 at 1.75 s"
     },
-    "busy-road-streaming-k3": {
+    "flyover-m1-m10-k8": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -842,16 +877,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          190.718,
-          -183.996,
-          2.481
+          185.773,
+          210.886,
+          197.899
         ],
-        "heading_deg": 16.85,
-        "pitch_deg": -8.05
+        "heading_deg": 79.446,
+        "pitch_deg": -20.473
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 3 at 0.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 8 at 2 s"
     },
-    "busy-road-streaming-k4": {
+    "flyover-m1-m10-k9": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -862,16 +897,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          203.142,
-          -179.178,
-          2.486
+          193.74,
+          244.835,
+          197.899
         ],
-        "heading_deg": 22.86,
-        "pitch_deg": -8.0
+        "heading_deg": 79.772,
+        "pitch_deg": -20.568
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 4 at 1 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 9 at 2.25 s"
     },
-    "busy-road-streaming-k5": {
+    "flyover-m1-m10-k10": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -882,16 +917,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          215.141,
-          -173.638,
-          2.447
+          201.607,
+          278.811,
+          197.899
         ],
-        "heading_deg": 34.47,
-        "pitch_deg": -8.0
+        "heading_deg": 80.022,
+        "pitch_deg": -20.728
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 5 at 1.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 10 at 2.5 s"
     },
-    "busy-road-streaming-k6": {
+    "flyover-m1-m10-k11": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -902,16 +937,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          219.921,
-          -164.417,
-          3.346
+          209.386,
+          312.811,
+          197.899
         ],
-        "heading_deg": 111.02,
-        "pitch_deg": -8.0
+        "heading_deg": 80.192,
+        "pitch_deg": -20.945
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 6 at 1.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 11 at 2.75 s"
     },
-    "busy-road-streaming-k7": {
+    "flyover-m1-m10-k12": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -922,16 +957,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          217.627,
-          -152.581,
-          4.397
+          217.088,
+          346.831,
+          197.899
         ],
-        "heading_deg": 69.14,
-        "pitch_deg": -8.0
+        "heading_deg": 80.28,
+        "pitch_deg": -21.207
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 7 at 1.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 12 at 3 s"
     },
-    "busy-road-streaming-k8": {
+    "flyover-m1-m10-k13": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -942,16 +977,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          224.243,
-          -141.005,
-          3.879
+          224.725,
+          380.869,
+          197.899
         ],
-        "heading_deg": 58.99,
-        "pitch_deg": -8.0
+        "heading_deg": 80.287,
+        "pitch_deg": -21.501
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 8 at 2 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 13 at 3.25 s"
     },
-    "busy-road-streaming-k9": {
+    "flyover-m1-m10-k14": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -962,16 +997,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          231.308,
-          -129.697,
-          3.239
+          232.311,
+          414.921,
+          197.899
         ],
-        "heading_deg": 57.37,
-        "pitch_deg": -8.0
+        "heading_deg": 80.212,
+        "pitch_deg": -21.809
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 9 at 2.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 14 at 3.5 s"
     },
-    "busy-road-streaming-k10": {
+    "flyover-m1-m10-k15": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -982,16 +1017,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          238.564,
-          -118.511,
-          2.965
+          239.858,
+          448.983,
+          197.899
         ],
-        "heading_deg": 56.96,
-        "pitch_deg": -8.0
+        "heading_deg": 80.058,
+        "pitch_deg": -22.115
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 10 at 2.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 15 at 3.75 s"
     },
-    "busy-road-streaming-k11": {
+    "flyover-m1-m10-k16": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1002,16 +1037,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          245.728,
-          -107.266,
-          2.902
+          247.382,
+          483.052,
+          197.899
         ],
-        "heading_deg": 59.06,
-        "pitch_deg": -8.0
+        "heading_deg": 79.828,
+        "pitch_deg": -22.404
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 11 at 2.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 16 at 4 s"
     },
-    "busy-road-streaming-k12": {
+    "flyover-m1-m10-k17": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1022,16 +1057,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          252.115,
-          -95.566,
-          2.875
+          254.896,
+          517.123,
+          197.899
         ],
-        "heading_deg": 63.76,
-        "pitch_deg": -8.0
+        "heading_deg": 79.527,
+        "pitch_deg": -22.657
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 12 at 3 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 17 at 4.25 s"
     },
-    "busy-road-streaming-k13": {
+    "flyover-m1-m10-k18": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1042,16 +1077,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          257.584,
-          -83.409,
-          2.853
+          262.415,
+          551.193,
+          197.899
         ],
-        "heading_deg": 67.31,
-        "pitch_deg": -8.0
+        "heading_deg": 79.161,
+        "pitch_deg": -22.863
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 13 at 3.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 18 at 4.5 s"
     },
-    "busy-road-streaming-k14": {
+    "flyover-m1-m10-k19": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1062,16 +1097,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          262.489,
-          -71.01,
-          2.94
+          269.954,
+          585.258,
+          197.899
         ],
-        "heading_deg": 69.32,
-        "pitch_deg": -8.0
+        "heading_deg": 78.736,
+        "pitch_deg": -23.008
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 14 at 3.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 19 at 4.75 s"
     },
-    "busy-road-streaming-k15": {
+    "flyover-m1-m10-k20": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1082,16 +1117,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          267.067,
-          -58.487,
-          3.106
+          277.528,
+          619.313,
+          197.899
         ],
-        "heading_deg": 70.42,
-        "pitch_deg": -8.0
+        "heading_deg": 78.261,
+        "pitch_deg": -23.083
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 15 at 3.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 20 at 5 s"
     },
-    "busy-road-streaming-k16": {
+    "flyover-m1-m10-k21": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1102,16 +1137,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          271.43,
-          -45.887,
-          3.291
+          285.153,
+          653.355,
+          197.899
         ],
-        "heading_deg": 71.47,
-        "pitch_deg": -8.0
+        "heading_deg": 77.744,
+        "pitch_deg": -23.084
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 16 at 4 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 21 at 5.25 s"
     },
-    "busy-road-streaming-k17": {
+    "flyover-m1-m10-k22": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1122,16 +1157,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          275.481,
-          -33.185,
-          3.324
+          292.841,
+          687.379,
+          197.899
         ],
-        "heading_deg": 73.36,
-        "pitch_deg": -8.0
+        "heading_deg": 77.193,
+        "pitch_deg": -23.008
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 17 at 4.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 22 at 5.5 s"
     },
-    "busy-road-streaming-k18": {
+    "flyover-m1-m10-k23": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1142,16 +1177,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          279.087,
-          -20.348,
-          3.11
+          300.609,
+          721.381,
+          197.899
         ],
-        "heading_deg": 75.02,
-        "pitch_deg": -8.0
+        "heading_deg": 76.618,
+        "pitch_deg": -22.857
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 18 at 4.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 23 at 5.75 s"
     },
-    "busy-road-streaming-k19": {
+    "flyover-m1-m10-k24": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1162,16 +1197,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          282.421,
-          -7.438,
-          2.832
+          308.469,
+          755.359,
+          197.899
         ],
-        "heading_deg": 75.98,
-        "pitch_deg": -8.0
+        "heading_deg": 76.028,
+        "pitch_deg": -22.637
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 19 at 4.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 24 at 6 s"
     },
-    "busy-road-streaming-k20": {
+    "flyover-m1-m10-k25": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1182,16 +1217,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          285.547,
-          5.524,
-          2.696
+          316.436,
+          789.308,
+          197.899
         ],
-        "heading_deg": 76.55,
-        "pitch_deg": -8.0
+        "heading_deg": 75.433,
+        "pitch_deg": -22.357
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 20 at 5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 25 at 6.25 s"
     },
-    "busy-road-streaming-k21": {
+    "flyover-m1-m10-k26": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1202,16 +1237,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          288.81,
-          18.452,
-          2.958
+          324.523,
+          823.224,
+          197.899
         ],
-        "heading_deg": 75.56,
-        "pitch_deg": -8.0
+        "heading_deg": 74.842,
+        "pitch_deg": -22.029
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 21 at 5.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 26 at 6.5 s"
     },
-    "busy-road-streaming-k22": {
+    "flyover-m1-m10-k27": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1222,16 +1257,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          292.001,
-          31.397,
-          3.281
+          332.741,
+          857.105,
+          197.899
         ],
-        "heading_deg": 78.11,
-        "pitch_deg": -8.0
+        "heading_deg": 74.263,
+        "pitch_deg": -21.666
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 22 at 5.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 27 at 6.75 s"
     },
-    "busy-road-streaming-k23": {
+    "flyover-m1-m10-k28": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1242,16 +1277,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          294.279,
-          44.534,
-          3.144
+          341.103,
+          890.947,
+          197.899
         ],
-        "heading_deg": 81.28,
-        "pitch_deg": -8.0
+        "heading_deg": 73.706,
+        "pitch_deg": -21.286
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 23 at 5.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 28 at 7 s"
     },
-    "busy-road-streaming-k24": {
+    "flyover-m1-m10-k29": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1262,16 +1297,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          296.076,
-          57.746,
-          3.102
+          349.618,
+          924.747,
+          197.899
         ],
-        "heading_deg": 82.81,
-        "pitch_deg": -8.0
+        "heading_deg": 73.178,
+        "pitch_deg": -20.904
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 24 at 6 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 29 at 7.25 s"
     },
-    "busy-road-streaming-k25": {
+    "flyover-m1-m10-k30": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1282,16 +1317,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          297.69,
-          70.982,
-          3.091
+          358.297,
+          958.504,
+          197.899
         ],
-        "heading_deg": 83.3,
-        "pitch_deg": -8.0
+        "heading_deg": 72.686,
+        "pitch_deg": -20.537
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 25 at 6.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 30 at 7.5 s"
     },
-    "busy-road-streaming-k26": {
+    "flyover-m1-m10-k31": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1302,16 +1337,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          299.128,
-          84.238,
-          3.024
+          367.148,
+          992.213,
+          197.899
         ],
-        "heading_deg": 84.45,
-        "pitch_deg": -8.0
+        "heading_deg": 72.235,
+        "pitch_deg": -20.202
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 26 at 6.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 31 at 7.75 s"
     },
-    "busy-road-streaming-k27": {
+    "flyover-m1-m10-k32": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1322,16 +1357,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          300.288,
-          97.52,
-          2.955
+          376.179,
+          1025.874,
+          197.899
         ],
-        "heading_deg": 85.77,
-        "pitch_deg": -8.0
+        "heading_deg": 71.832,
+        "pitch_deg": -19.913
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 27 at 6.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 32 at 8 s"
     },
-    "busy-road-streaming-k28": {
+    "flyover-m1-m10-k33": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1342,16 +1377,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          301.118,
-          110.828,
-          2.874
+          385.396,
+          1059.485,
+          197.899
         ],
-        "heading_deg": 86.81,
-        "pitch_deg": -8.0
+        "heading_deg": 71.479,
+        "pitch_deg": -19.681
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 28 at 7 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 33 at 8.25 s"
     },
-    "busy-road-streaming-k29": {
+    "flyover-m1-m10-k34": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1362,16 +1397,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          301.748,
-          124.147,
-          2.797
+          394.804,
+          1093.044,
+          197.899
         ],
-        "heading_deg": 88.87,
-        "pitch_deg": -7.05
+        "heading_deg": 71.179,
+        "pitch_deg": -19.516
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 29 at 7.25 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 34 at 8.5 s"
     },
-    "busy-road-streaming-k30": {
+    "flyover-m1-m10-k35": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1382,16 +1417,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          301.915,
-          137.478,
-          2.711
+          404.407,
+          1126.55,
+          197.899
         ],
-        "heading_deg": 90.91,
-        "pitch_deg": -6.1
+        "heading_deg": 70.935,
+        "pitch_deg": -19.423
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 30 at 7.5 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 35 at 8.75 s"
     },
-    "busy-road-streaming-k31": {
+    "flyover-m1-m10-k36": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1402,16 +1437,16 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          301.598,
-          150.808,
-          2.599
+          414.209,
+          1160.002,
+          197.899
         ],
-        "heading_deg": 91.41,
-        "pitch_deg": -5.15
+        "heading_deg": 70.746,
+        "pitch_deg": -19.404
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 31 at 7.75 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 36 at 9 s"
     },
-    "busy-road-streaming-k32": {
+    "flyover-m1-m10-k37": {
       "position_m": null,
       "forward": null,
       "up": null,
@@ -1422,14 +1457,2334 @@
       "derive": {
         "from": "kitchen",
         "offset_m": [
-          301.148,
-          164.135,
-          2.524
+          424.209,
+          1193.401,
+          197.899
         ],
-        "heading_deg": 91.3,
-        "pitch_deg": -4.2
+        "heading_deg": 70.611,
+        "pitch_deg": -19.457
       },
-      "source": "derived (1.3.0): Fast run down the busy road (streaming test), keyframe 33 at 10 s"
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 37 at 9.25 s"
+    },
+    "flyover-m1-m10-k38": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          434.409,
+          1226.745,
+          197.899
+        ],
+        "heading_deg": 70.53,
+        "pitch_deg": -19.577
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 38 at 9.5 s"
+    },
+    "flyover-m1-m10-k39": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          444.807,
+          1260.037,
+          197.899
+        ],
+        "heading_deg": 70.499,
+        "pitch_deg": -19.755
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 39 at 9.75 s"
+    },
+    "flyover-m1-m10-k40": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          455.399,
+          1293.275,
+          197.899
+        ],
+        "heading_deg": 70.513,
+        "pitch_deg": -19.979
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 40 at 10 s"
+    },
+    "flyover-m1-m10-k41": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          466.183,
+          1326.462,
+          197.899
+        ],
+        "heading_deg": 70.569,
+        "pitch_deg": -20.234
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 41 at 10.25 s"
+    },
+    "flyover-m1-m10-k42": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          477.152,
+          1359.598,
+          197.899
+        ],
+        "heading_deg": 70.661,
+        "pitch_deg": -20.505
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 42 at 10.5 s"
+    },
+    "flyover-m1-m10-k43": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          488.301,
+          1392.686,
+          197.899
+        ],
+        "heading_deg": 70.783,
+        "pitch_deg": -20.775
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 43 at 10.75 s"
+    },
+    "flyover-m1-m10-k44": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          499.62,
+          1425.728,
+          197.899
+        ],
+        "heading_deg": 70.929,
+        "pitch_deg": -21.028
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 44 at 11 s"
+    },
+    "flyover-m1-m10-k45": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          511.101,
+          1458.726,
+          197.899
+        ],
+        "heading_deg": 71.092,
+        "pitch_deg": -21.247
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 45 at 11.25 s"
+    },
+    "flyover-m1-m10-k46": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          522.734,
+          1491.683,
+          197.899
+        ],
+        "heading_deg": 71.264,
+        "pitch_deg": -21.418
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 46 at 11.5 s"
+    },
+    "flyover-m1-m10-k47": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          534.506,
+          1524.602,
+          197.899
+        ],
+        "heading_deg": 71.44,
+        "pitch_deg": -21.53
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 47 at 11.75 s"
+    },
+    "flyover-m1-m10-k48": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          546.407,
+          1557.487,
+          197.899
+        ],
+        "heading_deg": 71.613,
+        "pitch_deg": -21.573
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 48 at 12 s"
+    },
+    "flyover-m1-m10-k49": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          558.421,
+          1590.341,
+          197.899
+        ],
+        "heading_deg": 71.776,
+        "pitch_deg": -21.542
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 49 at 12.25 s"
+    },
+    "flyover-m1-m10-k50": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          570.535,
+          1623.167,
+          197.899
+        ],
+        "heading_deg": 71.925,
+        "pitch_deg": -21.435
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 50 at 12.5 s"
+    },
+    "flyover-m1-m10-k51": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          582.734,
+          1655.971,
+          197.899
+        ],
+        "heading_deg": 72.054,
+        "pitch_deg": -21.254
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 51 at 12.75 s"
+    },
+    "flyover-m1-m10-k52": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          595.001,
+          1688.756,
+          197.899
+        ],
+        "heading_deg": 72.159,
+        "pitch_deg": -21.005
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 52 at 13 s"
+    },
+    "flyover-m1-m10-k53": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          607.321,
+          1721.527,
+          197.899
+        ],
+        "heading_deg": 72.236,
+        "pitch_deg": -20.696
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 53 at 13.25 s"
+    },
+    "flyover-m1-m10-k54": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          619.677,
+          1754.289,
+          197.889
+        ],
+        "heading_deg": 72.284,
+        "pitch_deg": -20.339
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 54 at 13.5 s"
+    },
+    "flyover-m1-m10-k55": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          632.05,
+          1787.045,
+          197.85
+        ],
+        "heading_deg": 72.301,
+        "pitch_deg": -19.949
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 55 at 13.75 s"
+    },
+    "flyover-m1-m10-k56": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          644.425,
+          1819.802,
+          197.781
+        ],
+        "heading_deg": 72.286,
+        "pitch_deg": -19.542
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 56 at 14 s"
+    },
+    "flyover-m1-m10-k57": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          656.782,
+          1852.563,
+          197.682
+        ],
+        "heading_deg": 72.242,
+        "pitch_deg": -19.135
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 57 at 14.25 s"
+    },
+    "flyover-m1-m10-k58": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          669.104,
+          1885.333,
+          197.556
+        ],
+        "heading_deg": 72.169,
+        "pitch_deg": -18.744
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 58 at 14.5 s"
+    },
+    "flyover-m1-m10-k59": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          681.373,
+          1918.118,
+          197.402
+        ],
+        "heading_deg": 72.07,
+        "pitch_deg": -18.384
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 59 at 14.75 s"
+    },
+    "flyover-m1-m10-k60": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          693.572,
+          1950.922,
+          197.221
+        ],
+        "heading_deg": 71.949,
+        "pitch_deg": -18.072
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 60 at 15 s"
+    },
+    "flyover-m1-m10-k61": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          705.683,
+          1983.749,
+          197.013
+        ],
+        "heading_deg": 71.811,
+        "pitch_deg": -17.817
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 61 at 15.25 s"
+    },
+    "flyover-m1-m10-k62": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          717.69,
+          2016.605,
+          196.779
+        ],
+        "heading_deg": 71.661,
+        "pitch_deg": -17.63
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 62 at 15.5 s"
+    },
+    "flyover-m1-m10-k63": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          729.576,
+          2049.494,
+          196.52
+        ],
+        "heading_deg": 71.505,
+        "pitch_deg": -17.516
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 63 at 15.75 s"
+    },
+    "flyover-m1-m10-k64": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          741.326,
+          2082.419,
+          196.237
+        ],
+        "heading_deg": 71.35,
+        "pitch_deg": -17.477
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 64 at 16 s"
+    },
+    "flyover-m1-m10-k65": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          752.923,
+          2115.386,
+          195.929
+        ],
+        "heading_deg": 71.203,
+        "pitch_deg": -17.511
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 65 at 16.25 s"
+    },
+    "flyover-m1-m10-k66": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          764.355,
+          2148.397,
+          195.598
+        ],
+        "heading_deg": 71.071,
+        "pitch_deg": -17.612
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 66 at 16.5 s"
+    },
+    "flyover-m1-m10-k67": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          775.607,
+          2181.457,
+          195.245
+        ],
+        "heading_deg": 70.96,
+        "pitch_deg": -17.772
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 67 at 16.75 s"
+    },
+    "flyover-m1-m10-k68": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          786.668,
+          2214.569,
+          194.869
+        ],
+        "heading_deg": 70.879,
+        "pitch_deg": -17.978
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 68 at 17 s"
+    },
+    "flyover-m1-m10-k69": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          797.526,
+          2247.735,
+          194.472
+        ],
+        "heading_deg": 70.832,
+        "pitch_deg": -18.217
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 69 at 17.25 s"
+    },
+    "flyover-m1-m10-k70": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          808.171,
+          2280.959,
+          194.053
+        ],
+        "heading_deg": 70.828,
+        "pitch_deg": -18.473
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 70 at 17.5 s"
+    },
+    "flyover-m1-m10-k71": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          818.594,
+          2314.244,
+          193.615
+        ],
+        "heading_deg": 70.871,
+        "pitch_deg": -18.728
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 71 at 17.75 s"
+    },
+    "flyover-m1-m10-k72": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          828.787,
+          2347.59,
+          193.157
+        ],
+        "heading_deg": 70.965,
+        "pitch_deg": -18.966
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 72 at 18 s"
+    },
+    "flyover-m1-m10-k73": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          838.745,
+          2381.0,
+          192.679
+        ],
+        "heading_deg": 71.115,
+        "pitch_deg": -19.172
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 73 at 18.25 s"
+    },
+    "flyover-m1-m10-k74": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          848.461,
+          2414.476,
+          192.184
+        ],
+        "heading_deg": 71.324,
+        "pitch_deg": -19.331
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 74 at 18.5 s"
+    },
+    "flyover-m1-m10-k75": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          857.933,
+          2448.017,
+          191.67
+        ],
+        "heading_deg": 71.593,
+        "pitch_deg": -19.43
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 75 at 18.75 s"
+    },
+    "flyover-m1-m10-k76": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          867.159,
+          2481.626,
+          191.139
+        ],
+        "heading_deg": 71.923,
+        "pitch_deg": -19.462
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 76 at 19 s"
+    },
+    "flyover-m1-m10-k77": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          876.137,
+          2515.301,
+          190.592
+        ],
+        "heading_deg": 72.314,
+        "pitch_deg": -19.421
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 77 at 19.25 s"
+    },
+    "flyover-m1-m10-k78": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          884.869,
+          2549.043,
+          190.029
+        ],
+        "heading_deg": 72.762,
+        "pitch_deg": -19.305
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 78 at 19.5 s"
+    },
+    "flyover-m1-m10-k79": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          893.356,
+          2582.851,
+          189.451
+        ],
+        "heading_deg": 73.266,
+        "pitch_deg": -19.115
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 79 at 19.75 s"
+    },
+    "flyover-m1-m10-k80": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          901.603,
+          2616.724,
+          188.858
+        ],
+        "heading_deg": 73.821,
+        "pitch_deg": -18.857
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 80 at 20 s"
+    },
+    "flyover-m1-m10-k81": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          909.613,
+          2650.661,
+          188.251
+        ],
+        "heading_deg": 74.422,
+        "pitch_deg": -18.541
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 81 at 20.25 s"
+    },
+    "flyover-m1-m10-k82": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          917.394,
+          2684.66,
+          187.63
+        ],
+        "heading_deg": 75.062,
+        "pitch_deg": -18.178
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 82 at 20.5 s"
+    },
+    "flyover-m1-m10-k83": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          924.953,
+          2718.719,
+          186.997
+        ],
+        "heading_deg": 75.733,
+        "pitch_deg": -17.783
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 83 at 20.75 s"
+    },
+    "flyover-m1-m10-k84": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          932.299,
+          2752.836,
+          186.351
+        ],
+        "heading_deg": 76.428,
+        "pitch_deg": -17.371
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 84 at 21 s"
+    },
+    "flyover-m1-m10-k85": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          939.442,
+          2787.008,
+          185.694
+        ],
+        "heading_deg": 77.138,
+        "pitch_deg": -16.959
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 85 at 21.25 s"
+    },
+    "flyover-m1-m10-k86": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          946.394,
+          2821.231,
+          185.026
+        ],
+        "heading_deg": 77.852,
+        "pitch_deg": -16.564
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 86 at 21.5 s"
+    },
+    "flyover-m1-m10-k87": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          953.166,
+          2855.503,
+          184.347
+        ],
+        "heading_deg": 78.561,
+        "pitch_deg": -16.202
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 87 at 21.75 s"
+    },
+    "flyover-m1-m10-k88": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          959.772,
+          2889.82,
+          183.659
+        ],
+        "heading_deg": 79.256,
+        "pitch_deg": -15.888
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 88 at 22 s"
+    },
+    "flyover-m1-m10-k89": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          966.226,
+          2924.178,
+          182.962
+        ],
+        "heading_deg": 79.925,
+        "pitch_deg": -15.632
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 89 at 22.25 s"
+    },
+    "flyover-m1-m10-k90": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          972.544,
+          2958.573,
+          182.256
+        ],
+        "heading_deg": 80.559,
+        "pitch_deg": -15.445
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 90 at 22.5 s"
+    },
+    "flyover-m1-m10-k91": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          978.741,
+          2993.001,
+          181.543
+        ],
+        "heading_deg": 81.149,
+        "pitch_deg": -15.331
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 91 at 22.75 s"
+    },
+    "flyover-m1-m10-k92": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          984.834,
+          3027.457,
+          180.822
+        ],
+        "heading_deg": 81.685,
+        "pitch_deg": -15.293
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 92 at 23 s"
+    },
+    "flyover-m1-m10-k93": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          990.839,
+          3061.936,
+          180.094
+        ],
+        "heading_deg": 82.158,
+        "pitch_deg": -15.329
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 93 at 23.25 s"
+    },
+    "flyover-m1-m10-k94": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          996.773,
+          3096.435,
+          179.361
+        ],
+        "heading_deg": 82.563,
+        "pitch_deg": -15.433
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 94 at 23.5 s"
+    },
+    "flyover-m1-m10-k95": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1002.655,
+          3130.948,
+          178.622
+        ],
+        "heading_deg": 82.891,
+        "pitch_deg": -15.596
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 95 at 23.75 s"
+    },
+    "flyover-m1-m10-k96": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1008.502,
+          3165.47,
+          177.879
+        ],
+        "heading_deg": 83.138,
+        "pitch_deg": -15.807
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 96 at 24 s"
+    },
+    "flyover-m1-m10-k97": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1014.331,
+          3199.997,
+          177.132
+        ],
+        "heading_deg": 83.299,
+        "pitch_deg": -16.051
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 97 at 24.25 s"
+    },
+    "flyover-m1-m10-k98": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1020.162,
+          3234.524,
+          176.381
+        ],
+        "heading_deg": 83.372,
+        "pitch_deg": -16.312
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 98 at 24.5 s"
+    },
+    "flyover-m1-m10-k99": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1026.01,
+          3269.046,
+          175.627
+        ],
+        "heading_deg": 83.355,
+        "pitch_deg": -16.573
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 99 at 24.75 s"
+    },
+    "flyover-m1-m10-k100": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1031.894,
+          3303.559,
+          174.871
+        ],
+        "heading_deg": 83.248,
+        "pitch_deg": -16.819
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 100 at 25 s"
+    },
+    "flyover-m1-m10-k101": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1037.83,
+          3338.057,
+          174.113
+        ],
+        "heading_deg": 83.052,
+        "pitch_deg": -17.033
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 101 at 25.25 s"
+    },
+    "flyover-m1-m10-k102": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1043.835,
+          3372.536,
+          173.354
+        ],
+        "heading_deg": 82.771,
+        "pitch_deg": -17.2
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 102 at 25.5 s"
+    },
+    "flyover-m1-m10-k103": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1049.925,
+          3406.993,
+          172.595
+        ],
+        "heading_deg": 82.408,
+        "pitch_deg": -17.31
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 103 at 25.75 s"
+    },
+    "flyover-m1-m10-k104": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1056.115,
+          3441.423,
+          171.836
+        ],
+        "heading_deg": 81.969,
+        "pitch_deg": -17.352
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 104 at 26 s"
+    },
+    "flyover-m1-m10-k105": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1062.418,
+          3475.822,
+          171.078
+        ],
+        "heading_deg": 81.46,
+        "pitch_deg": -17.322
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 105 at 26.25 s"
+    },
+    "flyover-m1-m10-k106": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1068.849,
+          3510.186,
+          170.322
+        ],
+        "heading_deg": 80.889,
+        "pitch_deg": -17.217
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 106 at 26.5 s"
+    },
+    "flyover-m1-m10-k107": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1075.421,
+          3544.512,
+          169.567
+        ],
+        "heading_deg": 80.264,
+        "pitch_deg": -17.04
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 107 at 26.75 s"
+    },
+    "flyover-m1-m10-k108": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1082.143,
+          3578.798,
+          168.816
+        ],
+        "heading_deg": 79.596,
+        "pitch_deg": -16.796
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 108 at 27 s"
+    },
+    "flyover-m1-m10-k109": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1089.028,
+          3613.039,
+          168.068
+        ],
+        "heading_deg": 78.894,
+        "pitch_deg": -16.494
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 109 at 27.25 s"
+    },
+    "flyover-m1-m10-k110": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1096.084,
+          3647.235,
+          167.323
+        ],
+        "heading_deg": 78.169,
+        "pitch_deg": -16.146
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 110 at 27.5 s"
+    },
+    "flyover-m1-m10-k111": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1103.318,
+          3681.382,
+          166.584
+        ],
+        "heading_deg": 77.431,
+        "pitch_deg": -15.766
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 111 at 27.75 s"
+    },
+    "flyover-m1-m10-k112": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1110.738,
+          3715.478,
+          165.849
+        ],
+        "heading_deg": 76.692,
+        "pitch_deg": -15.37
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 112 at 28 s"
+    },
+    "flyover-m1-m10-k113": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1118.349,
+          3749.523,
+          165.121
+        ],
+        "heading_deg": 75.962,
+        "pitch_deg": -14.976
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 113 at 28.25 s"
+    },
+    "flyover-m1-m10-k114": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1126.156,
+          3783.516,
+          164.398
+        ],
+        "heading_deg": 75.251,
+        "pitch_deg": -14.599
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 114 at 28.5 s"
+    },
+    "flyover-m1-m10-k115": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1134.16,
+          3817.454,
+          163.683
+        ],
+        "heading_deg": 74.57,
+        "pitch_deg": -14.256
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 115 at 28.75 s"
+    },
+    "flyover-m1-m10-k116": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1142.363,
+          3851.339,
+          162.976
+        ],
+        "heading_deg": 73.928,
+        "pitch_deg": -13.961
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 116 at 29 s"
+    },
+    "flyover-m1-m10-k117": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1150.766,
+          3885.17,
+          162.277
+        ],
+        "heading_deg": 73.333,
+        "pitch_deg": -13.726
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 117 at 29.25 s"
+    },
+    "flyover-m1-m10-k118": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1159.366,
+          3918.948,
+          161.587
+        ],
+        "heading_deg": 72.794,
+        "pitch_deg": -13.559
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 118 at 29.5 s"
+    },
+    "flyover-m1-m10-k119": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1168.162,
+          3952.672,
+          160.907
+        ],
+        "heading_deg": 72.315,
+        "pitch_deg": -13.468
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 119 at 29.75 s"
+    },
+    "flyover-m1-m10-k120": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1177.149,
+          3986.345,
+          160.236
+        ],
+        "heading_deg": 71.903,
+        "pitch_deg": -13.452
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 120 at 30 s"
+    },
+    "flyover-m1-m10-k121": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1186.322,
+          4019.968,
+          159.577
+        ],
+        "heading_deg": 71.561,
+        "pitch_deg": -13.511
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 121 at 30.25 s"
+    },
+    "flyover-m1-m10-k122": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1195.675,
+          4053.541,
+          158.929
+        ],
+        "heading_deg": 71.293,
+        "pitch_deg": -13.639
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 122 at 30.5 s"
+    },
+    "flyover-m1-m10-k123": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1205.2,
+          4087.069,
+          158.293
+        ],
+        "heading_deg": 71.099,
+        "pitch_deg": -13.827
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 123 at 30.75 s"
+    },
+    "flyover-m1-m10-k124": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1214.888,
+          4120.552,
+          157.67
+        ],
+        "heading_deg": 70.979,
+        "pitch_deg": -14.064
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 124 at 31 s"
+    },
+    "flyover-m1-m10-k125": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1224.73,
+          4153.993,
+          157.06
+        ],
+        "heading_deg": 70.933,
+        "pitch_deg": -14.334
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 125 at 31.25 s"
+    },
+    "flyover-m1-m10-k126": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1234.716,
+          4187.396,
+          156.464
+        ],
+        "heading_deg": 70.956,
+        "pitch_deg": -14.622
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 126 at 31.5 s"
+    },
+    "flyover-m1-m10-k127": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1244.833,
+          4220.763,
+          155.883
+        ],
+        "heading_deg": 71.047,
+        "pitch_deg": -14.912
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 127 at 31.75 s"
+    },
+    "flyover-m1-m10-k128": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1255.07,
+          4254.097,
+          155.316
+        ],
+        "heading_deg": 71.199,
+        "pitch_deg": -15.186
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 128 at 32 s"
+    },
+    "flyover-m1-m10-k129": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1265.413,
+          4287.403,
+          154.766
+        ],
+        "heading_deg": 71.406,
+        "pitch_deg": -15.429
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 129 at 32.25 s"
+    },
+    "flyover-m1-m10-k130": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1275.85,
+          4320.684,
+          154.232
+        ],
+        "heading_deg": 71.663,
+        "pitch_deg": -15.627
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 130 at 32.5 s"
+    },
+    "flyover-m1-m10-k131": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1286.365,
+          4353.943,
+          153.715
+        ],
+        "heading_deg": 71.961,
+        "pitch_deg": -15.767
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 131 at 32.75 s"
+    },
+    "flyover-m1-m10-k132": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1296.945,
+          4387.185,
+          153.216
+        ],
+        "heading_deg": 72.293,
+        "pitch_deg": -15.841
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 132 at 33 s"
+    },
+    "flyover-m1-m10-k133": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1307.574,
+          4420.414,
+          152.735
+        ],
+        "heading_deg": 72.649,
+        "pitch_deg": -15.844
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 133 at 33.25 s"
+    },
+    "flyover-m1-m10-k134": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1318.239,
+          4453.632,
+          152.273
+        ],
+        "heading_deg": 73.023,
+        "pitch_deg": -15.772
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 134 at 33.5 s"
+    },
+    "flyover-m1-m10-k135": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1328.924,
+          4486.846,
+          151.83
+        ],
+        "heading_deg": 73.404,
+        "pitch_deg": -15.629
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 135 at 33.75 s"
+    },
+    "flyover-m1-m10-k136": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1339.613,
+          4520.058,
+          151.408
+        ],
+        "heading_deg": 73.786,
+        "pitch_deg": -15.42
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 136 at 34 s"
+    },
+    "flyover-m1-m10-k137": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1350.294,
+          4553.273,
+          151.006
+        ],
+        "heading_deg": 74.159,
+        "pitch_deg": -15.154
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 137 at 34.25 s"
+    },
+    "flyover-m1-m10-k138": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1360.95,
+          4586.494,
+          150.626
+        ],
+        "heading_deg": 74.516,
+        "pitch_deg": -14.842
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 138 at 34.5 s"
+    },
+    "flyover-m1-m10-k139": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1371.569,
+          4619.725,
+          150.268
+        ],
+        "heading_deg": 74.851,
+        "pitch_deg": -14.499
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 139 at 34.75 s"
+    },
+    "flyover-m1-m10-k140": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1382.135,
+          4652.971,
+          149.932
+        ],
+        "heading_deg": 75.156,
+        "pitch_deg": -14.142
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 140 at 35 s"
+    },
+    "flyover-m1-m10-k141": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1392.637,
+          4686.234,
+          149.62
+        ],
+        "heading_deg": 75.428,
+        "pitch_deg": -13.786
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 141 at 35.25 s"
+    },
+    "flyover-m1-m10-k142": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1403.062,
+          4719.517,
+          149.332
+        ],
+        "heading_deg": 75.662,
+        "pitch_deg": -13.448
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 142 at 35.5 s"
+    },
+    "flyover-m1-m10-k143": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1413.399,
+          4752.825,
+          149.068
+        ],
+        "heading_deg": 75.854,
+        "pitch_deg": -13.146
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 143 at 35.75 s"
+    },
+    "flyover-m1-m10-k144": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1423.635,
+          4786.16,
+          148.829
+        ],
+        "heading_deg": 76.003,
+        "pitch_deg": -12.891
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 144 at 36 s"
+    },
+    "flyover-m1-m10-k145": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1433.763,
+          4819.524,
+          148.616
+        ],
+        "heading_deg": 76.107,
+        "pitch_deg": -12.698
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 145 at 36.25 s"
+    },
+    "flyover-m1-m10-k146": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1443.772,
+          4852.92,
+          148.43
+        ],
+        "heading_deg": 76.166,
+        "pitch_deg": -12.574
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 146 at 36.5 s"
+    },
+    "flyover-m1-m10-k147": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1453.656,
+          4886.351,
+          148.27
+        ],
+        "heading_deg": 76.182,
+        "pitch_deg": -12.525
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 147 at 36.75 s"
+    },
+    "flyover-m1-m10-k148": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1463.406,
+          4919.817,
+          148.138
+        ],
+        "heading_deg": 76.158,
+        "pitch_deg": -12.554
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 148 at 37 s"
+    },
+    "flyover-m1-m10-k149": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1473.018,
+          4953.32,
+          148.034
+        ],
+        "heading_deg": 76.095,
+        "pitch_deg": -12.658
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 149 at 37.25 s"
+    },
+    "flyover-m1-m10-k150": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1482.488,
+          4986.863,
+          147.959
+        ],
+        "heading_deg": 75.999,
+        "pitch_deg": -12.831
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 150 at 37.5 s"
+    },
+    "flyover-m1-m10-k151": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1491.812,
+          5020.444,
+          147.914
+        ],
+        "heading_deg": 75.874,
+        "pitch_deg": -13.066
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 151 at 37.75 s"
+    },
+    "flyover-m1-m10-k152": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1500.988,
+          5054.066,
+          147.899
+        ],
+        "heading_deg": 75.725,
+        "pitch_deg": -13.349
+      },
+      "source": "derived (1.3.0): flight mark 1 -> mark 10, keyframe 152 at 38 s"
+    },
+    "city-night-aerial": {
+      "position_m": null,
+      "forward": null,
+      "up": null,
+      "right": null,
+      "yaw_deg": null,
+      "pitch_deg": null,
+      "fov_deg": null,
+      "derive": {
+        "from": "kitchen",
+        "offset_m": [
+          1579.338,
+          5343.654,
+          146.079
+        ],
+        "heading_deg": -107.96,
+        "pitch_deg": -15.0
+      },
+      "source": "derived (1.3.0): pinned live 08:30:31-08:31:51 (marks/shot-city-night-aerial.json); normal-view FOV 49.55; re-derived from kitchen with the owner mark's world position"
     }
   },
   "segments": [
@@ -1441,7 +3796,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "bedroom-doorway",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "bedroom-doorway",
@@ -1449,7 +3804,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "bedroom-doorway",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -1461,7 +3816,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "kitchen-terrarium",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "kitchen-terrarium",
@@ -1469,7 +3824,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "kitchen-terrarium",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -1481,7 +3836,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "kitchen-dolly-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "kitchen-dolly",
@@ -1489,18 +3844,18 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "kitchen-dolly-k0"
         },
         {
-          "t_s": 9.0,
+          "t_s": 6.0,
           "pose": "kitchen-dolly-k1"
         },
         {
-          "t_s": 18.0,
+          "t_s": 12.0,
           "pose": "kitchen-dolly-k2"
         }
       ],
@@ -1512,9 +3867,9 @@
       "role": "transition",
       "kind": "hold",
       "measured": false,
-      "duration_s": 4.0,
+      "duration_s": 6.0,
       "pose": "house-ladder",
-      "description": "Unmeasured: the single indoor-to-outdoor cut; the exterior streams in and the exposure adapts (about 2 s after the cut)."
+      "description": "Unmeasured: the single indoor-to-outdoor cut, and the clock to dawn: the exterior streams in and the exposure adapts (dawn)."
     },
     {
       "id": "house-ladder",
@@ -1522,7 +3877,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "house-ladder",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -1534,7 +3889,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "house-yard-wide",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (dawn)."
     },
     {
       "id": "house-yard-wide",
@@ -1542,7 +3897,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "house-yard-wide",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -1552,9 +3907,9 @@
       "role": "settle",
       "kind": "hold",
       "measured": false,
-      "duration_s": 2.0,
+      "duration_s": 6.0,
       "pose": "neighbour-canal",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the clock back to midday: the exposure adapts (about 4-10 s, live 2026-12-04) (day)."
     },
     {
       "id": "neighbour-canal",
@@ -1562,7 +3917,7 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "neighbour-canal",
       "description": "Measured: static view, camera and clock pinned."
     },
@@ -1574,7 +3929,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "bungalow-street",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "bungalow-street",
@@ -1582,48 +3937,8 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "bungalow-street",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "side-street-settle",
-      "shot": "side-street",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "side-street",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "side-street",
-      "shot": "side-street",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 18.0,
-      "pose": "side-street",
-      "description": "Measured: static view, camera and clock pinned."
-    },
-    {
-      "id": "dock-islands-settle",
-      "shot": "dock-islands",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "dock-islands",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "dock-islands",
-      "shot": "dock-islands",
-      "role": "measure",
-      "kind": "hold",
-      "measured": true,
-      "duration_s": 18.0,
-      "pose": "dock-islands",
       "description": "Measured: static view, camera and clock pinned."
     },
     {
@@ -1634,7 +3949,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "house-orbit-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "house-orbit",
@@ -1642,26 +3957,26 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "house-orbit-k0"
         },
         {
-          "t_s": 4.5,
+          "t_s": 3.0,
           "pose": "house-orbit-k1"
         },
         {
-          "t_s": 9.0,
+          "t_s": 6.0,
           "pose": "house-orbit-k2"
         },
         {
-          "t_s": 13.5,
+          "t_s": 9.0,
           "pose": "house-orbit-k3"
         },
         {
-          "t_s": 18.0,
+          "t_s": 12.0,
           "pose": "house-orbit-k4"
         }
       ],
@@ -1676,7 +3991,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "bay-pan-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "bay-pan",
@@ -1684,18 +3999,18 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "bay-pan-k0"
         },
         {
-          "t_s": 9.0,
+          "t_s": 6.0,
           "pose": "bay-pan-k1"
         },
         {
-          "t_s": 18.0,
+          "t_s": 12.0,
           "pose": "bay-pan-k2"
         }
       ],
@@ -1710,7 +4025,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "flame-tree-crane-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "flame-tree-crane",
@@ -1718,14 +4033,14 @@
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "keyframes": [
         {
           "t_s": 0.0,
           "pose": "flame-tree-crane-k0"
         },
         {
-          "t_s": 18.0,
+          "t_s": 12.0,
           "pose": "flame-tree-crane-k1"
         }
       ],
@@ -1733,14 +4048,74 @@
       "description": "Measured: played by the tool's path player (written into the pinned frame, 500 Hz)."
     },
     {
+      "id": "swamp-aerial-settle",
+      "shot": "swamp-aerial",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 13.0,
+      "pose": "swamp-aerial",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: a 1.5 km jump to the swamp: dense foliage streams in (day)."
+    },
+    {
+      "id": "swamp-aerial",
+      "shot": "swamp-aerial",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 12.0,
+      "pose": "swamp-aerial",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
+      "id": "swamp-village-wide-settle",
+      "shot": "swamp-village-wide",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 4.0,
+      "pose": "swamp-village-wide",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: 85 m from the previous view (day)."
+    },
+    {
+      "id": "swamp-village-wide",
+      "shot": "swamp-village-wide",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 12.0,
+      "pose": "swamp-village-wide",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
+      "id": "dock-islands-settle",
+      "shot": "dock-islands",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 10.0,
+      "pose": "dock-islands",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the 1.5 km jump back to the house and the clock to dusk (dusk)."
+    },
+    {
+      "id": "dock-islands",
+      "shot": "dock-islands",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 12.0,
+      "pose": "dock-islands",
+      "description": "Measured: static view, camera and clock pinned."
+    },
+    {
       "id": "busy-road-junction-settle",
       "shot": "busy-road-junction",
       "role": "settle",
       "kind": "hold",
       "measured": false,
-      "duration_s": 8.0,
+      "duration_s": 6.0,
       "pose": "busy-road-junction",
-      "description": "Unmeasured: the camera has just jumped here; the view settles. A longer settle: the road is the farthest jump from the spawn."
+      "description": "Unmeasured: the camera has just jumped here; the view settles: 140 m from the house, facing the busy road (dusk)."
     },
     {
       "id": "busy-road-junction",
@@ -1748,209 +4123,667 @@
       "role": "measure",
       "kind": "hold",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 12.0,
       "pose": "busy-road-junction",
       "description": "Measured: static view, camera and clock pinned."
     },
     {
-      "id": "busy-road-aerial-settle",
-      "shot": "busy-road-aerial",
+      "id": "flyover-m1-m10-settle",
+      "shot": "flyover-m1-m10",
       "role": "settle",
       "kind": "hold",
       "measured": false,
-      "duration_s": 2.0,
-      "pose": "busy-road-aerial-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
+      "duration_s": 14.0,
+      "pose": "flyover-m1-m10-k0",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the clock to night and the jump 200 m above mark 1: night exposure and the city LODs (17-19 s for a night jump into the city, live 08:30; this one starts over the suburbs) (night)."
     },
     {
-      "id": "busy-road-aerial",
-      "shot": "busy-road-aerial",
+      "id": "flyover-m1-m10",
+      "shot": "flyover-m1-m10",
       "role": "measure",
       "kind": "move",
       "measured": true,
-      "duration_s": 18.0,
+      "duration_s": 41.0,
       "keyframes": [
         {
           "t_s": 0.0,
-          "pose": "busy-road-aerial-k0"
-        },
-        {
-          "t_s": 4.5,
-          "pose": "busy-road-aerial-k1"
-        },
-        {
-          "t_s": 9.0,
-          "pose": "busy-road-aerial-k2"
-        },
-        {
-          "t_s": 13.5,
-          "pose": "busy-road-aerial-k3"
-        },
-        {
-          "t_s": 18.0,
-          "pose": "busy-road-aerial-k4"
-        }
-      ],
-      "interpolation": "linear",
-      "description": "Measured: played by the tool's path player (written into the pinned frame, 500 Hz)."
-    },
-    {
-      "id": "busy-road-streaming-settle",
-      "shot": "busy-road-streaming",
-      "role": "settle",
-      "kind": "hold",
-      "measured": false,
-      "duration_s": 2.0,
-      "pose": "busy-road-streaming-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles."
-    },
-    {
-      "id": "busy-road-streaming",
-      "shot": "busy-road-streaming",
-      "role": "measure",
-      "kind": "move",
-      "measured": true,
-      "duration_s": 10.0,
-      "keyframes": [
-        {
-          "t_s": 0.0,
-          "pose": "busy-road-streaming-k0"
+          "pose": "flyover-m1-m10-k0"
         },
         {
           "t_s": 0.25,
-          "pose": "busy-road-streaming-k1"
+          "pose": "flyover-m1-m10-k1"
         },
         {
           "t_s": 0.5,
-          "pose": "busy-road-streaming-k2"
+          "pose": "flyover-m1-m10-k2"
         },
         {
           "t_s": 0.75,
-          "pose": "busy-road-streaming-k3"
+          "pose": "flyover-m1-m10-k3"
         },
         {
           "t_s": 1.0,
-          "pose": "busy-road-streaming-k4"
+          "pose": "flyover-m1-m10-k4"
         },
         {
           "t_s": 1.25,
-          "pose": "busy-road-streaming-k5"
+          "pose": "flyover-m1-m10-k5"
         },
         {
           "t_s": 1.5,
-          "pose": "busy-road-streaming-k6"
+          "pose": "flyover-m1-m10-k6"
         },
         {
           "t_s": 1.75,
-          "pose": "busy-road-streaming-k7"
+          "pose": "flyover-m1-m10-k7"
         },
         {
           "t_s": 2.0,
-          "pose": "busy-road-streaming-k8"
+          "pose": "flyover-m1-m10-k8"
         },
         {
           "t_s": 2.25,
-          "pose": "busy-road-streaming-k9"
+          "pose": "flyover-m1-m10-k9"
         },
         {
           "t_s": 2.5,
-          "pose": "busy-road-streaming-k10"
+          "pose": "flyover-m1-m10-k10"
         },
         {
           "t_s": 2.75,
-          "pose": "busy-road-streaming-k11"
+          "pose": "flyover-m1-m10-k11"
         },
         {
           "t_s": 3.0,
-          "pose": "busy-road-streaming-k12"
+          "pose": "flyover-m1-m10-k12"
         },
         {
           "t_s": 3.25,
-          "pose": "busy-road-streaming-k13"
+          "pose": "flyover-m1-m10-k13"
         },
         {
           "t_s": 3.5,
-          "pose": "busy-road-streaming-k14"
+          "pose": "flyover-m1-m10-k14"
         },
         {
           "t_s": 3.75,
-          "pose": "busy-road-streaming-k15"
+          "pose": "flyover-m1-m10-k15"
         },
         {
           "t_s": 4.0,
-          "pose": "busy-road-streaming-k16"
+          "pose": "flyover-m1-m10-k16"
         },
         {
           "t_s": 4.25,
-          "pose": "busy-road-streaming-k17"
+          "pose": "flyover-m1-m10-k17"
         },
         {
           "t_s": 4.5,
-          "pose": "busy-road-streaming-k18"
+          "pose": "flyover-m1-m10-k18"
         },
         {
           "t_s": 4.75,
-          "pose": "busy-road-streaming-k19"
+          "pose": "flyover-m1-m10-k19"
         },
         {
           "t_s": 5.0,
-          "pose": "busy-road-streaming-k20"
+          "pose": "flyover-m1-m10-k20"
         },
         {
           "t_s": 5.25,
-          "pose": "busy-road-streaming-k21"
+          "pose": "flyover-m1-m10-k21"
         },
         {
           "t_s": 5.5,
-          "pose": "busy-road-streaming-k22"
+          "pose": "flyover-m1-m10-k22"
         },
         {
           "t_s": 5.75,
-          "pose": "busy-road-streaming-k23"
+          "pose": "flyover-m1-m10-k23"
         },
         {
           "t_s": 6.0,
-          "pose": "busy-road-streaming-k24"
+          "pose": "flyover-m1-m10-k24"
         },
         {
           "t_s": 6.25,
-          "pose": "busy-road-streaming-k25"
+          "pose": "flyover-m1-m10-k25"
         },
         {
           "t_s": 6.5,
-          "pose": "busy-road-streaming-k26"
+          "pose": "flyover-m1-m10-k26"
         },
         {
           "t_s": 6.75,
-          "pose": "busy-road-streaming-k27"
+          "pose": "flyover-m1-m10-k27"
         },
         {
           "t_s": 7.0,
-          "pose": "busy-road-streaming-k28"
+          "pose": "flyover-m1-m10-k28"
         },
         {
           "t_s": 7.25,
-          "pose": "busy-road-streaming-k29"
+          "pose": "flyover-m1-m10-k29"
         },
         {
           "t_s": 7.5,
-          "pose": "busy-road-streaming-k30"
+          "pose": "flyover-m1-m10-k30"
         },
         {
           "t_s": 7.75,
-          "pose": "busy-road-streaming-k31"
+          "pose": "flyover-m1-m10-k31"
         },
         {
           "t_s": 8.0,
-          "pose": "busy-road-streaming-k32"
+          "pose": "flyover-m1-m10-k32"
+        },
+        {
+          "t_s": 8.25,
+          "pose": "flyover-m1-m10-k33"
+        },
+        {
+          "t_s": 8.5,
+          "pose": "flyover-m1-m10-k34"
+        },
+        {
+          "t_s": 8.75,
+          "pose": "flyover-m1-m10-k35"
+        },
+        {
+          "t_s": 9.0,
+          "pose": "flyover-m1-m10-k36"
+        },
+        {
+          "t_s": 9.25,
+          "pose": "flyover-m1-m10-k37"
+        },
+        {
+          "t_s": 9.5,
+          "pose": "flyover-m1-m10-k38"
+        },
+        {
+          "t_s": 9.75,
+          "pose": "flyover-m1-m10-k39"
         },
         {
           "t_s": 10.0,
-          "pose": "busy-road-streaming-k32"
+          "pose": "flyover-m1-m10-k40"
+        },
+        {
+          "t_s": 10.25,
+          "pose": "flyover-m1-m10-k41"
+        },
+        {
+          "t_s": 10.5,
+          "pose": "flyover-m1-m10-k42"
+        },
+        {
+          "t_s": 10.75,
+          "pose": "flyover-m1-m10-k43"
+        },
+        {
+          "t_s": 11.0,
+          "pose": "flyover-m1-m10-k44"
+        },
+        {
+          "t_s": 11.25,
+          "pose": "flyover-m1-m10-k45"
+        },
+        {
+          "t_s": 11.5,
+          "pose": "flyover-m1-m10-k46"
+        },
+        {
+          "t_s": 11.75,
+          "pose": "flyover-m1-m10-k47"
+        },
+        {
+          "t_s": 12.0,
+          "pose": "flyover-m1-m10-k48"
+        },
+        {
+          "t_s": 12.25,
+          "pose": "flyover-m1-m10-k49"
+        },
+        {
+          "t_s": 12.5,
+          "pose": "flyover-m1-m10-k50"
+        },
+        {
+          "t_s": 12.75,
+          "pose": "flyover-m1-m10-k51"
+        },
+        {
+          "t_s": 13.0,
+          "pose": "flyover-m1-m10-k52"
+        },
+        {
+          "t_s": 13.25,
+          "pose": "flyover-m1-m10-k53"
+        },
+        {
+          "t_s": 13.5,
+          "pose": "flyover-m1-m10-k54"
+        },
+        {
+          "t_s": 13.75,
+          "pose": "flyover-m1-m10-k55"
+        },
+        {
+          "t_s": 14.0,
+          "pose": "flyover-m1-m10-k56"
+        },
+        {
+          "t_s": 14.25,
+          "pose": "flyover-m1-m10-k57"
+        },
+        {
+          "t_s": 14.5,
+          "pose": "flyover-m1-m10-k58"
+        },
+        {
+          "t_s": 14.75,
+          "pose": "flyover-m1-m10-k59"
+        },
+        {
+          "t_s": 15.0,
+          "pose": "flyover-m1-m10-k60"
+        },
+        {
+          "t_s": 15.25,
+          "pose": "flyover-m1-m10-k61"
+        },
+        {
+          "t_s": 15.5,
+          "pose": "flyover-m1-m10-k62"
+        },
+        {
+          "t_s": 15.75,
+          "pose": "flyover-m1-m10-k63"
+        },
+        {
+          "t_s": 16.0,
+          "pose": "flyover-m1-m10-k64"
+        },
+        {
+          "t_s": 16.25,
+          "pose": "flyover-m1-m10-k65"
+        },
+        {
+          "t_s": 16.5,
+          "pose": "flyover-m1-m10-k66"
+        },
+        {
+          "t_s": 16.75,
+          "pose": "flyover-m1-m10-k67"
+        },
+        {
+          "t_s": 17.0,
+          "pose": "flyover-m1-m10-k68"
+        },
+        {
+          "t_s": 17.25,
+          "pose": "flyover-m1-m10-k69"
+        },
+        {
+          "t_s": 17.5,
+          "pose": "flyover-m1-m10-k70"
+        },
+        {
+          "t_s": 17.75,
+          "pose": "flyover-m1-m10-k71"
+        },
+        {
+          "t_s": 18.0,
+          "pose": "flyover-m1-m10-k72"
+        },
+        {
+          "t_s": 18.25,
+          "pose": "flyover-m1-m10-k73"
+        },
+        {
+          "t_s": 18.5,
+          "pose": "flyover-m1-m10-k74"
+        },
+        {
+          "t_s": 18.75,
+          "pose": "flyover-m1-m10-k75"
+        },
+        {
+          "t_s": 19.0,
+          "pose": "flyover-m1-m10-k76"
+        },
+        {
+          "t_s": 19.25,
+          "pose": "flyover-m1-m10-k77"
+        },
+        {
+          "t_s": 19.5,
+          "pose": "flyover-m1-m10-k78"
+        },
+        {
+          "t_s": 19.75,
+          "pose": "flyover-m1-m10-k79"
+        },
+        {
+          "t_s": 20.0,
+          "pose": "flyover-m1-m10-k80"
+        },
+        {
+          "t_s": 20.25,
+          "pose": "flyover-m1-m10-k81"
+        },
+        {
+          "t_s": 20.5,
+          "pose": "flyover-m1-m10-k82"
+        },
+        {
+          "t_s": 20.75,
+          "pose": "flyover-m1-m10-k83"
+        },
+        {
+          "t_s": 21.0,
+          "pose": "flyover-m1-m10-k84"
+        },
+        {
+          "t_s": 21.25,
+          "pose": "flyover-m1-m10-k85"
+        },
+        {
+          "t_s": 21.5,
+          "pose": "flyover-m1-m10-k86"
+        },
+        {
+          "t_s": 21.75,
+          "pose": "flyover-m1-m10-k87"
+        },
+        {
+          "t_s": 22.0,
+          "pose": "flyover-m1-m10-k88"
+        },
+        {
+          "t_s": 22.25,
+          "pose": "flyover-m1-m10-k89"
+        },
+        {
+          "t_s": 22.5,
+          "pose": "flyover-m1-m10-k90"
+        },
+        {
+          "t_s": 22.75,
+          "pose": "flyover-m1-m10-k91"
+        },
+        {
+          "t_s": 23.0,
+          "pose": "flyover-m1-m10-k92"
+        },
+        {
+          "t_s": 23.25,
+          "pose": "flyover-m1-m10-k93"
+        },
+        {
+          "t_s": 23.5,
+          "pose": "flyover-m1-m10-k94"
+        },
+        {
+          "t_s": 23.75,
+          "pose": "flyover-m1-m10-k95"
+        },
+        {
+          "t_s": 24.0,
+          "pose": "flyover-m1-m10-k96"
+        },
+        {
+          "t_s": 24.25,
+          "pose": "flyover-m1-m10-k97"
+        },
+        {
+          "t_s": 24.5,
+          "pose": "flyover-m1-m10-k98"
+        },
+        {
+          "t_s": 24.75,
+          "pose": "flyover-m1-m10-k99"
+        },
+        {
+          "t_s": 25.0,
+          "pose": "flyover-m1-m10-k100"
+        },
+        {
+          "t_s": 25.25,
+          "pose": "flyover-m1-m10-k101"
+        },
+        {
+          "t_s": 25.5,
+          "pose": "flyover-m1-m10-k102"
+        },
+        {
+          "t_s": 25.75,
+          "pose": "flyover-m1-m10-k103"
+        },
+        {
+          "t_s": 26.0,
+          "pose": "flyover-m1-m10-k104"
+        },
+        {
+          "t_s": 26.25,
+          "pose": "flyover-m1-m10-k105"
+        },
+        {
+          "t_s": 26.5,
+          "pose": "flyover-m1-m10-k106"
+        },
+        {
+          "t_s": 26.75,
+          "pose": "flyover-m1-m10-k107"
+        },
+        {
+          "t_s": 27.0,
+          "pose": "flyover-m1-m10-k108"
+        },
+        {
+          "t_s": 27.25,
+          "pose": "flyover-m1-m10-k109"
+        },
+        {
+          "t_s": 27.5,
+          "pose": "flyover-m1-m10-k110"
+        },
+        {
+          "t_s": 27.75,
+          "pose": "flyover-m1-m10-k111"
+        },
+        {
+          "t_s": 28.0,
+          "pose": "flyover-m1-m10-k112"
+        },
+        {
+          "t_s": 28.25,
+          "pose": "flyover-m1-m10-k113"
+        },
+        {
+          "t_s": 28.5,
+          "pose": "flyover-m1-m10-k114"
+        },
+        {
+          "t_s": 28.75,
+          "pose": "flyover-m1-m10-k115"
+        },
+        {
+          "t_s": 29.0,
+          "pose": "flyover-m1-m10-k116"
+        },
+        {
+          "t_s": 29.25,
+          "pose": "flyover-m1-m10-k117"
+        },
+        {
+          "t_s": 29.5,
+          "pose": "flyover-m1-m10-k118"
+        },
+        {
+          "t_s": 29.75,
+          "pose": "flyover-m1-m10-k119"
+        },
+        {
+          "t_s": 30.0,
+          "pose": "flyover-m1-m10-k120"
+        },
+        {
+          "t_s": 30.25,
+          "pose": "flyover-m1-m10-k121"
+        },
+        {
+          "t_s": 30.5,
+          "pose": "flyover-m1-m10-k122"
+        },
+        {
+          "t_s": 30.75,
+          "pose": "flyover-m1-m10-k123"
+        },
+        {
+          "t_s": 31.0,
+          "pose": "flyover-m1-m10-k124"
+        },
+        {
+          "t_s": 31.25,
+          "pose": "flyover-m1-m10-k125"
+        },
+        {
+          "t_s": 31.5,
+          "pose": "flyover-m1-m10-k126"
+        },
+        {
+          "t_s": 31.75,
+          "pose": "flyover-m1-m10-k127"
+        },
+        {
+          "t_s": 32.0,
+          "pose": "flyover-m1-m10-k128"
+        },
+        {
+          "t_s": 32.25,
+          "pose": "flyover-m1-m10-k129"
+        },
+        {
+          "t_s": 32.5,
+          "pose": "flyover-m1-m10-k130"
+        },
+        {
+          "t_s": 32.75,
+          "pose": "flyover-m1-m10-k131"
+        },
+        {
+          "t_s": 33.0,
+          "pose": "flyover-m1-m10-k132"
+        },
+        {
+          "t_s": 33.25,
+          "pose": "flyover-m1-m10-k133"
+        },
+        {
+          "t_s": 33.5,
+          "pose": "flyover-m1-m10-k134"
+        },
+        {
+          "t_s": 33.75,
+          "pose": "flyover-m1-m10-k135"
+        },
+        {
+          "t_s": 34.0,
+          "pose": "flyover-m1-m10-k136"
+        },
+        {
+          "t_s": 34.25,
+          "pose": "flyover-m1-m10-k137"
+        },
+        {
+          "t_s": 34.5,
+          "pose": "flyover-m1-m10-k138"
+        },
+        {
+          "t_s": 34.75,
+          "pose": "flyover-m1-m10-k139"
+        },
+        {
+          "t_s": 35.0,
+          "pose": "flyover-m1-m10-k140"
+        },
+        {
+          "t_s": 35.25,
+          "pose": "flyover-m1-m10-k141"
+        },
+        {
+          "t_s": 35.5,
+          "pose": "flyover-m1-m10-k142"
+        },
+        {
+          "t_s": 35.75,
+          "pose": "flyover-m1-m10-k143"
+        },
+        {
+          "t_s": 36.0,
+          "pose": "flyover-m1-m10-k144"
+        },
+        {
+          "t_s": 36.25,
+          "pose": "flyover-m1-m10-k145"
+        },
+        {
+          "t_s": 36.5,
+          "pose": "flyover-m1-m10-k146"
+        },
+        {
+          "t_s": 36.75,
+          "pose": "flyover-m1-m10-k147"
+        },
+        {
+          "t_s": 37.0,
+          "pose": "flyover-m1-m10-k148"
+        },
+        {
+          "t_s": 37.25,
+          "pose": "flyover-m1-m10-k149"
+        },
+        {
+          "t_s": 37.5,
+          "pose": "flyover-m1-m10-k150"
+        },
+        {
+          "t_s": 37.75,
+          "pose": "flyover-m1-m10-k151"
+        },
+        {
+          "t_s": 38.0,
+          "pose": "flyover-m1-m10-k152"
+        },
+        {
+          "t_s": 41.0,
+          "pose": "flyover-m1-m10-k152"
         }
       ],
       "interpolation": "linear",
-      "description": "Measured as a streaming test, apart from the steady-state shots: a fast run at constant speed, then a hold at the end (played by the tool's path player)."
+      "description": "Measured as a streaming test, apart from the steady-state shots: a flight at constant speed, then a hold at the end (played by the tool's path player)."
+    },
+    {
+      "id": "city-night-aerial-settle",
+      "shot": "city-night-aerial",
+      "role": "settle",
+      "kind": "hold",
+      "measured": false,
+      "duration_s": 4.0,
+      "pose": "city-night-aerial",
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the flight ends 300 m short of mark 10 at 150 m: the centre is already streamed (night)."
+    },
+    {
+      "id": "city-night-aerial",
+      "shot": "city-night-aerial",
+      "role": "measure",
+      "kind": "hold",
+      "measured": true,
+      "duration_s": 12.0,
+      "pose": "city-night-aerial",
+      "description": "Measured: static view, camera and clock pinned."
     }
   ]
 }

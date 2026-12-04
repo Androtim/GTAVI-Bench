@@ -1,10 +1,11 @@
-# The benchmark: one scenario, 16 unique shots (12 s measured each; 3 indoor, 13 outdoor; 4 moving),
-# fixed length (paths/standard.json: 226 s from the start of the first shot to the end of the last). Loading into the world and an optional shader warm-up pass
+# The benchmark: one scenario, 16 shots (12 s measured each, the night flight 41 s; 3 indoor, 13 outdoor; 5 moving;
+# dawn, day, dusk and night), fixed length (paths/standard.json: 300 s, 5 minutes, from the start of the first shot to
+# the end of the last). Loading into the world and an optional shader warm-up pass
 # come before that timeline and are reported separately.
 schema = "gtavi-bench/scenario/1.0.0"
 id = "standard"
 version = "0.3.0"
-title = "Standard: 16 unique shots inside and around the house (static and moving)"
+title = "Standard: 16 shots from the house to the city, dawn to night, 5 minutes"
 area = "mixed"
 status = "ready"             # ready | partial (unscouted shots run their slot and are flagged) | unscouted (refused)
 save = "benchmark-save-v1.0" # frozen save, copied from [saves] root/<name> into every run (bundled: this one, the
