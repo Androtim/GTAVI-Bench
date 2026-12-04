@@ -2125,6 +2125,7 @@
    "peak": 16000.0,
    "samples": 90
   },
+  "available_physical_lowest_mib": 16000,
   "host_pages_input_per_s": {
    "status": "measured",
    "median": 0.0,
