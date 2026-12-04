@@ -64,7 +64,9 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # enabled = true              # false: every launch as before (no seed, no launch change, no pre-launch commands)
 # seed_from = []              # more GTAVI-Bench cache folders (or folders holding them) to seed a cold cache from, e.g.
 #                             # ['%LOCALAPPDATA%\GTAVI-bench\gtavibench-val1\cache']; besides the cache root's own folders and
-#                             # the tool's cache registry. Only stamped Bench caches of the same profile: never the owner's own caches
+#                             # the tool's cache registry. Only stamped Bench caches of the same profile (the play cache is play_seed's)
+# play_seed = true            # false: never seed a Bench cache that is not warm from your own play cache for the layer
+#                             # (docs/DESIGN.md, "Seed from the play cache"; the play cache is only ever read)
 # skip_warmup = "route"       # skip the separate warm-up pass when the seeded list came from a run that finished the route;
 #                             # "always": whenever a list was seeded (a cold-launch test); "never": keep the warm-up pass
 # preload_max_s = 1800        # RETIRED: read and ignored. The layer's preload and the pre-launch commands have no time limit

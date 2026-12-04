@@ -333,7 +333,7 @@ impl Service for MockService {
         } else {
             (CacheState::Warm, "The shader cache is warm for this layer build and these settings.", vec![])
         };
-        Ok(ShaderCacheCheck { state, message: message.into(), notes: notes.into_iter().map(String::from).collect() })
+        Ok(ShaderCacheCheck { state, message: message.into(), notes: notes.into_iter().map(String::from).collect(), play: None, from_play: false })
     }
 
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {

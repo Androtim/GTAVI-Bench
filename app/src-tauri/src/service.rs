@@ -61,6 +61,14 @@ pub trait Service: Send + Sync + 'static {
     fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides)
         -> ServiceResult<ShaderCacheCheck>;
 
+    /// Seed the Bench shader cache (cold, stale or partial) from the owner's play cache for this
+    /// layer: the play cache is only read; the copy goes beside the Bench cache, then into place.
+    /// `progress(done bytes, total bytes)` as it copies. Refused while a run is going.
+    fn seed_play_cache(&self, _layer: &Path, _game: &Path, _preset_id: &str, _overrides: &Overrides, _progress: &mut dyn FnMut(u64, u64))
+        -> ServiceResult<PlaySeedResult> {
+        Err(ServiceError::new("not-implemented", "Copying the play cache needs the real service."))
+    }
+
     /// The exact start a run would make (nothing is started): command line, variables, folders,
     /// isolation, and what would stop the run (e.g. a camera that cannot be pinned).
     fn launch_preview(&self, _layer: &Path, _game: &Path, _preset_id: &str) -> ServiceResult<LaunchPreview> {

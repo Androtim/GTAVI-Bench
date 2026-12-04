@@ -216,9 +216,18 @@ pub fn apply_translator_rule(state: &Value, translator: &str) -> Value {
     if !only_build || !compiled {
         return s;
     }
-    s["state"] = json!("warm");
     let mut notes = notes;
     notes.push("made by another layer executable with the same shader translator: translated shaders and compiled pipelines kept".into());
+    // a cache only seeded from the play cache so far stays partial unless that seed reads warm
+    // (bench_core::playseed: the whole state copied and the route covered)
+    if s["evidence"]["seeded_only"] == true && !crate::playseed::warm_from_play(&s["evidence"]["seeded_from"]) {
+        let w = crate::playseed::partial_block(&s["evidence"]["seeded_from"]);
+        notes.push(crate::shadercache::partial_note(&w));
+        s["evidence"]["partial"] = w;
+        s["state"] = json!("partial");
+    } else {
+        s["state"] = json!("warm");
+    }
     s["evidence"]["notes"] = json!(notes);
     s
 }

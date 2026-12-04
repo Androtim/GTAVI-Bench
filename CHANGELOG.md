@@ -4,6 +4,16 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Added
+
+- Seed from the play cache (owner, 2026-12-04: "Yes, build it"). A Bench shader cache that is cold, stale or partly warmed is first filled by copying your own play cache for the same layer (kilo-nvidia and the VIctory family: `%LOCALAPPDATA%\victory\cache`, or `VICTORY_CACHE_DIR` / `VICTORY_HOME` when you set them; Darner, longroad and the other renamed forks: their own folder, including the owner-built `GTAVI-owner-layers\<layer>\home\cache`). A copy of a few seconds replaces the long warm-up. The notice reads "Shaders not warmed for GTAVI-Bench yet — copy them from your play cache (N MB, a few seconds)?" with a **Copy from play cache** button and progress while it copies; Run (and Warm up shaders) copy first, then decide on a warm-up with what is there. The play cache is only read (opened with full sharing, never written, renamed, locked or deleted; a file that changes while it is read is left out). The copy goes to a folder beside the Bench cache and is renamed into place, so a cut-short copy never looks warm. A warm Bench cache is never seeded over, and the same play cache is not copied twice. With the same shader translator everything that makes shaders warm is copied (`pipelines/`, `shaders/`, `translator.txt`; never CPU mirrors, logs or physical pages); with another layer build only the pipeline list, which this build recompiles from (the notice says so). The cache reads warm ("Shaders copied from your play cache") when the play cache's used-pipeline list holds at least 98 % of the route's (from an earlier Bench run that finished the route), otherwise partly warmed with the warm-up topping it up. The stamp records `seeded_from: play` (source, files, bytes, seconds, layer exe SHA-256, route coverage); run.json, the report's `shader_cache.before_run.evidence.seeded_from` and the `warmup-decision` event carry it. `[prewarm] play_seed = false` turns it off. Profiles name the places as data (`[shader_cache.play_cache] candidates`, additive).
+
+### Fixed
+
+- The report schema accepts `partial` as the shader cache's state before the run.
+
 ## [0.5.8] - Unreleased
 
 ### Changed

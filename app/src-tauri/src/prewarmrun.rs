@@ -176,6 +176,15 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
             let record = prewarm::seed_record(c, &files, shaders, "");
             seed = Some(SeedPlan { from: PathBuf::from(&c.dir), files, shaders, record });
         }
+        // a play seed of the list only (another layer build) whose used list covers the route: the
+        // layer precompiles from it before the game, as from a Bench seed (B)
+        if skip_warmup_why.is_none() && pc["skip_warmup"].as_str() != Some("never") {
+            let st = bench_win::shadercache::read_stamp(cache_dir);
+            if let Some(ps) = bench_core::playseed::only_seeded(st.as_ref()).filter(|p| p["what"] == "book" && p["route"]["covered"] == true) {
+                skip_warmup_why = Some(format!("copied from your play cache ({}), {}", ps["source"].as_str().unwrap_or("?"),
+                                               ps["route"]["why"].as_str().unwrap_or("its used list covers the route")));
+            }
+        }
         rec["seed"] = choice;
     } else {
         let why = if !cold {
@@ -370,10 +379,143 @@ pub(crate) fn stamp_extras(stamp: &mut Value, plan: Option<&Plan>, route_complet
     if let Some(t) = plan.and_then(|p| p.translator_tokens.as_ref()) {
         stamp["translator_tokens"] = json!(t);
     }
+    // where the cache first came from (a play seed) stays recorded; the run's own stamp is no
+    // longer `seeded_only`
+    if let Some(sf) = bench_win::shadercache::read_stamp(cache_dir).and_then(|o| o.get("seeded_from").cloned()).filter(|v| !v.is_null()) {
+        stamp["seeded_from"] = sf;
+    }
     let early = bench_win::shadercache::early_lines(cache_dir);
     if plan.is_some() || early > 0 {
         let game_sha = crate::maps::game_exe_sha256(game_exe);
         stamp["book"] = prewarm::book_provenance(route_complete, game_sha.as_deref(), Some(early), warmup_pass, run_folder,
                                                  plan.and_then(|p| p.seeded_from()).as_deref());
+    }
+}
+
+// ---- seed from the owner's play cache (docs/DESIGN.md, "Seed from the play cache") -------------
+
+/// What a play seed would copy for a Bench cache that is not warm.
+#[derive(Clone, Debug)]
+pub(crate) struct PlayOffer {
+    pub source: bench_core::playseed::Source,
+    /// "all" (same translator) or "book" (the pipeline list only)
+    pub what: &'static str,
+    pub translator_match: &'static str,
+    pub files: Vec<(String, u64, u64)>,
+    pub bytes: u64,
+    pub signature: Value,
+    /// every candidate and why it was taken or not
+    pub record: Value,
+}
+
+impl PlayOffer {
+    pub(crate) fn dto(&self) -> crate::dto::PlayCacheOffer {
+        crate::dto::PlayCacheOffer { source: self.source.dir.clone(), files: self.files.len() as u64, bytes: self.bytes,
+                                     same_build: match self.translator_match { "match" => Some(true), "mismatch" => Some(false), _ => None },
+                                     what: self.what.to_string() }
+    }
+}
+
+/// The play cache to seed `cache_dir` from, or the reason there is none. `state` is the Bench
+/// cache's classification; `getenv` the environment the profile's candidates are read with (the
+/// tool's own; tests pass a fake one so the user's caches are never read). Read only.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn play_offer(cfg: &Value, profile: &layers::Profile, layer_exe: &Path, cache_dir: &Path, croot: &Path, state: &str,
+                         getenv: &dyn Fn(&str) -> Option<String>) -> Result<PlayOffer, String> {
+    use bench_core::playseed as ps;
+    if cfg["prewarm"]["play_seed"].as_bool() == Some(false) || cfg["prewarm"]["enabled"].as_bool() == Some(false) {
+        return Err("seeding from the play cache is off ([prewarm] play_seed = false)".into());
+    }
+    let spec = ps::Spec::from_profile(&profile.data).ok_or("the profile does not say where this layer keeps its play cache")?;
+    if state == "warm" {
+        return Err("the GTAVI-Bench cache is warm: never seeded over".into());
+    }
+    let layer_dir = layer_exe.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    let (bench_cache, bench_root) = (cache_dir.to_string_lossy().into_owned(), croot.to_string_lossy().into_owned());
+    let pipes = profile.data.pointer("/shader_cache/pipelines_dir").and_then(|v| v.as_str()).unwrap_or(prewarm::PIPELINES).to_string();
+    let book = profile.data.pointer("/shader_cache/book").and_then(|v| v.as_str()).unwrap_or(prewarm::BOOK).to_string();
+    let prefix = profile.data.pointer("/shader_cache/compiled_prefix").and_then(|v| v.as_str()).unwrap_or("host-pipelines.bin").to_string();
+    let mut refused = vec![];
+    let sources: Vec<ps::Source> = ps::candidates(&spec, getenv, &layer_dir).into_iter().filter_map(|(how, dir)| {
+        if let Some(why) = ps::refused(&dir, &bench_cache, &bench_root) {
+            refused.push(json!({"dir": dir, "how": how, "why": why}));
+            return None;
+        }
+        let p = Path::new(&dir);
+        let exists = p.join(&pipes).is_dir();
+        let vp = if exists { bench_win::shadercache::victory_pipelines(p, &pipes, &book, &prefix) } else { Default::default() };
+        Some(ps::Source { dir: dir.clone(), how, exists, book: vp.book_bytes.is_some_and(|b| b > 0), compiled_files: vp.compiled_files,
+                          translator: if exists { bench_win::shadercache::read_shared(&p.join("translator.txt")).and_then(|t| prewarm::translator_id(&t)) } else { None } })
+    }).collect();
+    let (chosen, mut seen) = ps::choose(&sources);
+    if let Some(a) = seen.as_array_mut() {
+        a.extend(refused);
+    }
+    let Some(i) = chosen else {
+        return Err(if sources.is_empty() { "no play cache folder for this layer (none of the profile's places is set)".into() }
+                   else { "no play cache with shaders for this layer was found".into() });
+    };
+    let src = sources[i].clone();
+    let tokens = bench_win::shadercache::exe_hex64_tokens(layer_exe);
+    let tr = translator_of(profile, tokens.as_deref(), src.translator.as_deref(), None);
+    let (what, entries) = ps::what_to_copy(&spec, tr);
+    let files = bench_win::shadercache::play_files(Path::new(&src.dir), entries);
+    if files.is_empty() {
+        return Err(format!("the play cache {} has nothing to copy", src.dir));
+    }
+    let signature = ps::signature(&files);
+    ps::should_seed(state, bench_win::shadercache::read_stamp(cache_dir).as_ref(), &signature)?;
+    let bytes = files.iter().map(|f| f.1).sum();
+    Ok(PlayOffer { source: src, what, translator_match: tr, files, bytes, signature, record: json!({"candidates": seen}) })
+}
+
+/// Copies the offer into `cache_dir` (beside it first, then into place), stamps it
+/// (`seeded_from: play`, `seeded_only`) and returns the record (event `play-seed`, `ok` false
+/// with the error when it failed). The route's used list is read from the Bench caches (the
+/// target itself first: it may be replaced) before anything is copied.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn seed_from_play(offer: &PlayOffer, profile: &layers::Profile, layer_exe: &Path, settings: &Value, cache_dir: &Path, croot: &Path,
+                             registry: &Path, game_exe: Option<&Path>, progress: &mut dyn FnMut(u64, u64), cancelled: &dyn Fn() -> bool) -> Value {
+    use bench_core::playseed as ps;
+    let when = || bench_core::report::utc(Some(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)))
+        .as_str().unwrap_or_default().to_string();
+    // the route's list: a Bench cache whose list a finished route wrote, for this game build
+    let mut dirs: Vec<PathBuf> = vec![cache_dir.to_path_buf()];
+    stamped_under(croot, &mut dirs);
+    for d in registry_dirs(registry) {
+        stamped_under(&d, &mut dirs);
+    }
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| seen.insert(d.to_string_lossy().to_lowercase()));
+    let cands: Vec<prewarm::Candidate> = dirs.iter().map(|d| bench_win::shadercache::seed_candidate(d)).collect();
+    let game_sha = game_exe.and_then(crate::maps::game_exe_sha256);
+    let reference = ps::route_reference(&cands, &profile.id, game_sha.as_deref());
+    let route_text = reference.and_then(|i| std::fs::read_to_string(Path::new(&cands[i].dir).join(prewarm::PIPELINES).join(prewarm::EARLY)).ok());
+    let play_text = bench_win::shadercache::read_shared(&Path::new(&offer.source.dir).join(prewarm::PIPELINES).join(prewarm::EARLY)).unwrap_or_default();
+    let route = ps::route_coverage(route_text.as_deref(), &play_text, reference.map(|i| cands[i].dir.as_str()));
+    let layer_sha = bench_win::clues::sha256_file(layer_exe).unwrap_or_default();
+    let kind_victory = profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) == Some("victory-pipelines");
+    let tokens = bench_win::shadercache::exe_hex64_tokens(layer_exe).filter(|_| kind_victory);
+    let stamp_for = |c: &bench_win::shadercache::PlayCopy| {
+        let rec = ps::record(&offer.source, offer.what, offer.translator_match, &layer_sha, c.files, c.bytes, c.seconds, &c.skipped,
+                             &offer.signature, &route, &when());
+        let mut st = ps::stamp(&layer_sha, settings, &profile.id, &when(), &rec);
+        if let Some(t) = &tokens {
+            st["translator_tokens"] = json!(t);
+        }
+        st
+    };
+    match bench_win::shadercache::copy_play_seed(Path::new(&offer.source.dir), &offer.files, cache_dir, &stamp_for, progress, cancelled) {
+        Ok(c) => {
+            let mut r = bench_win::shadercache::read_stamp(cache_dir).map(|s| s["seeded_from"].clone()).unwrap_or(Value::Null);
+            r["event"] = json!("play-seed");
+            r["ok"] = json!(true);
+            r["candidates"] = offer.record["candidates"].clone();
+            r["copied_files"] = json!(c.files);
+            r["copied_bytes"] = json!(c.bytes);
+            r
+        }
+        Err(e) => json!({"event": "play-seed", "ok": false, "source": offer.source.dir, "what": offer.what, "error": e.to_string(),
+                         "candidates": offer.record["candidates"]}),
     }
 }

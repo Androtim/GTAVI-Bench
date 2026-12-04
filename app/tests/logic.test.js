@@ -325,3 +325,46 @@ test("the shot card's end line: the test's, or the warm-up's own, never 'Test en
   assert.equal(L.endsLine({ endsInS: null, warmupFraction: null }, true), "");
   assert.equal(L.endsLine({ endsInS: 98, warmupFraction: null }, false), "");
 });
+
+test("play cache: a not-warm notice offers the copy (short words), Run copies first, progress while copying", () => {
+  const s = base();
+  s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  const lv = L.layerView(s.layerPath, s.det, null), gv = L.gameView(s.gamePath, s.game, null);
+  const play = { source: "C:/U/AppData/Local/victory/cache", files: 25000, bytes: 1480e6, sameBuild: true, what: "all" };
+  s.cache = { state: "cold", message: "m", play };
+  const b = L.cacheBanner(lv, gv, s.cache, "ask");
+  assert.equal(b.message, "Shaders not warmed for GTAVI-Bench yet \u2014 copy them from your play cache (1480 MB, a few seconds)?");
+  assert.equal(b.choiceText, "Run copies them first.");
+  assert.equal(b.canSeed, true);
+  assert.equal(b.canWarm, true, "the warm-up stays available");
+  assert.deepEqual(L.seedButton(s, b), { shown: true, enabled: true });
+  assert.deepEqual(L.runDecision(s), { action: "seed" }, "Run copies before deciding on a warm-up");
+  assert.deepEqual(L.runDecision(Object.assign({}, s, { seedTried: true })), { action: "start", warmup: "warm" }, "after the copy: the usual decision");
+  // another layer build: said so
+  const other = L.cacheBanner(lv, gv, { state: "stale", message: "m", play: Object.assign({}, play, { sameBuild: false, bytes: 12e6 }) }, "ask");
+  assert.equal(other.message, "Shaders not warmed for this build in GTAVI-Bench \u2014 copy them from your play cache (12 MB, a few seconds)? Another layer build made them, so this one recompiles them.");
+  assert.match(L.cacheBanner(lv, gv, { state: "partial", message: "m", play }, "ask").message, /^Shaders partly warmed for GTAVI-Bench \u2014 copy them/);
+  // copying: progress in the notice, Run and the buttons greyed out
+  s.seeding = { done: 740e6, total: 1480e6 };
+  const c = L.cacheBanner(lv, gv, s.cache, "ask", false, s.seeding);
+  assert.equal(c.message, "Copying shaders from your play cache\u2026 50 %");
+  assert.equal(c.choiceText, "740 MB of 1480 MB");
+  assert.equal(c.canSeed, false);
+  assert.equal(c.canWarm, false);
+  assert.equal(L.runState(s).enabled, false);
+  assert.equal(L.runDecision(s).action, "blocked");
+  assert.equal(L.seedingText({ done: 1480e6, total: 1480e6 }).message, "Copying shaders from your play cache\u2026 99 %", "never 100 % before it is done");
+  s.seeding = null;
+  // copied and warm: green, no buttons; without an offer the notice is as before
+  const g = L.cacheBanner(lv, gv, { state: "warm", message: "Shaders copied from your play cache.", fromPlay: true }, "ask");
+  assert.equal(g.message, "Shaders copied from your play cache");
+  assert.equal(g.ok, true);
+  assert.deepEqual(L.seedButton(s, g), { shown: false, enabled: false });
+  assert.equal(L.cacheBanner(lv, gv, { state: "warm", message: "" }, "ask"), null);
+  const none = L.cacheBanner(lv, gv, { state: "cold", message: "m" }, "ask");
+  assert.equal(none.canSeed, false);
+  assert.equal(none.message, "Shaders are not warmed up for this layer yet. The first run would compile them while measuring.");
+  assert.deepEqual(L.runDecision(Object.assign({}, s, { cache: { state: "cold", message: "m" } })), { action: "start", warmup: "warm" });
+  s.running = true;
+  assert.equal(L.seedButton(s, b).enabled, false, "not while a run goes");
+});

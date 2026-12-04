@@ -29,6 +29,8 @@
     layerBusy: false,                   // detect_layer is running: layer field locked, Run greyed out
     settingsBusy: false,                // effective_settings + the cache check: preset locked, Run greyed out
     running: false,                     // a run or a warm-up-only pass is going: Run and Warm up shaders greyed out
+    seeding: null,                      // the play cache is being copied: {done, total} bytes; Run and the buttons greyed out
+    seedTried: false,                   // this Run click already tried the copy (a failure falls through to the warm-up)
   };
   // Request ids per kind of question: an answer to a superseded question is dropped.
   const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest() };
@@ -163,7 +165,7 @@
     $("custom-badge").hidden = !s.custom;
     $("lock-badge").hidden = !s.locked;
     const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache,
-      cfg.advanced.warmup, warmedFor !== "" && warmedFor === warmKey());
+      cfg.advanced.warmup, warmedFor !== "" && warmedFor === warmKey(), st.seeding);
     $("cache-banner").hidden = !b;
     if (b) {
       $("cache-banner").classList.toggle("ok", !!b.ok);
@@ -175,7 +177,10 @@
     }
     const wb = L.warmButton(st, b);
     $("warm-up").hidden = !wb.shown;
-    $("warm-up").disabled = !wb.enabled;
+    $("warm-up").disabled = !wb.enabled || !!st.seeding;
+    const sb = L.seedButton(st, b);
+    $("play-seed").hidden = !sb.shown;
+    $("play-seed").disabled = !sb.enabled;
     if (!$("missing").hidden) {
       const m = L.missing(st);
       if (m.length) showMissing(m); else $("missing").hidden = true;
@@ -435,11 +440,35 @@
     });
   }
 
+  // ---------------------------------------------------------------- play cache
+  // Copy from play cache: the owner's play cache for this layer into the Bench cache (read only on
+  // the play side), with its progress in the notice; then the cache is as the check says.
+  async function seedPlay() {
+    if (st.seeding || st.running || !st.cache || !st.cache.play) return false;
+    st.seeding = { done: 0, total: st.cache.play.bytes };
+    $("missing").hidden = true;
+    render();
+    const r = await call("seed_play_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides });
+    st.seeding = null;
+    if (r.ok) st.cache = r.ok.cache;
+    const ok = !!(r.ok && r.ok.ok);
+    if (!ok) showMissing([r.err ? r.err.message : r.ok.message], "Couldn't copy the play cache:");
+    render();
+    return ok;
+  }
+
   // ---------------------------------------------------------------- run
   async function run(choice = null) {
     const d = L.runDecision(st, choice);
     if (d.action === "blocked") { render(); return; }   // greyed out: checking, or an unsupported layer
     if (d.action === "missing") { showMissing(d.items); return; }
+    if (d.action === "seed") {
+      // the play cache first, then the warm-up decision on what the cache is now
+      await seedPlay();
+      st.seedTried = true;
+      try { await run(choice); } finally { st.seedTried = false; }
+      return;
+    }
     if (d.action === "ask") {
       const c = await ask("Shaders aren't warmed up", d.message + " Warm-up runs the test once without measuring, so the measured run doesn't compile shaders.",
         [{ label: "Cancel", value: null }, { label: "Run anyway", value: "proceed" }, { label: "Warm up first", value: "warm", primary: true }]);
@@ -452,8 +481,13 @@
 
   // Warm up shaders: only the warm-up pass (launch, title, world, route, shader drain), then the
   // game closes and the cache is checked again. Nothing is measured and no report is written.
-  function warmUp() {
-    const d = L.runDecision(st, "warm");
+  async function warmUp() {
+    // the play cache first when it can be copied: the warm-up then only tops it up
+    if (st.cache && st.cache.state !== "warm" && st.cache.play && !st.seeding) {
+      await seedPlay();
+      if (st.cache && st.cache.state === "warm") return;
+    }
+    const d = L.runDecision(Object.assign({}, st, { seedTried: true }), "warm");
     if (d.action === "blocked") { render(); return; }
     if (d.action === "missing") { showMissing(d.items); return; }
     if (!L.warmButton(st, L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr),
@@ -730,6 +764,7 @@
     bindAdvanced("adv-repo", "updateRepo", (e) => e.value.trim());
     $("run").addEventListener("click", () => run());
     $("warm-up").addEventListener("click", warmUp);
+    $("play-seed").addEventListener("click", () => { seedPlay(); });
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));
     $("open-results").addEventListener("click", () => call("open_folder", { path: $("open-results").dataset.path }));
@@ -763,6 +798,11 @@
       if (first) requestAnimationFrame(() => { const s = pendingProgress; pendingProgress = null; if (s) onProgress(s); });
     });
     await T.event.listen("run-finished", (e) => onFinished(e.payload));
+    await T.event.listen("play-seed-progress", (e) => {
+      if (!st.seeding) return;
+      st.seeding = { done: e.payload.doneBytes, total: e.payload.totalBytes };
+      render();
+    });
 
     st.layerPath = cfg.layerPath; st.gamePath = cfg.gamePath;
     render();

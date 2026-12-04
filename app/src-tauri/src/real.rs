@@ -56,6 +56,13 @@ pub struct TestOptions {
     /// The graphics card maker override (nvidia, amd, intel), as `--gpu-vendor` would set it: runs
     /// made with it are flagged GPU_VENDOR_OVERRIDDEN (invalid).
     pub gpu_vendor: Option<String>,
+    /// The play-cache seed (docs/DESIGN.md, "Seed from the play cache") reads the user's own
+    /// environment for the profile's play-cache places. Off by default so tests never read (or copy)
+    /// the user's play caches; [`RealService::new`] turns it on.
+    pub real_play_caches: bool,
+    /// Tests: the environment the play-cache places are read with (e.g. LOCALAPPDATA in a temp
+    /// folder), used when `real_play_caches` is off.
+    pub play_env: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// What the PortWatch checks read from the machine: adapters (description, video memory MiB) and
@@ -99,7 +106,26 @@ impl Default for RealService {
 
 impl RealService {
     pub fn new() -> Self {
-        Self::with(platform::user_dir(), TestOptions::default())
+        Self::with(platform::user_dir(), TestOptions { real_play_caches: true, ..TestOptions::default() })
+    }
+
+    /// The environment the profile's play-cache places are read with: the tool's own, or the
+    /// tests' (None everywhere when neither is set: no play cache is ever found).
+    pub(crate) fn play_getenv(&self) -> impl Fn(&str) -> Option<String> + '_ {
+        move |k: &str| {
+            if self.opts.real_play_caches {
+                std::env::var(k).ok().filter(|v| !v.is_empty())
+            } else {
+                self.opts.play_env.as_ref().and_then(|m| m.get(k).cloned())
+            }
+        }
+    }
+
+    /// The play cache a Bench cache in `state` would be seeded from (or why none).
+    pub(crate) fn play_offer(&self, profile: &layers::Profile, layer_exe: &Path, cache_dir: &Path, croot: &Path, state: &str)
+        -> Result<crate::prewarmrun::PlayOffer, String> {
+        let getenv = self.play_getenv();
+        crate::prewarmrun::play_offer(&self.tool_config(), profile, layer_exe, cache_dir, croot, state, &getenv)
     }
 
     pub fn with(home: PathBuf, opts: TestOptions) -> Self {
@@ -847,7 +873,7 @@ impl Service for RealService {
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
         if !layer.exists() {
-            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the compat layer first.".into(), notes: vec![] });
+            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the compat layer first.".into(), notes: vec![], play: None, from_play: false });
         }
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
@@ -857,9 +883,53 @@ impl Service for RealService {
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det);
-        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir_for(&croot, &self.scenario_id(), &det.profile),
-            &croot.join(format!("home-{}", det.profile.id)));
-        Ok(cache_check(&state))
+        let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
+        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir, &croot.join(format!("home-{}", det.profile.id)));
+        let mut check = cache_check(&state);
+        // a cache that is not warm: the owner's play cache it can be copied from
+        if let (Some(exe), false) = (exe.as_deref(), check.state == CacheState::Warm) {
+            check.play = self.play_offer(&det.profile, exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).ok().map(|o| o.dto());
+        }
+        Ok(check)
+    }
+
+    fn seed_play_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, progress: &mut dyn FnMut(u64, u64))
+        -> ServiceResult<PlaySeedResult> {
+        if self.current.lock().unwrap().is_some() {
+            return Err(err("busy", "A run is going: the shader cache is in use."));
+        }
+        if !layer.exists() {
+            return Err(err("unsupported-layer", "Pick the compat layer first."));
+        }
+        let (det, _, _) = self.detection(layer)?;
+        let preset = self.load_preset(preset_id)?;
+        self.refuse_overrides(&preset, overrides)?;
+        let resolved = self.resolve(&preset);
+        let settings = json!(resolved.settings);
+        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let (out_root, _) = self.out_root(&cfg_out);
+        let croot = self.cache_root(&out_root);
+        let exe = Self::layer_exe(layer, &det).ok_or_else(|| err("unsupported-layer", "No layer executable found: point the layer field at the executable."))?;
+        let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
+        let home = croot.join(format!("home-{}", det.profile.id));
+        let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
+        let offer = self.play_offer(&det.profile, &exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).map_err(|why| err("no-play-cache", why))?;
+        let game_exe = self.find_game_exe(game);
+        let registry = self.home.join("cache").join(crate::prewarmrun::REGISTRY);
+        let r = crate::prewarmrun::seed_from_play(&offer, &det.profile, &exe, &settings, &cache_dir, &croot, &registry, game_exe.as_deref(), progress, &|| false);
+        let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
+        let mut cache = cache_check(&after);
+        if cache.state != CacheState::Warm {
+            cache.play = self.play_offer(&det.profile, &exe, &cache_dir, &croot, after["state"].as_str().unwrap_or("unknown")).ok().map(|o| o.dto());
+        }
+        let n = |k: &str| r[k].as_u64().unwrap_or(0);
+        let message = if r["ok"] == true {
+            format!("Copied {} MB from your play cache in {:.0} s.", n("copied_bytes") / 1_000_000, r["seconds"].as_f64().unwrap_or(0.0).max(1.0))
+        } else {
+            format!("The play cache could not be copied: {}", r["error"].as_str().unwrap_or("unknown error"))
+        };
+        Ok(PlaySeedResult { ok: r["ok"] == true, message, copied_files: n("copied_files"), copied_bytes: n("copied_bytes"), skipped: n("skipped"),
+                            seconds: r["seconds"].as_f64().unwrap_or(0.0), cache })
     }
 
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -1222,7 +1292,9 @@ impl RealService {
 pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
     let st = state["state"].as_str().unwrap_or("unknown");
     let notes: Vec<String> = state["evidence"]["notes"].as_array().into_iter().flatten().map(vstr).collect();
+    let from_play = state["evidence"]["from_play"] == true;
     let (s, message) = match st {
+        "warm" if from_play => (CacheState::Warm, bench_core::playseed::WARM_MESSAGE),
         "warm" => (CacheState::Warm, "The shader cache is warm for this layer build and these settings."),
         "cold" => (CacheState::Cold, "The shader cache is cold: the first minutes will stutter while pipelines are made."),
         "stale" if notes.iter().any(|n| n.starts_with("warm mark missing")) => (CacheState::Stale,
@@ -1230,11 +1302,11 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
         "stale" => (CacheState::Stale, "The shader cache was made by another layer build or with other settings."),
         "partial" => {
             let w = &state["evidence"]["partial"];
-            return ShaderCacheCheck { state: CacheState::Partial, notes, message: shadercache::partial_message(w) };
+            return ShaderCacheCheck { state: CacheState::Partial, notes, message: shadercache::partial_message(w), play: None, from_play: false };
         }
         _ => (CacheState::Unknown, "The shader cache state is unknown."),
     };
-    ShaderCacheCheck { state: s, message: message.into(), notes }
+    ShaderCacheCheck { state: s, message: message.into(), notes, play: None, from_play }
 }
 
 pub(crate) fn read_json(p: &Path) -> ServiceResult<Value> {

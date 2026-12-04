@@ -74,6 +74,12 @@ shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 [shader_cache]                  # same layout as the reference family: unverified for this lineage
 kind = "victory-pipelines"
 min_bytes = 1048576
+[shader_cache.play_cache]       # the owner's own play cache for this layer, read only (docs/DESIGN.md, "Seed from the play cache")
+# {P}_CACHE_DIR, {P}_HOME/cache, the owner-built copy's home (owner-layers/README.md: Darner and longroad keep cache/ under
+# GTAVI-owner-layers\{p}\home), then the family default %LOCALAPPDATA%\{p}\cache (Darner moves %LOCALAPPDATA%\victory there
+# when {P}_HOME is unset); unverified for the other forks
+candidates = ["{env:{P}_CACHE_DIR}", "{env:{P}_HOME}/cache", "{localappdata}/GTAVI-owner-layers/{p}/home/cache", "{localappdata}/{p}/cache"]
+copy = ["pipelines", "shaders", "translator.txt"]
 [upscaling]                     # see adapters/victory.toml
 vendors = []                    # not stated for an unknown fork of this family
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }

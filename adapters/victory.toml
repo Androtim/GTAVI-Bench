@@ -91,6 +91,13 @@ compiled_prefix = "host-pipelines.bin"   # compiled host pipelines (also under p
 min_bytes = 1048576
 warm_marks = "{home}/warmed"    # one file per layer executable whose first-start preload finished (keyed by a BLAKE3 prefix)
 user_warm_marks = "{localappdata}/{p}/warmed"   # the user's own layer home, read only: a preload finished there counts too
+[shader_cache.play_cache]       # the owner's own play cache for this layer, read only: a Bench cache that is not warm is seeded from it (docs/DESIGN.md, "Seed from the play cache")
+# kilo-nvidia b52df86 crates/victory-core/src/config.rs:107-109,192-201: {P}_CACHE_DIR, else {P}_HOME/cache, else %LOCALAPPDATA%\{p}\cache
+# ({env:NAME}: the tool's own environment, skipped when unset); the first holding a pipeline book or compiled pipelines is taken
+candidates = ["{env:{P}_CACHE_DIR}", "{env:{P}_HOME}/cache", "{localappdata}/{p}/cache"]
+# what makes shaders warm (apps/victory/src/play.rs:320-400: translator.txt, shaders/, pipelines/ with the book, host-pipelines.*,
+# adapters/<gpu>/); never cpu mirrors, physical-pages, logs or crash files. Another translator: the pipeline list only
+copy = ["pipelines", "shaders", "translator.txt"]
 
 # What a preset's per-vendor rows (PortWatch: DLSS Quality on NVIDIA, FSR Quality on AMD, XeSS Ultra
 # Quality on Intel) can ask of the layer: the graphics card makers its source/README names
