@@ -230,7 +230,7 @@ is deleted unless they are kept; the video stays in `data/`. See "One file per r
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
-## The benchmark: one scenario, 12 shots, dawn to night, 5 minutes
+## The benchmark: one scenario, 10 shots, dawn to night, 253 s
 
 There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
 one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundled as the fallback)
@@ -251,27 +251,25 @@ independently of the player.
 | 2 | Swamp, 10 m up looking down (`swamp-aerial`) | outdoor static | dawn 06:15 | 30 s | 16 s | 12 s | dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. | needs focus |
 | 3 | Swamp shacks from a rooftop, wide (`swamp-village-wide`) | outdoor static | dawn 06:15 | 50 s | 16 s | 4 s | a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. | fov 67, needs focus |
 | 4 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | day 12:00 | 76 s | 16 s | 10 s | a suburban view at midday at mid distance: the house on stilts, yard, car and canal (the one house exterior). |  |
-| 5 | Junction facing the busy road, slow drift (traffic) (`busy-road-drift`) | outdoor moving | day 12:00 | 96 s | 16 s | 4 s | traffic at street level: a slow drift facing a busy multi-lane road (CPU: vehicle simulation). | traffic |
-| 6 | Busy road from 22 m up, looking down (traffic) (`busy-road-overhead`) | outdoor static | dusk 19:45 | 118 s | 16 s | 6 s | a busy road from above at dusk: traffic, headlights, road surface detail. | traffic |
-| 7 | Fast run down the busy road (streaming test) (`busy-road-streaming`) | streaming | dusk 19:45 | 136 s | 10 s | 2 s | texture and world streaming at dusk: a fast 427 m run along the busy road. | traffic |
-| 8 | Aerial over the long bridge, towards the horizon (`bridge-aerial`) | outdoor static | dusk 19:45 | 157 s | 16 s | 11 s | view distance and LOD at dusk: the far bridge with traffic, the horizon. | needs focus, traffic |
-| 9 | Night flight from the house area to the city centre (streaming test) (`flyover-m1-m10`) | streaming | night 23:00 | 187 s | 41 s | 14 s | streaming at flight speed at night: 5.3 km from the suburbs to the city centre. | needs focus, traffic |
-| 10 | Fast run down the long city road (streaming test) (`city-road-streaming`) | streaming | night 23:00 | 243 s | 11 s | 15 s | streaming between tall buildings at night: a fast 527 m run down a long city road. | needs focus, traffic |
-| 11 | City-centre intersection (traffic and pedestrians) (`city-centre-intersection`) | outdoor static | night 23:00 | 264 s | 16 s | 10 s | the CPU- and draw-call-heavy city centre at night: traffic, pedestrians and lit buildings at street level. | needs focus, traffic |
-| 12 | City centre at night from 150 m, towards the towers (`city-night-aerial`) | outdoor static | night 23:00 | 284 s | 16 s | 4 s | night lighting at distance: lit towers and a freeway interchange to the horizon from 150 m. | needs focus, hero still, traffic |
+| 5 | Busy road from 22 m up, looking down (traffic) (`busy-road-overhead`) | outdoor static | dusk 19:45 | 98 s | 16 s | 6 s | a busy road from above at dusk: traffic, headlights, road surface detail. | traffic |
+| 6 | Fast run down the busy road (streaming test) (`busy-road-streaming`) | streaming | dusk 19:45 | 116 s | 10 s | 2 s | texture and world streaming at dusk: a fast 427 m run along the busy road. | traffic |
+| 7 | Night flight from the house area to the city centre (streaming test) (`flyover-m1-m10`) | streaming | night 23:00 | 140 s | 41 s | 14 s | streaming at flight speed at night: 5.3 km from the suburbs to the city centre. | needs focus, traffic |
+| 8 | Fast run down the long city road (streaming test) (`city-road-streaming`) | streaming | night 23:00 | 196 s | 11 s | 15 s | streaming between tall buildings at night: a fast 527 m run down a long city road. | needs focus, traffic |
+| 9 | City-centre intersection (traffic and pedestrians) (`city-centre-intersection`) | outdoor static | night 23:00 | 217 s | 16 s | 10 s | the CPU- and draw-call-heavy city centre at night: traffic, pedestrians and lit buildings at street level. | needs focus, traffic |
+| 10 | City centre at night from 150 m, towards the towers (`city-night-aerial`) | outdoor static | night 23:00 | 237 s | 16 s | 4 s | night lighting at distance: lit towers and a freeway interchange to the horizon from 150 m. | needs focus, hero still, traffic |
 
-Path 0.6.0 (2026-12-04, owner: "the benchmark should last 5 minutes", "having some shots be at day some at
+Path 1.0.0 (2026-12-04; 0.6.0 was the 12-shot, 300 s version; the owner removed the junction drift and the bridge aerial: "we do 10 shots now"; the shot set changed, so the major version moved and reports of 1.0.0 and 0.x are not comparable). Path 0.6.0 (2026-12-04, owner: "the benchmark should last 5 minutes", "having some shots be at day some at
 night some at dawn some at dusk", "the city shots should be at night", "just move the camera far away we care about
-core rendering", and on a 16-shot draft: "you got too many redundant shots in there"). Twelve shots, each testing
+core rendering", and on a 16-shot draft: "you got too many redundant shots in there"). Ten shots, each testing
 something the others do not (the first sentence of each shot's description says what). Every steady-state shot
 measures **16 s** after a fixed unmeasured settle: 2 s after a short move, longer where the clock changes or the
-camera jumps far (the swamp is 1.5 km from the house, the bridge 2.6 km, the city 5.6 km); the indoor-to-outdoor cut
+camera jumps far (the swamp is 1.5 km from the house, the city 5.6 km); the indoor-to-outdoor cut
 is a 12 s transition with the jump to the swamp and the clock to dawn. Three streaming runs (the busy road, 427 m in
 8 s; the night flight, 5.3 km in 38 s; the city road, 527 m in 9 s; each then a short hold) are measured apart from
 the steady state. Lighting runs through the day once and never back: the indoor shot at midday, dawn, day, dusk,
 then the night block last. The tool sets and holds a shot's `time_of_day` from the start of its settle; shots
 without one use the run clock (12:00). Shots far from the spawn need the streaming focus to follow the camera
-(`requires: ["focus"]`). Total **300 s** from the first settle to the end of the last measured window (the path
+(`requires: ["focus"]`). Total **253 s** from the first settle to the end of the last measured window (the path
 schema refuses more than 300 s). Generator: `analysis/gtavi-bench-shots-20261204/make_path.py` in the research
 library. Loading into the world and an optional shader warm-up pass come before this timeline and are reported
 separately (`run.timeline_s`, `shader_cache`).
@@ -1218,7 +1216,7 @@ and a violet-to-teal hairline border. Without stills the card uses the dark desi
 
 **The per-shot strip**, one tile per shot in run order:
 
-- Layout: one row up to 8 shots, two rows up to 16 (12 shots: 2 × 6), three beyond.
+- Layout: one row up to 8 shots, two rows up to 16 (10 shots: 2 × 5), three beyond.
 - Each tile: the thumbnail, the shot name and its average fps.
 - A bar coloured on the playable scale: red under 20, amber 20–30, teal 30 and up.
 - A lighting dot (dawn, day, dusk, night).

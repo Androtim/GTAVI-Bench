@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The repository's standard path: many unique shots, each a real shot of at least 10 s, a few
-//! moving, indoor and outdoor, one indoor-to-outdoor cut, a busy road, exactly 5 minutes (300 s; owner 2026-12-04),
+//! moving, indoor and outdoor, one indoor-to-outdoor cut, a busy road, 10 shots in 253 s (owner 2026-12-04: "we do 10 shots now"),
 //! every steady-state measured window the same length (12 s or more), one streaming run (the night flight) measured on
 //! its own, lighting from dawn to night without going back (night last), one hero shot, and every pose derivable from
 //! the one captured pose (kitchen) that the local camera map holds.
@@ -32,7 +32,7 @@ fn v(fr: &Frame, i: usize) -> [f64; 3] {
 }
 
 #[test]
-fn the_standard_path_is_many_unique_real_shots_in_five_minutes() {
+fn the_standard_path_is_ten_unique_real_shots_in_253_s() {
     let d = standard();
     assert_eq!(d["schema"], "gtavi-bench/camera-path/1.3.0");
     assert_eq!(d["status"], "scouted");
@@ -40,11 +40,11 @@ fn the_standard_path_is_many_unique_real_shots_in_five_minutes() {
     assert_eq!(defs::validate_against(&d, "camera-path.schema.json"), Vec::<String>::new());
 
     let shots = defs::path_shots(&d);
-    assert!((10..=12).contains(&shots.len()), "{} shots (owner: no redundant shots)", shots.len());
+    assert_eq!(shots.len(), 10, "owner 2026-12-04: 10 shots");
     let timeline = defs::plan(&d);
     let total = timeline.iter().map(|e| e.end).fold(0.0f64, f64::max);
     assert_eq!(Some(total), d["fixed_length_s"].as_f64());
-    assert_eq!(total, 300.0, "the benchmark lasts 5 minutes");
+    assert_eq!(total, 253.0, "the benchmark lasts 253 s (10 shots)");
     let first = timeline.iter().find(|e| e.measured).unwrap().start;
     assert!(first <= 2.0, "the first shot starts at once: {first}");
 
@@ -84,7 +84,7 @@ fn the_standard_path_is_many_unique_real_shots_in_five_minutes() {
     assert!(long_settles <= 10, "{long_settles} long settles");
     assert!(measured.iter().all(|ms| *ms >= 12_000), "steady-state shots measure 12 s or more: {measured:?}");
     assert!((3..=6).contains(&moving), "{moving} moving shots");
-    assert_eq!(cats.len(), 4, "{cats:?} (one indoor shot: indoor-moving)");
+    assert_eq!(cats.len(), 3, "{cats:?} (one indoor shot: indoor-moving; no outdoor-moving since the junction drift was removed)");
     let traffic = shots.iter().filter(|s| s["dynamic_content"] == "traffic").count();
     assert!(traffic >= 2, "{traffic} traffic shots");
 
