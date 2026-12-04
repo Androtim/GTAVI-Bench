@@ -95,8 +95,8 @@
   "standard": {
    "ref": {
     "id": "standard",
-    "version": "2.0.0",
-    "sha256": "28814476ada401b0ec1c638b852c0f093cf426ae31911311549598f41a783eb2",
+    "version": "3.0.0",
+    "sha256": "7cd33efa5bb45e29c5ee556d9f38c1c63dc2991915e38ad88da4635f8764fa95",
     "status": "scouted"
    },
    "plan": [
@@ -1269,10 +1269,9 @@
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "Tests a busy road from above at dusk: traffic, headlights, road surface detail. About 200 m from the house: the owner's view of the busy multi-lane road (gantry signs, shops), raised 24 m and aimed down at the road.",
+     "description": "Tests a busy road from above by day: traffic, road surface detail. About 200 m from the house: the owner's view of the busy multi-lane road (gantry signs, shops), raised 24 m and aimed down at the road.",
      "scouting": "owner-play 2026-12-04 06:45:06 (mark 3; owner: 'the camera is gonna need to be higher in the sky and aimed downwards')",
-     "dynamic_content": "traffic",
-     "time_of_day": "19:45"
+     "dynamic_content": "traffic"
     },
     {
      "id": "busy-road-streaming",
@@ -1281,10 +1280,9 @@
      "camera": "moving",
      "category": "streaming",
      "status": "scouted",
-     "description": "Tests texture and world streaming at dusk: a fast 427 m run along the busy road. A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
+     "description": "Tests texture and world streaming by day: a fast 427 m run along the busy road. A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
      "scouting": "owner-play 2026-12-04 06:45:55 (mark 4) and 06:48:16 (mark 5), owner: 'quickly animating between this one and the prev mark would be a good idea to test texture streaming & world streaming'; track = the owner's own drive (poses.csv), turn-around skipped, smoothed, resampled to uniform arc length",
-     "dynamic_content": "traffic",
-     "time_of_day": "19:45"
+     "dynamic_content": "traffic"
     },
     {
      "id": "flyover-m1-m10",
@@ -1354,9 +1352,9 @@
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+     "description": "Tests dense vegetation and water from above in a midday sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
      "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
-     "time_of_day": "06:15",
+     "time_of_day": "12:00",
      "requires": [
       "focus"
      ]
@@ -1368,10 +1366,10 @@
      "camera": "static",
      "category": "outdoor-static",
      "status": "scouted",
-     "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+     "description": "Tests a wide field of view (67 deg) at midday: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
      "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
      "fov_deg": 67,
-     "time_of_day": "06:15",
+     "time_of_day": "12:00",
      "requires": [
       "focus"
      ]

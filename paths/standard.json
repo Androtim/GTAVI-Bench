@@ -1,10 +1,10 @@
 {
   "schema": "gtavi-bench/camera-path/1.3.0",
   "id": "standard",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "status": "scouted",
-  "title": "Standard run: 10 shots, each testing something different (indoor, house yard, busy road, a night flight, the city at night, and the swamp last), fixed 4 minutes 13 s (253 s)",
-  "description": "The one benchmark scenario. 10 views from one frozen save, each chosen to test something the others do not: one room inside the house, the house from across the lot, a busy road with traffic (from above and a fast streaming run), a night flight to the city, a fast run down a city road, the city-centre intersection, the centre from 150 m, and last the swamp 1.5 km from the house (from above and a wide shot from a rooftop). Every steady-state shot measures 16 s after a fixed unmeasured settle (2 s after a short move, longer where the clock changes or the camera jumps far); the 3 streaming runs are measured on their own and left out of the run's steady-state frame time. Order: the kitchen, the house yard, the busy road (overhead, then the streaming run), the night flight to the city, the city road, the city-centre intersection and the centre from 150 m, then the two swamp shots last because the swamp is 1.5 km from the house and 5 km from the city centre, far from the rest. Lighting runs forward through one day and night: midday (indoor, house yard), dusk (19:45, 2 shots), night (23:00, 4), then dawn (06:15, the 2 swamp shots, the clock set forward past midnight); the tool sets and holds each shot's time from the start of its settle, and the swamp's 14 s settle covers the jump and the clock change. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): shot selection reworked for core rendering far from the spawn (owner: too many redundant shots); 5 minutes in all. 1.0.0 (2026-12-04): the junction drift and the bridge aerial removed (owner: \"we do 10 shots now\"); 253 s in all; a different shot set, so not comparable with earlier versions. 2.0.0 (2026-12-04): the swamp shots moved from 2nd and 3rd to last (owner: \"the swamp tests should come last, after all the other scenes, because of how theyre far away from the rest\"); the same 10 shots and 253 s, but the streaming state and clock sequence per shot changed, so not comparable with 1.x.",
+  "title": "Standard run: 10 shots, each testing something different (indoor, house yard, busy road, a night flight, the city at night, and the swamp last, the rest by day), fixed 4 minutes 13 s (253 s)",
+  "description": "The one benchmark scenario. 10 views from one frozen save, each chosen to test something the others do not: one room inside the house, the house from across the lot, a busy road with traffic (from above and a fast streaming run), a night flight to the city, a fast run down a city road, the city-centre intersection, the centre from 150 m, and last the swamp 1.5 km from the house (from above and a wide shot from a rooftop). Every steady-state shot measures 16 s after a fixed unmeasured settle (2 s after a short move, longer where the clock changes or the camera jumps far); the 3 streaming runs are measured on their own and left out of the run's steady-state frame time. Order: the kitchen, the house yard, the busy road (overhead, then the streaming run), the night flight to the city, the city road, the city-centre intersection and the centre from 150 m, then the two swamp shots last because the swamp is 1.5 km from the house and 5 km from the city centre, far from the rest. Lighting runs forward through one day and night: midday (indoor, house yard, the busy road, 4 shots on the run clock), night (23:00, 4), then midday again (12:00, the 2 swamp shots, the clock set back); the tool sets and holds each shot's time from the start of its settle, and the swamp's 14 s settle covers the jump and the clock change. Every duration is fixed: the harness never extends a shot; a shot whose scene is not ready is flagged, not waited for. Shots marked dynamic_content traffic show passing vehicles, so their run-to-run variance is higher. 0.6.0 (2026-12-04): shot selection reworked for core rendering far from the spawn (owner: too many redundant shots); 5 minutes in all. 1.0.0 (2026-12-04): the junction drift and the bridge aerial removed (owner: \"we do 10 shots now\"); 253 s in all; a different shot set, so not comparable with earlier versions. 2.0.0 (2026-12-04): the swamp shots moved from 2nd and 3rd to last (owner: \"the swamp tests should come last, after all the other scenes, because of how theyre far away from the rest\"); the same 10 shots and 253 s, but the streaming state and clock sequence per shot changed, so not comparable with 1.x. 3.0.0 (2026-12-04): the busy road shots (overhead, streaming run) and the two swamp shots moved to daytime (owner: \"busy road 22m up & fast run down busy road should be daytime\", \"both swamp should be daytime\"); the same 10 shots and 253 s, but their lighting changed, so not comparable with 2.x for those four shots.",
   "game_build": "1.0.2.1",
   "save": "benchmark-save-v1.0",
   "area": "mixed",
@@ -14,7 +14,7 @@
     "time_of_day": "12:00",
     "pin_weather": false,
     "weather": null,
-    "notes": "The clock is paused and set to 12:00 for the run (0.2.0); 0.6.0: a shot's own time_of_day (dawn 06:15, dusk 19:45, night 23:00) is set and held from the start of its settle. Weather is not pinned yet: the outdoor shots record the save's weather until the camera map has a weather section."
+    "notes": "The clock is paused and set to 12:00 for the run (0.2.0); 0.6.0: a shot's own time_of_day (night 23:00; midday 12:00, which the run clock already holds, is used for the swamp shots after the night block) is set and held from the start of its settle. Weather is not pinned yet: the outdoor shots record the save's weather until the camera map has a weather section."
   },
   "timing": {
     "world_entry_to_pin_s": 3.0,
@@ -55,10 +55,9 @@
       "camera": "static",
       "category": "outdoor-static",
       "status": "scouted",
-      "description": "Tests a busy road from above at dusk: traffic, headlights, road surface detail. About 200 m from the house: the owner's view of the busy multi-lane road (gantry signs, shops), raised 24 m and aimed down at the road.",
+      "description": "Tests a busy road from above by day: traffic, road surface detail. About 200 m from the house: the owner's view of the busy multi-lane road (gantry signs, shops), raised 24 m and aimed down at the road.",
       "scouting": "owner-play 2026-12-04 06:45:06 (mark 3; owner: 'the camera is gonna need to be higher in the sky and aimed downwards')",
-      "dynamic_content": "traffic",
-      "time_of_day": "19:45"
+      "dynamic_content": "traffic"
     },
     {
       "id": "busy-road-streaming",
@@ -67,10 +66,9 @@
       "camera": "moving",
       "category": "streaming",
       "status": "scouted",
-      "description": "Tests texture and world streaming at dusk: a fast 427 m run along the busy road. A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
+      "description": "Tests texture and world streaming by day: a fast 427 m run along the busy road. A fast camera run of 427 m in 8 s (53 m/s, constant speed) along the busy road, 3 m above the owner's drive line, along the busy road, from the gantry-sign view (mark 4) north to mark 5, then a 2 s hold. It is measured as a streaming test (hitches, disk reads, texture uploads), not as a steady-state view.",
       "scouting": "owner-play 2026-12-04 06:45:55 (mark 4) and 06:48:16 (mark 5), owner: 'quickly animating between this one and the prev mark would be a good idea to test texture streaming & world streaming'; track = the owner's own drive (poses.csv), turn-around skipped, smoothed, resampled to uniform arc length",
-      "dynamic_content": "traffic",
-      "time_of_day": "19:45"
+      "dynamic_content": "traffic"
     },
     {
       "id": "flyover-m1-m10",
@@ -140,9 +138,9 @@
       "camera": "static",
       "category": "outdoor-static",
       "status": "scouted",
-      "description": "Tests dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
+      "description": "Tests dense vegetation and water from above in a midday sun: foliage overdraw, alpha-tested leaves. The swampy area 1.48 km from the house (mark 11): the owner's camera raised 10 m, pitched down onto the swamp (foliage, water, nature).",
       "scouting": "owner-play 2026-12-04 08:07:50 (mark 11) and 08:08 'current pos + 10m in the sky with an angle that goes down'; no still (recorder stalled 08:05-08:09), unverified render",
-      "time_of_day": "06:15",
+      "time_of_day": "12:00",
       "requires": [
         "focus"
       ]
@@ -154,10 +152,10 @@
       "camera": "static",
       "category": "outdoor-static",
       "status": "scouted",
-      "description": "Tests a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
+      "description": "Tests a wide field of view (67 deg) at midday: more geometry in frame, shacks, jetties and water reflections. About 85 m north of mark 11: over a rooftop onto swamp shacks, jetties and water (mark 12), 5 m above the owner's camera with the owner's angle and a wider field of view.",
       "scouting": "owner-play 2026-12-04 08:09:50 (mark 12, still from 08:09:20) 'ditto for current shot, 5m in the sky, wider fov, current angle sounds good'",
       "fov_deg": 67,
-      "time_of_day": "06:15",
+      "time_of_day": "12:00",
       "requires": [
         "focus"
       ]
@@ -4916,7 +4914,7 @@
       "measured": false,
       "duration_s": 6.0,
       "pose": "busy-road-overhead",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: the clock to dusk, 200 m from the house and 22 m up (dusk)."
+      "description": "Unmeasured: the camera has just jumped here; the view settles: 200 m from the house and 22 m up (day)."
     },
     {
       "id": "busy-road-overhead",
@@ -4936,7 +4934,7 @@
       "measured": false,
       "duration_s": 2.0,
       "pose": "busy-road-streaming-k0",
-      "description": "Unmeasured: the camera has just jumped here; the view settles (dusk)."
+      "description": "Unmeasured: the camera has just jumped here; the view settles (day)."
     },
     {
       "id": "busy-road-streaming",
@@ -5946,7 +5944,7 @@
       "measured": false,
       "duration_s": 14.0,
       "pose": "swamp-aerial",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: the 5 km jump from the city centre back to the swamp, the last and farthest shot, and the clock to dawn (dawn)."
+      "description": "Unmeasured: the camera has just jumped here; the view settles: the 5 km jump from the city centre back to the swamp, the last and farthest shot, and the clock back to midday (day)."
     },
     {
       "id": "swamp-aerial",
@@ -5966,7 +5964,7 @@
       "measured": false,
       "duration_s": 4.0,
       "pose": "swamp-village-wide",
-      "description": "Unmeasured: the camera has just jumped here; the view settles: 85 m from the previous view (dawn)."
+      "description": "Unmeasured: the camera has just jumped here; the view settles: 85 m from the previous view (day)."
     },
     {
       "id": "swamp-village-wide",

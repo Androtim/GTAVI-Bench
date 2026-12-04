@@ -2,7 +2,7 @@
 //! The repository's standard path: many unique shots, each a real shot of at least 10 s, a few
 //! moving, indoor and outdoor, one indoor-to-outdoor cut, a busy road, 10 shots in 253 s (owner 2026-12-04: "we do 10 shots now"),
 //! every steady-state measured window the same length (12 s or more), one streaming run (the night flight) measured on
-//! its own, lighting forward through one day and night (midday, dusk, night, then dawn: the swamp last, owner 2026-12-04
+//! its own, lighting forward through one day and night (midday, night, then midday again: the swamp last, owner 2026-12-04
 //! "the swamp tests should come last", path 2.0.0), one hero shot, and every pose derivable from
 //! the one captured pose (kitchen) that the local camera map holds.
 
@@ -89,19 +89,19 @@ fn the_standard_path_is_ten_unique_real_shots_in_253_s() {
     let traffic = shots.iter().filter(|s| s["dynamic_content"] == "traffic").count();
     assert!(traffic >= 2, "{traffic} traffic shots");
 
-    // lighting (owner 2026-12-04): day, dusk, night and dawn, at least 2 shots each, the city at night; the clock runs
-    // forward once (midday, dusk, night, then dawn past midnight) with no flip back, and the swamp (dawn) is last
-    let rank = |s: &serde_json::Value| match s["time_of_day"].as_str() { None => 0, Some("19:45") => 1, Some("23:00") => 2, Some("06:15") => 3, Some(o) => panic!("{o}") };
-    let outdoor: Vec<i32> = shots.iter().filter(|s| s["area"] == "outdoor").map(rank).collect();
-    assert!(outdoor.windows(2).all(|w| w[0] <= w[1]), "lighting never goes back: {outdoor:?}");
-    for l in 0..4 {
+    // lighting (owner 2026-12-04; path 3.0.0: the busy road and the swamp by day): day and night, at least 2 shots each,
+    // the city at night; midday (the run clock, 4 shots untimed), the night block, then back to midday (12:00) for the swamp
+    let rank = |s: &serde_json::Value| match s["time_of_day"].as_str() { None | Some("12:00") => 0, Some("23:00") => 2, Some(o) => panic!("{o}") };
+    let order: Vec<i32> = shots.iter().map(rank).collect();
+    assert_eq!(order, [0, 0, 0, 0, 2, 2, 2, 2, 0, 0], "day, day, busy road by day, night block, swamp by day");
+    for l in [0, 2] {
         assert!(shots.iter().filter(|s| rank(s) == l).count() >= 2, "lighting {l}: 2 shots or more");
     }
     let ids: Vec<&str> = shots.iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["kitchen-dolly", "house-yard-wide", "busy-road-overhead", "busy-road-streaming", "flyover-m1-m10", "city-road-streaming",
         "city-centre-intersection", "city-night-aerial", "swamp-aerial", "swamp-village-wide"], "path 2.0.0 order: the far swamp shots last");
-    assert!(shots[8..].iter().all(|s| rank(s) == 3), "the dawn swamp block is last");
-    assert_eq!(d["version"], "2.0.0");
+    assert!(shots[8..].iter().all(|s| rank(s) == 0), "the daytime swamp block is last");
+    assert_eq!(d["version"], "3.0.0");
     assert!(shots.iter().filter(|s| s["area"] == "indoor").all(|s| s.get("time_of_day").is_none()), "indoor at midday");
     let heroes: Vec<&str> = shots.iter().filter(|s| s["hero"] == true).map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(heroes, vec!["city-night-aerial"]);

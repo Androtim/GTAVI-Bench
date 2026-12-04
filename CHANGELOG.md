@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [1.0.3] - Unreleased
+
+### Changed
+
+- Standard path 3.0.0 (owner 2026-12-04: "busy road 22m up & fast run down busy road should be daytime", "both swamp should be daytime"): `busy-road-overhead` and `busy-road-streaming` no longer set dusk 19:45 and run at midday on the run clock (12:00); `swamp-aerial` and `swamp-village-wide` set 12:00 instead of dawn 06:15. Same 10 shots and 253 s. Results from path 2.x and 3.0.0 are not comparable (the major version moved, so the report's comparison says so); the other six shots keep their lighting.
+
 ## [1.0.2] - Unreleased
 
 ### Fixed
