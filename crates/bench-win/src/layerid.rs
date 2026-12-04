@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Gathers what bench_core::layerid names a layer from: the exe's version resource, its PE link
-//! time and hash, a README next to it, and the git checkout it sits in (branch, commit, tags at
+//! time and hash, a README next to it, a release's own version files (version.txt, SOURCE.txt,
+//! a JSON build file), and the git checkout it sits in (branch, commit, tags at
 //! HEAD, `git describe`, HEAD's subject, dirty). Reads files only; `git` (when installed) is run
 //! read-only without a window. Nothing here keeps a full path.
 
@@ -30,6 +31,62 @@ fn readme_name(folder: &Path) -> Option<String> {
         }
     }
     None
+}
+
+/// Release files read beside the exe (bench_core::layerid::sidecar), by lowercase name; plus
+/// any plain version file (`layerid::is_version_file`).
+const RELEASE_FILES: &[&str] = &["source.txt", "build.txt", "build-info.json", "linkoarts.json", "recomplauncher.json", "version.json", "build.json"];
+
+/// Subfolders of the exe's folder never looked into for a version file.
+const SKIP_SUBFOLDERS: &[&str] = &["deps", "incremental", "examples", "build", ".fingerprint", "node_modules", "shaders", "cache"];
+
+/// The small text files that may name a release without git: in the exe's folder (release files
+/// and version files), version files in its subfolders ("fire\fire-version.txt",
+/// "source\BUILD-VERSION.txt"), and release files in the parent folder unless it is the
+/// extraction folder "x" or a download folder (MANIFEST.json). Read only, files under 64 KiB,
+/// the first 8 KiB of each; paths relative to the exe's folder, never full paths.
+fn release_files(folder: &Path) -> Vec<(String, String)> {
+    let read = |p: &Path| -> Option<String> {
+        let m = p.metadata().ok()?;
+        if !m.is_file() || m.len() > 64 * 1024 {
+            return None;
+        }
+        let b = std::fs::read(p).ok()?;
+        Some(String::from_utf8_lossy(&b[..b.len().min(8192)]).into_owned())
+    };
+    let list = |d: &Path| -> Vec<(String, PathBuf)> {
+        std::fs::read_dir(d).map(|r| r.flatten().take(500).map(|e| (e.file_name().to_string_lossy().into_owned(), e.path())).collect()).unwrap_or_default()
+    };
+    let wanted = |n: &str| { let l = n.to_ascii_lowercase(); RELEASE_FILES.contains(&l.as_str()) || layerid::is_version_file(&l) };
+    let mut out = vec![];
+    let here = list(folder);
+    for (n, p) in &here {
+        if wanted(n) && p.is_file() {
+            out.extend(read(p).map(|t| (n.clone(), t)));
+        }
+    }
+    for (n, p) in &here {
+        let l = n.to_ascii_lowercase();
+        if !p.is_dir() || l.starts_with('.') || SKIP_SUBFOLDERS.contains(&l.as_str()) || layerid::GENERIC_FOLDERS.contains(&l.as_str()) {
+            continue;
+        }
+        for (sn, sp) in list(p) {
+            if layerid::is_version_file(&sn.to_ascii_lowercase()) {
+                out.extend(read(&sp).map(|t| (format!("{n}/{sn}"), t)));
+            }
+        }
+    }
+    if let Some(parent) = folder.parent().filter(|p| p.parent().is_some()) {
+        let pn = parent.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if pn != "x" && !parent.join("MANIFEST.json").exists() {
+            for (n, p) in list(parent) {
+                if wanted(&n) && p.is_file() {
+                    out.extend(read(&p).map(|t| (format!("../{n}"), t)));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The git checkout holding `folder` (it or up to six parents).
@@ -80,6 +137,7 @@ pub fn gather(exe: &Path, family: Option<&str>, user_label: Option<String>) -> I
         link_time_utc: layerid::pe_link_time(&head).map(layerid::utc_of_epoch),
         sha256: crate::clues::sha256_file(exe),
         git: git_of(folder, mtime),
+        release_files: release_files(folder),
     }
 }
 

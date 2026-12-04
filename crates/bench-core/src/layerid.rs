@@ -41,6 +41,10 @@ pub struct Inputs {
     pub link_time_utc: Option<String>,
     pub sha256: Option<String>,
     pub git: Option<Git>,
+    /// Small text files that may name a release without git ([`sidecar`]): (path relative to the
+    /// exe's folder with `/`, e.g. "version.txt", "fire/fire-version.txt", "../linkoarts.json";
+    /// the first few KiB of text). Never a full path.
+    pub release_files: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -124,6 +128,226 @@ pub fn release_of_subject(subject: &str) -> Option<String> {
     ok.then(|| head.to_string())
 }
 
+// ---------------------------------------------------------------- releases without git
+
+/// A version string: "v1.0.2", "0.1.23", "2026.12.03.1", "1.1-beta.2" (a digit first, after an
+/// optional "v"; no spaces; at most 40 characters).
+pub fn version_like(s: &str) -> bool {
+    let t = s.trim();
+    let body = t.strip_prefix(['v', 'V']).unwrap_or(t);
+    !t.is_empty() && t.len() <= 40 && body.starts_with(|c: char| c.is_ascii_digit())
+        && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-_+".contains(c))
+}
+
+/// A plain version file's name (lowercase): "version", "version.txt", "build-version.txt",
+/// "fire-version.txt", "x_version.txt".
+pub fn is_version_file(lower_name: &str) -> bool {
+    matches!(lower_name, "version" | "version.txt") || lower_name.ends_with("-version.txt") || lower_name.ends_with("_version.txt")
+}
+
+/// What a release's own files say ([`Inputs::release_files`]): a name and a version, each with
+/// the file it came from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sidecar {
+    pub name: Option<(String, String)>,
+    pub version: Option<(String, String)>,
+}
+
+fn short_name(s: &str) -> Option<String> {
+    let t = s.trim().trim_start_matches('#').trim();
+    (!t.is_empty() && t.chars().count() <= 60 && !t.contains("://")).then(|| t.to_string())
+}
+
+/// The release's name and version from its files, most reliable first: a plain version file's
+/// first line (version.txt, fire-version.txt, BUILD-VERSION.txt), a JSON build file
+/// ("version"/"build"; "project"/"productName"/"name"), SOURCE.txt's first line ("Name 1.2"),
+/// BUILD.txt's first line ("Name by Author", name only).
+pub fn sidecar(files: &[(String, String)]) -> Sidecar {
+    let mut out = Sidecar::default();
+    let base = |rel: &str| rel.rsplit('/').next().unwrap_or(rel).to_ascii_lowercase();
+    let first = |t: &str| t.trim_start_matches('\u{feff}').lines().map(str::trim).find(|l| !l.is_empty()).map(String::from);
+    for (rel, text) in files.iter().filter(|(r, _)| is_version_file(&base(r))) {
+        if let Some(l) = first(text).filter(|l| version_like(l)) {
+            out.version = Some((l, rel.clone()));
+            break;
+        }
+    }
+    for (rel, text) in files.iter().filter(|(r, _)| base(r).ends_with(".json")) {
+        let Ok(v) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) else { continue };
+        if out.version.is_none() {
+            let ver = ["version", "build", "buildVersion", "build_version"].iter().find_map(|k| match &v[*k] {
+                Value::String(s) => Some(s.trim().to_string()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            }).filter(|s| version_like(s));
+            if let Some(x) = ver {
+                out.version = Some((x, rel.clone()));
+            }
+        }
+        if out.name.is_none() {
+            if let Some(x) = ["project", "productName", "product_name", "name"].iter().find_map(|k| v[*k].as_str()).and_then(short_name) {
+                out.name = Some((x, rel.clone()));
+            }
+        }
+    }
+    for (rel, text) in files.iter().filter(|(r, _)| base(r) == "source.txt") {
+        // "VIctory-SandBar 0.3.1": a name only with a version after it
+        if let Some((n, v)) = first(text).and_then(|l| l.rsplit_once(' ').map(|(n, v)| (n.to_string(), v.to_string()))).filter(|(_, v)| version_like(v)) {
+            if out.name.is_none() {
+                out.name = short_name(&n).map(|n| (n, rel.clone()));
+            }
+            if out.version.is_none() {
+                out.version = Some((v, rel.clone()));
+            }
+        }
+    }
+    for (rel, text) in files.iter().filter(|(r, _)| base(r) == "build.txt") {
+        // "Ocean Drive by SpaYco"
+        if out.name.is_none() {
+            out.name = first(text).and_then(|l| l.split_once(" by ").and_then(|(n, _)| short_name(n))).map(|n| (n, rel.clone()));
+        }
+    }
+    out
+}
+
+/// Words in a release folder or archive name that are not the layer's name or version.
+const PLATFORM_WORDS: &[&str] = &["windows", "win64", "win32", "win", "x64", "x86", "amd64", "generic", "znver2", "znver3", "znver4",
+    "portable", "runtime", "setup"];
+/// Words that start a version when a number follows: "test-14", "beta-3".
+const QUALIFIERS: &[&str] = &["test", "beta", "alpha", "rc", "preview", "stage", "build", "dev", "pre", "nightly", "hotfix", "patch"];
+
+/// A release folder or archive name split into the layer's name and its version:
+/// "jaxe-amd-v2026.12.03.1" gives ("jaxe-amd", "v2026.12.03.1"), "Broadside-RT-test-14" gives
+/// ("Broadside-RT", "test-14"), "OceanDrive-0.1.23-by-SpaYco-windows-x64" gives ("OceanDrive",
+/// "0.1.23"), "v1.1" gives (None, "v1.1"), "cool_fox-windows-x64" gives ("cool_fox", None).
+/// Platform words, a trailing commit hash and "by <author>" are dropped.
+pub fn split_release_name(name: &str) -> (Option<String>, Option<String>) {
+    let mut s = name.trim();
+    for ext in [".zip", ".7z", ".rar", ".tar.gz"] {
+        if s.len() > ext.len() && s.to_ascii_lowercase().ends_with(ext) {
+            s = &s[..s.len() - ext.len()];
+        }
+    }
+    let mut toks: Vec<(usize, usize)> = vec![];
+    let mut start = None;
+    for (i, c) in s.char_indices() {
+        if "-_ ".contains(c) {
+            if let Some(st) = start.take() {
+                toks.push((st, i));
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(st) = start {
+        toks.push((st, s.len()));
+    }
+    let w = |t: &(usize, usize)| s[t.0..t.1].to_ascii_lowercase();
+    if let Some(i) = toks.iter().position(|t| w(t) == "by").filter(|i| *i > 0) {
+        toks.truncate(i);
+    }
+    // platform words anywhere but first ("x86_64" is "x86" then "64"); a trailing commit hash
+    let mut keep = vec![];
+    for (k, t) in toks.iter().enumerate() {
+        let l = w(t);
+        let after_x86 = k > 0 && w(&toks[k - 1]) == "x86" && l == "64";
+        if k > 0 && (PLATFORM_WORDS.contains(&l.as_str()) || after_x86) {
+            continue;
+        }
+        keep.push(*t);
+    }
+    let hexy = |l: &str| (7..=12).contains(&l.len()) && l.chars().all(|c| c.is_ascii_hexdigit())
+        && l.chars().any(|c| c.is_ascii_digit()) && l.chars().any(|c| c.is_ascii_alphabetic());
+    if keep.len() > 1 && keep.last().is_some_and(|t| hexy(&w(t))) {
+        keep.pop();
+    }
+    let strong = |t: &str| {
+        let b = t.strip_prefix(['v', 'V']).unwrap_or(t);
+        (b.len() < t.len() && b.starts_with(|c: char| c.is_ascii_digit())) || (t.starts_with(|c: char| c.is_ascii_digit()) && t.contains('.'))
+    };
+    let digits = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit());
+    let mut vstart = None;
+    for i in 0..keep.len() {
+        let t = &s[keep[i].0..keep[i].1];
+        if strong(t) {
+            vstart = Some(i);
+            break;
+        }
+        if digits(t) {
+            if i > 0 && QUALIFIERS.contains(&w(&keep[i - 1]).as_str()) {
+                vstart = Some(i - 1);
+                break;
+            }
+            if t.len() >= 4 || keep[i..].iter().all(|k| digits(&s[k.0..k.1])) {
+                vstart = Some(i);
+                break;
+            }
+        }
+    }
+    // the name ends where the version starts; a date before a real version
+    // ("XEN-portable-2026-12-03-v1.0.2") is left out of both
+    let name_end = vstart.unwrap_or(keep.len());
+    if let Some(v) = vstart {
+        if let Some(j) = (v + 1..keep.len()).find(|j| strong(&s[keep[*j].0..keep[*j].1])) {
+            if keep[v..j].iter().all(|k| digits(&s[k.0..k.1])) {
+                vstart = Some(j);
+            }
+        }
+    }
+    let mut nm = String::new();
+    for (k, t) in keep[..name_end].iter().enumerate() {
+        if k > 0 {
+            let sep = s[..t.0].chars().last().filter(|c| "-_ ".contains(*c)).unwrap_or('-');
+            nm.push(sep);
+        }
+        nm.push_str(&s[t.0..t.1]);
+    }
+    let ver = vstart.map(|v| s[keep[v].0..keep[keep.len() - 1].1].to_string());
+    ((!nm.is_empty()).then_some(nm), ver)
+}
+
+/// The name and version the folders above the exe give: walking up past build-output folders
+/// (bin, runner, target\<profile>), the extraction folder "x" and user folders, the nearest
+/// folder's name and the nearest version (looked for up to two folders above the name).
+/// "...\Broadside-RT\rt-test-14\x\Broadside-RT-test-14\victory.exe" gives ("Broadside-RT",
+/// "test-14"); "...\Darner\v2026.12.03.02\darner.exe" gives ("Darner", "v2026.12.03.02").
+pub fn folder_release(exe_path: &str) -> (Option<String>, Option<String>) {
+    let p = exe_path.replace('/', "\\");
+    let user = user_name_of(&p).map(|u| u.to_ascii_lowercase());
+    let parts: Vec<&str> = p.split('\\').filter(|s| !s.is_empty()).collect();
+    let (mut name, mut ver): (Option<String>, Option<String>) = (None, None);
+    let mut after_name = 0;
+    for idx in (0..parts.len().saturating_sub(1)).rev() {
+        let n = parts[idx];
+        let l = n.to_ascii_lowercase();
+        if l.ends_with(':') {
+            break;
+        }
+        let under_target = idx > 0 && parts[idx - 1].eq_ignore_ascii_case("target");
+        if GENERIC_FOLDERS.contains(&l.as_str()) || Some(&l) == user.as_ref() || l.starts_with('.') || n.chars().count() <= 1
+            || l == "runner" || under_target {
+            continue;
+        }
+        if name.is_some() {
+            after_name += 1;
+            if after_name > 2 {
+                break;
+            }
+        }
+        let (fname, fver) = split_release_name(n);
+        if ver.is_none() && fver.is_some() {
+            ver = fver;
+        }
+        if name.is_none() {
+            name = fname;
+        }
+        if name.is_some() && ver.is_some() {
+            break;
+        }
+    }
+    (name, ver)
+}
+
 /// The name and which source won, in the order the owner asked for.
 pub fn name_of(i: &Inputs) -> (String, &'static str) {
     let stem = exe_stem(&i.exe_path).to_ascii_lowercase();
@@ -131,13 +355,14 @@ pub fn name_of(i: &Inputs) -> (String, &'static str) {
         let l = t.to_ascii_lowercase();
         !GENERIC_TITLES.contains(&l.as_str()) && l != stem
     });
-    let cands: [(Option<String>, &'static str); 6] = [
+    let cands: [(Option<String>, &'static str); 7] = [
         (clean(&i.user_label), "user label"),
         (clean(&i.product_name), "exe version resource (ProductName)"),
         (clean(&i.file_description), "exe version resource (FileDescription)"),
         (title, "game window title"),
+        (sidecar(&i.release_files).name.map(|n| n.0), "release file next to the exe"),
         (clean(&i.readme_name), "README next to the exe"),
-        (folder_name(&i.exe_path), "folder name"),
+        (folder_release(&i.exe_path).0.or_else(|| folder_name(&i.exe_path)), "folder name"),
     ];
     for (v, src) in cands {
         if let Some(v) = v {
@@ -161,6 +386,11 @@ pub fn identify(i: &Inputs) -> Value {
     put("readme", clean(&i.readme_name));
     put("folder_name", folder_name(&i.exe_path));
     put("exe_file_name", Some(exe_name(&i.exe_path)));
+    let side = sidecar(&i.release_files);
+    let (_, folder_ver) = folder_release(&i.exe_path);
+    put("release_file_name", side.name.as_ref().map(|n| n.0.clone()));
+    put("release_file_version", side.version.as_ref().map(|v| v.0.clone()));
+    put("folder_version", folder_ver.clone());
     let git = i.git.as_ref().map(|g| {
         let release = g.tags.first().cloned().or_else(|| g.subject.as_deref().and_then(release_of_subject));
         json!({
@@ -170,9 +400,25 @@ pub fn identify(i: &Inputs) -> Value {
             "dirty": g.dirty, "exe_older_than_head": g.exe_older_than_head,
         })
     });
+    // the release: git first (a tag, a "landingNN:" subject), then the release's own files, the
+    // folder or archive name, the exe's version resource
+    let git_rel = git.as_ref().and_then(|g| g["release"].as_str().map(|r| (r.to_string(), format!("git {}", g["release_source"].as_str().unwrap_or("tag")))));
+    let release_files = side.version.map(|(v, f)| (v, format!("release file ({f})")));
+    let folder = folder_ver.map(|v| (v, "folder name".to_string()));
+    let from_release = git_rel.is_none() && (release_files.is_some() || folder.is_some());
+    let (release, release_source) = git_rel.or(release_files).or(folder)
+        .or_else(|| clean(&i.product_version).map(|v| (v, "exe version resource (ProductVersion)".into())))
+        .or_else(|| clean(&i.file_version).map(|v| (v, "exe version resource (FileVersion)".into())))
+        .map(|(a, b)| (Some(a), Some(b))).unwrap_or((None, None));
+    // "git": a checkout (commit shown); "release": a downloaded release named by its files or
+    // folders (no commit); "exe": neither
+    let kind = if i.git.is_some() { "git" } else if from_release { "release" } else { "exe" };
     json!({
         "name": name,
         "name_source": source,
+        "release": release,
+        "release_source": release_source,
+        "kind": kind,
         "family": i.family,
         "file_version": clean(&i.file_version),
         "product_version": clean(&i.product_version),
@@ -193,7 +439,7 @@ fn st<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 /// The release or version shown beside the name: a tag, a release from the commit subject, the
 /// product/file version.
 pub fn release(id: &Value) -> Option<String> {
-    st(&id["git"], "release").or(st(id, "product_version")).or(st(id, "file_version")).map(String::from)
+    st(id, "release").or(st(&id["git"], "release")).or(st(id, "product_version")).or(st(id, "file_version")).map(String::from)
 }
 
 /// `s` as a file-name slug: lowercase ASCII letters, digits and single dashes, at most `max`
@@ -228,7 +474,7 @@ pub fn slugify(s: &str, max: usize) -> String {
 /// path never reaches the identity's name. None when nothing is left.
 pub fn run_slug(identity: &Value, exe_path: Option<&str>) -> Option<String> {
     let name = st(identity, "name")?;
-    let release = identity["git"]["release"].as_str().map(str::trim).filter(|r| !r.is_empty());
+    let release = st(identity, "release").or(st(&identity["git"], "release")).map(str::trim).filter(|r| !r.is_empty());
     let text = match release {
         Some(r) if !name.to_ascii_lowercase().contains(&r.to_ascii_lowercase()) => format!("{name} {r}"),
         _ => name.to_string(),
@@ -245,9 +491,11 @@ pub fn card_lines(rep: &Value) -> (String, String) {
     let id = &rep["provenance"]["layer"]["identity"];
     let layer = &rep["provenance"]["layer"];
     let name = st(id, "name").or(st(layer, "name")).or(layer["profile"]["id"].as_str()).unwrap_or("unknown layer").to_string();
+    // a downloaded release (no git): "jaxe-amd · v2026.12.03.1 (release)", never a commit
+    let tag = if id["kind"] == "release" { " (release)" } else { "" };
     let head = match release(id) {
-        Some(r) if !name.to_ascii_lowercase().contains(&r.to_ascii_lowercase()) => format!("{name} \u{00b7} {r}"),
-        _ => name,
+        Some(r) if !name.to_ascii_lowercase().contains(&r.to_ascii_lowercase()) => format!("{name} \u{00b7} {r}{tag}"),
+        _ => format!("{name}{tag}"),
     };
     let mut d = vec![];
     if let Some(f) = st(id, "family").or(layer["profile"]["id"].as_str()) {
@@ -370,6 +618,101 @@ mod tests {
         assert_eq!(release_of_subject("landing13: x").as_deref(), Some("landing13"));
         // older reports: the detected name
         assert_eq!(card_lines(&json!({"provenance": {"layer": {"name": "victory", "exe_sha256": "2899fece00"}}})).0, "victory");
+    }
+
+    #[test]
+    fn release_names_split_into_name_and_version() {
+        let sp = |s: &str| split_release_name(s);
+        let nv = |n: &str, v: &str| (Some(n.to_string()), Some(v.to_string()));
+        assert_eq!(sp("jaxe-amd-v2026.12.03.1"), nv("jaxe-amd", "v2026.12.03.1"));
+        assert_eq!(sp("Broadside-RT-test-14"), nv("Broadside-RT", "test-14"));
+        assert_eq!(sp("VIctory-Hydra-v2.1-Stage18"), nv("VIctory-Hydra", "v2.1-Stage18"));
+        assert_eq!(sp("victory-v2026.12.01.01-test"), nv("victory", "v2026.12.01.01-test"));
+        assert_eq!(sp("VIctory-Fire-1.1"), nv("VIctory-Fire", "1.1"));
+        assert_eq!(sp("VIctory-SandBar-0.3.1-d16230da"), nv("VIctory-SandBar", "0.3.1"));
+        assert_eq!(sp("OceanDrive-0.1.23-by-SpaYco-windows-x64"), nv("OceanDrive", "0.1.23"));
+        assert_eq!(sp("PercyScarlett_v1.0.1_runtime_Win64"), nv("PercyScarlett", "v1.0.1"));
+        assert_eq!(sp("Project-Wanted-2026-12-02"), nv("Project-Wanted", "2026-12-02"));
+        assert_eq!(sp("ReVictory-RDNA3-rx7000-v1"), nv("ReVictory-RDNA3-rx7000", "v1"));
+        assert_eq!(sp("victory-bogdy-v0.2.0-beta.19-windows-x64-generic"), nv("victory-bogdy", "v0.2.0-beta.19"));
+        assert_eq!(sp("VIctory-AMD-XEN-portable-2026-12-03-v1.0.2"), nv("VIctory-AMD-XEN", "v1.0.2"));
+        assert_eq!(sp("momsbisburi-gov14-20261203"), nv("momsbisburi-gov14", "20261203"));
+        assert_eq!(sp("Vesper-v0.9.2-win64"), nv("Vesper", "v0.9.2"));
+        assert_eq!(sp("Broadside-RT-test-14.zip"), nv("Broadside-RT", "test-14"));
+        assert_eq!(sp("cool_fox-windows-x64"), (Some("cool_fox".into()), None));
+        assert_eq!(sp("foxhound-x86_64"), (Some("foxhound".into()), None));
+        assert_eq!(sp("kilo-nvidia"), (Some("kilo-nvidia".into()), None));
+        assert_eq!(sp("VIctory-xmem"), (Some("VIctory-xmem".into()), None));
+        assert_eq!(sp("v2026.12.03.02"), (None, Some("v2026.12.03.02".into())));
+        assert_eq!(sp("1.1"), (None, Some("1.1".into())));
+    }
+
+    #[test]
+    fn folders_give_the_release() {
+        let r = r"C:\Users\Someone\AppData\Local\GTAVI-bench\releases";
+        let fr = |p: &str| folder_release(&format!("{r}{p}"));
+        let nv = |n: &str, v: &str| (Some(n.to_string()), Some(v.to_string()));
+        assert_eq!(fr(r"\Broadside-RT\rt-test-14\x\Broadside-RT-test-14\victory.exe"), nv("Broadside-RT", "test-14"));
+        assert_eq!(fr(r"\Darner\v2026.12.03.02\darner.exe"), nv("Darner", "v2026.12.03.02"));
+        // a name-only folder: the version from the tag folder above the extraction folder
+        assert_eq!(fr(r"\cool_fox\v2026.12.02.01\x\cool_fox-windows-x64\target\release\cool_fox.exe"), nv("cool_fox", "v2026.12.02.01"));
+        assert_eq!(fr(r"\eikkapine\v2026.12.03.1\x\jaxe-nvidia-v2026.12.03.1\target\diag\jaxe.exe"), nv("jaxe-nvidia", "v2026.12.03.1"));
+        assert_eq!(fr(r"\LinkoArts-build\v0.20\x\LinkoArts-build\LinkoArts-build\runner\LinkoArts-VI.exe"), nv("LinkoArts-build", "v0.20"));
+        // a checkout: no version from unrelated folders far above
+        assert_eq!(folder_release(r"D:\GTAVI\compat-layer\kilo-nvidia\target\release\victory.exe"), (Some("kilo-nvidia".into()), None));
+        assert_eq!(folder_release(r"C:\Users\Someone\Desktop\victory.exe"), (None, None), "the user's name is never a layer name");
+    }
+
+    #[test]
+    fn release_files_give_name_and_version() {
+        let f = |v: &[(&str, &str)]| sidecar(&v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
+        let s = f(&[("version.txt", "\u{feff}v2026.12.03.1\r\n")]);
+        assert_eq!(s.version, Some(("v2026.12.03.1".into(), "version.txt".into())));
+        assert_eq!(f(&[("fire/fire-version.txt", "1.1\n")]).version.unwrap().0, "1.1");
+        assert_eq!(f(&[("source/BUILD-VERSION.txt", "0.1.23")]).version.unwrap().0, "0.1.23");
+        let s = f(&[("BUILD.txt", "Ocean Drive by SpaYco\nSource revision: 3af12c1\n"), ("source/BUILD-VERSION.txt", "0.1.23")]);
+        assert_eq!((s.name.unwrap().0, s.version.unwrap().0), ("Ocean Drive".into(), "0.1.23".into()));
+        let s = f(&[("../linkoarts.json", r#"{"build": "0.20", "runner": "runner/LinkoArts-VI.exe"}"#)]);
+        assert_eq!((s.name, s.version.unwrap().0), (None, "0.20".to_string()));
+        let s = f(&[("build-info.json", r#"{"project": "VIctory Bogdy", "sourceCommit": "abc", "cpuTarget": "generic"}"#)]);
+        assert_eq!((s.name.unwrap().0, s.version), ("VIctory Bogdy".to_string(), None));
+        let s = f(&[("SOURCE.txt", "VIctory-SandBar 0.3.1\nBuilt from commit d16230da of https://example.invalid/x\n")]);
+        assert_eq!((s.name.unwrap().0, s.version.unwrap().0), ("VIctory-SandBar".into(), "0.3.1".into()));
+        // not a version, not a name
+        assert_eq!(f(&[("version.txt", "see the README"), ("BUILD.txt", "Building on Windows"), ("SOURCE.txt", "https://example.invalid")]), Sidecar::default());
+    }
+
+    #[test]
+    fn a_release_without_git_reads_name_and_version() {
+        let i = Inputs {
+            exe_path: r"C:\Users\Someone\AppData\Local\GTAVI-bench\releases\eikkapine\v2026.12.03.1\x\jaxe-amd-v2026.12.03.1\jaxe.exe".into(),
+            family: Some("VIctory".into()),
+            sha256: Some("2899fece2b797dfb".into()),
+            release_files: vec![("version.txt".into(), "v2026.12.03.1\n".into())],
+            ..Default::default()
+        };
+        let id = identify(&i);
+        assert_eq!(id["name"], "jaxe-amd");
+        assert_eq!(id["release"], "v2026.12.03.1");
+        assert_eq!(id["release_source"], "release file (version.txt)");
+        assert_eq!(id["kind"], "release");
+        assert!(!id.to_string().contains("Someone"), "{id}");
+        let rep = json!({"provenance": {"layer": {"identity": id}}});
+        let (h, d) = card_lines(&rep);
+        assert_eq!(h, "jaxe-amd \u{00b7} v2026.12.03.1 (release)");
+        assert!(!d.contains("commit"), "{d}");
+        assert_eq!(run_slug(&rep["provenance"]["layer"]["identity"], Some(&i.exe_path)).as_deref(), Some("jaxe-amd-v2026-12-03-1"));
+        // a SOURCE.txt name wins over the folder; the folder's version when no file has one
+        let i = Inputs { exe_path: r"D:\Layers\VIctory-SandBar-0.3.1-d16230da\victory.exe".into(),
+            release_files: vec![("SOURCE.txt".into(), "VIctory SandBar 0.3.1\n".into())], ..Default::default() };
+        let id = identify(&i);
+        assert_eq!((id["name"].as_str(), id["release"].as_str(), id["name_source"].as_str()), (Some("VIctory SandBar"), Some("0.3.1"), Some("release file next to the exe")));
+        let id = identify(&Inputs { exe_path: r"D:\Layers\Vesper-v0.9.2-win64\vesper.exe".into(), ..Default::default() });
+        assert_eq!((id["name"].as_str(), id["release"].as_str(), id["release_source"].as_str()), (Some("Vesper"), Some("v0.9.2"), Some("folder name")));
+        // the exe's version resource only: a version, not "(release)"
+        let id = identify(&Inputs { exe_path: r"D:\Layers\leila\leila.exe".into(), product_name: Some("Leila".into()), product_version: Some("1.0.0".into()), ..Default::default() });
+        assert_eq!((id["release"].as_str(), id["kind"].as_str()), (Some("1.0.0"), Some("exe")));
+        assert_eq!(card_lines(&json!({"provenance": {"layer": {"identity": id}}})).0, "Leila \u{00b7} 1.0.0");
     }
 
     #[test]
