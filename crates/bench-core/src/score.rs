@@ -557,7 +557,7 @@ pub fn gpu_line(rep: &Value) -> Option<String> {
 }
 
 /// The exact game/layer process's memory over the measured window (GiB). The big figure is the
-/// private working set median; the rest are labelled median/peak pairs.
+/// working set median (what is resident in RAM); the rest are labelled median/peak pairs.
 #[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameRam {
@@ -569,11 +569,11 @@ pub struct GameRam {
     pub commit_peak: Option<f64>,
     pub vram_median: Option<f64>,
     pub vram_peak: Option<f64>,
-    /// "6.6 GiB" or "not measured"
+    /// "12.2 GiB" (the working set median; "5.5 GiB private" if only that was measured) or "not measured"
     pub value: String,
-    /// "Game RAM (game process, private working set median)"
+    /// "RAM used (game process, working set median)"
     pub label: String,
-    /// "Working set 16.1 / 16.4 GiB, private commit 24.5 / 25.0 GiB, dedicated VRAM 11.9 / 12.2 GiB (median / peak)"
+    /// "Working set 12.2 / 12.6 GiB, private working set 5.5 / 5.8 GiB, private commit 25.3 / 26.0 GiB, dedicated VRAM 11.9 / 12.2 GiB (median / peak)"
     pub detail: String,
 }
 
@@ -633,10 +633,16 @@ pub fn game_ram(rep: &Value) -> Option<GameRam> {
         _ => "not measured".into(),
     };
     Some(GameRam {
-        value: r.private_ws_median.map(|v| format!("{v:.1} GiB")).unwrap_or_else(|| "not measured".into()),
-        label: "Game RAM (game process, private working set median)".into(),
-        detail: format!("Working set {}{DOT}private commit {}{DOT}dedicated VRAM {} (median / peak)",
-            pair(r.ws_median, r.ws_peak), pair(r.commit_median, r.commit_peak), pair(r.vram_median, r.vram_peak)),
+        // the headline is the resident working set (the private working set alone leaves out shared
+        // and mapped pages and reads far too low); the private figure and the commit follow
+        value: match (r.ws_median, r.private_ws_median) {
+            (Some(w), _) => format!("{w:.1} GiB"),
+            (None, Some(p)) => format!("{p:.1} GiB private"),
+            _ => "not measured".into(),
+        },
+        label: "RAM used (game process, working set median)".into(),
+        detail: format!("Working set {}{DOT}private working set {}{DOT}private commit {}{DOT}dedicated VRAM {} (median / peak)",
+            pair(r.ws_median, r.ws_peak), pair(r.private_ws_median, r.private_ws_peak), pair(r.commit_median, r.commit_peak), pair(r.vram_median, r.vram_peak)),
         ..r
     })
 }
@@ -849,7 +855,7 @@ pub fn display(rep: &Value) -> Display {
     let pc_ram = pc_ram(rep);
     match &game_ram {
         Some(g) => k.push(format!("{}: {}. {}", g.label, g.value, g.detail)),
-        None => k.push("Game RAM (game process): not measured".into()),
+        None => k.push("RAM used (game process): not measured".into()),
     }
     if let Some(p) = &pc_ram {
         k.push(format!("{}{}", p.text, if p.low { " (low: explains hitches and paging)" } else { "" }));

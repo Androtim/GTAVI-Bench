@@ -627,7 +627,7 @@
             w === null ? null : el("i", { style: `width:${w.toFixed(1)}%;background:${p.judgeColour}` }), el("b")));
       })));
       const facts = [];
-      if (d.gameRam) facts.push(el("li", {}, `Game RAM (game process): ${d.gameRam.value} private working set median · ${d.gameRam.detail}`));
+      if (d.gameRam) facts.push(el("li", {}, `RAM used (game process): ${d.gameRam.value} working set median · ${d.gameRam.detail}`));
       if (d.gpu || d.bottleneck) facts.push(el("li", {}, [d.gpu, d.bottleneck && d.bottleneck.text].filter(Boolean).join(" · ")));
       if (d.paging) facts.push(el("li", { class: d.paging.high ? "amber" : "" }, d.paging.text));
       if (d.pcRam) facts.push(el("li", { class: d.pcRam.low ? "amber" : "" }, d.pcRam.text + (d.pcRam.low ? " · low: explains hitches and paging" : "")));

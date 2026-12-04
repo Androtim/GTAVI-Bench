@@ -1209,8 +1209,10 @@ and a violet-to-teal hairline border. Without stills the card uses the dark desi
 **Tiles.**
 
 - Score, average fps, load to world.
-- Game RAM: the game process's private working set median in large type, with working set, commit
-  and dedicated VRAM median/peak under it ("not measured" when missing).
+- RAM used (the "Game RAM" tile): the game process's working set median (what is resident in RAM) in large type, with
+  private working set, private commit and dedicated VRAM median/peak under it (the private working
+  set alone excludes shared and mapped pages and misled the owner: 5.5 GiB beside a 12.2 GiB working
+  set and 25.3 GiB commit in hud1; scoring is unchanged) ("not measured" when missing).
 
 **The playable bar** runs to 60 fps (200 %), with ticks and one row of milestone labels.
 
