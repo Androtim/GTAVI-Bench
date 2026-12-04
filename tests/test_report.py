@@ -304,6 +304,35 @@ def test_shot_time_of_day_lighting_and_clock_not_held():
     assert [lighting_of(t) for t in ("06:15", "12:00", "19:45", "23:00", "4:59:0", "bad")] == ["dawn", "day", "dusk", "night", "night", None]
 
 
+def test_focus_unavailable_invalidates_and_leaves_the_pools():
+    """0.6.0: a shot with requires ["focus"] in a run without the streaming focus is FOCUS_UNAVAILABLE (invalid) and
+    left out of the run's and its category's pooled frames; a run that set the focus has no flag."""
+    from gtavi_bench.definitions import path_shots
+    sc = load_scenario("indoor", FIX)
+    path = load_path(sc.data["path"], FIX)
+    shots = [dict(s) for s in path_shots(path.data)]
+    for seg in path.data["segments"]:
+        if seg["measured"]:
+            seg["shot"] = seg["id"]
+    path.data["shots"] = shots
+    base = build(load(LEGACY), sc, path, load_preset(sc.data["preset"]))
+    shots[1]["requires"] = ["focus"]
+    r = build(load(LEGACY), sc, path, load_preset(sc.data["preset"]))
+    assert validate(r) == []
+    a, b = r["shots"]
+    f = next(f for f in r["validity"]["flags"] if f["code"] == "FOCUS_UNAVAILABLE")
+    assert f["severity"] == "invalid" and f["segments"] == [b["measured_segment"]] and "no streaming focus" in f["detail"]
+    assert b["valid"] is False and "FOCUS_UNAVAILABLE" in b["flags"] and "FOCUS_UNAVAILABLE" not in a["flags"]
+    assert r["run_summary"]["frame_time"]["frames"] < base["run_summary"]["frame_time"]["frames"]
+    cat = r["run_summary"]["categories"][b["category"]]
+    assert cat["frame_time"]["frames"] < base["run_summary"]["categories"][b["category"]]["frame_time"]["frames"]
+    run = load(LEGACY)
+    run.events.append({"event": "stream-focus", "set": True, "world": [0.0, 0.0, 0.0]})
+    r = build(run, sc, path, load_preset(sc.data["preset"]))
+    assert not any(f["code"] == "FOCUS_UNAVAILABLE" for f in r["validity"]["flags"])
+    assert r["run_summary"]["frame_time"]["frames"] == base["run_summary"]["frame_time"]["frames"]
+
+
 def test_dlss_unavailable_flag():
     """A layer runtime (DLSS) the harness could not find: warn when the settings ask for it, else info."""
     sc = load_scenario("indoor", FIX)

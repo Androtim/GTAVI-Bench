@@ -894,6 +894,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
 | `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
 | `CLOCK_NOT_HELD` | warn | a shot's time of day was set but the clock read at the start or end of its window is more than 5 game minutes off the request (or start and end differ by that much); a time that could not be set is recorded in the shot's `time_of_day`, not flagged |
+| `FOCUS_UNAVAILABLE` | invalid | a shot with `requires: ["focus"]` (a far view whose world must stream around the camera) ran without the streaming focus (no `stream-focus` event that set it), so it measured the player's surroundings; its window is left out of the run's, the categories' and the lighting's pooled frames |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |

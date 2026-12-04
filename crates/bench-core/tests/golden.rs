@@ -658,3 +658,42 @@ fn shot_time_of_day_lighting_and_clock_not_held() {
     assert_eq!([l("06:15"), l("12:00"), l("19:45"), l("23:00"), l("4:59:0"), l("bad")],
                [json!("dawn"), json!("day"), json!("dusk"), json!("night"), json!("night"), Value::Null]);
 }
+
+/// 0.6.0: a shot with requires ["focus"] in a run without the streaming focus is FOCUS_UNAVAILABLE (invalid) and
+/// left out of the run's and its category's pooled frames; a run that set the focus has no flag.
+#[test]
+fn focus_unavailable_invalidates_and_leaves_the_pools() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let mut path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let mut shots = defs::path_shots(&path.data);
+    for seg in path.data["segments"].as_array_mut().unwrap() {
+        if seg["measured"] == json!(true) {
+            seg["shot"] = seg["id"].clone();
+        }
+    }
+    path.data["shots"] = json!(shots);
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    shots[1]["requires"] = json!(["focus"]);
+    path.data["shots"] = json!(shots);
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let (a, b) = (&r["shots"][0], &r["shots"][1]);
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "FOCUS_UNAVAILABLE").unwrap();
+    assert_eq!((&f["severity"], &f["segments"]), (&json!("invalid"), &json!([b["measured_segment"]])));
+    assert!(f["detail"].as_str().unwrap().contains("no streaming focus"), "{f}");
+    assert_eq!(b["valid"], json!(false));
+    assert!(b["flags"].as_array().unwrap().contains(&json!("FOCUS_UNAVAILABLE")) && !a["flags"].as_array().unwrap().contains(&json!("FOCUS_UNAVAILABLE")));
+    let frames = |r: &Value, p: &str| r.pointer(p).and_then(|v| v.as_u64()).unwrap();
+    assert!(frames(&r, "/run_summary/frame_time/frames") < frames(&base, "/run_summary/frame_time/frames"));
+    let cat = format!("/run_summary/categories/{}/frame_time/frames", b["category"].as_str().unwrap());
+    assert!(frames(&r, &cat) < frames(&base, &cat));
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": true, "world": [0.0, 0.0, 0.0]}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(!r["validity"]["flags"].as_array().unwrap().iter().any(|f| f["code"] == "FOCUS_UNAVAILABLE"));
+    assert_eq!(frames(&r, "/run_summary/frame_time/frames"), frames(&base, "/run_summary/frame_time/frames"));
+}

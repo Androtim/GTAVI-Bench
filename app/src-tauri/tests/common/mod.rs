@@ -76,6 +76,11 @@ pub fn definitions_with(d: &Path, scale: f64, nav_extra: &str) -> PathBuf {
     }
     for s in p["shots"].as_array_mut().unwrap() {
         s["status"] = json!("scouted");
+        // the fake game streams no world, so a shot's `requires: ["focus"]` (FOCUS_UNAVAILABLE without the
+        // streaming focus) is dropped; the report tests cover the flag
+        if let Some(o) = s.as_object_mut() {
+            o.remove("requires");
+        }
     }
     p["status"] = json!("scouted");
     write(&root.join("paths/fake-standard.json"), serde_json::to_string_pretty(&p).unwrap());

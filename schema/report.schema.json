@@ -2563,7 +2563,8 @@
                 "PORTWATCH_NO_EVIDENCE",
                 "SHOT_FOV_NOT_SET",
                 "PROFILE_SETTINGS_NOT_SET",
-                "CLOCK_NOT_HELD"
+                "CLOCK_NOT_HELD",
+                "FOCUS_UNAVAILABLE"
               ]
             },
             {
