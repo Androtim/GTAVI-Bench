@@ -151,6 +151,7 @@ impl Coalescer {
 pub fn app_info(state: State<'_, AppState>) -> AppInfo {
     let mut i = state.svc.app_info();
     i.elevated = bench_win::etw::elevated();
+    i.elevated_start = crate::elevate::start_choices();
     i
 }
 
@@ -324,9 +325,11 @@ pub struct ElevateResult {
 /// elevated one runs. The page saves the config (layer, preset, settings) before calling this.
 /// Declined: nothing changes, and the launcher says frame times will be 5 s averages.
 #[tauri::command]
-pub async fn relaunch_elevated<R: Runtime>(app: AppHandle<R>) -> ServiceResult<ElevateResult> {
+pub async fn relaunch_elevated<R: Runtime>(app: AppHandle<R>, layer: Option<String>, preset: Option<String>, game: Option<String>) -> ServiceResult<ElevateResult> {
     let exe = std::env::current_exe().map_err(|e| ServiceError::new("io", e.to_string()))?;
-    let params = crate::elevate::Handoff::current().command_line();
+    // the launcher's layer, preset and game travel on the command line, not only in the config
+    let keep = |v: Option<String>| v.filter(|s| !s.is_empty());
+    let params = crate::elevate::Handoff { layer: keep(layer), preset: keep(preset), game: keep(game), ..crate::elevate::Handoff::current() }.command_line();
     let outcome = tauri::async_runtime::spawn_blocking(move || crate::elevate::relaunch(&exe, &params))
         .await
         .map_err(|e| ServiceError::new("io", e.to_string()))?;

@@ -640,6 +640,19 @@ pub struct AppInfo {
     /// This instance runs elevated (the window title says "(elevated)").
     #[serde(default)]
     pub elevated: bool,
+    /// An elevated instance's start values from the launcher (layer, preset, game), filled in by
+    /// the page; None otherwise.
+    #[serde(default)]
+    pub elevated_start: Option<ElevatedStart>,
+}
+
+/// What the launcher passed on the elevated relaunch's command line (empty = not passed).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElevatedStart {
+    pub layer: String,
+    pub preset: String,
+    pub game: String,
 }
 
 // ---------------------------------------------------------------- CLI-only operations

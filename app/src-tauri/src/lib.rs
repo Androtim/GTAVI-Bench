@@ -74,6 +74,9 @@ pub fn main_entry() -> i32 {
     // config, caches, results folder and the game's environment are the same; then the window
     let elevated_from = elevate::Handoff::parse(&args);
     let changed = elevated_from.as_ref().map(|h| h.apply()).unwrap_or_default();
+    if let Some(h) = &elevated_from {
+        elevate::set_start(h.clone());
+    }
     // first: a panic anywhere leaves crash-<time>.log in the tool's home (and the run folder)
     bench_win::crashguard::install(&platform::user_dir(), env!("CARGO_PKG_VERSION"));
     if !changed.is_empty() {

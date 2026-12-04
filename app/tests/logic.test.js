@@ -537,6 +537,35 @@ test("the elevation button follows the service's offer, never for an unsupported
   assert.equal(L.layerView("x", det("partial"), null).elevate, null, "no offer from the service: no button");
 });
 
+test("the elevated button lives in the bottom bar, not in a notice, with one short line", () => {
+  const fs = require("node:fs");
+  const html = fs.readFileSync(require("node:path").join(__dirname, "..", "ui", "index.html"), "utf8");
+  const foot = html.match(/<footer class="bottom">[\s\S]*?<\/footer>/)[0];
+  assert.match(foot, /id="elevate"[^>]*>[\s\S]*?Run with elevated privileges/);
+  assert.ok(foot.indexOf('id="elevate"') < foot.indexOf('id="run"'), "next to Run");
+  const lv = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this layer" } }, null);
+  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, note: "needed to measure frame times for this layer" });
+  assert.equal(L.elevateButton(lv, "Not elevated: frame times will be 5 s averages").note, "Not elevated: frame times will be 5 s averages");
+  assert.deepEqual(L.elevateButton(L.layerView("x", det("unsupported"), null), ""), { shown: false, note: "" });
+  assert.deepEqual(L.elevateButton(L.layerView("x", det("partial"), null), ""), { shown: false, note: "" });
+});
+
+test("an elevated relaunch's layer, preset and game round-trip into the launcher state", () => {
+  const cfg = { layerPath: "C:/Layers/longroad", presetId: "series-x", gamePath: "F:/GTAVI-Game" };
+  const args = L.elevateArgs(cfg);
+  assert.deepEqual(args, { layer: "C:/Layers/longroad", preset: "series-x", game: "F:/GTAVI-Game" });
+  // what the elevated instance's app_info carries back (elevatedStart) fills the fields in,
+  // even though the saved config's layer is normally not filled in at start
+  const r = L.startupConfig({ layerPath: "", gamePath: "", presetId: "" }, { layer: args.layer, preset: args.preset, game: args.game });
+  assert.equal(r.cfg.layerPath, "C:/Layers/longroad");
+  assert.equal(r.cfg.presetId, "series-x");
+  assert.equal(r.cfg.gamePath, "F:/GTAVI-Game");
+  assert.equal(r.keptLayer, "C:/Layers/longroad");
+  // a normal start still has no layer filled in
+  assert.equal(L.startupConfig({ layerPath: "C:/L" }, null).cfg.layerPath, "");
+  assert.deepEqual(L.elevateArgs({ layerPath: "", presetId: "", gamePath: "" }), { layer: null, preset: null, game: null });
+});
+
 test("a stale cache's notice names what differs", () => {
   const ok = L.layerView("x", det("supported"), null);
   const g = L.gameView("F:\g", { ok: true, message: "found" }, null);

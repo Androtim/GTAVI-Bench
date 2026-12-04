@@ -5,8 +5,11 @@
 //! group change; a button instead).
 //!
 //! Windows shows its own UAC prompt (ShellExecuteW "runas"); the person clicks it, never the tool.
-//! The layer, preset and settings travel through `app-config.json` (saved before the relaunch);
-//! the command line carries only where this instance's files and environment are
+//! The settings travel through `app-config.json` (saved before the relaunch); the layer, preset and
+//! game also travel on the command line (`--layer`, `--preset`, `--game`), because the launcher
+//! starts with an empty layer field and would not restore the saved one (the elevated window
+//! fills them in from `app_info.elevatedStart`). The command line also carries where this
+//! instance's files and environment are
 //! (`%LOCALAPPDATA%`, `GTAVI_BENCH_HOME`, the working folder), so the elevated instance uses the
 //! same config, caches, results folder and game environment even if Windows gives the elevated
 //! process another profile (an administrator's credentials typed in for a standard user). This
@@ -36,6 +39,11 @@ pub struct Handoff {
     pub localappdata: Option<String>,
     pub bench_home: Option<String>,
     pub cwd: Option<String>,
+    /// The launcher's choices, so the elevated window fills them in itself instead of relying on
+    /// the saved config (the launcher starts with an empty layer field): `--layer`, `--preset`, `--game`.
+    pub layer: Option<String>,
+    pub preset: Option<String>,
+    pub game: Option<String>,
 }
 
 impl Handoff {
@@ -46,13 +54,14 @@ impl Handoff {
             localappdata: var("LOCALAPPDATA"),
             bench_home: var("GTAVI_BENCH_HOME"),
             cwd: std::env::current_dir().ok().map(|p| p.to_string_lossy().into_owned()),
+            ..Default::default()
         }
     }
 
     /// The elevated instance's arguments.
     pub fn args(&self) -> Vec<String> {
         let mut a = vec![ARG.to_string()];
-        for (k, v) in [("--localappdata", &self.localappdata), ("--bench-home", &self.bench_home), ("--cwd", &self.cwd)] {
+        for (k, v) in [("--localappdata", &self.localappdata), ("--bench-home", &self.bench_home), ("--cwd", &self.cwd), ("--layer", &self.layer), ("--preset", &self.preset), ("--game", &self.game)] {
             if let Some(v) = v {
                 a.push(k.into());
                 a.push(v.clone());
@@ -80,6 +89,9 @@ impl Handoff {
                 "--localappdata" => h.localappdata = v,
                 "--bench-home" => h.bench_home = v,
                 "--cwd" => h.cwd = v,
+                "--layer" => h.layer = v,
+                "--preset" => h.preset = v,
+                "--game" => h.game = v,
                 _ => {}
             }
             i += 2;
@@ -109,6 +121,23 @@ impl Handoff {
         }
         changed
     }
+}
+
+static START: std::sync::OnceLock<Handoff> = std::sync::OnceLock::new();
+
+/// Remember the values this elevated instance was started with (set once, at start).
+pub fn set_start(h: Handoff) {
+    let _ = START.set(h);
+}
+
+/// The launcher's choices an elevated instance was started with, for the page to fill in; None
+/// in a normal start or when none travelled.
+pub fn start_choices() -> Option<crate::dto::ElevatedStart> {
+    let h = START.get()?;
+    if h.layer.is_none() && h.preset.is_none() && h.game.is_none() {
+        return None;
+    }
+    Some(crate::dto::ElevatedStart { layer: h.layer.clone().unwrap_or_default(), preset: h.preset.clone().unwrap_or_default(), game: h.game.clone().unwrap_or_default() })
 }
 
 /// One argument quoted for CommandLineToArgvW (and the Rust runtime's parser): quotes when it has
@@ -260,6 +289,9 @@ mod tests {
             localappdata: Some(r"C:\Users\Some One\AppData\Local".into()),
             bench_home: Some(r"D:\bench home\".into()),
             cwd: Some(r#"C:\odd "quoted" dir\x"#.into()),
+            layer: Some(r"C:\Layers\long road\victory.exe".into()),
+            preset: Some("series-x".into()),
+            game: Some(r"F:\GTAVI-Game".into()),
         };
         let cl = h.command_line();
         let args: Vec<OsString> = split(&cl).into_iter().map(OsString::from).collect();

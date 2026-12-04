@@ -261,12 +261,7 @@
     if (lv.reasons.length && lv.state !== "supported") {
       box.append(el("ul", { class: "reasons" }, ...lv.reasons.slice(0, 4).map((r) => el("li", {}, r))));
     }
-    if (lv.elevate) {
-      box.append(el("div", { class: "suggest elevate" },
-        el("button", { class: "secondary small", id: "elevate", onclick: relaunchElevated }, "Run with elevated privileges"),
-        el("span", { class: "muted small" }, " " + lv.elevate)));
-      if (elevateMsg) box.append(el("div", { class: "inline-msg" }, elevateMsg));
-    }
+    renderElevate(lv);
     if (lv.suggestion) {
       box.append(el("div", { class: "suggest" },
         el("button", { class: "link", title: lv.suggestion, onclick: () => setField("layerPath", lv.suggestion) }, `Use ${lv.suggestion} instead`)));
@@ -276,13 +271,22 @@
   // Start GTAVI-Bench again elevated (Windows asks; the person answers). The layer, preset and
   // settings are saved first, so the elevated window opens on the same choices; this one closes
   // once it runs. Declined: stay, and say what that means for the frame times.
+  // The button sits in the bottom bar next to Run (owner, 2026-12-04), with one short line why.
   let elevateMsg = "";
+  function renderElevate(lv) {
+    const e = L.elevateButton(lv, elevateMsg);
+    $("elevate").hidden = !e.shown;
+    $("elevate").disabled = !!st.running;
+    $("elevate-note").hidden = !e.shown;
+    $("elevate-note").textContent = e.note;
+  }
   async function relaunchElevated() {
     clearTimeout(saveTimer);
     await call("save_config", { cfg: L.configToSave(cfg, keptLayer) });
-    const r = await call("relaunch_elevated");
+    // the layer, preset and game travel on the relaunch's command line too (the elevated window fills them in)
+    const r = await call("relaunch_elevated", L.elevateArgs(cfg));
     elevateMsg = r.err ? `${r.err.message || r.err}: frame times will be 5 s averages` : (r.ok.started ? "" : r.ok.message);
-    renderLayer(L.layerView(st.layerPath, st.det, st.detErr));
+    renderElevate(L.layerView(st.layerPath, st.det, st.detErr));
   }
 
   function renderGame(gv) {
@@ -785,7 +789,7 @@
     shots = (await call("shots")).ok || [];
     // No compat layer is filled in at launch (owner, 2026-12-04); the saved one stays in the
     // config file for the CLI until one is picked here (L.startupConfig / L.configToSave).
-    ({ cfg, keptLayer } = L.startupConfig((await call("load_config")).ok));
+    ({ cfg, keptLayer } = L.startupConfig((await call("load_config")).ok, info.elevatedStart));
     if (cfg.video === undefined) cfg.video = true;
     cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;
@@ -832,6 +836,7 @@
     bindAdvanced("adv-repo", "updateRepo", (e) => e.value.trim());
     $("run").addEventListener("click", () => run());
     // the footer's Warm shaders and run is the only warm action (owner, 2026-12-04: no buttons in the notice)
+    $("elevate").addEventListener("click", relaunchElevated);
     $("warm-run").addEventListener("click", () => run("warm-then-measure"));
     $("start-now").addEventListener("click", () => runId && call("start_now", { runId }));
     $("cancel-run").addEventListener("click", () => runId && call("cancel_run", { runId }));

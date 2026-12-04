@@ -202,6 +202,7 @@ impl Service for MockService {
             config_path: self.config_path().to_string_lossy().into_owned(),
             service: "mock".into(),
             elevated: false,
+            elevated_start: None,
         }
     }
 

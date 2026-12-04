@@ -79,6 +79,9 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .btn-quiet:hover { color: var(--text); background: var(--hover); }
 .btn-icon { padding: 0 9px; }
 /* Cancel test: a fixed danger red in both themes (white on #c42b1c is 5.7:1, on the hover/press reds 7.4:1 and 9.5:1) */
+.btn-elevate { background: #b45309; border-color: #b45309; color: #fff; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.btn-elevate:hover { background: #92400e; border-color: #92400e; }
+.btn-elevate:disabled, .btn-elevate:disabled:hover { background: #b45309; border-color: #b45309; opacity: .5; }
 .btn-danger { background: #c42b1c; border-color: #c42b1c; color: #fff; font-weight: 600; }
 .btn-danger:hover { background: #a61f12; border-color: #a61f12; }
 .btn-danger:active { background: #8a170c; border-color: #8a170c; }

@@ -704,6 +704,7 @@ impl Service for RealService {
             config_path: self.config_path().to_string_lossy().into_owned(),
             service: "real".into(),
             elevated: false,
+            elevated_start: None,
         }
     }
 

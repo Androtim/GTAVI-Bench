@@ -339,11 +339,31 @@
   /** The choices the launcher starts with: the saved ones, but never a compat layer (owner,
    *  2026-12-04: "no compat layer should be filled in by default"). The saved layer stays in the
    *  config file (the CLI uses it) until the user picks one here: keptLayer. */
-  function startupConfig(saved) {
+  function startupConfig(saved, start) {
     const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} }, saved || {});
-    const keptLayer = cfg.layerPath || "";
+    let keptLayer = cfg.layerPath || "";
     cfg.layerPath = "";
+    // an elevated relaunch carries the launcher's layer, preset and game on its command line
+    // (app_info.elevatedStart): they are filled in, so the window opens on the same choices
+    if (start) {
+      if (start.layer) { cfg.layerPath = start.layer; keptLayer = start.layer; }
+      if (start.preset) cfg.presetId = start.preset;
+      if (start.game) cfg.gamePath = start.game;
+    }
     return { cfg, keptLayer };
+  }
+
+  /** The arguments of the relaunch_elevated command: the launcher's current choices. */
+  function elevateArgs(cfg) {
+    return { layer: cfg.layerPath || null, preset: cfg.presetId || null, game: cfg.gamePath || null };
+  }
+
+  /** The bottom bar's "Run with elevated privileges" button and its one short line. Shown under
+   *  the service's rule (lv.elevate: this account may not capture, the layer logs no frames, the
+   *  layer isn't unsupported); a message from a declined or failed relaunch replaces the line. */
+  function elevateButton(lv, msg) {
+    if (!lv || !lv.elevate) return { shown: false, note: "" };
+    return { shown: true, note: msg || lv.elevate };
   }
 
   /** What save_config writes: the launcher's choices, with the kept layer while the field is empty
@@ -566,6 +586,6 @@
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
-  Object.assign(api, { runState, presetBlocker, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
+  Object.assign(api, { runState, presetBlocker, playOfferText, seedingText, mb, latest, startupConfig, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);
