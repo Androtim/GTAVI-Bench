@@ -35,18 +35,30 @@ layout = "victory-data"
 [launch]
 supported = true
 argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]
+cwd = "{run}"                   # some forks read a config file from their current folder: never the user's
+play_log = "stdout"             # this lineage logs to the console (no "Log: " line): the run folder's stdout.txt is the play log
+scrub_env = ["VICTORY_"]        # the user's own VICTORY_* switches stay out
+make_dirs = ["{home}/localappdata"]
 [launch.env]
 "{P}_HOME" = "{home}"
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
 "{P}_KEYS_FILE" = "{run}/keys.txt"
+"LOCALAPPDATA" = "{home}/localappdata"   # the layer's other defaults (%LOCALAPPDATA%\victory logs, menus) land in the tool's home
+"{P}_STATS_LOG" = "1"           # forks that keep the 5 s stats line off unless asked (ReVIctory); ignored elsewhere
+"{P}_LOG" = "info"              # the 5 s stats line is info level
+"NO_COLOR" = "1"
+
+[camera]                        # the title image is found in the process by the camera map's bytes; this log line is a cross-check
+base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\.dll'
 
 [capabilities]
 settings = ["console_profile", "ray_tracing"]
 key_file_input = "{P}_KEYS_FILE (present in some forks of this lineage only; others accept only the timed {P}_KEYS list): unverified"
 live_settings = ""
-camera_pin = ""
-clock_pin = ""
+# the tool's own pin, title image found by the camera map's bytes, as for every built layer
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
 weather_pin = ""
 time_of_day = ""
 teleport = ""
@@ -290,6 +302,8 @@ title = "VIctory-xmem (unified-memory build): needs an AMD GPU on Linux with a p
 "unified memory is not there" = 8   # its startup check
 "{P}_BENCH_DIR" = 1
 "{P}_MENU_FILE" = 1
+[variant.detect]
+exe_strings_required = ["unified memory is not there"]   # -3 without it: other env-lineage releases share the rest
 [variant.requires]
 os = ["linux"]
 gpu_vendor = ["amd"]
@@ -298,3 +312,33 @@ message = "needs an AMD GPU with resizable BAR on Linux and the patched RADV dri
 repo = "github.com/lobomfz/VIctory-xmem"
 commit = "842767a8e4a51ba3e342355176dd91e7d4d5147b"
 note = "static string check 2026-12-03: 'unified memory is not there: this needs an AMD card with resizable BAR on and the RADV that setup.sh builds'; VICTORY_DATA_DIR, CACHE_DIR, MENU_FILE, CONFIG; no KEYS_FILE"
+
+[[variant]]
+id = "victory-bogdy"
+status = "unverified"
+title = "victory-bogdy (VIctory env-only fork for AMD, victory-amd.exe): run + environment, 5 s averages only"
+[variant.detect]
+exe_names = ["victory-amd.exe"]
+files = ["runtime/Cargo.toml", "scripts/PLAY_AMD.ps1"]
+[variant.detect.exe_strings]       # this fork keeps the key file and the menu file without `play`
+"{P}_KEYS_FILE" = 2
+"{P}_HOME" = 1
+"{p}-settings.txt" = 1
+"Log: " = -6                       # the `play` front-end's log line: another lineage (renamed play exes)
+[variant.notes]
+launcher = "the release's PLAY_AMD*.cmd need PowerShell 7, ask for the game folder and keep their own home; the tool runs victory-amd.exe itself (run <game> --execute --console)"
+settings = "PLAY_AMD.ps1's unconditional defaults are applied; its per-picture 'best' sets, FSR upscaling and frame generation are not (left at the layer's defaults)"
+[variant.launch.env]               # PLAY_AMD.ps1's defaults for every start (VICTORY_BVH_SKIP only without the structure builder: ray tracing off)
+"{P}_BVH_SKIP" = "1"
+"{P}_ASK_FIRST" = "1"
+"{P}_BATCH_TRUST" = "1"
+"{P}_BATCH_EXACT" = "1"
+"{P}_GUARD_REST" = "500"
+"{P}_LOOP_GUARD" = "0"
+[[variant.constraint]]
+forbid = { ray_tracing = "software" }
+message = "victory-bogdy: ray tracing is not mapped yet (its launcher drops VICTORY_BVH_SKIP and adds its own set)"
+[[variant.evidence]]
+repo = "github.com/ByBogdy/victory-bogdy"
+commit = "6da59d2db8ff7de6231bfda7dd43c5fe45fcc69c"
+note = "release v0.2.0-beta.19 read 2026-12-04 (static, never run): scripts/PLAY_AMD.ps1 starts victory-amd.exe run <game_scarlett_master.exe> --execute --console <series-x|series-s> with VICTORY_CACHE_DIR and VICTORY_DATA_DIR set; the exe has VICTORY_KEYS_FILE, VICTORY_HOME, victory-settings.txt, VICTORY_DATA_DIR, no `play` and no VICTORY_OUTPUT"
