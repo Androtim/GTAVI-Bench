@@ -70,7 +70,7 @@ max_width = 1280              # frames wider than this are scaled down (aspect k
 # disk_quiet_s = 15
 # disk_busy_max_pct = 10.0
 # max_host_cpu_pct = 25.0
-# quiet_timeout_s = 180
+# quiet_timeout_s = 600       # then the test starts anyway, flagged HOST_NOT_QUIET
 
 [collectors]                  # optional data sources; external tools are never bundled, point at your own copy
 host_state = true

@@ -1585,10 +1585,35 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
     if checks.iter().all(|c| c.ok) {
         let vols = gates::volumes(&[&run_dir, &ctx.cache_dir]);
-        checks.push(gates::quiet_gate(&g, &vols));
+        // a line every second while waiting (overlay, launcher), an event every 5 s: never silent
+        let mut last_ev = -10.0;
+        let q = gates::quiet_gate_with(&g, &vols, &mut |t: &gates::QuietTick| {
+            let pct = |x: Option<f64>| x.map(|v| format!("{v:.0} %")).unwrap_or_else(|| "?".into());
+            let what = format!("waiting for a quiet PC: CPU {}, disk {} (quiet {:.0} of {:.0} s; {:.0} of {:.0} s, then the test starts anyway)",
+                pct(t.cpu_pct), pct(t.disk_busy_pct), t.quiet_s, t.need_s, t.waited_s, t.limit_s);
+            pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((t.limit_s - t.waited_s).max(0.0)),
+                st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(t.waited_s), wait_limit_s: Some(t.limit_s), ..Default::default() });
+            if t.waited_s - last_ev >= 5.0 {
+                last_ev = t.waited_s;
+                ev.ev(json!({"event": "quiet-wait", "waited_s": t.waited_s, "cpu_pct": t.cpu_pct, "disk_busy_pct": t.disk_busy_pct,
+                             "quiet_s": t.quiet_s, "need_s": t.need_s, "limit_s": t.limit_s}));
+            }
+            !ctl.cancel.load(Ordering::SeqCst)
+        });
+        if q.values.get("quiet") == Some(&json!(false)) {
+            // the owner's PC is never fully quiet: the run goes on, the report says how busy it was
+            ev.ev(json!({"event": "host-not-quiet", "waited_s": q.values["waited_s"], "cpu_avg_pct": q.values["cpu_avg_pct"],
+                         "disk_busy_avg_pct": q.values["disk_busy_avg_pct"], "disk_busy_max_pct_seen": q.values["disk_busy_max_pct_seen"],
+                         "window_s": g.disk_quiet_s, "disk_busy_max_pct": g.disk_busy_max_pct, "max_host_cpu_pct": g.max_host_cpu_pct}));
+        }
+        checks.push(q);
     }
     let gate_ok = checks.iter().all(|c| c.ok);
     let _ = std::fs::write(run_dir.join("gate.json"), serde_json::to_string_pretty(&json!({"ok": gate_ok, "gates": g, "checks": checks})).unwrap_or_default());
+    if ctl.cancel.load(Ordering::SeqCst) {
+        out.reason = Some("cancelled before launch".into());
+        return out;
+    }
     if !gate_ok {
         let failed: Vec<String> = checks.iter().filter(|c| !c.ok).map(|c| c.note.clone().unwrap_or_else(|| c.gate.clone())).collect();
         out.reason = Some(format!("preflight gate failed: {}", failed.join("; ")));
@@ -1599,9 +1624,22 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.reason = Some("cancelled before launch".into());
         return out;
     }
-    let pretest = pretest_summary(ctx.pretest_s);
+    let mut last_ev = -10.0;
+    let pretest = pretest_summary(ctx.pretest_s, &mut |s: &collectors::HostSample, so_far: f64| {
+        let what = format!("measuring the PC before the test: CPU {}, {} MiB free ({:.0} of {:.0} s)",
+            s.cpu_total_pct.map(|v| format!("{v:.0} %")).unwrap_or_else(|| "?".into()),
+            s.available_physical_mib.map(|v| format!("{v:.0}")).unwrap_or_else(|| "?".into()), so_far, ctx.pretest_s);
+        pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((ctx.pretest_s - so_far).max(0.0)),
+            st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(so_far), wait_limit_s: Some(ctx.pretest_s), ..Default::default() });
+        if so_far - last_ev >= 5.0 {
+            last_ev = so_far;
+            ev.ev(json!({"event": "pretest-progress", "so_far_s": (so_far * 10.0).round() / 10.0, "window_s": ctx.pretest_s,
+                         "cpu_pct": s.cpu_total_pct, "available_physical_mib": s.available_physical_mib}));
+        }
+    });
     let _ = std::fs::write(run_dir.join("pretest.json"), serde_json::to_string_pretty(&pretest).unwrap_or_default());
     if !ctx.skip_system {
+        pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("reading the system specs".into()), None, None, None, None, prep("reading the system specs"));
         let spec = bench_win::sysinfo::collect(ctx.game_exe.parent(), Some(&ctx.cache_dir), true);
         let _ = std::fs::write(run_dir.join("system.json"), serde_json::to_string_pretty(&spec).unwrap_or_default());
     }
@@ -3396,8 +3434,8 @@ fn stat(vals: &[f64], nd: usize, lowest: bool) -> Value {
 }
 
 /// Host state before the test (secondary, machine-wide): `collectors.summarize_pretest` of the Python tool.
-fn pretest_summary(seconds: f64) -> Value {
-    let samples = collectors::pretest_samples(seconds, 1.0).unwrap_or_default();
+fn pretest_summary(seconds: f64, tick: &mut dyn FnMut(&collectors::HostSample, f64)) -> Value {
+    let samples = collectors::pretest_samples_with(seconds, 1.0, tick).unwrap_or_default();
     let col = |f: &dyn Fn(&collectors::HostSample) -> Option<f64>| samples.iter().filter_map(f).collect::<Vec<f64>>();
     let mib = (1u64 << 20) as f64;
     let mut disks: Vec<String> = samples.iter().flat_map(|s| s.disk_read_bytes_per_s.keys().cloned()).collect();

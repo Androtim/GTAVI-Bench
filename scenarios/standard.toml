@@ -56,7 +56,7 @@ min_commit_headroom_gib = 32.0
 disk_quiet_s = 15            # seconds of < disk_busy_max_pct busy on the run and cache volumes
 disk_busy_max_pct = 10.0
 max_host_cpu_pct = 25.0      # whole-machine CPU, averaged over the disk-quiet window
-quiet_timeout_s = 180        # give up (refuse) when no quiet window comes within this time
+quiet_timeout_s = 600        # no quiet window within this time: the test starts anyway, flagged HOST_NOT_QUIET
 no_other_layer_process = true
 
 [recording]

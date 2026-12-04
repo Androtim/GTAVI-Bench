@@ -836,6 +836,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let off = e["reason"].as_str().is_some_and(|r| r.starts_with("turned off"));
         flags.add("STREAM_FOCUS_NOT_SET", if off { "info" } else { "warn" }, format!("the world was streamed around the player, not the camera: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
+    // no quiet window before the launch: the test started anyway (the owner's PC is never fully quiet)
+    if let Some(e) = run.event("host-not-quiet", &[]) {
+        let pct = |v: &Value| v.as_f64().map(|x| format!("{x:.0} %")).unwrap_or_else(|| "not measured".into());
+        let disks = e["disk_busy_avg_pct"].as_object().map(|m| m.iter().map(|(d, v)| format!("{d} {}", pct(v))).collect::<Vec<_>>().join(", ")).filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "not measured".into());
+        flags.add("HOST_NOT_QUIET", "warn", format!("no {} s quiet window (disks under {} % busy, CPU under {} %) came within {} s, so the test started anyway; over the wait: CPU {} on average, disks busy {} on average",
+            e["window_s"].as_f64().unwrap_or(0.0), e["disk_busy_max_pct"].as_f64().unwrap_or(0.0), e["max_host_cpu_pct"].as_f64().unwrap_or(0.0),
+            e["waited_s"].as_f64().map(|w| format!("{w:.0}")).unwrap_or_else(|| "?".into()), pct(&e["cpu_avg_pct"]), disks), None);
+    }
     // the title's profile settings (no idle camera, HUD off) could not be written into the save copy:
     // the pictures' own checks (HUD_VISIBLE, IDLE_CAMERA_ACTIVE) still judge each shot
     if let Some(e) = run.event("profile-settings", &[("set", json!(false))]) {

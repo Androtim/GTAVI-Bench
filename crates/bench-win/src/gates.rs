@@ -31,7 +31,8 @@ impl Default for Gates {
             disk_busy_max_pct: 10.0,
             max_host_cpu_pct: 100.0,
             no_other_layer_process: true,
-            quiet_timeout_s: 120.0,
+            // the owner's PC is never fully quiet: wait up to 10 min, then start anyway (HOST_NOT_QUIET)
+            quiet_timeout_s: 600.0,
         }
     }
 }
@@ -96,9 +97,33 @@ pub fn process_gate(g: &Gates, image_names: &[String]) -> Check {
     }
 }
 
+/// One second of the quiet wait, for progress lines (the overlay, the launcher, events).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct QuietTick {
+    /// seconds since the wait began
+    pub waited_s: f64,
+    /// the machine's CPU this second
+    pub cpu_pct: Option<f64>,
+    /// the busiest watched volume this second
+    pub disk_busy_pct: Option<f64>,
+    /// quiet seconds so far in the current window, and the window wanted
+    pub quiet_s: f64,
+    pub need_s: f64,
+    /// the wait's limit (then the run starts anyway, flagged HOST_NOT_QUIET)
+    pub limit_s: f64,
+}
+
 /// Wait for `disk_quiet_s` consecutive seconds in which every volume is under `disk_busy_max_pct`
-/// busy and the machine's CPU averages under `max_host_cpu_pct`; give up after `quiet_timeout_s`.
+/// busy and the machine's CPU averages under `max_host_cpu_pct`, for at most `quiet_timeout_s`.
 pub fn quiet_gate(g: &Gates, vols: &[String]) -> Check {
+    quiet_gate_with(g, vols, &mut |_| true)
+}
+
+/// [`quiet_gate`] with a callback each second (progress; return false to stop: the check is then
+/// not ok, "cancelled"). When no quiet window comes within `quiet_timeout_s` the check is still ok
+/// (the owner's PC is never fully quiet): `values.quiet` is false and the CPU and disk figures
+/// over the wait are recorded, for the report's HOST_NOT_QUIET.
+pub fn quiet_gate_with(g: &Gates, vols: &[String], tick: &mut dyn FnMut(&QuietTick) -> bool) -> Check {
     let mut v = serde_json::Map::new();
     v.insert("window_s".into(), serde_json::json!(g.disk_quiet_s));
     v.insert("volumes".into(), serde_json::json!(vols));
@@ -113,13 +138,21 @@ pub fn quiet_gate(g: &Gates, vols: &[String]) -> Check {
         Ok(p) => p,
         Err(e) => return Check { gate: "quiet".into(), ok: true, checked: false, values: v, note: Some(e.0) },
     };
+    let r1 = |x: f64| (x * 10.0).round() / 10.0;
     let t0 = Instant::now();
     let mut window: Vec<(Instant, Vec<Option<f64>>, Option<f64>)> = Vec::new();
+    // the whole wait's figures, for a run that starts without a quiet window
+    let mut cpu_all: Vec<f64> = Vec::new();
+    let mut disk_all: Vec<Vec<f64>> = vec![Vec::new(); vols.len()];
     std::thread::sleep(Duration::from_secs(1));
     loop {
         let r = pdh.read();
         let busy: Vec<Option<f64>> = paths.iter().map(|(_, p)| r.get(p).and_then(|x| x.single()).map(|idle| (100.0 - idle).max(0.0))).collect();
         let cpu = r.get(cpu_path).and_then(|x| x.single());
+        cpu_all.extend(cpu);
+        for (i, b) in busy.iter().enumerate() {
+            disk_all[i].extend(*b);
+        }
         let now = Instant::now();
         if busy.iter().all(|b| b.map(|b| b < g.disk_busy_max_pct).unwrap_or(true)) {
             window.push((now, busy.clone(), cpu));
@@ -131,28 +164,50 @@ pub fn quiet_gate(g: &Gates, vols: &[String]) -> Check {
             let cpus: Vec<f64> = window.iter().filter_map(|w| w.2).collect();
             let avg = (!cpus.is_empty()).then(|| cpus.iter().sum::<f64>() / cpus.len() as f64);
             if avg.map(|a| a <= g.max_host_cpu_pct).unwrap_or(true) {
-                v.insert("cpu_avg_pct".into(), serde_json::json!(avg.map(|a| (a * 10.0).round() / 10.0)));
+                v.insert("quiet".into(), serde_json::json!(true));
+                v.insert("cpu_avg_pct".into(), serde_json::json!(avg.map(r1)));
                 let seen: serde_json::Map<String, serde_json::Value> = vols
                     .iter()
                     .enumerate()
-                    .map(|(i, d)| (d.clone(), serde_json::json!((window.iter().map(|w| w.1[i].unwrap_or(0.0)).fold(0.0, f64::max) * 10.0).round() / 10.0)))
+                    .map(|(i, d)| (d.clone(), serde_json::json!(r1(window.iter().map(|w| w.1[i].unwrap_or(0.0)).fold(0.0, f64::max)))))
                     .collect();
                 v.insert("disk_busy_max_pct_seen".into(), serde_json::Value::Object(seen));
-                v.insert("waited_s".into(), serde_json::json!((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0));
+                v.insert("waited_s".into(), serde_json::json!(r1(t0.elapsed().as_secs_f64())));
                 return Check { gate: "quiet".into(), ok: true, checked: true, values: v, note: None };
             }
             window.remove(0);
         }
-        if t0.elapsed().as_secs_f64() > g.quiet_timeout_s {
-            v.insert("waited_s".into(), serde_json::json!((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0));
-            v.insert("last_cpu_pct".into(), serde_json::json!(cpu));
+        let waited = t0.elapsed().as_secs_f64();
+        let go_on = tick(&QuietTick {
+            waited_s: r1(waited),
+            cpu_pct: cpu.map(r1),
+            disk_busy_pct: busy.iter().flatten().copied().reduce(f64::max).map(r1),
+            quiet_s: r1(window.first().map(|w| (now - w.0).as_secs_f64() + 1.0).unwrap_or(0.0)),
+            need_s: g.disk_quiet_s,
+            limit_s: g.quiet_timeout_s,
+        });
+        if !go_on {
+            v.insert("waited_s".into(), serde_json::json!(r1(waited)));
+            return Check { gate: "quiet".into(), ok: false, checked: true, values: v, note: Some("cancelled while waiting for a quiet PC".into()) };
+        }
+        if waited > g.quiet_timeout_s {
+            let avg = |x: &[f64]| (!x.is_empty()).then(|| r1(x.iter().sum::<f64>() / x.len() as f64));
+            v.insert("quiet".into(), serde_json::json!(false));
+            v.insert("waited_s".into(), serde_json::json!(r1(waited)));
+            v.insert("last_cpu_pct".into(), serde_json::json!(cpu.map(r1)));
+            v.insert("cpu_avg_pct".into(), serde_json::json!(avg(&cpu_all)));
+            let davg: serde_json::Map<String, serde_json::Value> = vols.iter().enumerate().map(|(i, d)| (d.clone(), serde_json::json!(avg(&disk_all[i])))).collect();
+            v.insert("disk_busy_avg_pct".into(), serde_json::Value::Object(davg));
+            let dmax: serde_json::Map<String, serde_json::Value> = vols.iter().enumerate()
+                .map(|(i, d)| (d.clone(), serde_json::json!(disk_all[i].iter().copied().reduce(f64::max).map(r1)))).collect();
+            v.insert("disk_busy_max_pct_seen".into(), serde_json::Value::Object(dmax));
             return Check {
                 gate: "quiet".into(),
-                ok: false,
+                ok: true,
                 checked: true,
                 values: v,
                 note: Some(format!(
-                    "no {} s window with disks under {} % busy and CPU under {} % within {} s",
+                    "started anyway: no {} s window with disks under {} % busy and CPU under {} % within {} s",
                     g.disk_quiet_s, g.disk_busy_max_pct, g.max_host_cpu_pct, g.quiet_timeout_s
                 )),
             };

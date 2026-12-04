@@ -2564,7 +2564,8 @@
                 "SHOT_FOV_NOT_SET",
                 "PROFILE_SETTINGS_NOT_SET",
                 "CLOCK_NOT_HELD",
-                "FOCUS_UNAVAILABLE"
+                "FOCUS_UNAVAILABLE",
+                "HOST_NOT_QUIET"
               ]
             },
             {

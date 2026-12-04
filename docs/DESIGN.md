@@ -444,10 +444,10 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
 2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
 3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
-4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; any failure refuses the run:
+4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; a failure refuses the run (except the quiet window, below):
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
    - available physical memory and commit headroom above the floors;
-   - disk quiet: the run and cache volumes under `disk_busy_max_pct` busy (PDH `% Idle Time`) for `disk_quiet_s`, with the host CPU under `max_host_cpu_pct` over the same window, within `quiet_timeout_s`;
+   - disk quiet: the run and cache volumes under `disk_busy_max_pct` busy (PDH `% Idle Time`) for `disk_quiet_s`, with the host CPU under `max_host_cpu_pct` over the same window, within `quiet_timeout_s` (600 s by default). This one never refuses: when no quiet window comes in time, the test starts anyway, flagged `HOST_NOT_QUIET` (warn) with the CPU and disk averages over the wait (the owner's PC is never fully quiet). While it waits, a progress line every second ("waiting for a quiet PC: CPU 52 %, disk 14 % ...") and a `quiet-wait` event every 5 s; the pretest window (`pretest.json`) likewise shows a line every second and writes `pretest-progress` every 5 s;
    - the layer and game executables hashed (SHA-256, memoised by size and time) into `run.json`.
 5. **Host context.** `system.json` and `pretest.json` (the host before the test).
 6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
@@ -898,6 +898,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
+| `HOST_NOT_QUIET` | warn | no quiet window (`[gates]` disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct) came within `quiet_timeout_s` (600 s by default): the test started anyway; the flag gives the CPU and disk averages over the wait (`host-not-quiet` event) |
 | `HOST_LOAD`, `DISK_ACTIVITY` | warn | host CPU median over 90 %, or a volume's busy median over 50 % in a segment |
 | `LAYER_MEMORY_PRESSURE` | warn | the layer reported host memory pressure (it then limits streaming) |
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |

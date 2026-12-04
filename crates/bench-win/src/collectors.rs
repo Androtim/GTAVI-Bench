@@ -187,12 +187,21 @@ pub fn disk_name_with_letters(instance: &str, letters: &BTreeMap<u32, Vec<String
 /// Sample the host for `seconds` before a launch (reads counters only). bench-core summarises the
 /// samples (median/peak; lowest for headroom) exactly as `collectors.summarize_pretest` did.
 pub fn pretest_samples(seconds: f64, interval_s: f64) -> crate::Result<Vec<HostSample>> {
+    pretest_samples_with(seconds, interval_s, &mut |_, _| {})
+}
+
+/// [`pretest_samples`] with a callback after each sample (the sample, seconds since the start), so
+/// the caller can show progress: the window is never silent.
+pub fn pretest_samples_with(seconds: f64, interval_s: f64, tick: &mut dyn FnMut(&HostSample, f64)) -> crate::Result<Vec<HostSample>> {
     let pdh = host_pdh()?;
     let mut out = Vec::new();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs_f64(seconds);
+    let start = std::time::Instant::now();
+    let end = start + std::time::Duration::from_secs_f64(seconds);
     std::thread::sleep(std::time::Duration::from_secs_f64(interval_s.min(1.0)));
     while std::time::Instant::now() < end {
-        out.push(host_sample(&pdh));
+        let s = host_sample(&pdh);
+        tick(&s, start.elapsed().as_secs_f64());
+        out.push(s);
         std::thread::sleep(std::time::Duration::from_secs_f64(interval_s));
     }
     Ok(out)
