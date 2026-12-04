@@ -193,6 +193,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let folder = format!("{}-{}-{}{}", local_stamp(), sid, preset.id, if custom { "-custom" } else { "" });
     let run_id = folder.clone();
     let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
+    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
     *slot = Some(ctl.clone());
     drop(slot);
     let ctx = Ctx {
@@ -215,7 +216,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         stills_mosaic: req.advanced.stills_mosaic || cfg["output"]["stills_mosaic"].as_bool().unwrap_or(false),
         legacy_layout: svc.opts.legacy_layout,
         portwatch: portwatch_run, portwatch_note,
-        layer_identity: layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg),
+        layer_identity,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
