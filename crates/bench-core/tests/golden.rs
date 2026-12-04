@@ -697,3 +697,25 @@ fn focus_unavailable_invalidates_and_leaves_the_pools() {
     assert!(!r["validity"]["flags"].as_array().unwrap().iter().any(|f| f["code"] == "FOCUS_UNAVAILABLE"));
     assert_eq!(frames(&r, "/run_summary/frame_time/frames"), frames(&base, "/run_summary/frame_time/frames"));
 }
+
+/// int1 attempts 1-2 (2026-12-04): no quiet window before the launch no longer refuses the run;
+/// the report warns HOST_NOT_QUIET with the wait's CPU and disk averages, and the run stays valid.
+#[test]
+fn host_not_quiet_warns_and_keeps_the_run() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    run.events.push(json!({"event": "host-not-quiet", "waited_s": 600.4, "cpu_avg_pct": 52.3, "disk_busy_avg_pct": {"C:": 14.2, "D:": 3.0},
+                           "disk_busy_max_pct_seen": {"C:": 61.0, "D:": 9.0}, "window_s": 15.0, "disk_busy_max_pct": 10.0, "max_host_cpu_pct": 40.0}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "HOST_NOT_QUIET").expect("HOST_NOT_QUIET");
+    assert_eq!(f["severity"], "warn");
+    let d = f["detail"].as_str().unwrap();
+    assert!(d.contains("600 s") && d.contains("CPU 52 %") && d.contains("C: 14 %"), "{d}");
+    assert_eq!(r["validity"]["valid"], base["validity"]["valid"]);
+}
