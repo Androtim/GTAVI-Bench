@@ -228,8 +228,8 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
             .map(|t| format!("<img class=thumb data-shot=\"{}\" alt=\"{}\" src=\"data:image/jpeg;base64,{}\">", esc(id), esc(id), b64_encode(&t.1))).unwrap_or_default();
         let ft = &s["frame_time"];
         let flags: Vec<String> = score::flag_codes(s);
-        // warnings with a small amber chip (owner 2026-12-04): INPUT (your input reached the game), HUD (the HUD showed),
-        // STREAMING (the world had not finished streaming in)
+        // warnings with a small amber chip (owner 2026-12-04): INPUT, STREAMING, STALL ([`card::shot_chips`]);
+        // HUD_VISIBLE has no chip ("no HUD badge") and stays in the flag list
         let input: String = crate::card::shot_chips(s).iter().map(|c| format!("<span class=chip-input title=\"{}\">{c}</span>",
             crate::card::chip_meaning(c))).collect();
         h += &format!("<tr><td>{thumb}</td><td><b>{}</b>{input}<br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",

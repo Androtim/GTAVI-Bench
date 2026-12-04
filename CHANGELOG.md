@@ -4,6 +4,15 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.3] - Unreleased
+
+### Changed
+
+- The result card has a legend under the shots for the badges it shows (only those), and the
+  badges are half transparent.
+- No HUD badge (owner): HUD_VISIBLE stays a warning in the report's flag list, with no chip on the
+  card, in the HTML report or on the results screen.
+
 ## [0.5.2] - Unreleased
 
 ### Added

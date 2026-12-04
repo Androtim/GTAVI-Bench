@@ -312,15 +312,14 @@
   }
 
   /** The small amber warning badges of result line i (owner, 2026-12-04): "input" when the user's
-   *  input reached the game, "HUD" when the HUD showed in the shot's picture, "streaming" when the
-   *  world had not finished streaming in (STREAM_NOT_SETTLED). Never the idle camera. */
+   *  input reached the game, "streaming" when the world had not finished streaming in
+   *  (STREAM_NOT_SETTLED), "stall" for LONG_STALL. Never HUD_VISIBLE (owner: "no HUD badge") or the idle camera. */
   function shotBadgesAt(r, i) {
     const s = r.shots && r.shots.length && i >= 1 && i <= r.shots.length ? r.shots[i - 1] : null;
     if (!s) return [];
     const f = s.flags || [];
     const out = [];
     if (f.includes("USER_INPUT_DURING_SHOT")) out.push({ label: "input", title: "Your input reached the game during this shot" });
-    if (f.includes("HUD_VISIBLE")) out.push({ label: "HUD", title: "The HUD showed in this shot's picture" });
     if (f.includes("STREAM_NOT_SETTLED")) out.push({ label: "streaming", title: "The world had not finished streaming in when this shot began" });
     if (f.includes("LONG_STALL")) out.push({ label: "stall", title: "A frame of 2 s or more fell in this shot: a real stall, counted in its statistics" });
     return out;

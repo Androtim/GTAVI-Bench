@@ -1057,7 +1057,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | warn (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` (20 s); the shot counts and its card shows a STREAMING badge |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
-| `HUD_VISIBLE` (warn, HUD badge), `IDLE_CAMERA_ACTIVE` and `IDLE_CAMERA_NOT_ACTIVE` (info, never on the card; the map expects the idle camera off because the profile settings turn it off) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
+| `HUD_VISIBLE` (warn, no badge: owner 2026-12-04, listed with the flags only), `IDLE_CAMERA_ACTIVE` and `IDLE_CAMERA_NOT_ACTIVE` (info, never on the card; the map expects the idle camera off because the profile settings turn it off) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
 | `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
 | `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |

@@ -495,7 +495,6 @@ fn chip_colour(label: &str) -> u32 {
 pub fn chip_meaning(label: &str) -> &'static str {
     match label {
         "STALL" => "a frame of 2 s or more inside the measured window; counted in the shot's numbers",
-        "HUD" => "the game's HUD was visible in the shot's picture",
         "STREAMING" => "the world was still loading when the shot started",
         "INPUT" => "keyboard, mouse or controller input reached the game during the shot",
         "invalid" => "the shot was dropped from the score",
@@ -524,7 +523,7 @@ struct StripShot {
     valid: bool,
     lighting: Option<&'static str>,
     hero: bool,
-    /// small amber warning chips on the thumbnail (INPUT, HUD; [`shot_chips`])
+    /// small amber warning chips on the thumbnail (INPUT, STREAMING, STALL; [`shot_chips`])
     chips: Vec<&'static str>,
 }
 
@@ -604,12 +603,12 @@ impl Strip {
     }
 
     /// The legend: only the badges that appear on this card (deduplicated, in a fixed order:
-    /// INPUT, HUD, STREAMING, STALL, invalid), each with its meaning. Empty when none is shown.
+    /// INPUT, STREAMING, STALL, invalid), each with its meaning. Empty when none is shown.
     fn legend(&self) -> Vec<(&'static str, &'static str)> {
         if self.preview {
             return vec![];
         }
-        ["INPUT", "HUD", "STREAMING", "STALL", "invalid"].into_iter()
+        ["INPUT", "STREAMING", "STALL", "invalid"].into_iter()
             .filter(|k| self.shots.iter().any(|s| if *k == "invalid" { !s.valid } else { s.chips.contains(k) }))
             .map(|k| (k, chip_meaning(k))).collect()
     }
@@ -700,12 +699,12 @@ impl Strip {
 }
 
 /// The small amber warning chips of a shot (the card's thumbnails, the HTML report, the results
-/// screen): INPUT for USER_INPUT_DURING_SHOT, HUD for HUD_VISIBLE (owner, 2026-12-04), STREAMING
-/// for STREAM_NOT_SETTLED, STALL for LONG_STALL (a frame of 2 s or more in the shot). The idle
-/// camera's flags never get one.
+/// screen): INPUT for USER_INPUT_DURING_SHOT, STREAMING for STREAM_NOT_SETTLED, STALL for LONG_STALL
+/// (a frame of 2 s or more in the shot). HUD_VISIBLE and the idle camera's flags never get one
+/// (owner, 2026-12-04: "no HUD badge"); they stay in the report's flag list.
 pub fn shot_chips(shot: &Value) -> Vec<&'static str> {
     let has = |code: &str| shot["flags"].as_array().into_iter().flatten().any(|f| f == code || f["code"] == code);
-    [("USER_INPUT_DURING_SHOT", "INPUT"), ("HUD_VISIBLE", "HUD"), ("STREAM_NOT_SETTLED", "STREAMING"), ("LONG_STALL", "STALL")].into_iter().filter(|(c, _)| has(c)).map(|(_, l)| l).collect()
+    [("USER_INPUT_DURING_SHOT", "INPUT"), ("STREAM_NOT_SETTLED", "STREAMING"), ("LONG_STALL", "STALL")].into_iter().filter(|(c, _)| has(c)).map(|(_, l)| l).collect()
 }
 
 /// The user's input reached the game during this shot (its USER_INPUT_DURING_SHOT flag).
@@ -865,10 +864,11 @@ mod tests {
             shot("c", true, &["STREAM_NOT_SETTLED", "IDLE_CAMERA_ACTIVE"]),
         ]});
         let kinds: Vec<&str> = legend_of(&rep).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(kinds, ["INPUT", "HUD", "STREAMING", "STALL", "invalid"]);
+        assert_eq!(kinds, ["INPUT", "STREAMING", "STALL", "invalid"]);
         assert!(legend_of(&rep).iter().all(|(_, m)| !m.is_empty()));
         let only_hud = json!({"shots": [shot("a", true, &["HUD_VISIBLE"]), shot("b", true, &["HUD_VISIBLE"])]});
-        assert_eq!(legend_of(&only_hud).into_iter().map(|(k, _)| k).collect::<Vec<_>>(), ["HUD"]);
+        // no HUD badge (owner, 2026-12-04): HUD_VISIBLE alone gives no legend
+        assert!(legend_of(&only_hud).is_empty());
     }
 
     #[test]

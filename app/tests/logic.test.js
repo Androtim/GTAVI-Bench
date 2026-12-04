@@ -131,9 +131,9 @@ test("formatting", () => {
   assert.equal(L.streamShotAt(rs, 1).name, "a");
   assert.equal(L.streamShotAt(rs, 2), null);
   assert.equal(L.inputShotAt(rs, 1), null);
-  // HUD in the picture: a warning badge too (owner, 2026-12-04); the idle camera never gets one
+  // HUD in the picture: no badge (owner, 2026-12-04: "no HUD badge"); the idle camera never gets one either
   const h = { shots: [{ name: "a", valid: true, flags: ["HUD_VISIBLE", "USER_INPUT_DURING_SHOT"] }, { name: "b", valid: true, flags: ["IDLE_CAMERA_ACTIVE"] }] };
-  assert.deepEqual(L.shotBadgesAt(h, 1).map((b) => b.label), ["input", "HUD"]);
+  assert.deepEqual(L.shotBadgesAt(h, 1).map((b) => b.label), ["input"], "no HUD badge (owner, 2026-12-04)");
   assert.deepEqual(L.shotBadgesAt(h, 2), []);
   assert.deepEqual(L.shotBadgesAt(h, 0), []);
   // a stall (LONG_STALL) gets a chip; the idle camera's not-active flag never does
