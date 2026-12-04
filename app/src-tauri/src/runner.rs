@@ -2813,7 +2813,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             }
-            set_tod(&mut cur_tod);
+            // an ungated segment's time of day (its write and 1 s readback): the timeline is held at the
+            // segment's start meanwhile, so the segment starts on its (shifted) planned time
+            if seg_tods[si].as_ref().is_some_and(|w| cur_tod.as_ref() != Some(w)) {
+                tlc.hold(seg.start + 0.001);
+                set_tod(&mut cur_tod);
+                tlc.release(now());
+            }
             ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
             if seg.measured {
                 ev.ev(probe.check(recorder.as_ref(), &seg.id, seg.shot.as_deref(), now()));

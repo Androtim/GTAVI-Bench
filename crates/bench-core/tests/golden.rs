@@ -252,13 +252,26 @@ fn detection_matches_python() {
     let g = load("detect.json");
     let src = Source::embedded();
     let host = detect::Host { platform: "windows".into(), gpu_vendors: vec!["nvidia".into()] };
-    for c in g.as_array().unwrap() {
+    // GTAVI_BENCH_BLESS_DETECT=<file>: write the Rust records and support lines there instead of
+    // comparing (the Python prototype no longer leads; review the diff before committing it)
+    let bless = std::env::var_os("GTAVI_BENCH_BLESS_DETECT");
+    let mut blessed = g.clone();
+    for (i, c) in g.as_array().unwrap().iter().enumerate() {
         let name = c["name"].as_str().unwrap();
         let clues: Clues = serde_json::from_value(c["clues"].clone()).unwrap();
         let d = detect::detect(&clues, &src).unwrap();
         let rec = d.record();
-        assert_same(&rec, &c["record"], &format!("detect {name}"));
         let mut sup = ser(&detect::support(&d, &host, &clues.folder, None));
+        if bless.is_some() {
+            // suggestions stay relative to the fixture root, as the Python wrote them
+            if sup["suggestion"].is_string() && c["support"]["suggestion"].is_string() {
+                sup["suggestion"] = c["support"]["suggestion"].clone();
+            }
+            blessed[i]["record"] = rec;
+            blessed[i]["support"] = sup;
+            continue;
+        }
+        assert_same(&rec, &c["record"], &format!("detect {name}"));
         let want = c["support"].clone();
         // suggestions are relative to the fixture root in the golden; ours are folder + relative path
         if let Some(s) = want["suggestion"].as_str() {
@@ -266,6 +279,9 @@ fn detection_matches_python() {
         }
         sup["suggestion"] = want["suggestion"].clone();
         assert_same(&sup, &want, &format!("support {name}"));
+    }
+    if let Some(f) = bless {
+        std::fs::write(f, serde_json::to_string_pretty(&blessed).unwrap()).unwrap();
     }
 }
 

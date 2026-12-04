@@ -56,6 +56,7 @@ fn input_and_focus_during_shots_are_flagged_and_the_layer_is_told_to_ignore_real
     ] };
 
     let svc = RealService::with(home, TestOptions {
+        legacy_layout: true,
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),
         allow_hidden_window: true,
         definitions: Some(defs),

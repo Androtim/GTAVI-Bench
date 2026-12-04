@@ -744,7 +744,8 @@ mod tests {
         let names = vec!["Short".to_string(), "Kitchen, slow dolly toward the fridge".to_string()];
         let l = sizing_lines(&names);
         assert!(l.iter().any(|l| l.text.contains("Kitchen, slow dolly toward the fridge")), "{l:?}");
-        assert!(l.len() <= 16 && !l.is_empty());
+        // 12 widest lines, the widest TOTAL TIME LEFT with its reason (eta), and the closing lines
+        assert!(l.len() <= 18 && !l.is_empty(), "{} lines: {l:?}", l.len());
         // defect 22: the final DONE panel must not be wider than the run's panel
         assert!(l.iter().any(|l| l.text == "DONE: all 2 shots recorded. The game will close now."), "{l:?}");
     }
