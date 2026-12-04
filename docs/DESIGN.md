@@ -708,6 +708,18 @@ needed; dev automation) still starts the timeline at once: flag `MANUAL_START` (
 A layer with no ready signal starts after `no_detection_wait_s` unless started by hand: flag
 `READY_NOT_DETECTED` (warn).
 
+**A watched log that stays silent is not waited on to the timeout.** When the world wait has run
+`world_signal_fallback_s` (navigation; default 90 s) without a single draw count from the port's
+per-frame log or stats line (a changed log format: ReVIctory 7933009 added ` | focused=` to its 5 s
+line, and its run sat at "waiting for the world"), the game window's title takes over where it
+carries VIctory's `<fps> fps <ms> ms/frame <n> draws/frame` (read once a second with
+`InternalGetWindowText`, no message to the game): its readings from the start of the wait are
+judged by the same world and ready criteria (`world-source-fallback` event, run warning, flag
+`READY_FROM_WINDOW_TITLE`). Without draw counts in the title either, a `world-signal-missing` event
+says so, and the timeline starts at `no_detection_wait_s` into the wait as for a port with no ready
+signal (`READY_NOT_DETECTED`). A port whose log gives draw counts is never affected; present (ETW)
+activity is not used, since loading screens present as steadily as the world.
+
 The report records `run.readiness` (method `automatic`, `manual` or `fixed-wait`, or for a shader
 warm-up's world settle, also the one before a measured pass in the same process, `warmup-quiet` or
 `warmup-capped`; source, criteria, which checks applied) and `run.timeline_s` (`launch_to_menu_s`, `launch_to_first_3d_frame_s`,
@@ -1307,6 +1319,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `TITLE_GATE_MANUAL` | warn | the title screen was left, but not within `title_retry_s` of one of the tool's presses (a press by hand, or the game moved on by itself) |
 | `TITLE_NOT_REACHED` | run failure | no title screen within `title_timeout_s` of the layer's first frame: no report, the run result carries the flag |
 | `READY_NOT_DETECTED` | warn | the layer gives no ready signal: the timeline started after a fixed wait |
+| `READY_FROM_WINDOW_TITLE` | warn | the port's log gave no draw count within `world_signal_fallback_s` of the world wait: world entry and readiness were judged by the draw counts in the game window's title |
 | `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
 | `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |

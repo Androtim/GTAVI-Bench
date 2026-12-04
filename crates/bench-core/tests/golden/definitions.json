@@ -4704,7 +4704,8 @@
       "VICTORY_LOG": "info",
       "NO_COLOR": "1",
       "VICTORY_PIPELINE_BOOK": "1",
-      "VICTORY_BENCH": "{run}/layer-bench.toml"
+      "VICTORY_BENCH": "{run}/layer-bench.toml",
+      "VICTORY_FSR_FRAMEGEN": "0"
      },
      "self_title_press": "VICTORY_BENCH wait_world script: pad A every 1.6 s from 4 s until the player is in the world",
      "write_file": [
@@ -4777,7 +4778,7 @@
       ],
       "xess": []
      },
-     "note": "FSR is AMD's PC FidelityFX upscaler from the FidelityFX SDK 2.4.0 files embedded in the exe (FSR 3.1 by default; VICTORY_FSR_VERSION is left unset) on the Series X profile, always a 3840x2160 output; its DLSS (owner build 631b2ed) is in the source but not driven by the tool"
+     "note": "FSR is AMD's PC FidelityFX upscaler from the FidelityFX SDK 2.4.0 files embedded in the exe (FSR 3.1 by default under `run` with VICTORY_FSR_4K set: 7933009's FSR 4 default is its launcher's and menu's, and the SDK offers no FSR 4 on NVIDIA cards; VICTORY_FSR_VERSION is left unset) on the Series X profile, always a 3840x2160 output; its own frame generation is pinned off (VICTORY_FSR_FRAMEGEN=0); its DLSS is in the source but not driven by the tool"
     },
     "map": [
      {
@@ -4910,6 +4911,9 @@
     "notes": {
      "title_press": "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)",
      "log": "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local",
+     "stats_line": "the 5 s line '[gpu] <fps> fps | <ms>ms (prep .., gpu .., ...) | draws=<n> | pipe=<k> making' is logged at info level whatever VICTORY_STATS_LOG says; 7933009 put ' | focused=<bool>' before draws= and more times in the brackets (read since 2026-12-05); VICTORY_STATS_LOG=1 adds the '[stats]' target's lines, among them a 1 s 'frame pacing: n= p50= p95= p99= max= 1%low=' line (not read: the tool's own ETW presents give per-frame times)",
+     "window_title": "the game window's title ends ' | VIctory <fps> fps <ms> ms/frame <n> draws/frame', updated every second (host/present.rs): the tool's fallback world signal when no stats line is read",
+     "world_ready": "its VICTORY_BENCH wait_world step logs 'BENCH_WORLD_READY: player spawned in world elapsed_s=..' and 'BENCH_COMPLETE' once the player has a pose (7933009 run: 38 s after its start, 13-18 s before the world drew more than 3 draws a frame): not used for world entry, the tool's draw-count rule is",
      "upscaler": "FSR mapped (VICTORY_FSR_4K=<quality|balanced|performance>, VICTORY_DLSS=0, AMD's DLLs named through VICTORY_FIDELITYFX_DIR); DLSS is left to the port (its 4K DLSS shares the FSR 4K profile and falls back to FSR 3.1 when DLSS fails to start, which the tool could not tell apart): flagged SETTINGS_UNCONTROLLED"
     },
     "evidence": [
@@ -4922,12 +4926,22 @@
       "repo": "github.com/ReTerryDavis/ReVIctory",
       "commit": "631b2ed4f2c3e41b7115198913c857a9310389c7",
       "note": "static string check 2026-12-03: launcher.txt, 'Warm Used', bench_bookmarks, overlay.txt, run --execute --console, shaders and warm --used commands; no KEYS_FILE; Streamline and FidelityFX embedded"
+     },
+     {
+      "repo": "github.com/ReTerryDavis/ReVIctory",
+      "commit": "7933009acba4d34a299ef47aa06c0037f9ae85f1",
+      "note": "source and owner run 2026-12-05 (20261204-235415-revictory-standard-portwatch): 5 s line crates/victory-gpu/src/host/present.rs:240 gains ' | focused=' and present/idle/thin times; window title present.rs:552; frame pacing line present.rs:264 (stats target); FidelityFX dispatch line hle fidelityfx.rs:1463 and image-mapped line unchanged; VICTORY_FSR_4K (now also native, ultra-performance), VICTORY_DLSS, VICTORY_FIDELITYFX_DIR, VICTORY_OUTPUT (now honoured with FSR), VICTORY_PIPELINE_BOOK, VICTORY_FSR_VERSION, VICTORY_FSR_FRAMEGEN still read (run.rs, fsr_4k.rs, launcher/choices.rs, framegen.rs); `shaders` and `warm --used` prewarm commands ran (25982 shaders, 2847 pipelines made)"
      }
     ],
     "known_build": [
      {
       "sha256": "824832b675082e93e0acd6675f7630732f33b4a9828dcb416f7e88878b4a3001",
       "commit": "631b2ed4f2c3e41b7115198913c857a9310389c7",
+      "repo": "https://github.com/ReTerryDavis/ReVIctory"
+     },
+     {
+      "sha256": "26a655c8f4c9c39cfc2cc2df60865f189d6e053d9c01be4de7520c06675cd0d0",
+      "commit": "7933009acba4d34a299ef47aa06c0037f9ae85f1",
       "repo": "https://github.com/ReTerryDavis/ReVIctory"
      }
     ],

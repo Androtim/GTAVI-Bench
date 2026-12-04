@@ -18,6 +18,8 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Fixed
 
+- ReVIctory 7933009 world detection: its 5-second stats line is read again, so the run sees the world and readiness from the port's log. If a port's log gives no draw count after 90 s, Bench judges world entry and readiness from the draw counts in the game window's title (a warning in the launcher and overlay, the event `world-source-fallback`, and the warn flag `READY_FROM_WINDOW_TITLE`). Without that either, the timeline starts after the fixed wait (`READY_NOT_DETECTED`), instead of waiting silently until the timeout.
+- A setting skipped because the port cannot apply it no longer also marks the run invalid as a preset mismatch.
 - The overlay showed "Warning: Not exact PortWatch:" with nothing after it. Warnings that span several lines are now one line, with their items: "Not exact PortWatch: DLSS Quality → FSR Quality (this port has no DLSS)".
 
 ## [1.0.5] - Unreleased

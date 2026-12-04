@@ -1725,6 +1725,11 @@ mod tests {
         let seen = render_from_text(&rv, "14:39:20.000 INFO  [hle] FidelityFX recorded the title's temporal dispatch provider=\"4.0.2\" \
                                          render=[2560, 1440] output=[3840, 2160] backing_extents=[3840, 2160]").unwrap();
         assert_eq!((seen.render, seen.output), ((2560, 1440), Some((3840, 2160))));
+        // the 7933009 run of 2026-12-04 logged it 52 s after launch
+        let real = include_str!("../tests/fixtures/revictory/7933009-play-log.txt");
+        let seen = render_from_text(&rv, real).expect("the 7933009 run's dispatch line");
+        assert_eq!((seen.render, seen.output), ((2560, 1440), Some((3840, 2160))));
+        assert_eq!(render_check(&seen, "quality"), RenderCheck::Right);
         let le = render_patterns(&profile("leonida"));
         let seen = render_from_text(&le, "INFO leonida_gpu::dlss: DLSS: feature made input=(2560, 1440) output=(3840, 2160) hdr=true").unwrap();
         assert_eq!((seen.render, seen.output), ((2560, 1440), Some((3840, 2160))));

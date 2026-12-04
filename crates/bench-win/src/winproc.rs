@@ -25,7 +25,7 @@ use windows::Win32::System::Threading::{
     STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    EnumWindows, GetClassNameW, InternalGetWindowText, GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
     PostMessageW, SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_CLOSE, WM_SYSCOMMAND, SC_CLOSE,
 };
 
@@ -115,6 +115,16 @@ pub fn windows_of(pid: u32) -> Vec<WindowInfo> {
         let _ = EnumWindows(Some(enum_cb), LPARAM(&mut st as *mut _ as isize));
     }
     st.1.into_iter().map(window_info).collect()
+}
+
+/// A window's title text, read without a message to its thread (`InternalGetWindowText`: a game
+/// thread that does not pump never stalls the caller); None for no window or an empty title.
+pub fn window_text(hwnd: isize) -> Option<String> {
+    let mut buf = [0u16; 512];
+    let n = unsafe { InternalGetWindowText(HWND(hwnd as *mut _), &mut buf) };
+    let n = (n.max(0) as usize).min(buf.len());
+    let t = String::from_utf16_lossy(&buf[..n]);
+    (!t.is_empty()).then_some(t)
 }
 
 pub fn hwnd_of(w: &WindowInfo) -> HWND {
