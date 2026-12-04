@@ -603,9 +603,31 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
 | `longroad`, `blackbebe` | renamed forks | partial | `<name>.exe play` + flags | all but DLSS ultra performance (Series X) | 5 s line | longroad, blackbebec |
 | `leonida`, `jaxe` | Leonida/jaxe lineage | unverified | `<name>.exe run <game> --execute` + `LEONIDA_*`/`JAXE_*` env | all but framegen type, DLAA, DLSS off | `LEONIDA_FRAME_TIMES`: `<frame> <epoch us>` (exact) | mandy, kuma, jaxe |
 | `generic` | any | generic | `[layer] generic_args` (default `run <game> --execute`) | none (all uncontrolled) | 5 s line if present | - |
-| `vesper`, `leila`, `victory-bogdy`, `nova` | own bench runner / wrappers / renderer plugin | stub | - | - | - | each repo |
+| `victory-bogdy` | VIctory env lineage, AMD build `victory-amd.exe` | unverified | `victory-amd.exe run <game> --execute` + its launcher's defaults | as `victory-env` (no software ray tracing) | 5 s line | victory-bogdy v0.2.0-beta.19 |
+| `vesper`, `leila`, `nova` | own bench runner / launcher-and-engine in one GUI exe / renderer plugin | stub | - | - | - | each repo |
 | `openscarlett`, `fitgirl` | independent layers | unsupported | - | - | - | each repo |
 | `unknown` | none matched | fallback | - | - | - | - |
+
+### Release folders (published builds, 2026-12-04)
+
+Detection takes a published release as well as a source tree or a build folder. The layer's exe may sit:
+- at the top;
+- in a wrapper folder;
+- in `bin/`, `runner/` or `target/<profile>/` (path depth 3 at most).
+
+Exe names the profiles know come first, then exes carrying a layer's switch strings (`<P>_KEYS_FILE`, `<P>_DATA_DIR`, ...). Names containing launcher, setup, install, updater or uninst are never taken for the layer.
+
+Other cases:
+- **Renamed exe** (`MiniVI.exe`): identified by its strings, needing 3 or more content points, and shown amber as "renamed executable".
+- **Archive** (`.zip`, `.7z`, `.rar`) or **installer**: red, with what to do.
+- **Launcher chosen by hand:** red, naming the layer beside it.
+
+The tool runs the layer exe itself with the profile's argv. It never runs a release's launcher or wrapper script (`*.ps1`, launcher exes, `linkoarts.json` runners), for three reasons:
+- their effects are per-user settings, which the tool sets per run in its own home;
+- or they are downloads and installs, which are out of scope;
+- running them would touch the owner's data.
+
+The env lineage gets its own `LOCALAPPDATA` per run. The layout survey is in the research library: `analysis/gtavi-bench-layers-20261204.md`, section "Published releases".
 
 Extra capabilities named by the survey and recorded in the matrix: `teleport` (Leonida:
 `LEONIDA_TELEPORT=<delay s>,<x>,<y>,<z>[,<hold ms>]`, a one-shot player move, not a camera pin) and
