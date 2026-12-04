@@ -4,6 +4,15 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.4] - Unreleased
+
+### Changed
+
+- The hands-off card only appears for a Run (owner).
+- The warm-up screen header reads "WARMING UP SHADERS", without "(not measured)" (owner).
+- The quiet-PC gate is removed (owner): runs never wait for a quiet PC. The [gates] quiet keys are
+  parsed and ignored; host load and disk activity are still recorded (HOST_LOAD, DISK_ACTIVITY).
+
 ## [0.5.3] - Unreleased
 
 ### Changed
