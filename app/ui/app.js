@@ -275,9 +275,8 @@
   let elevateMsg = "";
   function renderElevate(lv) {
     const e = L.elevateButton(lv, elevateMsg);
-    $("elevate").hidden = !e.shown;
+    $("elevate-banner").hidden = !e.shown;
     $("elevate").disabled = !!st.running;
-    $("elevate-note").hidden = !e.shown;
     $("elevate-note").textContent = e.note;
   }
   async function relaunchElevated() {

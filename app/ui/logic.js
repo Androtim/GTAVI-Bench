@@ -40,7 +40,9 @@
     return {
       state: level, color, label, family: det.family, profile: det.profileId, profileTitle: det.profileTitle,
       status: det.profileStatus, confidence: det.confidence, kind: det.kind,
-      reasons: (det.support.reasons || []).filter((r) => r.replace(/\.$/, "").toLowerCase() !== label.toLowerCase()),
+      reasons: (det.support.reasons || []).filter((r) => r.replace(/\.$/, "").toLowerCase() !== label.toLowerCase())
+        // the elevated banner above the footer says this once (owner, 2026-12-04)
+        .filter((r) => !(det.support.elevate && /present events/i.test(r) && /frame times/i.test(r))),
       suggestion: det.support.suggestion || null,
       // "Run with elevated privileges" and its one line: this account may not read present events
       // and the layer logs no frames (the service decides; null: no button)
@@ -361,9 +363,10 @@
   /** The bottom bar's "Run with elevated privileges" button and its one short line. Shown under
    *  the service's rule (lv.elevate: this account may not capture, the layer logs no frames, the
    *  layer isn't unsupported); a message from a declined or failed relaunch replaces the line. */
+  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this layer gives 5-second averages only, no per-frame times or stutter.";
   function elevateButton(lv, msg) {
     if (!lv || !lv.elevate) return { shown: false, note: "" };
-    return { shown: true, note: msg || lv.elevate };
+    return { shown: true, note: msg || ELEVATE_TEXT };
   }
 
   /** What save_config writes: the launcher's choices, with the kept layer while the field is empty

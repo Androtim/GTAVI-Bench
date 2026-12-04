@@ -280,7 +280,7 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
 test("the shader notice has no action buttons: only informational text, the footer runs", () => {
   const fs = require("node:fs");
   const html = fs.readFileSync(require("node:path").join(__dirname, "..", "ui", "index.html"), "utf8");
-  const m = html.match(/<div id="cache-banner"[\s\S]*?<div id="missing"/);
+  const m = html.match(/<div id="cache-banner"[\s\S]*?<div id="elevate-banner"/);
   assert.ok(m, "the notice is in the page");
   assert.equal(/<button/.test(m[0]), false, "no button inside the shader notice");
   assert.equal(L.warmButton, undefined);
@@ -537,17 +537,29 @@ test("the elevation button follows the service's offer, never for an unsupported
   assert.equal(L.layerView("x", det("partial"), null).elevate, null, "no offer from the service: no button");
 });
 
-test("the elevated button lives in the bottom bar, not in a notice, with one short line", () => {
+test("the elevated button lives in a banner under the shader notice, never in the footer", () => {
   const fs = require("node:fs");
   const html = fs.readFileSync(require("node:path").join(__dirname, "..", "ui", "index.html"), "utf8");
   const foot = html.match(/<footer class="bottom">[\s\S]*?<\/footer>/)[0];
-  assert.match(foot, /id="elevate"[^>]*>[\s\S]*?Run with elevated privileges/);
-  assert.ok(foot.indexOf('id="elevate"') < foot.indexOf('id="run"'), "next to Run");
+  assert.ok(!/elevate/i.test(foot), "no elevated button or note in the footer");
+  const banner = html.match(/<div id="elevate-banner"[\s\S]*?<div id="missing"/)[0];
+  assert.match(banner, /hidden/, "hidden until the service's rule shows it");
+  assert.match(banner, /<svg/, "shield icon");
+  assert.match(banner, /id="elevate"[^>]*>Restart GTAVI-Bench as administrator/);
+  assert.match(banner, /Frame times won't be precise/);
+  assert.ok(banner.indexOf('id="elevate-note"') < banner.indexOf('id="elevate"'), "button on the right of the text");
+  assert.ok(html.indexOf('id="cache-banner"') < html.indexOf('id="elevate-banner"') && html.indexOf('id="elevate-banner"') < html.indexOf('id="missing"'), "directly under the shader notice");
   const lv = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this layer" } }, null);
-  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, note: "needed to measure frame times for this layer" });
+  const text = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this layer gives 5-second averages only, no per-frame times or stutter.";
+  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, note: text });
   assert.equal(L.elevateButton(lv, "Not elevated: frame times will be 5 s averages").note, "Not elevated: frame times will be 5 s averages");
   assert.deepEqual(L.elevateButton(L.layerView("x", det("unsupported"), null), ""), { shown: false, note: "" });
   assert.deepEqual(L.elevateButton(L.layerView("x", det("partial"), null), ""), { shown: false, note: "" });
+  // the layer section does not repeat it
+  const dup = "Bench can't measure frame times for this layer: Windows only lets elevated programs read present events (frame times will be 5 s averages)";
+  const withDup = (elevate) => L.layerView("x", { ...det("partial"), support: { ...det("partial").support, reasons: [dup, "other"], elevate } }, null).reasons;
+  assert.deepEqual(withDup("x"), ["other"]);
+  assert.deepEqual(withDup(null), [dup, "other"]);
 });
 
 test("an elevated relaunch's layer, preset and game round-trip into the launcher state", () => {
