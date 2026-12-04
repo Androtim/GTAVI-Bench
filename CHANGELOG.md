@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.18] - Unreleased
+
+### Fixed
+
+- The elevated restart stayed on "checking": a layer prefilled at start (the elevated relaunch) now goes through the normal layer check.
+
 ## [0.5.17] - Unreleased
 
 ### Added
