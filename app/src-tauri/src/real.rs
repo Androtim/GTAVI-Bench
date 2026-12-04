@@ -50,6 +50,9 @@ pub struct TestOptions {
     /// 2026-12-04, when `runner::warmup_decision` began forcing it): for the tests that are not
     /// about warm-up and must stay one launch.
     pub cold_run_without_warmup: bool,
+    /// The graphics card maker override (nvidia, amd, intel), as `--gpu-vendor` would set it: runs
+    /// made with it are flagged GPU_VENDOR_OVERRIDDEN (invalid).
+    pub gpu_vendor: Option<String>,
 }
 
 /// What the PortWatch checks read from the machine: adapters (description, video memory MiB) and
@@ -163,13 +166,33 @@ impl RealService {
 
     /// The facts the PortWatch preset depends on: the main graphics card's maker and the primary
     /// display's mode (read from Windows unless a test supplies them).
+    /// The graphics card maker is the test override's when one is set (see [`Self::vendor_facts`]).
     pub(crate) fn portwatch_facts(&self) -> (Option<portwatch::Vendor>, (Option<u32>, Option<u32>)) {
+        let (_, desktop) = self.machine_facts();
+        (self.vendor_facts().used, desktop)
+    }
+
+    /// The main graphics card's maker and the primary display's mode as the machine reports them.
+    fn machine_facts(&self) -> (Option<portwatch::Vendor>, (Option<u32>, Option<u32>)) {
         if let Some(h) = &self.opts.portwatch_host {
             return (portwatch::primary_vendor(h.gpus.iter().map(|(m, v)| (m.as_str(), *v))), h.desktop);
         }
         let gpus = bench_win::sysinfo::gpus();
         let d = bench_win::sysinfo::display();
         (portwatch::primary_vendor(gpus.iter().map(|g| (g.model.as_str(), g.vram_mib))), (d.width, d.height))
+    }
+
+    /// The graphics card maker runs use: the machine's, unless a hidden test override is set (the
+    /// AMD and Intel paths checked on an NVIDIA box). The override is, first found: the test option,
+    /// `--gpu-vendor` (the GTAVI_BENCH_GPU_VENDOR process variable it sets), `[dev] gpu_vendor` in
+    /// config.toml. A run made with it is flagged GPU_VENDOR_OVERRIDDEN (invalid).
+    pub(crate) fn vendor_facts(&self) -> portwatch::VendorFacts {
+        let (detected, _) = self.machine_facts();
+        let cfg = self.tool_config();
+        let ov: Option<(String, &str)> = self.opts.gpu_vendor.clone().map(|v| (v, "the test option gpu_vendor"))
+            .or_else(|| std::env::var(portwatch::VENDOR_OVERRIDE_ENV).ok().filter(|v| !v.trim().is_empty()).map(|v| (v, "--gpu-vendor")))
+            .or_else(|| cfg["dev"]["gpu_vendor"].as_str().filter(|v| !v.trim().is_empty()).map(|v| (v.to_string(), "[dev] gpu_vendor in config.toml")));
+        portwatch::VendorFacts::new(detected, ov.as_ref().map(|(v, f)| (v.as_str(), *f)))
     }
 
     /// The `[vendor.<key>]` table a preset's settings take on this machine (only presets that have
@@ -185,15 +208,23 @@ impl RealService {
 
     /// The PortWatch output check, before a run: Ok(a note about how the output gets to 3840x2160)
     /// or Err(why the run must not start and what to do).
+    /// First the upscaler: the layer must apply the exact upscaler and mode the card maker's row
+    /// asks for (never another mode instead), then the output.
     pub(crate) fn portwatch_gate(&self, profile: &layers::Profile, resolved: &layers::Resolved) -> Result<String, String> {
-        let (vendor, desktop) = self.portwatch_facts();
-        let Some(vendor) = vendor else { return Err(portwatch::vendor_unknown_message()) };
-        let mapping = layers::map_settings(profile, &resolved.settings);
-        match portwatch::output_check(desktop, portwatch::layer_sets_resolution(&mapping), Some(vendor)) {
-            portwatch::OutputCheck::Desktop4k => Ok(format!("PortWatch: the Windows desktop is 3840x2160 ({} graphics card)", vendor.name())),
-            portwatch::OutputCheck::LayerSets(n) => Ok(format!("PortWatch: {n}")),
-            portwatch::OutputCheck::Block(m) => Err(m),
+        let facts = self.vendor_facts();
+        if let Some(e) = &facts.override_error {
+            return Err(format!("The graphics card maker override is not valid: {e}."));
         }
+        let (_, desktop) = self.machine_facts();
+        let Some(vendor) = facts.used else { return Err(portwatch::vendor_unknown_message()) };
+        let mapping = layers::map_settings(profile, &resolved.settings);
+        let upscaler = portwatch::upscaler_check(profile, &mapping, &resolved.settings, vendor)?;
+        let output = match portwatch::output_check(desktop, portwatch::layer_sets_resolution(&mapping), Some(vendor)) {
+            portwatch::OutputCheck::Desktop4k => format!("the Windows desktop is 3840x2160 ({} graphics card)", vendor.name()),
+            portwatch::OutputCheck::LayerSets(n) => n,
+            portwatch::OutputCheck::Block(m) => return Err(m),
+        };
+        Ok(format!("PortWatch: {output}; {upscaler}"))
     }
 
     pub(crate) fn load_preset(&self, id: &str) -> ServiceResult<defs::Loaded> {
@@ -799,6 +830,10 @@ impl Service for RealService {
             }
         }
         out.lines.push(format!("profile: {} ({})", prof.id, prof.data.get("status").map(vstr).unwrap_or_default()));
+        out.lines.push(portwatch::upscaling_line(&prof));
+        if let Some(l) = self.vendor_facts().override_line() {
+            out.lines.push(l);
+        }
         out.lines.push(format!("command: {}", lp.argv.iter().map(|a| bench_win::winproc::quote_arg(a)).collect::<Vec<_>>().join(" ")));
         out.lines.push(format!("starts in: {}", extras.cwd.clone().unwrap_or_else(|| layer_exe.parent().map(s).unwrap_or_default())));
         for (k, v) in &lp.env {
@@ -836,7 +871,9 @@ impl Service for RealService {
         // never written: naming the user's copy is allowed)
         let lad = std::env::var("LOCALAPPDATA").unwrap_or_default();
         let owner_victory = format!("{}\\", Path::new(&lad).join("victory").to_string_lossy().to_lowercase());
-        let touches_owner = lp.env.values().chain(extras.cwd.iter()).any(|v| {
+        // the upscaler runtime the profile names (AMD's FidelityFX, Intel's XeSS, NVIDIA's DLSS files) is only loaded as well
+        let runtime_env = prof.data.pointer("/launch/runtime/env").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let touches_owner = lp.env.iter().filter(|(k, _)| runtime_env.is_empty() || **k != runtime_env).map(|(_, v)| v).chain(extras.cwd.iter()).any(|v| {
             let v = format!("{}\\", v.replace('/', "\\").to_lowercase());
             let runtime = v.contains("\\nvidia-sdk\\") || v.contains("\\streamline\\");
             !runtime && ((!lad.is_empty() && v.starts_with(&owner_victory)) || v.contains("\\gtavi-owner-layers\\"))
@@ -987,6 +1024,7 @@ impl Service for RealService {
             for l in layers::capability_lines(&p) {
                 out.push_str(&format!("    {l}\n"));
             }
+            out.push_str(&format!("    {}\n", portwatch::upscaling_line(&p)));
         }
         Ok(out)
     }
@@ -1013,6 +1051,20 @@ impl Service for RealService {
             }
             if !m.uncontrolled.is_empty() {
                 out.push_str(&format!("  left at the layer's defaults: {}\n", m.uncontrolled.join(", ")));
+            }
+            out.push_str(&format!("  {}\n", portwatch::upscaling_line(&prof)));
+            // a preset whose upscaler follows the graphics card maker (PortWatch): the run's own check
+            if p.data.get("vendor").is_some() {
+                let facts = self.vendor_facts();
+                if let Some(l) = facts.override_line() {
+                    out.push_str(&format!("  {l}\n"));
+                }
+                if let Some(v) = facts.used {
+                    out.push_str(&format!("  {} card: {}\n", v.name(), match portwatch::upscaler_check(&prof, &m, &r.settings, v) {
+                        Ok(n) => n,
+                        Err(e) => format!("REFUSED: {e}"),
+                    }));
+                }
             }
         }
         Ok(out)
@@ -1235,5 +1287,75 @@ mod portwatch_tests {
         let none = host(&[("Microsoft Basic Render Driver", 0)], 3840, 2160);
         let r = none.resolve(&none.load_preset("portwatch").unwrap());
         assert!(none.portwatch_gate(&generic(), &r).unwrap_err().contains("could not tell"));
+    }
+
+    fn profile(id: &str) -> layers::Profile {
+        layers::get_profile(id, &Source::embedded()).unwrap()
+    }
+
+    /// An NVIDIA box with a 4K desktop, the given home (config.toml) and test option.
+    fn overridden(home: &Path, option: Option<&str>) -> RealService {
+        RealService::with(home.to_path_buf(), TestOptions {
+            portwatch_host: Some(PortwatchHost { gpus: vec![("NVIDIA GeForce RTX 4080".into(), Some(16384))], desktop: (Some(3840), Some(2160)) }),
+            gpu_vendor: option.map(String::from),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn the_card_maker_override_takes_the_amd_row_and_layers_are_accepted_or_refused_by_their_upscalers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = overridden(tmp.path(), Some("amd"));
+        let f = svc.vendor_facts();
+        assert_eq!((f.detected, f.used, f.override_source.as_deref()), (Some(portwatch::Vendor::Nvidia), Some(portwatch::Vendor::Amd), Some("the test option gpu_vendor")));
+        assert_eq!(f.record()["overridden"], true);
+        // the AMD row's settings are in force
+        let e = effective(&svc);
+        assert_eq!((get(&e, "upscaler").as_str(), get(&e, "upscaler_mode").as_str()), ("fsr", "quality"));
+        let r = svc.resolve(&svc.load_preset("portwatch").unwrap());
+        // our layer: refused with the reason, before anything starts
+        let why = svc.portwatch_gate(&victory(), &r).unwrap_err();
+        assert!(why.starts_with("This layer (victory profile): DLSS only, needs an NVIDIA GPU."), "{why}");
+        // ReVIctory, the AMD FSR 4K forks: FSR Quality
+        for id in ["revictory", "victory-fsr4k"] {
+            let note = svc.portwatch_gate(&profile(id), &r).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert!(note.contains("FSR Quality on the AMD card") && note.contains("VICTORY_FSR_4K=quality"), "{id}: {note}");
+        }
+        // longroad runs on AMD cards, but with the game's own upscaling: no FSR, refused
+        assert!(svc.portwatch_gate(&profile("longroad"), &r).unwrap_err().contains("has no FSR upscaler (it has DLSS)"));
+        // the plan and the settings text say it is a test override
+        let text = svc.settings_text("portwatch", Some("revictory"), &Overrides::new()).unwrap();
+        assert!(text.contains("TEST OVERRIDE: the graphics card maker is taken as AMD") && text.contains("AMD card: upscaler: FSR Quality"), "{text}");
+        let text = svc.settings_text("portwatch", Some("victory"), &Overrides::new()).unwrap();
+        assert!(text.contains("AMD card: REFUSED: This layer (victory profile): DLSS only, needs an NVIDIA GPU."), "{text}");
+    }
+
+    #[test]
+    fn the_card_maker_override_from_config_takes_the_intel_row_and_a_bad_value_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("config.toml"), "[dev]\ngpu_vendor = \"intel\"\n").unwrap();
+        let svc = overridden(tmp.path(), None);
+        let f = svc.vendor_facts();
+        assert_eq!((f.used, f.override_source.as_deref()), (Some(portwatch::Vendor::Intel), Some("[dev] gpu_vendor in config.toml")));
+        let r = svc.resolve(&svc.load_preset("portwatch").unwrap());
+        assert_eq!((r.settings["upscaler"].as_str(), r.settings["upscaler_mode"].as_str()), (Some("xess"), Some("ultraquality")));
+        // VIctory-Intel-Arc has XeSS Ultra Quality (the output comes from the 4K desktop)
+        let note = svc.portwatch_gate(&profile("victory-xess"), &r).unwrap();
+        assert!(note.contains("XeSS Ultra Quality on the Intel card") && note.contains("VICTORY_XESS_QUALITY=ultra_quality"), "{note}");
+        // VIctory-INTEL has XeSS without Ultra Quality: refused, never another mode
+        let why = svc.portwatch_gate(&profile("victory-intel"), &r).unwrap_err();
+        assert!(why.contains("not Ultra Quality") && why.contains("never uses another mode instead"), "{why}");
+        // the test option comes before the config
+        assert_eq!(overridden(tmp.path(), Some("nvidia")).vendor_facts().used, Some(portwatch::Vendor::Nvidia));
+        assert!(overridden(tmp.path(), Some("nvidia")).vendor_facts().overridden(), "naming the machine's own maker is still an override");
+        // a bad value is refused, not guessed
+        std::fs::write(tmp.path().join("config.toml"), "[dev]\ngpu_vendor = \"matrox\"\n").unwrap();
+        let svc = overridden(tmp.path(), None);
+        let why = svc.portwatch_gate(&generic(), &r).unwrap_err();
+        assert!(why.contains("\"matrox\" is not nvidia, amd or intel"), "{why}");
+        // no override: the machine's maker, nothing recorded as overridden
+        let plain = tempfile::tempdir().unwrap();
+        let f = overridden(plain.path(), None).vendor_facts();
+        assert_eq!((f.used, f.overridden()), (Some(portwatch::Vendor::Nvidia), false));
     }
 }

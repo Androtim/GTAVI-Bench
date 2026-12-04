@@ -10,7 +10,7 @@
 //! steps are written out for the user.
 
 use crate::defs::Loaded;
-use crate::layers::Mapping;
+use crate::layers::{Mapping, Profile};
 use indexmap::IndexMap;
 use serde_json::Value;
 
@@ -49,6 +49,217 @@ impl Vendor {
             Vendor::Intel => "Intel",
         }
     }
+    /// `nvidia`, `amd` or `intel` (any case, spaces trimmed).
+    pub fn from_key(s: &str) -> Option<Vendor> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "nvidia" => Some(Vendor::Nvidia),
+            "amd" => Some(Vendor::Amd),
+            "intel" => Some(Vendor::Intel),
+            _ => None,
+        }
+    }
+}
+
+/// Report flag: the graphics card maker was set by the test override (`--gpu-vendor`, `[dev]
+/// gpu_vendor`), not read from the machine. Severity invalid: the run did not test what it claims.
+pub const FLAG_VENDOR_OVERRIDDEN: &str = "GPU_VENDOR_OVERRIDDEN";
+/// The process variable the hidden `--gpu-vendor` command-line option sets.
+pub const VENDOR_OVERRIDE_ENV: &str = "GTAVI_BENCH_GPU_VENDOR";
+
+/// The graphics card maker a run uses: what the machine says and, for tests on one machine, an
+/// override (the AMD and Intel paths on an NVIDIA box).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VendorFacts {
+    /// From the machine's adapters.
+    pub detected: Option<Vendor>,
+    /// The one the run uses (the override when there is one).
+    pub used: Option<Vendor>,
+    /// Where the override came from (`--gpu-vendor`, `[dev] gpu_vendor`), None: no override.
+    pub override_source: Option<String>,
+    /// An override value that is not nvidia, amd or intel (the run is refused).
+    pub override_error: Option<String>,
+}
+
+impl VendorFacts {
+    /// `override_value`: (value, where it came from), the first of the override sources that is set.
+    pub fn new(detected: Option<Vendor>, override_value: Option<(&str, &str)>) -> VendorFacts {
+        match override_value.filter(|(v, _)| !v.trim().is_empty()) {
+            None => VendorFacts { detected, used: detected, override_source: None, override_error: None },
+            Some((v, from)) => match Vendor::from_key(v) {
+                Some(o) => VendorFacts { detected, used: Some(o), override_source: Some(from.to_string()), override_error: None },
+                None => VendorFacts { detected, used: None, override_source: Some(from.to_string()),
+                    override_error: Some(format!("the test override {from} = \"{}\" is not nvidia, amd or intel; the run was not started", v.trim())) },
+            },
+        }
+    }
+    pub fn overridden(&self) -> bool {
+        self.override_source.is_some()
+    }
+    /// What run.json records (`gpu_vendor`): detected, used, overridden and from where.
+    pub fn record(&self) -> Value {
+        serde_json::json!({"detected": self.detected.map(|v| v.key()), "used": self.used.map(|v| v.key()),
+                           "overridden": self.overridden(), "override_source": self.override_source})
+    }
+    /// A plain-words line for the plan and the run's log, when overridden.
+    pub fn override_line(&self) -> Option<String> {
+        let from = self.override_source.as_ref()?;
+        let det = self.detected.map(|v| v.name()).unwrap_or("unknown");
+        Some(match self.used {
+            Some(u) => format!("TEST OVERRIDE: the graphics card maker is taken as {} ({from}); this computer's main card is {det}. \
+                               The report is flagged {FLAG_VENDOR_OVERRIDDEN} (invalid): such a run is a test of the tool, not a result.", u.name()),
+            None => self.override_error.clone().unwrap_or_default(),
+        })
+    }
+}
+
+/// The upscaler runtime a `[launch.runtime]` flag stands for, in words (`FSR_UNAVAILABLE`: "AMD
+/// FSR"); every other flag is DLSS's, as before.
+pub fn runtime_name(flag: &str) -> &'static str {
+    match flag {
+        "FSR_UNAVAILABLE" => "AMD FSR",
+        "XESS_UNAVAILABLE" => "Intel XeSS",
+        _ => "DLSS",
+    }
+}
+
+/// The text added to the evidence picture's stamp when the vendor was overridden; `record` is
+/// [`VendorFacts::record`] (run.json `gpu_vendor`).
+pub fn override_stamp(record: &Value) -> Option<String> {
+    let name = |k: &str| Vendor::from_key(record[k].as_str().unwrap_or("")).map(|v| v.name());
+    (record["overridden"] == Value::Bool(true)).then(|| format!("TEST: {} assumed on {} ({FLAG_VENDOR_OVERRIDDEN})",
+        name("used").unwrap_or("?"), name("detected").unwrap_or("an unknown card")))
+}
+
+/// The upscalers the tool knows: abstract value, name in words.
+pub const UPSCALERS: [(&str, &str); 3] = [("dlss", "DLSS"), ("fsr", "FSR"), ("xess", "XeSS")];
+
+/// An upscaler's name in words ("FSR").
+pub fn upscaler_name(u: &str) -> String {
+    UPSCALERS.iter().find(|x| x.0 == u).map(|x| x.1.to_string()).unwrap_or_else(|| u.to_string())
+}
+
+/// A quality mode's name in words ("Ultra Quality").
+pub fn mode_name(m: &str) -> String {
+    match m {
+        "dlaa" => "DLAA",
+        "quality" => "Quality",
+        "ultraquality" => "Ultra Quality",
+        "balanced" => "Balanced",
+        "performance" => "Performance",
+        "ultraperformance" => "Ultra Performance",
+        "native" => "Native",
+        other => other,
+    }.to_string()
+}
+
+/// What a layer profile's `[upscaling]` table says: the graphics card makers its source names as
+/// supported, and per upscaler (dlss, fsr, xess) the quality modes the tool can ask it for.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Upscaling {
+    /// The profile has an `[upscaling]` table (generic and unknown layers have none).
+    pub known: bool,
+    /// nvidia / amd / intel; empty: not stated by the layer.
+    pub vendors: Vec<String>,
+    /// Upscaler -> modes, only upscalers with at least one mode (an empty list means "not offered").
+    pub upscalers: IndexMap<String, Vec<String>>,
+    /// Plain-words notes (versions, what is in the source but not driven by the tool).
+    pub note: String,
+}
+
+/// The `[upscaling]` table of a profile.
+pub fn upscaling(p: &Profile) -> Upscaling {
+    let Some(t) = p.data.get("upscaling").filter(|t| t.is_object()) else { return Upscaling::default() };
+    let strs = |v: Option<&Value>| -> Vec<String> { v.and_then(|a| a.as_array()).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
+    let mut upscalers = IndexMap::new();
+    for (u, _) in UPSCALERS {
+        let modes = strs(t.get("upscalers").and_then(|m| m.get(u)));
+        if !modes.is_empty() {
+            upscalers.insert(u.to_string(), modes);
+        }
+    }
+    Upscaling { known: true, vendors: strs(t.get("vendors")), upscalers, note: t.get("note").and_then(|v| v.as_str()).unwrap_or("").to_string() }
+}
+
+fn words(items: &[String]) -> String {
+    match items.len() {
+        0 => String::new(),
+        1 => items[0].clone(),
+        n => format!("{} and {}", items[..n - 1].join(", "), items[n - 1]),
+    }
+}
+
+/// The upscaling a profile offers, in words: "upscalers the tool can set: DLSS (DLAA, Quality, ...); graphics cards: NVIDIA".
+pub fn upscaling_line(p: &Profile) -> String {
+    let u = upscaling(p);
+    if !u.known {
+        return "upscalers: not known for this layer (the tool does not check them)".into();
+    }
+    let ups: Vec<String> = u.upscalers.iter().map(|(k, m)| format!("{} ({})", upscaler_name(k), m.iter().map(|x| mode_name(x)).collect::<Vec<_>>().join(", "))).collect();
+    let vend: Vec<String> = u.vendors.iter().map(|v| Vendor::from_key(v).map(|x| x.name().to_string()).unwrap_or(v.clone())).collect();
+    format!("upscalers the tool can set: {}; graphics cards: {}{}",
+        if ups.is_empty() { "none (the game's own upscaling only)".into() } else { ups.join("; ") },
+        if vend.is_empty() { "not stated by the layer".into() } else { vend.join(", ") },
+        if u.note.is_empty() { String::new() } else { format!(" ({})", u.note.trim_end_matches('.')) })
+}
+
+/// Before a run whose preset picks the upscaler by graphics card maker (PortWatch): can this
+/// layer apply the upscaler and the exact quality mode the row asks for, on this maker's card?
+/// Ok(a note) or Err(why not, in plain words). The tool never substitutes another mode.
+///
+/// `mapping`: [`crate::layers::map_settings`] of the same settings (the upscaler must be set by a
+/// switch, not left to the layer). A profile without an `[upscaling]` table (generic, unknown) is
+/// not checked: its settings are flagged SETTINGS_UNCONTROLLED as before.
+pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String, Value>, vendor: Vendor) -> Result<String, String> {
+    let up = s(settings.get("upscaler")).to_string();
+    let mode = s(settings.get("upscaler_mode")).to_string();
+    if !UPSCALERS.iter().any(|x| x.0 == up) {
+        return Ok(format!("upscaler: {} (nothing to check)", upscaler_label(settings)));
+    }
+    let want = format!("{} {}", upscaler_name(&up), mode_name(&mode));
+    let u = upscaling(p);
+    if !u.known {
+        return Ok(format!("upscaler: {want} asked for; the tool does not know this layer's upscalers, so it cannot check that the layer applies it \
+                           (settings it cannot set are flagged SETTINGS_UNCONTROLLED)"));
+    }
+    let layer = format!("This layer ({} profile)", p.id);
+    let card = format!("this computer's main graphics card is {}", vendor.name());
+    let vendors_named: Vec<String> = u.vendors.iter().filter_map(|v| Vendor::from_key(v).map(|x| x.name().to_string())).collect();
+    let Some(modes) = u.upscalers.get(&up) else {
+        let has: Vec<String> = u.upscalers.keys().map(|k| upscaler_name(k)).collect();
+        let only_dlss = u.upscalers.len() == 1 && u.upscalers.contains_key("dlss");
+        let head = if only_dlss && u.vendors == ["nvidia"] {
+            format!("{layer}: DLSS only, needs an NVIDIA GPU")
+        } else if has.is_empty() {
+            format!("{layer} has no upscaler the tool can set (it uses the game's own upscaling)")
+        } else {
+            format!("{layer} has no {} upscaler (it has {})", upscaler_name(&up), words(&has))
+        };
+        return Err(format!("{head}. PortWatch asks for {want} because {card}. The run was not started.{}",
+            if u.note.is_empty() { String::new() } else { format!(" Note: {}.", u.note.trim_end_matches('.')) }));
+    };
+    if !modes.iter().any(|m| m == &mode) {
+        let has: Vec<String> = modes.iter().map(|m| mode_name(m)).collect();
+        return Err(format!("{layer}: its {} has {}, not {}. PortWatch asks for {want} because {card}, and the tool never uses another mode \
+                            instead. The run was not started.", upscaler_name(&up), words(&has), mode_name(&mode)));
+    }
+    if !u.vendors.is_empty() && !u.vendors.iter().any(|v| v == vendor.key()) {
+        return Err(format!("{layer} is made for {} graphics cards (per its source), and {card}. The run was not started.", words(&vendors_named)));
+    }
+    if up == "dlss" && vendor != Vendor::Nvidia {
+        return Err(format!("DLSS needs an NVIDIA graphics card, and {card}. The run was not started."));
+    }
+    // the profile says the layer has it: the settings must also reach the layer through a switch
+    let refused: Vec<&String> = mapping.unsupported.iter().filter(|x| x.starts_with("upscaler")).collect();
+    if !refused.is_empty() {
+        return Err(format!("{layer} cannot apply {want} with these settings: {}. The run was not started.",
+            refused.iter().map(|x| x.as_str()).collect::<Vec<_>>().join("; ")));
+    }
+    // a switch must carry it: on the upscaler itself or on its mode (FSR 4K forks pick FSR by the mode's switch)
+    let how: Vec<String> = ["upscaler", "upscaler_mode"].iter().filter_map(|k| mapping.applied.get(*k)).filter(|a| a.as_str() != "none").cloned().collect();
+    if how.is_empty() || mapping.uncontrolled.iter().any(|k| k == "upscaler" || k == "upscaler_mode") {
+        return Err(format!("{layer} has {want} in its source, but the tool has no switch to set it for this layer yet. The run was not started."));
+    }
+    Ok(format!("upscaler: {want} on the {} card, set by {}", vendor.name(), how.join("; ")))
 }
 
 /// The vendor named by an adapter's description (`DriverDesc`).
@@ -368,5 +579,198 @@ mod tests {
         assert_eq!(evidence_fps(None, &shots), Some(35.0));
         assert_eq!(evidence_fps(Some("a"), &[("a".into(), false, 40.0)]), None);
         assert_eq!(evidence_fps(Some("a"), &[]), None);
+    }
+
+    // ------------------------------------------------------------ upscalers by graphics card maker
+
+    fn check(id: &str, v: Vendor) -> (Result<String, String>, Mapping) {
+        let src = defs::Source::embedded();
+        let p = layers::get_profile(id, &src).unwrap();
+        let s = layers::resolve_for(&load(), &IndexMap::new(), Some(v.key())).settings;
+        let m = layers::map_settings(&p, &s);
+        (upscaler_check(&p, &m, &s, v), m)
+    }
+    fn ok(id: &str, v: Vendor) -> Mapping {
+        let (r, m) = check(id, v);
+        let note = r.unwrap_or_else(|e| panic!("{id} on {}: refused: {e}", v.name()));
+        assert!(note.starts_with("upscaler: "), "{note}");
+        assert!(m.unsupported.is_empty(), "{id} on {}: {:?}", v.name(), m.unsupported);
+        m
+    }
+    fn refused(id: &str, v: Vendor) -> String {
+        let e = check(id, v).0.expect_err(&format!("{id} on {} should be refused", v.name()));
+        assert!(e.ends_with("The run was not started.") || e.contains("The run was not started."), "{e}");
+        e
+    }
+
+    #[test]
+    fn dlss_only_layers_run_on_nvidia_and_are_refused_on_amd_and_intel_with_the_reason() {
+        for id in ["victory", "victory-menu", "darner", "sixmoon", "hitman-v7", "jaxe"] {
+            ok(id, Vendor::Nvidia);
+            for v in [Vendor::Amd, Vendor::Intel] {
+                let e = refused(id, v);
+                assert!(e.starts_with(&format!("This layer ({id} profile): DLSS only, needs an NVIDIA GPU.")), "{e}");
+                assert!(e.contains(&format!("because this computer's main graphics card is {}", v.name())), "{e}");
+            }
+        }
+        // our own layer: the experimental FSR 4 frame-generation path is named, and not used
+        let e = refused("victory", Vendor::Amd);
+        assert!(e.contains("PortWatch asks for FSR Quality") && e.contains("fsr4") && e.contains("does not use it"), "{e}");
+        assert!(refused("victory", Vendor::Intel).contains("PortWatch asks for XeSS Ultra Quality"));
+    }
+
+    #[test]
+    fn layers_that_run_on_every_card_but_only_have_dlss_are_refused_on_amd_and_intel() {
+        for id in ["longroad", "leonida"] {
+            ok(id, Vendor::Nvidia);
+            let e = refused(id, Vendor::Amd);
+            assert!(e.starts_with(&format!("This layer ({id} profile) has no FSR upscaler (it has DLSS)")), "{e}");
+            assert!(refused(id, Vendor::Intel).contains("has no XeSS upscaler (it has DLSS)"));
+        }
+    }
+
+    #[test]
+    fn fsr_layers_run_portwatch_on_amd_with_fsr_quality() {
+        // ReVIctory: FSR Quality through its 4K profile, DLSS off, AMD's files named by the runtime lookup
+        let m = ok("revictory", Vendor::Amd);
+        assert_eq!(m.channels["env"]["VICTORY_FSR_4K"], json!("quality"));
+        assert_eq!(m.channels["env"]["VICTORY_DLSS"], json!("0"));
+        assert_eq!(m.channels["env"]["VICTORY_OUTPUT"], json!("3840x2160"));
+        assert!(check("revictory", Vendor::Amd).0.unwrap().contains("FSR Quality on the AMD card"));
+        // the AMD FSR 4K forks and VIctory-xmem: the mode's switch picks FSR
+        for id in ["victory-fsr4k", "victory-xmem"] {
+            let m = ok(id, Vendor::Amd);
+            assert_eq!(m.channels["env"]["VICTORY_FSR_4K"], json!("quality"), "{id}");
+            assert_eq!(m.applied["upscaler"], "none", "{id}");
+        }
+        // ReVIctory on NVIDIA: PortWatch asks for DLSS, which the tool does not drive for it
+        let e = refused("revictory", Vendor::Nvidia);
+        assert!(e.contains("has no DLSS upscaler (it has FSR)") && e.contains("is in the source but not driven by the tool"), "{e}");
+        // no FSR layer has XeSS
+        for id in ["revictory", "victory-fsr4k", "victory-xmem"] {
+            assert!(refused(id, Vendor::Intel).contains("has no XeSS upscaler (it has FSR)"), "{id}");
+        }
+        // VIctory-xmem is made for AMD only
+        assert!(refused("victory-xmem", Vendor::Nvidia).contains("has no DLSS upscaler"));
+    }
+
+    #[test]
+    fn xess_ultra_quality_runs_only_where_the_layer_has_that_exact_mode() {
+        // VIctory-Intel-Arc has Ultra Quality
+        let m = ok("victory-xess", Vendor::Intel);
+        assert_eq!(m.channels["env"]["VICTORY_XESS"], json!("1"));
+        assert_eq!(m.channels["env"]["VICTORY_XESS_QUALITY"], json!("ultra_quality"));
+        // VIctory-INTEL has XeSS without Ultra Quality: refused, with the modes it has, never substituted
+        let e = refused("victory-intel", Vendor::Intel);
+        assert!(e.contains("its XeSS has Quality, Balanced and Performance, not Ultra Quality"), "{e}");
+        assert!(e.contains("never uses another mode instead"), "{e}");
+        // and DLSS on NVIDIA as its upstream (XeSS turned off)
+        let m = ok("victory-intel", Vendor::Nvidia);
+        assert_eq!(m.channels["menu"]["VICTORY_XESS"], json!("0"));
+        // an Intel-only layer on another card
+        assert!(refused("victory-xess", Vendor::Amd).contains("has no FSR upscaler (it has XeSS)"));
+    }
+
+    #[test]
+    fn a_mode_or_card_the_layer_has_not_got_is_refused_by_name() {
+        // made-up layer data: FSR without Quality, and FSR on AMD only
+        let mut p = layers::get_profile("revictory", &defs::Source::embedded()).unwrap();
+        p.data["upscaling"]["upscalers"]["fsr"] = json!(["balanced", "performance"]);
+        let s = layers::resolve_for(&load(), &IndexMap::new(), Some("amd")).settings;
+        let e = upscaler_check(&p, &layers::map_settings(&p, &s), &s, Vendor::Amd).unwrap_err();
+        assert!(e.contains("its FSR has Balanced and Performance, not Quality"), "{e}");
+        let mut p = layers::get_profile("revictory", &defs::Source::embedded()).unwrap();
+        p.data["upscaling"]["vendors"] = json!(["amd"]);
+        let s = layers::resolve_for(&load(), &IndexMap::new(), Some("amd")).settings;
+        let m = layers::map_settings(&p, &s);
+        assert!(upscaler_check(&p, &m, &s, Vendor::Amd).is_ok());
+        let e = upscaler_check(&p, &m, &s, Vendor::Intel).unwrap_err();
+        assert!(e.contains("is made for AMD graphics cards") && e.contains("main graphics card is Intel"), "{e}");
+        // the profile says it has it, but no switch reaches the layer
+        let mut p = layers::get_profile("victory-env", &defs::Source::embedded()).unwrap();
+        p.data["upscaling"]["upscalers"]["fsr"] = json!(["quality"]);
+        let m = layers::map_settings(&p, &s);
+        let e = upscaler_check(&p, &m, &s, Vendor::Amd).unwrap_err();
+        assert!(e.contains("the tool has no switch to set it for this layer yet"), "{e}");
+    }
+
+    #[test]
+    fn layers_without_an_upscaling_table_are_not_checked_and_other_rows_are_left_alone() {
+        let src = defs::Source::embedded();
+        let s = layers::resolve_for(&load(), &IndexMap::new(), Some("amd")).settings;
+        for id in ["generic", "unknown"] {
+            let p = layers::get_profile(id, &src).unwrap();
+            let note = upscaler_check(&p, &layers::map_settings(&p, &s), &s, Vendor::Amd).unwrap();
+            assert!(note.contains("does not know this layer's upscalers"), "{id}: {note}");
+            assert!(upscaling_line(&p).contains("not known"), "{id}");
+        }
+        // a preset row without dlss/fsr/xess (the game's own upscaling) has nothing to check
+        let p = layers::get_profile("victory", &src).unwrap();
+        let mut s = s.clone();
+        s.insert("upscaler".into(), json!("title"));
+        assert!(upscaler_check(&p, &layers::map_settings(&p, &s), &s, Vendor::Amd).unwrap().contains("nothing to check"));
+    }
+
+    #[test]
+    fn every_layer_profile_records_its_upscalers_and_cards() {
+        let src = defs::Source::embedded();
+        for p in layers::distinct_profiles(&src).unwrap() {
+            let u = upscaling(&p);
+            if ["generic", "unknown"].contains(&p.id.as_str()) {
+                assert!(!u.known, "{}", p.id);
+                continue;
+            }
+            assert!(u.known, "{} has no [upscaling] table", p.id);
+            for v in &u.vendors {
+                assert!(Vendor::from_key(v).is_some(), "{}: vendor {v}", p.id);
+            }
+            for (up, modes) in &u.upscalers {
+                for m in modes {
+                    assert!(layers::SETTINGS.iter().any(|s| s.0 == "upscaler_mode" && s.1.map(|a| a.contains(&m.as_str())).unwrap_or(false)),
+                            "{}: {up} mode {m} is not an upscaler_mode value", p.id);
+                }
+            }
+        }
+        let line = upscaling_line(&layers::get_profile("victory-xess", &src).unwrap());
+        assert!(line.starts_with("upscalers the tool can set: XeSS (Ultra Quality, Quality, Balanced, Performance, Ultra Performance, Native); graphics cards: Intel"), "{line}");
+        let line = upscaling_line(&layers::get_profile("victory", &src).unwrap());
+        assert!(line.starts_with("upscalers the tool can set: DLSS (DLAA, Quality, Balanced, Performance, Ultra Performance); graphics cards: NVIDIA"), "{line}");
+    }
+
+    #[test]
+    fn the_vendor_override_is_recorded_and_stamped_and_a_bad_value_is_an_error() {
+        let f = VendorFacts::new(Some(Vendor::Nvidia), None);
+        assert_eq!((f.used, f.overridden()), (Some(Vendor::Nvidia), false));
+        assert_eq!(f.override_line(), None);
+        assert_eq!(override_stamp(&f.record()), None);
+        let f = VendorFacts::new(Some(Vendor::Nvidia), Some((" AMD ", "--gpu-vendor")));
+        assert_eq!((f.detected, f.used, f.overridden()), (Some(Vendor::Nvidia), Some(Vendor::Amd), true));
+        assert_eq!(f.record(), json!({"detected": "nvidia", "used": "amd", "overridden": true, "override_source": "--gpu-vendor"}));
+        let l = f.override_line().unwrap();
+        assert!(l.starts_with("TEST OVERRIDE: the graphics card maker is taken as AMD (--gpu-vendor); this computer's main card is NVIDIA."), "{l}");
+        assert!(l.contains(FLAG_VENDOR_OVERRIDDEN) && l.contains("(invalid)"), "{l}");
+        assert_eq!(override_stamp(&f.record()).unwrap(), "TEST: AMD assumed on NVIDIA (GPU_VENDOR_OVERRIDDEN)");
+        // an empty value is no override; a bad one is refused, never guessed
+        assert!(!VendorFacts::new(None, Some(("  ", "[dev] gpu_vendor"))).overridden());
+        let f = VendorFacts::new(Some(Vendor::Intel), Some(("matrox", "[dev] gpu_vendor in config.toml")));
+        assert_eq!(f.used, None);
+        assert!(f.override_error.as_deref().unwrap().contains("\"matrox\" is not nvidia, amd or intel"), "{f:?}");
+        assert_eq!(Vendor::from_key("Intel"), Some(Vendor::Intel));
+        assert_eq!(Vendor::from_key("arc"), None);
+    }
+
+    #[test]
+    fn runtime_flags_name_their_upscaler() {
+        assert_eq!(runtime_name("FSR_UNAVAILABLE"), "AMD FSR");
+        assert_eq!(runtime_name("XESS_UNAVAILABLE"), "Intel XeSS");
+        assert_eq!(runtime_name("DLSS_UNAVAILABLE"), "DLSS");
+        // the FSR and XeSS profiles name their own runtimes; DLSS profiles keep theirs
+        let src = defs::Source::embedded();
+        let rt = |id: &str| layers::get_profile(id, &src).unwrap().data["launch"]["runtime"].clone();
+        assert_eq!((rt("revictory")["env"].as_str(), rt("revictory")["flag"].as_str()), (Some("VICTORY_FIDELITYFX_DIR"), Some("FSR_UNAVAILABLE")));
+        assert_eq!((rt("victory-xess")["env"].as_str(), rt("victory-xess")["file"].as_str()), (Some("VICTORY_XESS_DIR"), Some("libxess.dll")));
+        assert_eq!(rt("victory-xess")["flag"].as_str(), Some("XESS_UNAVAILABLE"));
+        assert_eq!(rt("victory-fsr4k")["flag"].as_str(), Some("FSR_UNAVAILABLE"));
+        assert_eq!(rt("victory-intel")["env"], rt("victory")["env"], "VIctory-INTEL keeps the DLSS runtime lookup");
     }
 }

@@ -33,6 +33,10 @@ reason = "no gameplay to measure for this title; no frame-time file (its --telem
 exe_names = ["openscarlett.exe", "OpenScarlettLauncher.exe"]
 files = ["CMakeLists.txt", "src/shims"]
 text_markers = { "README.md" = "OPENSCARLETT_" }
+[variant.upscaling]
+vendors = []
+upscalers = { dlss = [], fsr = [], xess = [] }
+note = "its FSR 1 pass follows the title's own upscaling request and cannot be chosen; the layer is not supported by the tool"
 [[variant.evidence]]
 repo = "github.com/californiaAlmonds/OpenScarlett"
 commit = "4029856eb4e0321d9b6bd82bf81eeb7afde43c8f"
@@ -46,6 +50,10 @@ reason = "no Windows executable and not playable"
 [variant.detect]
 files = ["libs/runtime", "libs/shader", "scripts/wine-xbox-drives.sh"]
 text_markers = { "README.md" = "D3D12XS_" }
+[variant.upscaling]
+vendors = []
+upscalers = { dlss = [], fsr = [], xess = [] }
+note = "no upscaler; the layer is not supported by the tool"
 [[variant.evidence]]
 repo = "github.com/fitgirlrecomp/FitGirl"
 commit = "5721ed1c9d133c606b4b09dad8ffb067dff07e64"

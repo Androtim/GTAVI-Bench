@@ -59,6 +59,13 @@ First public release. Set the date when the release is published.
   window with the fps stamped on it; `PORTWATCH_OUTPUT_NOT_4K` when it is not 3840x2160. Presets may
   have per-vendor upscaler rows; new values `fsr`, `xess` and `ultraquality`. The tool never changes
   Windows' display settings.
+- PortWatch on AMD and Intel cards for the layers that have the exact upscaler and mode: FSR Quality
+  on ReVIctory, the AMD FSR 4K forks and VIctory-xmem; XeSS Ultra Quality on VIctory-Intel-Arc.
+  Every profile records its upscalers, modes and graphics card makers; a run a layer cannot apply
+  is refused with the reason ("DLSS only, needs an NVIDIA GPU"), never run at another mode. New
+  profiles `victory-fsr4k`, `victory-xess`, `victory-intel`. A hidden test override of the card
+  maker (`--gpu-vendor`, `[dev] gpu_vendor`) marks its runs `GPU_VENDOR_OVERRIDDEN` (invalid).
+  Not tested on AMD or Intel hardware.
 - Video recording of the game window (checkbox "Record a video of the game window"): `video.mp4`,
   `video-markers.json`, a still per shot in `stills\` and a contact sheet, `stills\contact.jpg`.
 - `summary.md` has a category table (indoor/outdoor, static/moving) before the per-shot rows.

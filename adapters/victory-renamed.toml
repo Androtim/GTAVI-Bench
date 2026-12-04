@@ -74,6 +74,10 @@ shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 [shader_cache]                  # same layout as the reference family: unverified for this lineage
 kind = "victory-pipelines"
 min_bytes = 1048576
+[upscaling]                     # see adapters/victory.toml
+vendors = []                    # not stated for an unknown fork of this family
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "DLSS through --dlss; no FSR or XeSS upscaler the tool can set"
 # no warm_marks: with a named cache ({P}_CACHE_DIR, as the tool sets) these layers skip their first-start
 # preload and write no mark, so a mark check would call every tool cache cold; the listing decides
 
@@ -181,6 +185,9 @@ frame_log = "{P}_BENCH_CSV"
 "{P}_ADVISOR_FIRST" = "0"       # no 60 s explainer panel on a build's first start (panel.rs)
 [variant.capabilities]
 frame_log = "csv-header"
+[variant.upscaling]
+vendors = ["nvidia"]            # README.md:113 asks for an NVIDIA RTX card (AMD Radeon and Intel Arc tuning switches exist)
+note = "its experimental 'FSR 4' frame-generation type (DARNER_PC_FSR) runs AMD's PC FidelityFX upscaler at a fixed Quality size; not used by the tool"
 [variant.frame_log]
 kind = "csv-header"
 switch = "{P}_BENCH_CSV"
@@ -206,6 +213,9 @@ title = "sixmoon (VIctory fork, SIXMOON_* switches)"
 repo = "github.com/srmooon/sixmoon"
 commit = "dccd3b4ac92bacbd53b0336866e3bf612a8222b4"
 note = "interface survey 2026-12-03: play flags as the reference; FRAME_SAMPLES only (no per-frame file)"
+[variant.upscaling]
+vendors = ["nvidia"]            # README recommends an RTX card; other cards get FSR 3 frame generation only
+note = "its experimental 'FSR 4' frame-generation type (SIXMOON_PC_FSR) runs AMD's PC FidelityFX upscaler at a fixed Quality size; not used by the tool"
 
 [[variant]]
 id = "longroad"
@@ -218,6 +228,10 @@ message = "longroad offers no DLSS ultraperformance mode"
 [[variant.constraint]]
 forbid = { framegen_type = "fsr4" }
 message = "longroad's --fg-type offers auto, dlss and fsr"
+[variant.upscaling]
+vendors = ["nvidia", "amd", "intel"]   # README.md:3; its launcher picks by 0x10de / 0x1002 / 0x8086
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = [] }
+note = "no FSR or XeSS upscaler: on AMD and Intel it runs the game's own upscaling (README.md:70-74); FSR is frame generation only"
 [[variant.evidence]]
 repo = "github.com/Lesloo/longroad"
 commit = "87feabed8efd2c7879181cf007f2d049db961648"
@@ -236,6 +250,10 @@ title = "blackbebec (VIctory fork, BLACKBEBE_* switches): 5 s averages only"
 [[variant.constraint]]
 forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
 message = "blackbebec offers no DLSS ultraperformance mode"
+[variant.upscaling]
+vendors = []                    # developed on an RTX 4070; AMD and Intel not stated
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = [] }
+note = "no FSR or XeSS upscaler (DLSS off: the game's own upscaling)"
 [[variant.evidence]]
 repo = "github.com/fxceless/blackbebec"
 commit = "b7157143078b9a81b122ed473819ed205ac662ca"

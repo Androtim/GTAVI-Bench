@@ -27,8 +27,9 @@ ray_tracing = "off"
 frame_cap_fps = 0                # 0 = uncapped
 window_mode = "windowed"
 
-# Per main-GPU vendor, the settings that differ. A layer that cannot apply a row's value (today no
-# layer offers FSR or XeSS mode choices) refuses the run and says so.
+# Per main-GPU vendor, the settings that differ. A layer that cannot apply a row's value refuses the
+# run and says so: its profile's [upscaling] table lists the upscalers, modes and graphics card makers
+# the tool can set for it, and the tool never uses another mode instead of the one asked for.
 [vendor.nvidia]
 upscaler = "dlss"
 upscaler_mode = "quality"

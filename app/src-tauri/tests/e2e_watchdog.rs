@@ -53,8 +53,8 @@ fn a_post_run_step_that_never_returns_still_ends_with_a_report() {
         pretest_seconds: Some(1.0),
         fault: Some(FAULT_HANG_AFTER_CLOSE.into()),
         desktop: None,
-        input_script: None,
-        portwatch_host: None,
+        cold_run_without_warmup: true,
+        ..Default::default()
     });
     let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),

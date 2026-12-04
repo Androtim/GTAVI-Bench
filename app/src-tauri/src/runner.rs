@@ -129,6 +129,10 @@ pub(crate) struct Ctx {
     portwatch: bool,
     /// What the pre-run output check found (logged in the run's events).
     portwatch_note: Option<String>,
+    /// The graphics card maker the run used and whether a test override set it (run.json `gpu_vendor`).
+    gpu_vendor: Value,
+    /// The plain-words test-override line, shown as a warning for the whole run (None: no override).
+    gpu_vendor_line: Option<String>,
     /// The layer's name and identity (report `provenance.layer.identity`, bench_core::layerid).
     layer_identity: Value,
     /// Why a warm-up pass runs or not (event `warmup-decision`, [`warmup_decision`]).
@@ -201,17 +205,20 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         Some(d) => d,
         None => return Err(err("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway.")),
     };
-    let mapping = layers::map_settings(&profile, &resolved.settings);
-    if !mapping.unsupported.is_empty() {
-        return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
-    }
-    // PortWatch: the game's output must be able to be 3840x2160 (the tool never changes Windows' display settings)
+    // PortWatch first: the exact upscaler and mode for this graphics card maker (with the reason in
+    // words when the layer has not got them), then an output that can be 3840x2160 (the tool never
+    // changes Windows' display settings)
     let portwatch_run = portwatch::is_portwatch(&preset);
     let portwatch_note = if portwatch_run {
         Some(svc.portwatch_gate(&profile, &resolved).map_err(|why| err("portwatch-output", why))?)
     } else {
         None
     };
+    let mapping = layers::map_settings(&profile, &resolved.settings);
+    if !mapping.unsupported.is_empty() {
+        return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
+    }
+    let vendor_facts = svc.vendor_facts();
     // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a layer
     // that cannot pin, or no camera map, is refused before anything is launched.
     let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
@@ -251,6 +258,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         portwatch: portwatch_run, portwatch_note,
         layer_identity,
         warmup_decision,
+        gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(),
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let slot_owner = svc.current.clone();
@@ -1482,6 +1490,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let (le, ge, rd, cd, sd, hd) = (s(&ctx.layer_exe), s(&ctx.game_exe), s(&run_dir), s(&ctx.cache_dir), s(&save_dir), s(&ctx.home));
     let mut lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
         save_dir: Some(&sd), home_dir: Some(&hd) }, None);
+    if let Some(l) = &ctx.gpu_vendor_line {
+        pr.warnings.push(l.clone());
+        ev.ev(json!({"event": "gpu-vendor-override", "gpu_vendor": ctx.gpu_vendor, "line": l}));
+    }
     // A runtime the layer loads from its home (DLSS for VIctory): the harness's home has none, so
     // the user's own copy is named through the layer's switch; none found -> a warning and a flag.
     if let Some(rt) = layers::find_runtime(prof, &ctx.settings, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
@@ -1489,7 +1501,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             Some(dir) => {
                 lp.env.entry(rt.env.clone()).or_insert_with(|| dir.clone());
             }
-            None if rt.wanted => pr.warnings.push(format!("DLSS unavailable: {} (report flag {}).", rt.reason.clone().unwrap_or_default(), rt.flag)),
+            None if rt.wanted => pr.warnings.push(format!("{} unavailable: {} (report flag {}).", portwatch::runtime_name(&rt.flag), rt.reason.clone().unwrap_or_default(), rt.flag)),
             None => {}
         }
         ev.ev(json!({"event": "layer-runtime", "env": rt.env, "found": rt.dir.is_some(), "dir": rt.dir.as_ref().map(|d| rel.apply(d)),
@@ -2896,6 +2908,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                                          .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
             "failure": failure,
         });
+        // the graphics card maker (a test override makes the report invalid: GPU_VENDOR_OVERRIDDEN)
+        meta["gpu_vendor"] = ctx.gpu_vendor.clone();
         if ctx.portwatch {
             meta["portwatch"] = json!({"required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
                 "frame": pw_frame.map(|(w, h)| json!({"width": w, "height": h})), "error": evidence_error, "evidence_file": portwatch::EVIDENCE_FILE});
@@ -3146,14 +3160,17 @@ fn add_flag(out: &mut Outcome, code: &str) {
 fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::FullFrame>, shot: Option<&str>, error: Option<&str>, out: &mut Outcome) {
     let png = run_dir.join(portwatch::EVIDENCE_FILE);
     let mut rec = json!({"file": portwatch::EVIDENCE_FILE, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
-                         "shot": shot, "frame_error": error});
+                         "shot": shot, "frame_error": error, "gpu_vendor": ctx.gpu_vendor});
     let mut problem: Option<String> = None;
     match frame {
         None => problem = Some(error.unwrap_or("no picture was captured").to_string()),
         Some(mut f) => {
             let shots: Vec<(String, bool, f64)> = out.shots.iter().map(|s| (s.name.clone(), s.valid, s.fps_mean)).collect();
             let fps = portwatch::evidence_fps(shot, &shots);
-            let text = portwatch::stamp_text(fps, &ctx.settings, f.width, f.height);
+            let mut text = portwatch::stamp_text(fps, &ctx.settings, f.width, f.height);
+            if let Some(t) = portwatch::override_stamp(&ctx.gpu_vendor) {
+                text = format!("{text} \u{b7} {t}");
+            }
             rec["stamp"] = json!(text);
             rec["fps_average"] = json!(fps);
             rec["frame"] = json!({"width": f.width, "height": f.height});

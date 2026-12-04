@@ -142,10 +142,40 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   registry's display class, as in `system.gpus`). `[settings]` is the NVIDIA row, used when no
   vendor is asked for. A preset without vendor tables is unchanged. The settings hash is that of
   the row in force, so reports of different rows never look equal. New values: `upscaler` `fsr`
-  and `xess`, `upscaler_mode` `ultraquality`. No layer profile maps `fsr` or `xess` yet, so on AMD
-  or Intel the run is refused (`This layer cannot apply: upscaler=fsr ...`) rather than run at
-  another setting. Custom presets made from PortWatch carry the NVIDIA row only and have neither
-  the output check nor the evidence (they are not PortWatch).
+  and `xess`, `upscaler_mode` `ultraquality`. Custom presets made from PortWatch carry the NVIDIA
+  row only and have neither the output check nor the evidence (they are not PortWatch).
+- **Upscalers by graphics card maker** (`[upscaling]` in a profile, `portwatch::upscaler_check`).
+  Each profile records `vendors` (the makers its source or README names; empty: not stated) and
+  `upscalers = { dlss = [...], fsr = [...], xess = [...] }`, the quality modes the tool can set
+  (empty: not offered), with a `note` (versions, paths in the source the tool does not drive). The
+  tables come from the static survey of 2026-12-04 (`D:\GTAVI\analysis\gtavi-bench-layers-20261204.md`,
+  "Upscalers by GPU maker"). Before the output check, the gate refuses, in this order: an upscaler
+  the profile does not offer ("DLSS only, needs an NVIDIA GPU" for a DLSS-only NVIDIA layer, else
+  "has no FSR upscaler (it has DLSS)"), a mode it does not offer (the modes it has are named; the
+  tool never substitutes another mode), a maker outside a non-empty `vendors`, DLSS on a card that
+  is not NVIDIA, a mapping refusal for the upscaler, and a profile that lists the upscaler but whose
+  rules leave it unset or `uncontrolled`. It runs before the `This layer cannot apply` refusal so
+  the reason is the precise one. Profiles without the table (`generic`, `unknown`) are not checked.
+  A map rule may use `channel = "uncontrolled"`: that value is left to the layer and flagged
+  `SETTINGS_UNCONTROLLED` (ReVIctory's DLSS, which shares its FSR 4K profile and falls back to FSR
+  3.1 silently). New and changed profiles: `revictory` (FSR via `VICTORY_FSR_4K` plus
+  `VICTORY_DLSS=0`, Series X and 3840x2160 only), `victory-xmem` (FSR, AMD on Linux),
+  `victory-fsr4k` (the AMD FSR 4K forks, required string `VICTORY_FSR_4K`), `victory-xess`
+  (VIctory-Intel-Arc, `VICTORY_XESS_QUALITY=ultra_quality`, required string
+  `VICTORY_XESS_QUALITY`), `victory-intel` (VIctory-INTEL, XeSS Quality/Balanced/Performance on the
+  Series S profile, required string `VICTORY_XESS_DIR`). Detection adds `files_required` (the
+  source counterpart of `exe_strings_required`: -3 when a source tree lacks the file).
+  `[launch.runtime]` also names AMD's FidelityFX folder (`VICTORY_FIDELITYFX_DIR`,
+  `amd_fidelityfx_upscaler_dx12.dll`, flag `FSR_UNAVAILABLE`) and Intel's XeSS folder
+  (`VICTORY_XESS_DIR`, `libxess.dll`, flag `XESS_UNAVAILABLE`); like the NVIDIA runtime, the
+  folder is only loaded, so it may be one of the owner's layer folders.
+- **Test override of the graphics card maker** (hidden). `--gpu-vendor nvidia|amd|intel` on any
+  command (it sets `GTAVI_BENCH_GPU_VENDOR` for the process) or `[dev] gpu_vendor` in config.toml;
+  tests use `TestOptions::gpu_vendor`. The first one set wins (test option, command line, config).
+  The plan, the settings text and the run's warnings say "TEST OVERRIDE: ..."; run.json and
+  `portwatch.json` record `gpu_vendor` (detected, used, overridden, source); the evidence stamp
+  ends with `TEST: AMD assumed on NVIDIA (GPU_VENDOR_OVERRIDDEN)`; the report flags
+  `GPU_VENDOR_OVERRIDDEN` (invalid). A value other than nvidia, amd or intel refuses the run.
 - **Output check before the run** (`RealService::portwatch_gate`, also a blocker in the launch
   preview; error code `portwatch-output`). It reads the primary display mode
   (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. Otherwise, when the layer's
@@ -173,7 +203,8 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   window is 3840x2160 on a given desktop is what the first PortWatch run shows. Profiles whose
   adapter maps `output_resolution` (and so pass the check on a smaller desktop, with the frame
   check after the run): `victory` and `victory-renamed` (menu `{P}_MENU_RES`, 1440 or 4k, Series X
-  only), `leonida`, and two `victory-env` variants; the others cannot set it.
+  only), `leonida`, and the `victory-env` variants that map `VICTORY_OUTPUT` (with FSR on, ReVIctory and
+  the FSR 4K forks draw 3840x2160 themselves); the others cannot set it.
 
 ### Output folder
 
@@ -917,6 +948,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `VIDEO_COST_HIGH` | warn | the recorder's own CPU was above `[video] cost_high_core_share` of one core (default 0.25), or it dropped over 5 % of its frames |
 | `PORTWATCH_OUTPUT_NOT_4K` | warn | PortWatch: the captured game frame is not 3840x2160 |
 | `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
+| `GPU_VENDOR_OVERRIDDEN` | invalid | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
+| `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |

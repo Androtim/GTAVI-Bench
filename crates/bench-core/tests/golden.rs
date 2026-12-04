@@ -538,6 +538,48 @@ fn dlss_unavailable_flag_from_layer_runtime_event() {
     }
 }
 
+/// A run whose graphics card maker came from the test override (`--gpu-vendor`, `[dev] gpu_vendor`)
+/// is invalid (GPU_VENDOR_OVERRIDDEN), with both makers named; an FSR or XeSS runtime that was not
+/// found is flagged under its own name.
+#[test]
+fn gpu_vendor_override_makes_the_report_invalid_and_runtimes_name_their_upscaler() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let flag = |r: &Value, code: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).cloned();
+
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["gpu_vendor"] = json!({"detected": "nvidia", "used": "amd", "overridden": true, "override_source": "--gpu-vendor"});
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let f = flag(&r, "GPU_VENDOR_OVERRIDDEN").expect("flag");
+    assert_eq!(f["severity"], "invalid");
+    let d = f["detail"].as_str().unwrap();
+    assert!(d.contains("taken as AMD (--gpu-vendor)") && d.contains("main card is NVIDIA") && d.contains("not a result"), "{d}");
+    assert_eq!(r["validity"]["valid"], false);
+    assert!(summarize::summarize(&r).contains("invalid GPU_VENDOR_OVERRIDDEN"));
+
+    // recorded but not overridden: no flag
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["gpu_vendor"] = json!({"detected": "nvidia", "used": "nvidia", "overridden": false, "override_source": null});
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(flag(&r, "GPU_VENDOR_OVERRIDDEN").is_none());
+    assert_eq!(r["validity"]["valid"], load("report-synthetic.json")["validity"]["valid"]);
+
+    for (code, file, words) in [("FSR_UNAVAILABLE", "amd_fidelityfx_upscaler_dx12.dll", "AMD FSR"), ("XESS_UNAVAILABLE", "libxess.dll", "Intel XeSS")] {
+        let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        run.events.push(json!({"event": "layer-runtime", "env": "VICTORY_X_DIR", "found": false, "wanted": true, "flag": code,
+                               "reason": format!("no {file} found")}));
+        let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+        assert_eq!(report::validate(&r), Vec::<String>::new(), "{code}");
+        let f = flag(&r, code).expect("flag");
+        assert_eq!(f["severity"], "warn");
+        assert!(f["detail"].as_str().unwrap().starts_with(&format!("the settings ask for {words}, but its runtime is unavailable: no {file}")), "{f}");
+    }
+}
+
 /// Streaming focus and camera state (worldfocus, 2026-12-04): a gate before a shot shifts its window
 /// to where the runner actually started it (segment markers' `planned`), the gate seconds are shot
 /// data, an unsettled gate and a camera-state flag inside a measured window invalidate the shot, and
