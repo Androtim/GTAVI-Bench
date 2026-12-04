@@ -109,10 +109,10 @@ max_width = 1280              # frames wider than this are scaled down (aspect k
 
 [gates]                       # preflight gate overrides (the scenario's [gates] apply otherwise; see docs/DESIGN.md,
                               # "Run sequence"). The same keys under [run] are still read; [gates] wins.
-# min_available_physical_gib = 11.0
-# min_commit_headroom_gib = 32.0
-# disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct, quiet_timeout_s: deprecated and ignored. Nothing waits for a
-# quiet PC any more (host load is still recorded, flags HOST_LOAD / DISK_ACTIVITY); old files with them still load.
+# no_other_layer_process = true   # refuse a run while another process of the port runs
+# Removed and ignored when an old file still sets them: min_available_physical_gib and min_commit_headroom_gib
+# (free memory is recorded in gate.json, never a refusal) and disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct,
+# quiet_timeout_s (nothing waits for a quiet PC; host load is still recorded, flags HOST_LOAD / DISK_ACTIVITY).
 
 [collectors]                  # optional data sources; external tools are never bundled, point at your own copy
 host_state = true

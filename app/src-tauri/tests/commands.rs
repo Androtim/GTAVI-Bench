@@ -68,7 +68,9 @@ fn ipc_commands_answer_with_camel_case_json() {
     assert_eq!((presets[0]["id"].as_str(), presets[0]["default"].as_bool()), (Some("portwatch"), Some(true)));
     // closest PortWatch is known before Run: the "Not exact" badge and the warning under the preset,
     // Run allowed (the mock's 1440p port stands for a 2560x1440 desktop and a port that cannot set
-    // the resolution); a port made for another card maker is refused (xmem); others: neither
+    // the resolution); a port made for another card maker has no PortWatch match (xmem): Run is
+    // allowed too, with the preset's own settings, marked closest (owner, 2026-12-04: "Yes,
+    // warnings"); others: neither
     let pw = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory-1440p\\victory.exe"})).unwrap();
     assert!(pw["runBlocker"].is_null(), "{pw}");
     assert_eq!(pw["notExact"]["badge"], "Not exact", "{pw}");
@@ -77,7 +79,9 @@ fn ipc_commands_answer_with_camel_case_json() {
     assert!(pw["notExact"]["steps"].as_str().unwrap().contains("DSR"), "{pw}");
     assert!(pw["notExact"]["title"].as_str().unwrap().contains("2560x1440 (desktop)"), "{pw}");
     let no = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\xmem\\victory.exe"})).unwrap();
-    assert!(no["runBlocker"].is_string() && no["notExact"].is_null(), "{no}");
+    assert!(no["runBlocker"].is_null(), "{no}");
+    assert_eq!(no["notExact"]["badge"], "Not exact", "{no}");
+    assert!(no["notExact"]["line"].as_str().unwrap().contains("the preset's own settings"), "{no}");
     let ok = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory\\victory.exe"})).unwrap();
     assert!(ok["runBlocker"].is_null() && ok["notExact"].is_null(), "{ok}");
 

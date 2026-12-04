@@ -509,6 +509,16 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         }
         h += "</ul>";
     }
+    // what the run started with despite it (owner, 2026-12-04: "Yes, warnings")
+    let started: Vec<(String, String)> = rep.pointer("/run/warnings").and_then(|v| v.as_array()).into_iter().flatten()
+        .map(|w| (w["code"].as_str().unwrap_or("").to_string(), w["text"].as_str().unwrap_or("").to_string())).collect();
+    if !started.is_empty() {
+        h += "<h3 class=amber>Warnings</h3><ul>";
+        for ((code, text), words) in started.iter().zip(crate::report::start_warning_words(&rep)) {
+            h += &format!("<li class=amber><b>{}</b>: {} ({})</li>", esc(&words), esc(text), esc(code));
+        }
+        h += "</ul>";
+    }
     if !d.notes.is_empty() {
         h += "<h3>Notes</h3><ul>";
         for n in &d.notes {

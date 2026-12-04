@@ -871,6 +871,45 @@ pub fn warm_then_measure(meta: &Value) -> bool {
 /// the shot table).
 pub const EXCLUDING_STREAMING: &str = "excluding streaming shots";
 
+/// The words of an unpinned run, wherever it is shown (owner, 2026-12-04: "Yes, warnings").
+pub const NOT_PINNED_WORDS: &str = "camera not pinned: not comparable to pinned runs";
+
+/// The warnings a run started with (events.jsonl `warning` events, written before the launch):
+/// (code, text, the record for the report's `run.warnings`: the event without `event` and `t`) in
+/// order, each code once.
+pub fn start_warnings_of(events: &[Value]) -> Vec<(String, String, Value)> {
+    let mut out: Vec<(String, String, Value)> = vec![];
+    for e in events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("warning")) {
+        if let (Some(c), Some(t)) = (e["code"].as_str(), e["text"].as_str()) {
+            if !out.iter().any(|o| o.0 == c) {
+                let mut rec = e.clone();
+                if let Some(o) = rec.as_object_mut() {
+                    o.remove("event");
+                    o.remove("t");
+                }
+                out.push((c.to_string(), t.to_string(), rec));
+            }
+        }
+    }
+    out
+}
+
+/// The short words of each warning a run started with (report `run.warnings`), for the result
+/// picture and the HTML: "camera not pinned: not comparable to pinned runs", "settings skipped:
+/// …", "PortWatch not matched". Empty for a run without such warnings.
+pub fn start_warning_words(rep: &Value) -> Vec<String> {
+    rep.pointer("/run/warnings").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|w| {
+        let text = w["text"].as_str().unwrap_or("");
+        Some(match w["code"].as_str()? {
+            "CAMERA_NOT_PINNED" => NOT_PINNED_WORDS.to_string(),
+            "SETTINGS_SKIPPED" => format!("settings skipped: {}", w["skipped"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "))
+                .filter(|s| !s.is_empty()).unwrap_or_else(|| text.to_string())),
+            "PORTWATCH_NOT_MATCHED" => "PortWatch not matched: the preset's own settings".to_string(),
+            _ => text.to_string(),
+        })
+    }).collect()
+}
+
 /// True when the run's frame-time row leaves streaming shots out (the path has some).
 pub fn excludes_streaming(rep: &Value) -> bool {
     rep.pointer("/run_summary/categories/streaming/shots_total").and_then(|v| v.as_u64()).unwrap_or(0) > 0
@@ -1194,6 +1233,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("CAMERA_NOT_PINNED", "invalid", format!("the camera could not be pinned, so nothing was measured: {w}"), None);
     }
     let pin_cut = if pin_failed.is_some() { Some(t0) } else { pin_lost.as_ref().map(|l| l.0) };
+    // what a run started with despite it (owner, 2026-12-04: "Yes, warnings"): an unpinned camera,
+    // PortWatch not matched, settings this port cannot apply. Each is a warning; the run stays valid.
+    let started_with = start_warnings_of(&run.events);
+    for (code, text, _) in &started_with {
+        flags.add(code, "warn", text.clone(), None);
+    }
+    // a run that went ahead without a pin, by choice: its segments are not invalid for it (the
+    // warning says it, once, for the whole run)
+    let unpinned_run = pin_failed.is_none() && started_with.iter().any(|w| w.0 == "CAMERA_NOT_PINNED");
     let compile_lines = run.compile_lines();
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];
@@ -1410,6 +1458,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 };
                 flags.add("CAMERA_NOT_PINNED", "invalid", msg, Some(id));
                 sf.push("CAMERA_NOT_PINNED");
+            } else if unpinned_run {
+                // warned for the whole run (CAMERA_NOT_PINNED, warn): not comparable to pinned runs
             } else if pinned_needed && !profile.has("camera_pin") {
                 flags.add("CAMERA_UNCONTROLLED", "invalid", format!("the {} adapter cannot pin the camera: segments ran with the game's own camera", profile.id), Some(id));
                 sf.push("CAMERA_UNCONTROLLED");
@@ -1852,6 +1902,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     });
     // Python's dict literal has "save" twice in provenance: the later value wins, the first position stays
     let mut report = report;
+    if !started_with.is_empty() {
+        report["run"]["warnings"] = json!(started_with.iter().map(|w| w.2.clone()).collect::<Vec<_>>());
+    }
+    if unpinned_run {
+        report["validity"]["camera_pinned"] = json!(false);
+        report["validity"]["comparable_to_pinned_runs"] = json!(false);
+    }
     // runs from 0.5.16 on record whether Bench ran elevated (older ones stay as they were)
     if let Some(el) = meta.get("bench_elevated").filter(|v| v.is_boolean()) {
         if let Some(src) = report["frame_time_source"].as_object_mut() {

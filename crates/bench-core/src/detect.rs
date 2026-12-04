@@ -953,9 +953,9 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         red.push(format!("recognised, but the tool cannot drive it yet{todo}"));
     }
     red.extend(host_problems(p, host));
-    // a verified camera pin is a precondition of every run (the owner, 2026-12-04)
+    // no camera pin: the run goes ahead unpinned, warned (owner, 2026-12-04: "Yes, warnings")
     if red.is_empty() && !p.has("camera_pin") {
-        red.push("cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)".into());
+        amber.push("cannot pin the camera: runs go ahead unpinned and are not comparable to pinned runs (CAMERA_NOT_PINNED)".into());
     }
     if red.is_empty() {
         if p.status == "unverified" || p.status == "generic" {

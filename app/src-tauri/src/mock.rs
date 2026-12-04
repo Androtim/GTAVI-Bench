@@ -316,7 +316,8 @@ impl Service for MockService {
         // PortWatch, decided by the real checks (bench_core::portwatch::plan) on the NVIDIA row: a port
         // under "...1440p..." stands for a 2560x1440 desktop and a port that cannot set the resolution
         // (closest PortWatch: the "Not exact" badge and the warning, Run allowed); `xmem` is made for
-        // AMD cards (refused before Run); every other port runs the exact PortWatch
+        // AMD cards (no PortWatch match: the preset's own settings, marked closest, Run allowed); every
+        // other port runs the exact PortWatch
         let pw = (p.id == "portwatch").then_some(layer).flatten().and_then(|l| {
             use bench_core::{defs, layers, portwatch};
             let (id, desktop) = if lower(l).contains("xmem") { ("victory-xmem", (Some(3840), Some(2160))) }
@@ -325,10 +326,12 @@ impl Service for MockService {
             let prof = layers::get_profile(id, &src).ok()?;
             let pre = defs::load_preset("portwatch", &src).ok()?;
             let s = layers::resolve_for(&pre, &indexmap::IndexMap::new(), Some("nvidia")).settings;
-            Some(portwatch::plan(&prof, &s, portwatch::Vendor::Nvidia, desktop))
+            // no PortWatch match: the run goes ahead with the preset's own settings, marked closest
+            // (owner, 2026-12-04: "Yes, warnings"), as the real service does
+            Some(portwatch::plan(&prof, &s, portwatch::Vendor::Nvidia, desktop).unwrap_or_else(|why| portwatch::unmatched_plan(&s, &why)))
         });
-        let run_blocker = pw.as_ref().and_then(|r| r.as_ref().err()).map(|e| e.replace(" The run was not started.", ""));
-        let not_exact = pw.as_ref().and_then(|r| r.as_ref().ok()).filter(|p| !p.exact()).map(NotExact::of);
+        let run_blocker = None;
+        let not_exact = pw.as_ref().filter(|p| !p.exact()).map(NotExact::of);
         Ok(EffectiveSettings { preset_id: p.id.into(), preset_version: "1.0.0".into(), custom: !changed.is_empty(), settings, summary,
             kind: "base".into(), settings_hash: String::new(), based_on: None, run_blocker, not_exact })
     }
@@ -536,7 +539,7 @@ impl RunThread {
     fn run(self) {
         // (phase, label, detail, simulated seconds)
         let mut plan: Vec<(RunPhase, &str, &str, f64)> = vec![
-            (RunPhase::Preflight, "Preparing", "checking memory and other ports", 15.0),
+            (RunPhase::Preflight, "Preparing", "checking other ports", 15.0),
             (RunPhase::Launching, "Starting the game", "waiting for the game window", 20.0),
             (RunPhase::Loading, "Loading into the world", "one A press on the title screen", 60.0),
         ];

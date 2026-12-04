@@ -123,9 +123,6 @@ ready_s = 30
 close_graceful_s = 15
 
 [gates]
-min_available_physical_gib = 0.0
-min_commit_headroom_gib = 0.0
-disk_quiet_s = 0.0
 no_other_layer_process = false
 ");
     write(&root.join("scenarios/fake-standard.toml"), sc);

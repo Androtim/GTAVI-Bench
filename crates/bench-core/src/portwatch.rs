@@ -381,6 +381,18 @@ impl Plan {
     }
 }
 
+/// The plan of a PortWatch run whose checks found no PortWatch settings for this port and card
+/// (an unknown card, a port made for other cards, no usable closest setting): the run goes ahead
+/// with the preset's own settings, marked closest, never exact (owner, 2026-12-04: "Yes,
+/// warnings"). `why` is the check's reason.
+pub fn unmatched_plan(settings: &IndexMap<String, Value>, why: &str) -> Plan {
+    let why = why.replace(" The run was not started.", "");
+    let m = Mismatch { setting: "portwatch".into(), asked: "PortWatch settings".into(), used: "the preset's own settings".into(),
+                       why: why.clone(), plain: "no PortWatch match for this port and card".into() };
+    Plan { settings: settings.clone(), mismatches: vec![m], note: format!("PortWatch not matched: {why}; the run uses the preset's own settings"),
+           desktop_steps: None, desktop_hint: None }
+}
+
 /// The mismatches in one short line.
 pub fn short_line(ms: &[Mismatch]) -> String {
     ms.iter().map(|m| m.short()).collect::<Vec<_>>().join("; ")
@@ -1170,6 +1182,36 @@ mod tests {
 
     fn load() -> Loaded {
         defs::load_preset(PRESET_ID, &defs::Source::embedded()).unwrap()
+    }
+
+    #[test]
+    fn settings_a_port_cannot_apply_are_skipped_and_the_rest_kept() {
+        // owner, 2026-12-04, "Yes, warnings": a value no rule offers and a forbidden one are left to
+        // the port's default; everything else is kept, and what is left maps without a refusal
+        let p = layers::get_profile("victory-env", &defs::Source::embedded()).unwrap();
+        let mut s = layers::resolve_for(&load(), &IndexMap::new(), Some("amd")).settings;
+        s.insert("ray_tracing".into(), json!("hardware"));
+        assert!(layers::map_settings(&p, &s).unsupported.len() >= 2, "{:?}", layers::map_settings(&p, &s).unsupported);
+        let (kept, skipped) = layers::drop_unsupported(&p, &s);
+        assert!(layers::map_settings(&p, &kept).unsupported.is_empty(), "{:?}", layers::map_settings(&p, &kept).unsupported);
+        assert!(!kept.contains_key("ray_tracing") && !kept.contains_key("upscaler"), "{kept:?}");
+        assert!(skipped.iter().any(|m| m.starts_with("upscaler=fsr")), "{skipped:?}");
+        assert!(skipped.iter().any(|m| m.contains("hardware ray tracing is not exposed")), "{skipped:?}");
+        assert!(kept.contains_key("output_resolution") && kept.contains_key("console_profile"), "the rest is kept: {kept:?}");
+        // nothing to skip: unchanged
+        let ok = layers::resolve_for(&load(), &IndexMap::new(), Some("nvidia")).settings;
+        let p = layers::get_profile("victory", &defs::Source::embedded()).unwrap();
+        assert_eq!(layers::drop_unsupported(&p, &ok), (ok.clone(), vec![]));
+    }
+
+    #[test]
+    fn no_portwatch_match_runs_the_preset_settings_marked_closest() {
+        let s = layers::resolve_for(&load(), &IndexMap::new(), Some("nvidia")).settings;
+        let plan = unmatched_plan(&s, "This port is made for AMD graphics cards. The run was not started.");
+        assert!(!plan.exact() && plan.match_word() == "closest");
+        assert_eq!(plan.settings, s);
+        assert_eq!(plan.mismatches[0].why, "This port is made for AMD graphics cards.");
+        assert!(plan.warning().unwrap().contains("the preset's own settings"), "{:?}", plan.warning());
     }
 
     #[test]

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The launch sequence: one benchmark run of one scenario, from preflight to report.
 
-    preflight  close the user-listed apps (config, empty by default), gates (RAM and commit headroom,
-               no other layer process, quiet disks and CPU), host state before the test, system specs
+    preflight  close the user-listed apps (config, empty by default), gates (no other layer process,
+               quiet disks and CPU; free memory recorded, never a refusal), host state before the test, system specs
     start      the layer with the adapter's command line, environment and settings file, in the
                background: no console, stdin closed, first window shown without activation; muted
     world      the layer's per-frame log (or its stats line) says when a 3D scene is up; boot keys go

@@ -97,9 +97,6 @@ ready_s = 30
 close_graceful_s = 15
 
 [gates]
-min_available_physical_gib = 0
-min_commit_headroom_gib = 0
-disk_quiet_s = 0
 no_other_layer_process = false   # the user may be running a real layer: the fake never needs this gate
 """
     tomllib.loads(sc)
@@ -254,7 +251,16 @@ def test_full_length_standard_timeline():
 
 def test_gate_overrides_run_and_gates_sections():
     from gtavi_bench import gates
-    scen = {"min_available_physical_gib": 8.0}
-    assert gates.merged(scen, {"min_available_physical_gib": 11})["min_available_physical_gib"] == 11
-    g = gates.merged(scen, {"min_available_physical_gib": 11}, None, {"min_available_physical_gib": 12.5})
-    assert g["min_available_physical_gib"] == 12.5
+    scen = {"no_other_layer_process": False}
+    assert gates.merged(scen, {"no_other_layer_process": True})["no_other_layer_process"] is True
+    g = gates.merged(scen, {"no_other_layer_process": True}, None, {"no_other_layer_process": False})
+    assert g["no_other_layer_process"] is False
+
+
+def test_free_memory_never_refuses_a_run():
+    from gtavi_bench import gates
+    # old memory floors are ignored: the gate result only records the free memory
+    g = gates.merged({"min_available_physical_gib": 1e9, "min_commit_headroom_gib": 1e9, "no_other_layer_process": False}, {})
+    r = gates.run_gates(g, [], [])
+    assert r["ok"] and "memory" not in [c["gate"] for c in r["checks"]]
+    assert set(r["host_memory"]) == {"available_physical_gib", "commit_headroom_gib"}

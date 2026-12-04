@@ -2,9 +2,9 @@
 //! The launch sequence (port of the Python `run.launch` + `engine.run_once`): one benchmark run,
 //! from preflight to report.
 //!
-//!   preflight  refuse a cold cache without a decision; gates (RAM
-//!              and commit headroom, no other port process); host state before
-//!              the test; system specs
+//!   preflight  refuse a cold cache without a decision; gates (no other port
+//!              process, the game build); the PC's free memory recorded, never a
+//!              refusal; host state before the test; system specs
 //!   start      the port with the profile's command line, environment and settings file, in the
 //!              background (no console, first window not activated, a kill-on-close Job), muted;
 //!              the bundled save copied into the run folder
@@ -72,6 +72,22 @@ fn pin_impossible(profile: &layers::Profile, map: Option<&Path>) -> Option<Strin
         None => Some("no camera map is set ([camera] map in config.toml: the camera map for this game build)".into()),
         Some(m) if !m.is_file() => Some(format!("the camera map {} does not exist", m.display())),
         Some(_) => None,
+    }
+}
+
+/// The `warning` of a run that goes ahead without a camera pin (owner, 2026-12-04: "Yes, warnings").
+fn unpinned_warning(why: &str) -> Value {
+    json!({"code": CAMERA_NOT_PINNED, "why": why,
+           "text": format!("Camera not pinned: {} The run goes ahead with the game's own camera and is not comparable to pinned runs.", end_sentence(why))})
+}
+
+/// `s` as one sentence: a capital first letter and a final full stop.
+fn end_sentence(s: &str) -> String {
+    let t = s.trim().trim_end_matches('.');
+    let mut c = t.chars();
+    match c.next() {
+        Some(f) => format!("{}{}.", f.to_uppercase(), c.as_str()),
+        None => String::new(),
     }
 }
 
@@ -243,6 +259,9 @@ pub(crate) struct Ctx {
     gpu_vendor: Value,
     /// The plain-words test-override line, shown as a warning for the whole run (None: no override).
     gpu_vendor_line: Option<String>,
+    /// What the run starts with despite it (owner, 2026-12-04: "Yes, warnings"): `warning` events
+    /// ({"code", "text", ...}) for an unpinned camera, PortWatch not matched, settings skipped.
+    start_warnings: Vec<Value>,
     /// The port's name and identity (report `provenance.layer.identity`, bench_core::layerid).
     layer_identity: Value,
     /// Why a warm-up pass runs or not (event `warmup-decision`, [`warmup_decision`]).
@@ -334,16 +353,35 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     // PortWatch first: the card maker's row when the port can apply it exactly, else the closest
     // settings it supports with every difference listed (owner, 2026-12-04: "serve a warning and
     // mention which setting doesn't match portwatch but still allow the run"); refused only when no
-    // setting can help (an unknown card, a port made for other cards). The tool never changes
-    // Windows' display settings. Decided before the shader cache is checked: the settings key it.
+    // setting can help (an unknown card, a port made for other cards): then the run goes ahead with
+    // the preset's own settings, warned and marked closest (owner, 2026-12-04: "Yes, warnings").
+    // The tool never changes Windows' display settings. Decided before the shader cache is
+    // checked: the settings key it.
+    let mut start_warnings: Vec<Value> = vec![];
     let portwatch_run = portwatch::is_portwatch(&preset);
     let pw_plan = if portwatch_run {
-        Some(svc.portwatch_gate_for(&profile, &resolved, Some(&layer_exe)).map_err(|why| err("portwatch-output", why))?)
+        Some(svc.portwatch_gate_for(&profile, &resolved, Some(&layer_exe)).unwrap_or_else(|why| {
+            let plan = portwatch::unmatched_plan(&resolved.settings, &why);
+            start_warnings.push(json!({"code": "PORTWATCH_NOT_MATCHED", "why": plan.mismatches[0].why,
+                "text": format!("PortWatch settings could not be matched: {} The run goes ahead with the preset's own settings and is marked closest, not exact.",
+                                end_sentence(&plan.mismatches[0].why))}));
+            plan
+        }))
     } else {
         None
     };
     if let Some(p) = &pw_plan {
         resolved.settings = p.settings.clone();
+    }
+    // settings this port cannot apply: skipped, the run goes ahead with the rest (owner, 2026-12-04:
+    // "Yes, warnings"); a setting left out is the port's own default
+    let (kept, skipped) = layers::drop_unsupported(&profile, &resolved.settings);
+    if !skipped.is_empty() {
+        let keys: Vec<String> = resolved.settings.keys().filter(|k| !kept.contains_key(*k)).cloned().collect();
+        start_warnings.push(json!({"code": "SETTINGS_SKIPPED", "skipped": keys, "why": skipped,
+            "text": format!("This port cannot apply: {}. The run goes ahead without {} (the port's own default).",
+                            skipped.join(", "), if keys.len() == 1 { "it" } else { "them" })}));
+        resolved.settings = kept;
     }
     let sid = svc.scenario_id();
     let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;
@@ -399,23 +437,33 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let portwatch_note = pw_plan.as_ref().map(|p| p.note.clone());
     let mapping = layers::map_settings(&profile, &resolved.settings);
     if !mapping.unsupported.is_empty() {
+        // only what skipping a setting cannot remove is still refused
         return Err(err("bad-setting", format!("This port cannot apply: {}.", mapping.unsupported.join(", "))));
     }
     let vendor_facts = svc.vendor_facts();
-    // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a port
-    // that cannot pin, or no camera map, is refused before anything is launched.
+    // The camera pin: a port that cannot pin, or no camera map, runs unpinned, warned (owner,
+    // 2026-12-04: "Yes, warnings"; it was a refusal): its report says "camera not pinned: not
+    // comparable to pinned runs". A pin that fails or is lost in the run still stops it.
     // The map: [camera] map when set, else the one shipped for this game build (RealService::camera_map_for,
     // the same choice detection and the launch plan make).
     let camera_map = match svc.camera_map_for(&cfg, Some(game_exe.as_path())) {
         Ok(m) => Some(m),
-        Err(why) if profile.has("camera_pin") => {
-            return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
+        Err(why) => {
+            if profile.has("camera_pin") {
+                start_warnings.push(unpinned_warning(&why));
+            }
+            None
         }
-        Err(_) => None,
     };
-    if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
-        return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
-    }
+    let camera_map = match pin_impossible(&profile, camera_map.as_deref()) {
+        Some(why) => {
+            if !start_warnings.iter().any(|w| w["code"] == CAMERA_NOT_PINNED) {
+                start_warnings.push(unpinned_warning(&why));
+            }
+            None
+        }
+        None => camera_map,
+    };
     // the port's identity hashes its exe: done before the run slot is taken, so Cancel and
     // (which look the run up in the slot) never wait behind it
     let custom = resolved.custom();
@@ -459,7 +507,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         layer_identity,
         warmup_decision,
         prewarm,
-        gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(),
+        gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(), start_warnings,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let slot_owner = svc.current.clone();
@@ -2133,13 +2181,22 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let (le, ge, rd, cd, sd, hd) = (s(&ctx.layer_exe), s(&ctx.game_exe), s(&run_dir), s(&ctx.cache_dir), s(&save_dir), s(&ctx.home));
     let mut lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
         save_dir: Some(&sd), home_dir: Some(&hd) }, None);
+    // what the run starts with despite it (owner, 2026-12-04: "Yes, warnings"): in the launcher from
+    // the start and in events.jsonl as `warning` events (the report's flags and picture read them)
+    for w in &ctx.start_warnings {
+        pr.warnings.push(vstr(&w["text"]));
+        let mut e = w.clone();
+        e["event"] = json!("warning");
+        ev.ev(e);
+    }
     if let Some(l) = &ctx.gpu_vendor_line {
         pr.warnings.push(l.clone());
         ev.ev(json!({"event": "gpu-vendor-override", "gpu_vendor": ctx.gpu_vendor, "line": l}));
     }
     // closest PortWatch: the run goes on with the closest settings, warned for the whole run
     if let Some(ne) = &ctx.not_exact {
-        pr.warnings.push(ne.warning.lines().next().unwrap_or_default().to_string());
+        // the whole warning: the overlay puts it on one line with its mismatches (status::one_line_warning)
+        pr.warnings.push(ne.warning.clone());
         ev.ev(json!({"event": "portwatch-closest", "portwatch": ctx.portwatch_plan, "warning": ne.warning}));
     }
     // A runtime the port loads from its home (DLSS for VIctory): the harness's home has none, so
@@ -2254,16 +2311,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         ev.ev(json!({"event": "save-copied", "save": name, "sha256": save_info["sha256"], "files": save_info["files"].as_array().map(|a| a.len())}));
     }
 
-    // ---- camera map (before launch: every run pins the camera, so a run that cannot is refused,
-    // not wasted; the owner, 2026-12-04)
+    // ---- camera map (before launch): a run that cannot pin the camera goes ahead unpinned, warned
+    // (owner, 2026-12-04: "Yes, warnings"; start() already warned for no map or no pin)
     let cmap = match pin_impossible(prof, ctx.camera_map.as_deref()).map(Err)
         .unwrap_or_else(|| bench_win::camera::CameraMap::load(ctx.camera_map.as_deref().unwrap()).map_err(|e| format!("the camera map is unusable: {e}"))) {
         Ok(m) => Some(m),
         Err(why) => {
-            out.reason = Some(format!("{CAMERA_NOT_PINNED}: {why}"));
-            out.flags.push(CAMERA_NOT_PINNED.into());
-            ev.ev(json!({"event": "refused", "reason": out.reason}));
-            return out;
+            if !ctx.start_warnings.iter().any(|w| w["code"] == CAMERA_NOT_PINNED) {
+                let mut w = unpinned_warning(&why);
+                pr.warnings.push(vstr(&w["text"]));
+                w["event"] = json!("warning");
+                ev.ev(w);
+            }
+            None
         }
     };
     {
@@ -2408,8 +2468,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
 
     // ---- preflight: gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking memory and other ports".into()), None, None, None, None,
-        prep("checking memory and other ports"));
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking other ports".into()), None, None, None, None,
+        prep("checking other ports"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let mut image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
     // the port's own file name too: a renamed release exe (MiniVI.exe) is a port process as well
@@ -2417,7 +2477,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     if !own.is_empty() && !image_names.iter().any(|n| n.eq_ignore_ascii_case(&own)) {
         image_names.push(own);
     }
-    let mut checks = vec![gates::memory_gate(&g), gates::process_gate(&g, &image_names)];
+    // the PC's free memory is recorded, never a reason to refuse (owner, 2026-12-04: "remove the gate")
+    let host_memory = gates::host_memory();
+    let mut checks = vec![gates::process_gate(&g, &image_names)];
     let want_sha = ctx.cfg["game"]["exe_sha256"].as_str().unwrap_or("").to_lowercase();
     let mut game_sha = None;
     if !want_sha.is_empty() {
@@ -2427,7 +2489,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             note: (got != want_sha).then(|| "the game executable is not the configured build".into()) });
     }
     let gate_ok = checks.iter().all(|c| c.ok);
-    let _ = std::fs::write(run_dir.join("gate.json"), serde_json::to_string_pretty(&json!({"ok": gate_ok, "gates": g, "checks": checks})).unwrap_or_default());
+    let _ = std::fs::write(run_dir.join("gate.json"), serde_json::to_string_pretty(&json!({"ok": gate_ok, "gates": g, "checks": checks, "host_memory": host_memory})).unwrap_or_default());
     if ctl.cancel.load(Ordering::SeqCst) {
         out.reason = Some("cancelled before launch".into());
         return out;
@@ -3214,9 +3276,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             .or_else(|| path_segs.iter().find(|s| s["id"] == json!(id)).and_then(|s| s["interpolation"].as_str()).map(String::from))
             .unwrap_or_else(|| "linear".into()), &frames);
         let poses = |name: &str| frames.get(name).map(|f| f.to_vec());
-        {
-            // ---- the camera pin, a hard precondition: established and verified by reading it
-            // back before t0, or nothing is measured (the run stops, CAMERA_NOT_PINNED)
+        // a run without a camera map goes ahead unpinned (warned before the launch: CAMERA_NOT_PINNED)
+        if cmap.is_some() {
+            // ---- the camera pin: established and verified by reading it back before t0, or nothing
+            // is measured (the run stops, CAMERA_NOT_PINNED)
             let first = timeline.first().map(|s| s.pose.clone()).unwrap_or_default();
             // the signature scans' places from earlier runs of the same game and layer builds
             let mut scan = bench_win::camera::Scan::default();
@@ -5109,7 +5172,8 @@ fn pretest_summary(seconds: f64, tick: &mut dyn FnMut(&collectors::HostSample, f
 }
 
 /// The preflight gates: defaults, the scenario's `[gates]`, then config `[run]` (where older
-/// examples put them), then config `[gates]` (preferred). Unknown keys are ignored.
+/// examples put them), then config `[gates]` (preferred). Unknown keys are ignored, among them the
+/// removed memory floors and quiet-window settings of older files.
 pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gates {
     let g = gates::Gates::default();
     let mut gv = serde_json::to_value(&g).unwrap_or(json!({}));
@@ -5118,11 +5182,6 @@ pub(crate) fn merged_gates(scenario: Option<&Value>, cfg: &Value) -> gates::Gate
             if gv.get(k).is_some() {
                 gv[k] = v.clone();
             }
-        }
-    }
-    for k in ["disk_quiet_s", "min_available_physical_gib", "min_commit_headroom_gib", "quiet_timeout_s", "disk_busy_max_pct", "max_host_cpu_pct"] {
-        if let Some(v) = gv.get(k).and_then(|v| v.as_i64()) {
-            gv[k] = json!(v as f64);
         }
     }
     serde_json::from_value::<gates::Gates>(gv).unwrap_or(g)
@@ -5485,15 +5544,23 @@ mod tests {
 
     #[test]
     fn gate_overrides_from_run_and_gates_sections() {
-        let scen = json!({"min_available_physical_gib": 8.0, "disk_quiet_s": 30});
-        let g = merged_gates(Some(&scen), &json!({}));
-        assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (8.0, 30.0));
+        let scen = json!({"no_other_layer_process": false});
+        assert!(!merged_gates(Some(&scen), &json!({})).no_other_layer_process);
         // [run] (older examples) still read
-        let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}}));
-        assert_eq!(g.min_available_physical_gib, 11.0);
+        assert!(merged_gates(Some(&scen), &json!({"run": {"no_other_layer_process": true}})).no_other_layer_process);
         // [gates] wins over [run]
-        let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}, "gates": {"min_available_physical_gib": 12.5, "disk_quiet_s": 15}}));
-        assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (12.5, 15.0));
+        let cfg = json!({"run": {"no_other_layer_process": true}, "gates": {"no_other_layer_process": false}});
+        assert!(!merged_gates(Some(&scen), &cfg).no_other_layer_process);
+    }
+
+    #[test]
+    fn old_memory_floors_and_quiet_keys_are_ignored() {
+        // a 1.0.6 scenario or config with the removed keys still loads, and nothing in them can refuse a run
+        let old = json!({"min_available_physical_gib": 1e9, "min_commit_headroom_gib": 1e9, "disk_quiet_s": 15,
+                         "disk_busy_max_pct": 10.0, "max_host_cpu_pct": 25.0, "quiet_timeout_s": 600});
+        let g = merged_gates(Some(&old), &json!({"run": old.clone(), "gates": old.clone()}));
+        assert_eq!(g, gates::Gates::default());
+        assert_eq!(serde_json::to_value(&g).unwrap(), json!({"no_other_layer_process": true}));
     }
 }
 

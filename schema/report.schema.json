@@ -85,6 +85,20 @@
           "type": "boolean",
           "description": "Whether GTAVI-Bench itself ran elevated; absent in runs made before it was recorded."
         },
+        "warnings": {
+          "type": "array",
+          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): what the run started with despite it (owner, 2026-12-04: \"Yes, warnings\"), from the run's `warning` events: CAMERA_NOT_PINNED (no camera pin: not comparable to pinned runs), PORTWATCH_NOT_MATCHED (the preset's own settings, marked closest), SETTINGS_SKIPPED (`skipped`: the settings left to the port's default). Each is also a warn flag. Absent when there were none.",
+          "items": {
+            "type": "object",
+            "required": ["code", "text"],
+            "properties": {
+              "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{2,63}$"},
+              "text": {"type": "string"},
+              "why": {},
+              "skipped": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
         "run_id": {
           "type": "string"
         },
@@ -1576,6 +1590,14 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "camera_pinned": {
+          "type": "boolean",
+          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): false when the run went ahead without a camera pin by choice (CAMERA_NOT_PINNED, warn); absent otherwise."
+        },
+        "comparable_to_pinned_runs": {
+          "type": "boolean",
+          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): false for a run without a camera pin: its numbers are not comparable to pinned runs; absent otherwise."
+        },
         "valid": {
           "type": "boolean",
           "description": "false when a run-wide flag (no segments) has severity 'invalid' (NO_VALID_SHOTS when every shot was dropped). An invalid flag on shots drops those shots only (owner, 2026-12-04); reports written before that were false on any invalid flag."

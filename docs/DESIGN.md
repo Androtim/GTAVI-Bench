@@ -47,7 +47,7 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
 | `gtavi_bench/engine.py` | the launch sequence (below): gates, background start, navigation, pin, fixed timeline, close, report |
 | `gtavi_bench/winproc.py` | background start without focus, window lookup, graceful close of the started PID only, user-listed app closing |
 | `gtavi_bench/audio.py` | per-process mute through Windows Core Audio (no external tool) |
-| `gtavi_bench/gates.py` | preflight gates: memory, other layer processes, quiet disks and CPU |
+| `gtavi_bench/gates.py` | preflight gates: other layer processes (free memory recorded, never a refusal) |
 | `gtavi_bench/keyfile.py` | menu presses through the layer's key file (never the desktop) |
 | `gtavi_bench/camera.py` | camera and clock pin in the started process's memory, 4 Hz readback, restore |
 | `gtavi_bench/framewatch.py` | follows the frame log and stats line while the game runs; frame-log clock alignment |
@@ -196,8 +196,11 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   the detected vendor: turn on driver supersampling (NVIDIA DSR 2.25x
   DL on a 2560x1440 screen or 4.00x on 1920x1080; AMD Virtual Super Resolution; Intel: a 3840x2160
   display, the driver has no switch the tool can name), set Windows' display resolution to
-  3840x2160, run again, set it back; these steps now come with the closest run's warning.) An
-  unreadable graphics card vendor still refuses the run.
+  3840x2160, run again, set it back; these steps now come with the closest run's warning.) When
+  the checks find no PortWatch settings at all (an unreadable or unknown graphics card, a port made
+  for other cards, no usable closest setting), the run goes ahead with the preset's own settings,
+  warned (`PORTWATCH_NOT_MATCHED`) and marked closest, never exact (owner, 2026-12-04: "Yes,
+  warnings"; it was a refusal, error code `portwatch-output`).
   **The tool never changes Windows' display settings.**
 - **Evidence picture.** In the middle of the first measured segment the run grabs one frame of the
   game window's client area at its own size (`video::grab_full_frame`: Windows Graphics Capture
@@ -582,10 +585,11 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
 2. **Prepare.** The run folder `<output>/<stamp>[-<layer>]-<scenario>-<preset>[-custom]/` ("Output folder"); the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
 3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
-4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; a failure refuses the run (except the quiet window, below):
+4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; a failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
-   - available physical memory and commit headroom above the floors;
-   - no wait for a quiet PC (owner, 2026-12-04: "never ever, not for cache warming and not for runs"): nothing waits on CPU or disk load before or between passes, for a Run and for "Warm up shaders" alike. The host CPU and the volumes' busy time are still sampled during the test (and `pretest.json` records the PC before it), so `HOST_LOAD` and `DISK_ACTIVITY` still flag a loaded machine. The `[gates]` keys `disk_quiet_s`, `disk_busy_max_pct`, `max_host_cpu_pct` and `quiet_timeout_s` are still parsed (old configs and scenarios load) but ignored; `HOST_NOT_QUIET` is no longer raised (old reports keep it);
+   - the game executable is the configured build (`[game] exe_sha256`, when set);
+   - free memory is never a refusal (owner, 2026-12-04: "remove the gate", after a run was refused with "preflight gate failed: memory"): the PC's available physical memory and commit headroom are recorded in `gate.json` `host_memory` as information. The old keys `min_available_physical_gib` and `min_commit_headroom_gib` are ignored when an old file still sets them;
+   - no wait for a quiet PC (owner, 2026-12-04: "never ever, not for cache warming and not for runs"): nothing waits on CPU or disk load before or between passes, for a Run and for "Warm up shaders" alike. The host CPU and the volumes' busy time are still sampled during the test (and `pretest.json` records the PC before it), so `HOST_LOAD` and `DISK_ACTIVITY` still flag a loaded machine. The `[gates]` keys `disk_quiet_s`, `disk_busy_max_pct`, `max_host_cpu_pct` and `quiet_timeout_s` are removed (old configs and scenarios that still set them load; the keys are ignored); `HOST_NOT_QUIET` is no longer raised (old reports keep it);
    - the layer and game executables hashed (SHA-256, memoised by size and time) into `run.json`.
 5. **Host context.** `system.json` and `pretest.json` (the host before the test).
 6. **Start** through the profile's argv and environment: no console window, stdin closed, first window shown without activation (`SW_SHOWNOACTIVATE`), sent to the bottom of the Z-order without activation once it appears. The game's audio sessions are muted per PID (Core Audio) every 2 s until the end, then unmuted. The PID is the memory scope.
@@ -868,8 +872,8 @@ Missing capabilities degrade instead of failing:
 |---|---|
 | launch | the run is blocked (`unknown`, stub and unsupported profiles) |
 | a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
-| a value of a setting the layer does set | blocked: listed as unsupported in the plan (for example DLSS ultra performance on longroad) |
-| `camera_pin` | the run is refused (red in the launcher): GTAVI-Bench measures only with a verified camera pin (owner, 2026-12-04) |
+| a value of a setting the layer does set | skipped (owner, 2026-12-04: "Yes, warnings"): the run goes ahead without that setting (the layer's own default), warned in the launcher and flagged `SETTINGS_SKIPPED` (warn); the plan lists it as unsupported (for example DLSS ultra performance on longroad). A constraint drops the last of its `forbid` (or `when`) settings |
+| `camera_pin` | the run goes ahead unpinned (owner, 2026-12-04: "Yes, warnings"; it was a refusal): amber in the launcher, `CAMERA_NOT_PINNED` (warn) and "camera not pinned: not comparable to pinned runs" in the report and on the result picture. The same for no camera map or an unusable one. A pin that fails or is lost during the run still stops it |
 | `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
 | `frame_log` | the tool measures the frame times itself from the game's present events (its ETW capture, run.json `external_tools.present_etw` status `measured`): frame source `present_events`, `by` = `bench`, exact per frame. Without that capture, the 5 s average line only: the plan says so; frame statistics come from the stats lines' interval averages (frame source `stats_line_average`, method `approx_stats_line_average`, hitch bounds `estimate`; defect 31) and the per-second summary of the reference layer from its summaries; both give `APPROXIMATE_FRAME_TIMES` |
@@ -1306,6 +1310,9 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
 | `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
+| `CAMERA_NOT_PINNED` | warn | the run went ahead without a camera pin, by choice: the port cannot pin, or there is no usable camera map (owner, 2026-12-04: "Yes, warnings"). Run-wide; `validity.comparable_to_pinned_runs` is false and the picture and HTML say "camera not pinned: not comparable to pinned runs" |
+| `SETTINGS_SKIPPED` | warn | settings the port cannot apply were left to its own default and the run went ahead (`run.warnings[].skipped` names them) |
+| `PORTWATCH_NOT_MATCHED` | warn | the PortWatch checks found no settings for this port and card (an unknown card, a port made for other cards, no usable closest setting): the run used the preset's own settings and is marked closest, never exact |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
 | `USER_INPUT_DURING_SHOT` | warn (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
@@ -1345,7 +1352,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `WARM_THEN_MEASURE` | info | "Warm shaders and run": the measured pass followed a shader warm-up in the same game process; its commit and working set include the warm-up's residue (`shader_cache.warm_then_measure`) |
 | `SHADER_CACHE_PRELOADED` | info | the cache was not warm and no warm-up pass ran, but the layer precompiled its shaders and listed pipelines before the game started (`shader_cache.prewarm`); pipelines outside its list may still compile in the world |
 | `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
-| `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are now refused) |
+| `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs now go ahead unpinned with the run-wide `CAMERA_NOT_PINNED` warning) |
 | `LAYER_UNKNOWN`, `CAPABILITY_MISSING`, `COLLECTOR_DROPPED` | warn | no profile matched / the path needs a capability the profile lacks / an enabled collector delivered nothing |
 | `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |

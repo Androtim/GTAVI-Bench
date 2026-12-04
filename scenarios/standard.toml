@@ -50,13 +50,8 @@ world_entry_s = 600          # launch to world entry (first-start shader work ca
 ready_s = 360                # world entry to ready (quiet); a start.now file in the run folder starts at once
 close_graceful_s = 90        # close request to process exit before a forced stop
 
-[gates]                      # preflight: all must hold before launch, else the run is refused
-min_available_physical_gib = 11.0
-min_commit_headroom_gib = 32.0
-disk_quiet_s = 15            # deprecated, ignored: nothing waits for a quiet PC any more
-disk_busy_max_pct = 10.0
-max_host_cpu_pct = 25.0      # whole-machine CPU, averaged over the disk-quiet window
-quiet_timeout_s = 600        # no quiet window within this time: the test starts anyway, flagged HOST_NOT_QUIET
+[gates]                      # preflight: a run is refused only when another port process is running
+                             # (or the game exe is not the configured build); free memory is recorded, never a refusal
 no_other_layer_process = true
 
 [recording]

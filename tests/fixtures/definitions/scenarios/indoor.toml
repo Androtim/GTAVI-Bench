@@ -15,11 +15,7 @@ window_s = 240               # launch to the game's window
 world_entry_s = 600          # launch to world entry (first-start shader work can be long)
 close_graceful_s = 90        # WM_CLOSE to process exit before a forced stop
 
-[gates]                      # preflight: all must hold before launch, else the run is refused
-min_available_physical_gib = 11.0
-min_commit_headroom_gib = 32.0
-disk_quiet_s = 15            # seconds of < 10 % busy on the run and cache volumes
-max_host_cpu_pct = 25.0      # whole-machine CPU, averaged over the disk-quiet window
+[gates]                      # preflight: a run is refused only when another port process is running
 no_other_layer_process = true
 
 [recording]

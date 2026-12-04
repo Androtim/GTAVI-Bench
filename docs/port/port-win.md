@@ -225,8 +225,9 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   (BLAKE3 prefix; `"match" | "mismatch" | "unknown"`). The warm/cold/stale decision is bench-core's.
 
 ### `gates`
-- `Gates` (defaults as the Python `DEFAULTS`), `memory_gate`, `process_gate(&g, image_names)`,
-  `quiet_gate(&g, &volumes)` (blocks up to `quiet_timeout_s`), `volumes(&paths)` -> `Check`.
+- `Gates` (`no_other_layer_process`; old keys ignored), `host_memory()` (free memory for
+  `gate.json`, never a refusal), `process_gate(&g, image_names)` -> `Check`. The memory floors and
+  the quiet window were removed in 1.0.7.
   Merging scenario/config values and the `game_build` SHA check stay in bench-core.
 
 ### `toast`, `console`
@@ -256,4 +257,3 @@ low-draw world frames.
 - Shader-compile log counting: pure parsing, bench-core.
 - `toast` and `overlay.show(true)` were never exercised visibly (desktop rule); only their
   construction, styles and off-screen placement are tested.
-- `quiet_gate` with a non-zero window is not exercised by tests (it waits).

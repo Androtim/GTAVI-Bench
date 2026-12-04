@@ -412,6 +412,39 @@ pub fn constraint_violations(profile: &Profile, settings: &IndexMap<String, Valu
     out
 }
 
+/// The settings without what this port cannot apply (owner, 2026-12-04, "Yes, warnings": a run
+/// skips such settings and goes ahead with the rest, warned): every `unsupported` entry of
+/// [`map_settings`] removed by leaving its setting to the port's own default. A value no rule
+/// offers drops that setting; a constraint drops the last of its `forbid` (or `when`) settings, one
+/// at a time until the rest are accepted. Returns the settings kept and the entries skipped (their
+/// messages, as `unsupported` words them); entries nothing can remove stay unsupported.
+pub fn drop_unsupported(profile: &Profile, settings: &IndexMap<String, Value>) -> (IndexMap<String, Value>, Vec<String>) {
+    let mut kept = settings.clone();
+    let mut skipped: Vec<String> = vec![];
+    for _ in 0..=settings.len() {
+        let m = map_settings(profile, &kept);
+        let Some(msg) = m.unsupported.first().cloned() else { break };
+        let by_value = kept.keys().find(|k| msg.starts_with(&format!("{k}="))).cloned();
+        let by_rule = || profile.data.get("constraint").and_then(|v| v.as_array()).into_iter().flatten().find_map(|c| {
+            let table = match c.get("forbid") {
+                Some(f) if matches(Some(f), &kept) => f,
+                Some(_) => return None,
+                None if matches(c.get("when"), &kept) && !matches(c.get("require"), &kept) => c.get("when")?,
+                None => return None,
+            };
+            let word = str_of(c, "message").map(String::from).unwrap_or_default();
+            if !word.is_empty() && word != msg {
+                return None;
+            }
+            table.as_object()?.keys().rev().find(|k| kept.contains_key(*k)).cloned()
+        });
+        let Some(key) = by_value.or_else(by_rule) else { break };
+        kept.shift_remove(&key);
+        skipped.push(msg);
+    }
+    (kept, skipped)
+}
+
 pub fn map_settings(profile: &Profile, settings: &IndexMap<String, Value>) -> Mapping {
     let mut m = Mapping::default();
     for key in settings.keys() {
@@ -713,7 +746,7 @@ pub fn capability_lines(p: &Profile) -> Vec<String> {
     vec![
         format!("settings controlled: {} (others: SETTINGS_UNCONTROLLED)", if settings.is_empty() { "none".into() } else { settings.join(", ") }),
         format!("per-frame log: {}", c("frame_log").unwrap_or_else(|| "no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)".into())),
-        format!("camera pin: {}", c("camera_pin").unwrap_or_else(|| "no: runs are refused (CAMERA_NOT_PINNED)".into())),
+        format!("camera pin: {}", c("camera_pin").unwrap_or_else(|| "no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)".into())),
         format!("moving shots: {}", c("camera_path_player").unwrap_or_else(|| "no path player (CAMERA_PATH_UNAVAILABLE)".into())),
         format!("clock pin: {}", c("clock_pin").unwrap_or_else(|| "no (CLOCK_NOT_PINNED)".into())),
         format!("title-screen press: {}", c("key_file_input").unwrap_or_else(|| "no key file".into())),

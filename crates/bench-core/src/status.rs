@@ -800,7 +800,7 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         }
     }
     for w in s.warnings.iter().take(2) {
-        out.push(Line::new(Style::Warn, format!("Warning: {w}")));
+        out.push(Line::new(Style::Warn, format!("Warning: {}", one_line_warning(w))));
     }
     if s.warnings.len() > 2 {
         out.push(Line::new(Style::Warn, format!("(and {} more warnings in the launcher)", s.warnings.len() - 2)));
@@ -1056,6 +1056,21 @@ impl ShotFps {
     /// frames yet.
     pub fn fps(&self, shots: usize) -> Vec<Option<f64>> {
         self.rates(shots, f64::INFINITY).into_iter().map(|r| r.map(|r| r.fps)).collect()
+    }
+}
+
+/// A warning on one line, for the overlay: a heading ending in ":" followed by "- " items becomes
+/// "heading item; item" (a closing sentence after the items is dropped); other lines are joined
+/// with spaces. ("Not exact PortWatch:\n- DLSS Quality → FSR Quality (this port has no DLSS)\n..."
+/// gives "Not exact PortWatch: DLSS Quality → FSR Quality (this port has no DLSS)".)
+pub fn one_line_warning(w: &str) -> String {
+    let lines: Vec<&str> = w.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let Some(first) = lines.first() else { return String::new() };
+    let items: Vec<&str> = lines[1..].iter().filter_map(|l| l.strip_prefix("- ")).collect();
+    if first.ends_with(':') && !items.is_empty() {
+        format!("{first} {}", items.join("; "))
+    } else {
+        lines.join(" ")
     }
 }
 
@@ -1434,6 +1449,18 @@ mod tests {
         let s = Status { stage: Stage::Failed, result: Some("the world was not reached within 10:00".into()), ..Default::default() };
         assert_eq!(texts(&s), ["GTAVI-Bench  FAILED", "FAILED: the world was not reached within 10:00"]);
         assert_eq!(overlay_lines(&s)[1].style, Style::Big);
+    }
+
+    #[test]
+    fn a_multi_line_warning_is_one_line_on_the_overlay() {
+        // the closest-PortWatch warning: its heading, then its items; the closing sentence dropped
+        let w = "Not exact PortWatch:\n- DLSS Quality \u{2192} FSR Quality (this port has no DLSS)\n- output 3840x2160 \u{2192} 2560x1440 (desktop)\nThe run is allowed and marked \"not exact\".";
+        assert_eq!(one_line_warning(w), "Not exact PortWatch: DLSS Quality \u{2192} FSR Quality (this port has no DLSS); output 3840x2160 \u{2192} 2560x1440 (desktop)");
+        let s = Status { stage: Stage::Measuring, warnings: vec![w.into()], ..Default::default() };
+        assert!(texts(&s).iter().any(|t| t.starts_with("Warning: Not exact PortWatch: DLSS Quality")), "{:?}", texts(&s));
+        // lines without items are joined; a one-line warning is unchanged
+        assert_eq!(one_line_warning("Camera not pinned: no map.\nThe run goes ahead."), "Camera not pinned: no map. The run goes ahead.");
+        assert_eq!(one_line_warning("This port cannot apply: ray_tracing=hardware."), "This port cannot apply: ray_tracing=hardware.");
     }
 
     #[test]

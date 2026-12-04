@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A verified camera pin is a hard precondition of measurement (the owner, 2026-12-04), end to end
-//! against bench-win's test-only `fake_game` (hidden window, never the real game or a real port,
-//! no desktop input):
+//! The camera pin, end to end against bench-win's test-only `fake_game` (hidden window, never the
+//! real game or a real port, no desktop input):
 //!
-//! - no camera map (none set, none shipped for the game build): the run is refused before anything is launched;
+//! - no camera map (none set, none shipped for the game build): the run goes ahead unpinned, warned
+//!   (owner, 2026-12-04: "Yes, warnings"): a `warning` event, the launcher's warnings, the report's
+//!   CAMERA_NOT_PINNED warning and "camera not pinned: not comparable to pinned runs";
 //! - the pin is refused (the camera map's site bytes do not match the "game"): nothing is
 //!   measured, the game the run started is closed gracefully, report.json and summary.md say why
 //!   (CAMERA_NOT_PINNED), and the command line exits non-zero;
@@ -93,16 +94,38 @@ fn codes(flags: &Value) -> Vec<String> {
 }
 
 #[test]
-fn no_camera_map_refuses_the_run_before_launch() {
+fn no_camera_map_runs_unpinned_with_a_warning() {
     let (s, defs) = setup(|_, _| None);
     let svc = service(&s, defs, None);
-    let (tx, _rx) = mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
-    let e = svc.start_run(request(&s), sink).expect_err("refused");
-    assert_eq!(e.code, "camera-not-pinned", "{e:?}");
-    // no [camera] map and a game build the tool ships no map for (the fake game's exe)
-    assert!(e.message.starts_with("CAMERA_NOT_PINNED: No camera map for this game build"), "{}", e.message);
-    assert!(!s.d.join("out").exists() || std::fs::read_dir(s.d.join("out")).unwrap().next().is_none(), "nothing was started");
+    svc.start_run(request(&s), sink.clone()).expect("an unpinned run starts");
+    let r = rx.recv_timeout(Duration::from_secs(240)).expect("the run ended");
+    println!("{:?}: {}", r.status, r.message);
+    assert_eq!(r.status, RunStatus::Completed, "{r:?}");
+    // the launcher shows the warning from the start
+    let first_warned = sink.progress.lock().unwrap().iter().find(|p| !p.warnings.is_empty()).map(|p| p.warnings.clone()).expect("a progress line with warnings");
+    assert!(first_warned.iter().any(|w| w.starts_with("Camera not pinned: No camera map for this game build")
+        && w.contains("not comparable to pinned runs")), "{first_warned:?}");
+
+    let run = PathBuf::from(r.run_folder.unwrap());
+    let ev = lines(&run.join("events.jsonl"));
+    let w = ev.iter().find(|e| e["event"] == "warning").expect("a warning event");
+    assert_eq!(w["code"], "CAMERA_NOT_PINNED", "{w}");
+    // no pin was attempted, so none failed: the path ran with the game's own camera
+    assert!(!ev.iter().any(|e| e["event"] == "camera-pin"), "no pin attempt");
+    assert!(!ev.iter().any(|e| e["event"] == "refused"), "not refused");
+    assert!(lines(&run.join("markers.jsonl")).iter().any(|m| m["event"] == "segment-start"), "the path ran");
+    let rep = report(&run);
+    let flag = rep["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "CAMERA_NOT_PINNED").expect("CAMERA_NOT_PINNED");
+    assert_eq!(flag["severity"], "warn", "{flag}");
+    assert_eq!(rep["validity"]["comparable_to_pinned_runs"], false, "{}", rep["validity"]);
+    assert_eq!(rep["run"]["warnings"][0]["code"], "CAMERA_NOT_PINNED", "{}", rep["run"]);
+    assert_eq!(bench_core::report::start_warning_words(&rep), vec![bench_core::report::NOT_PINNED_WORDS.to_string()]);
+    // no shot is invalid for the missing pin alone
+    for sh in rep["shots"].as_array().unwrap() {
+        assert!(!sh["flags"].to_string().contains("CAMERA_NOT_PINNED") && !sh["flags"].to_string().contains("CAMERA_UNCONTROLLED"), "{}: {}", sh["id"], sh["flags"]);
+    }
 }
 
 #[test]

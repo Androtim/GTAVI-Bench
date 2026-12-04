@@ -706,7 +706,7 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
     }));
     out.push(frame_log_row(row("Frame log", "frame_log", ""), caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false), host().present_capture));
     out.push(row("Shader-compile count", "shader_compile_log", "pipelines compiled during the run are not counted"));
-    out.push(row("Camera pinning", "camera_pin", "no camera control: runs are refused (GTAVI-Bench measures only with a pinned camera)"));
+    out.push(row("Camera pinning", "camera_pin", "no camera control: runs go ahead unpinned, not comparable to pinned runs"));
     out.push(row("Clock pinning", "clock_pin", "the game clock is not pinned (flagged when it moves)"));
     out.push(row("Live settings", "live_settings", "settings are applied at launch only"));
     out
@@ -751,13 +751,18 @@ impl Service for RealService {
             _ => SupportLevel::Unsupported,
         };
         let mut reasons = sup.reasons.clone();
-        // a run with this port is refused at its start when the camera cannot be pinned (no
-        // capability, no camera map, an unusable map): red here already (defect 27)
+        // a run with this port goes ahead unpinned when the camera cannot be pinned (no capability,
+        // no camera map, an unusable map), warned (owner, 2026-12-04: "Yes, warnings"): amber here
         if level != SupportLevel::Unsupported && det.profile.launchable() {
             let cfg = self.tool_config();
             if let Some(p) = self.camera_problem(&det.profile, &cfg, self.known_game_exe(&cfg).as_deref())? {
-                reasons.insert(0, format!("runs are refused: {p}"));
-                level = SupportLevel::Unsupported;
+                let line = format!("runs go ahead unpinned, not comparable to pinned runs: {p}");
+                if !reasons.iter().any(|r| r.contains("cannot pin the camera")) {
+                    reasons.insert(0, line);
+                }
+                if level == SupportLevel::Supported {
+                    level = SupportLevel::Partial;
+                }
             }
         }
         let exe = Self::layer_exe(path, &det).map(|p| p.to_string_lossy().into_owned());
@@ -922,9 +927,12 @@ impl Service for RealService {
             changed.join("; ")
         };
         // the PortWatch refusal or closest settings, known before Run (only with a port: the checks depend on it)
-        let pw = profile.as_ref().and_then(|p| self.portwatch_check_for(&preset, p, &resolved, layer_exe.as_deref()));
-        let run_blocker = pw.as_ref().and_then(|r| r.as_ref().err().cloned());
-        let not_exact = pw.as_ref().and_then(|r| r.as_ref().ok()).filter(|p| !p.exact()).map(NotExact::of);
+        // no PortWatch match at all: the run goes ahead with the preset's own settings, marked closest
+        // (owner, 2026-12-04: "Yes, warnings"), so nothing blocks Run here
+        let pw = profile.as_ref().and_then(|p| self.portwatch_check_for(&preset, p, &resolved, layer_exe.as_deref()))
+            .map(|r| r.unwrap_or_else(|why| portwatch::unmatched_plan(&resolved.settings, &why)));
+        let run_blocker = None;
+        let not_exact = pw.as_ref().filter(|p| !p.exact()).map(NotExact::of);
         Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: kind != "base", settings, summary,
             kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker, not_exact })
     }
@@ -1134,18 +1142,17 @@ impl Service for RealService {
                     if plan.exact() { portwatch::EVIDENCE_FILE } else { portwatch::EVIDENCE_FILE_CLOSEST }
                 }
                 Err(why) => {
-                    out.lines.push("PortWatch: this port can't run it, not even with the closest settings (see the reason above)".into());
-                    out.blockers.push(why);
-                    portwatch::EVIDENCE_FILE
+                    out.lines.push(format!("WARNING: PortWatch not matched: {} The run goes ahead with the preset's own settings, marked closest.",
+                                           why.replace(" The run was not started.", "")));
+                    portwatch::EVIDENCE_FILE_CLOSEST
                 }
             };
             out.lines.push(format!("PortWatch evidence: {file} in the run folder, the game window at full resolution, stamped with the fps"));
         }
-        // the camera: a path that needs a pinned camera is refused without one
+        // the camera: without a pin the run goes ahead unpinned, warned (owner, 2026-12-04: "Yes, warnings")
         match self.camera_problem(&prof, &cfg, self.find_game_exe(game).as_deref())? {
             Some(p) => {
-                out.lines.push(format!("camera: NOT PINNABLE: {p}"));
-                out.blockers.push(p);
+                out.lines.push(format!("WARNING: camera not pinned: {p}; the run goes ahead with the game's own camera and is not comparable to pinned runs"));
             }
             None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any port), checked against the port's log line when it has one".into()),
         }

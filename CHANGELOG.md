@@ -4,11 +4,21 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [1.0.6] - Unreleased
+## [1.0.7] - Unreleased
 
 ### Changed
 
+- Free memory no longer refuses a run (owner: "remove the gate", after a run was refused with "preflight gate failed: memory"). The PC's available physical memory and commit headroom are still written to `gate.json` (`host_memory`), as information only. `min_available_physical_gib` and `min_commit_headroom_gib` are gone from the standard scenario and the example config, and are ignored when an old file still sets them. The launcher's progress line says "checking other ports".
+- The unused quiet-PC settings (`disk_quiet_s`, `disk_busy_max_pct`, `max_host_cpu_pct`, `quiet_timeout_s`) are removed from the scenario and the example config; old files that set them still load.
+- Three refusals are warnings now (owner: "Yes, warnings"). Each run goes ahead, and the warning shows in the launcher from the start, in `events.jsonl` (a `warning` event), in the report (a warn flag and `run.warnings`), on the result picture and in the HTML:
+  - No camera pin (the port cannot pin, there is no camera map, or the map is unusable): the run goes ahead with the game's own camera. The report says "camera not pinned: not comparable to pinned runs" (`CAMERA_NOT_PINNED`, warn; `validity.comparable_to_pinned_runs` false). The launcher shows such a port in amber, not red. A pin that fails or is lost during a run still stops it.
+  - PortWatch with no match (an unknown graphics card, a port made for other cards, no usable closest setting): the run uses the preset's own settings and is marked closest, not exact (`PORTWATCH_NOT_MATCHED`). Run is no longer greyed out for it.
+  - Settings the port cannot apply: they are skipped (left at the port's own default) and the run goes ahead with the rest (`SETTINGS_SKIPPED`, naming them).
 - The PresentMon-format frame-time log now matches a genuine PresentMon 2.6.0 file of the same run: PresentMon's default 19 columns (`msUntilRenderStart`, `msGPUActive` and `msSinceInput` added, 0 like PresentMon without the data) and 14 decimals on every time. `msUntilRenderComplete` is measured: the present capture now follows each present's GPU packet to its end (DxgKrnl QueuePacket Stop), recorded as `ready_ms` in `presents.csv`. Checked on that run: the same presents one to one, frame times within 1.2 microseconds for 95 % of them, the same fps, median, p95 and 1 % low. The display columns keep Bench's own display time (the compositor's confirmation for a composed game), a few milliseconds before PresentMon's scan-out, by design.
+
+### Fixed
+
+- The overlay showed "Warning: Not exact PortWatch:" with nothing after it. Warnings that span several lines are now one line, with their items: "Not exact PortWatch: DLSS Quality → FSR Quality (this port has no DLSS)".
 
 ## [1.0.5] - Unreleased
 

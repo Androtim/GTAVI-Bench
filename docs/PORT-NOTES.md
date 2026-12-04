@@ -275,9 +275,9 @@ and Git metadata files. Nothing is executed.
 
 ### 3.8 Launch sequence (`engine.py`, `winproc.py`, `audio.py`, `keyfile.py`, `gates.py`, `ready.py`, `camera.py`)
 Order (DESIGN.md "Run sequence"): run folder; copy the bundled save into `<run>/data`; settings file
-and key/live files; camera map check; close listed apps; gates (available physical memory, commit
-headroom, disk quiet for N s on the run and cache volumes via PDH, no other instance of the layer
-image, game exe hash if configured); pre-test sample; system specs; start the layer in the background
+and key/live files; camera map check; close listed apps; gates (no other instance of the layer
+image, game exe hash if configured; free memory recorded, never a refusal, since 1.0.7; the Python
+tool's disk-quiet wait applies only when an old file still sets `disk_quiet_s`); pre-test sample; system specs; start the layer in the background
 (`CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`, stdout to `stdout.txt`, cwd = layer folder); per-PID
 mute every 2 s through Core Audio (`IAudioSessionManager2` -> sessions -> `ISimpleAudioVolume`); wait
 for the top-level window (ignoring console, IME and the layer's backdrop windows), send it to the back

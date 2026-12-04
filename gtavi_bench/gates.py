@@ -2,7 +2,9 @@
 """Preflight gates: conditions that must hold before the game is started.
 
 Gate values come from the scenario's [gates] table; config.toml [run] may override them. Every
-check only reads counters or the process list; no program is ever closed.
+check only reads counters or the process list; no program is ever closed. The PC's free memory is
+recorded (``host_memory``) but never refuses a run (owner, 2026-12-04: "remove the gate"); old
+``min_available_physical_gib`` / ``min_commit_headroom_gib`` keys are ignored.
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ from . import sysinfo, winproc
 from .collectors import IS_WINDOWS, Pdh
 
 GIB = float(1 << 30)
-DEFAULTS = {"min_available_physical_gib": 0.0, "min_commit_headroom_gib": 0.0, "disk_quiet_s": 0,
+DEFAULTS = {"disk_quiet_s": 0,
             "disk_busy_max_pct": 10.0, "max_host_cpu_pct": 100.0, "no_other_layer_process": True,
             "quiet_timeout_s": 600.0}
 
@@ -28,14 +30,13 @@ def volumes(paths: list[Path]) -> list[str]:
     return out
 
 
-def memory_gate(g: dict) -> dict:
+def host_memory() -> dict:
+    """The PC's free physical memory and commit headroom (GiB): information only, never a refusal."""
     ms = sysinfo.memory_status() or {}
     avail = ms.get("avail_phys", 0) / GIB if ms else None
     commit = ms.get("commit_avail", 0) / GIB if ms else None
-    ok = (avail is None or avail >= g["min_available_physical_gib"]) and (commit is None or commit >= g["min_commit_headroom_gib"])
-    return {"gate": "memory", "ok": ok, "available_physical_gib": None if avail is None else round(avail, 2),
-            "commit_headroom_gib": None if commit is None else round(commit, 2),
-            "min_available_physical_gib": g["min_available_physical_gib"], "min_commit_headroom_gib": g["min_commit_headroom_gib"]}
+    return {"available_physical_gib": None if avail is None else round(avail, 2),
+            "commit_headroom_gib": None if commit is None else round(commit, 2)}
 
 
 def process_gate(g: dict, image_names: list[str]) -> dict:
@@ -124,11 +125,12 @@ def merged(scenario_gates: dict, run_cfg: dict, overrides: dict | None = None, g
 
 def run_gates(g: dict, image_names: list[str], vols: list[str], game_exe: Path | None = None,
               expected_sha256: str = "", sha_of=None) -> dict:
-    checks = [memory_gate(g), process_gate(g, image_names)]
+    memory = host_memory()
+    checks = [process_gate(g, image_names)]
     if expected_sha256 and game_exe is not None and sha_of is not None:
         got = sha_of(game_exe)
         checks.append({"gate": "game_build", "ok": got.lower() == expected_sha256.lower(),
                        "note": None if got.lower() == expected_sha256.lower() else "the game executable is not the configured build"})
     if all(c["ok"] for c in checks):
         checks.append(quiet_gate(g, vols))
-    return {"ok": all(c["ok"] for c in checks), "gates": g, "checks": checks}
+    return {"ok": all(c["ok"] for c in checks), "gates": g, "checks": checks, "host_memory": memory}
