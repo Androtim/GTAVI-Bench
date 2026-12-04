@@ -81,11 +81,11 @@ fn stills_cost_the_fake_game_little_and_are_saved() {
         let all = frames(&log);
         let mut base: Vec<f64> = all.iter().filter(|f| f.1 > 1000.0 && f.1 <= base_end).map(|f| f.0).collect();
         let mut during: Vec<f64> = all.iter().filter(|f| f.1 > base_end && f.1 <= grab_end).map(|f| f.0).collect();
-        (stills, contact, (pct(&mut base.clone(), 0.5), pct(&mut base, 0.99)), (pct(&mut during.clone(), 0.5), pct(&mut during, 0.99)))
+        (stills, contact, (pct(&mut base.clone(), 0.5), pct(&mut base, 0.99)), (pct(&mut during.clone(), 0.5), pct(&mut during, 0.99)), win.client)
     })
     .join();
     drop(d);
-    let (stills, contact, base, during) = match res {
+    let (stills, contact, base, during, client) = match res {
         Ok(v) => v,
         Err(e) => std::panic::resume_unwind(e),
     };
@@ -101,7 +101,10 @@ fn stills_cost_the_fake_game_little_and_are_saved() {
     let _ = std::fs::write(dir.join("stills-cost.json"), serde_json::to_string_pretty(&report).unwrap());
     eprintln!("stills cost: {report}");
     assert_eq!(stills.len(), 8);
-    assert!(stills.iter().all(|s| s.error.is_none() && s.width == 1600 && s.height == 900), "{stills:?}");
+    // `--size` sets the fake's outer window; the window-DC source grabs its client area (1600x900 less the frame)
+    assert!(client[0] > 1000 && client[1] > 500, "client {client:?}");
+    assert!(stills.iter().all(|s| s.error.is_none() && s.width as i64 == client[0] as i64 && s.height as i64 == client[1] as i64),
+            "client {client:?}: {stills:?}");
     for k in 0..4 {
         assert!(dir.join(format!("stills/shot-{k}-0.jpg")).is_file());
         assert!(dir.join(format!("stills/shot-{k}-1.jpg")).is_file());
