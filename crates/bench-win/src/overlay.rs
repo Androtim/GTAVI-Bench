@@ -76,7 +76,7 @@ pub fn top_right(client_w: i32, client_h: i32, width: i32, height: i32) -> (i32,
 pub const MAX_WIDTH_PERCENT: i32 = 45;
 
 /// The widest the panel's text may be, in logical px (96 DPI): longer lines wrap.
-pub const MAX_TEXT_LOGICAL: i32 = 640;
+pub const MAX_TEXT_LOGICAL: i32 = 340;
 
 fn scaled(px: i32, dpi: u32) -> i32 {
     (px * dpi as i32 + 48) / 96
@@ -88,12 +88,12 @@ pub fn effective_dpi(dpi: u32, client_h: i32) -> u32 {
     dpi.max((client_h.max(0) as u32 * 96) / 1080).max(24)
 }
 
-/// Font height (px) of a line style at a DPI (at 96: header 21, total time left 25, others 18).
+/// Font height (px) of a line style at a DPI (at 96: header 12, total time left 15, others 11).
 pub fn font_px(style: Style, dpi: u32) -> i32 {
     scaled(match style {
-        Style::Header => 21,
-        Style::Big => 25,
-        Style::Normal | Style::Warn => 18,
+        Style::Header => 12,
+        Style::Big => 15,
+        Style::Normal | Style::Warn => 11,
     }, dpi)
 }
 
@@ -115,24 +115,24 @@ pub fn text_rgb(style: Style) -> u32 {
     }
 }
 
-/// Padding (px) around the text at a DPI: 14 px at 96.
+/// Padding (px) around the text at a DPI: 8 px at 96.
 pub fn pad_px(dpi: u32) -> i32 {
-    scaled(14, dpi)
-}
-
-/// Vertical gap between lines (px): 4 at 96; 9 below the header band.
-pub fn gap_px(dpi: u32) -> i32 {
-    scaled(4, dpi)
-}
-
-/// Accent border width (px): 2 at 96.
-pub fn border_px(dpi: u32) -> i32 {
-    scaled(2, dpi).max(1)
-}
-
-/// Corner radius (px): 8 at 96.
-pub fn radius_px(dpi: u32) -> i32 {
     scaled(8, dpi)
+}
+
+/// Vertical gap between lines (px): 2 at 96; 9 below the header band.
+pub fn gap_px(dpi: u32) -> i32 {
+    scaled(2, dpi)
+}
+
+/// Accent border width (px): 1 at 96.
+pub fn border_px(dpi: u32) -> i32 {
+    scaled(1, dpi).max(1)
+}
+
+/// Corner radius (px): 5 at 96.
+pub fn radius_px(dpi: u32) -> i32 {
+    scaled(5, dpi)
 }
 
 const DRAW_FLAGS: windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT = windows::Win32::Graphics::Gdi::DRAW_TEXT_FORMAT(DT_LEFT.0 | DT_TOP.0 | DT_WORDBREAK.0 | DT_NOPREFIX.0);

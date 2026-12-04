@@ -94,6 +94,7 @@ fn states() -> Vec<(&'static str, Vec<Line>)> {
         ("scouting", st::overlay_lines(&st::Status { stage: st::Stage::Scouting, total_left_s: Some(100.0),
             scout: Some(st::Scout { n: 12, of: 36, what: st::scout_what("scout-d15-az090-back"), left_s: 100.0 }), frame_ms: Some(25.0),
             camera: Some("pinned".into()), time_of_day: Some("12:00 held".into()), ..Default::default() })),
+        ("done", st::overlay_lines(&st::Status { stage: st::Stage::Done, result: Some("all 18 shots recorded. The game will close now.".into()), ..Default::default() })),
     ]
 }
 
@@ -279,8 +280,13 @@ fn preview_pngs() {
     let handle = d.handle;
     let res = std::thread::spawn(move || {
         assert!(desktop::attach_thread(handle));
+        // GTAVI_BENCH_OVERLAY_PNG_DPI (default 96), _CLIENT (default 1920x1080), _TAG (file name suffix)
+        let dpi: u32 = std::env::var("GTAVI_BENCH_OVERLAY_PNG_DPI").ok().and_then(|v| v.parse().ok()).unwrap_or(96);
+        let (cw, ch): (i32, i32) = std::env::var("GTAVI_BENCH_OVERLAY_PNG_CLIENT").ok()
+            .and_then(|v| v.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((1920, 1080));
+        let tag = std::env::var("GTAVI_BENCH_OVERLAY_PNG_TAG").unwrap_or_default();
         for (name, lines) in states() {
-            let r = overlay::render(&lines, 96, 1920, 1080).expect("render");
+            let r = overlay::render(&lines, dpi, cw, ch).expect("render");
             let margin = 40;
             let (w, h) = (r.w + 2 * margin, r.h + 2 * margin);
             for (bg_name, bg) in [("bright", Box::new(|x: i32, y: i32| {
@@ -296,9 +302,9 @@ fn preview_pngs() {
                         img.push(if px >= 0 && py >= 0 && px < r.w && py < r.h { panel[(py * r.w + px) as usize] } else { bg(x, y) });
                     }
                 }
-                std::fs::write(dir.join(format!("overlay-{name}-{bg_name}.png")), overlay::png_rgb(w as u32, h as u32, &img)).unwrap();
+                std::fs::write(dir.join(format!("overlay-{name}-{bg_name}{tag}.png")), overlay::png_rgb(w as u32, h as u32, &img)).unwrap();
             }
-            std::fs::write(dir.join(format!("overlay-{name}.txt")), st::plain(&lines)).unwrap();
+            std::fs::write(dir.join(format!("overlay-{name}{tag}.txt")), st::plain(&lines)).unwrap();
         }
     })
     .join();
