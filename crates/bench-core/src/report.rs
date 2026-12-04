@@ -678,14 +678,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("LAYER_MEMORY_PRESSURE");
             }
             // picture checks (the tool's image-check event per measured segment): the idle camera's
-            // letterbox makes the shot invalid, a softened picture is a warning
+            // letterbox makes the shot invalid, a softened picture is a warning (held shots only: a
+            // moving shot's view changes between its stills)
             if let Some(e) = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("image-check") && e["segment"] == json!(id)) {
                 let detail = e["detail"].as_str().unwrap_or("");
                 if e["letterbox"] == json!(true) {
                     flags.add("IDLE_CAMERA_ACTIVE", "invalid", format!("letterbox bars on the picture: the title's idle camera was running ({detail})"), Some(id));
                     sf.push("IDLE_CAMERA_ACTIVE");
                 }
-                if e["softened"] == json!(true) {
+                if e["softened"] == json!(true) && seg.kind == "hold" {
                     flags.add("IMAGE_SOFTENED", "warn", format!("the picture lost most of its sharpness after the segment's first second ({detail})"), Some(id));
                     sf.push("IMAGE_SOFTENED");
                 }

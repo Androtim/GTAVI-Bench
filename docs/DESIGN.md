@@ -771,7 +771,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CLOCK_NOT_HELD` | warn | a shot's time of day was set but the clock read at the start or end of its window is more than 5 game minutes off the request (or start and end differ by that much); a time that could not be set is recorded in the shot's `time_of_day`, not flagged |
 | `FOCUS_UNAVAILABLE` | invalid | a shot with `requires: ["focus"]` (a far view whose world must stream around the camera) ran without the streaming focus (no `stream-focus` event that set it), so it measured the player's surroundings; its window is left out of the run's, the categories' and the lighting's pooled frames |
 | `IDLE_CAMERA_ACTIVE` | invalid | picture check: letterbox bars on the shot's stills, so the title's idle camera was running |
-| `IMAGE_SOFTENED` | warn | picture check: the stills lost most of their sharpness after the first one |
+| `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |

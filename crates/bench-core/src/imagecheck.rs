@@ -44,8 +44,13 @@ pub const BAR_MIN: f64 = 0.03;
 pub const IDLE_MIN_SAMPLES: usize = 2;
 /// ... and at least this share of its samples (the bars take about a second to slide in).
 pub const IDLE_MIN_SHARE: f64 = 0.1;
-/// IMAGE_SOFTENED: the rest of the window's median sharpness below this share of its first second.
-pub const SOFTENED_RATIO: f64 = 0.4;
+/// IMAGE_SOFTENED: the rest of the window's median sharpness below this share of its first second
+/// (or first still). Recorded at one flyover pose, the idle camera's depth of field keeps 0.56 of the
+/// sharp picture's (424 against 751, `grid-aerial-*.pgm`), so 0.4 missed it; 0.7 leaves that margin
+/// while a held pose's stills stay close to 1. The ratio is taken within one shot, whose clock is held:
+/// night pictures score about half of day ones (Laplacian 140-210 against about 400), which never meets
+/// here. A moving shot's view changes, so the report judges softening on held shots only.
+pub const SOFTENED_RATIO: f64 = 0.7;
 /// The reference: the window's first second.
 pub const FIRST_S: f64 = 1.0;
 /// HUD: a minimap edge score (`hud_map`) at least this ...
@@ -427,6 +432,9 @@ mod tests {
         let (dof, sharp) = (sample("grid-aerial-dof.pgm"), sample("grid-aerial-sharp.pgm"));
         assert!(dof.letterboxed() && !sharp.letterboxed(), "{dof:?} {sharp:?}");
         assert!(dof.sharpness < SOFTENED_RATIO * sharp.sharpness, "{} vs {}", dof.sharpness, sharp.sharpness);
+        // as the stills verdict sees it: the sharp still first, the depth of field after it
+        assert!(judge_stills(&[sharp, dof]).softened());
+        assert!(!judge_stills(&[sharp, sharp]).softened());
     }
 
     /// Recorded frames with the HUD (minimap, money text) and without it (idle camera, pinned bench
