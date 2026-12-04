@@ -221,7 +221,14 @@ def test_jaxe_amd_release_is_told_from_the_nvidia_build():
             (t / "amd" / rel).write_bytes(b"placeholder")
         a = det(amd)
         assert (a.profile.id, a.confidence) == ("jaxe-amd", "high"), (a.profile.id, a.confidence, a.alternatives)
-        assert a.capability_evidence["key_file_input"] == "missing" and not a.profile.capabilities["frame_log"]
+        assert a.profile.capabilities["frame_log"] == "csv-header" and not a.profile.capabilities["key_file_input"]
+        assert a.profile.data["frame_log"]["columns"]["elapsed_ms"] == "elapsed_s"   # seconds: read as such
+        env = a.profile.data["launch"]["env"]
+        assert env["JAXE_FRAME_TIMES_FILE"] == "{run}/frames.csv" and env["JAXE_KEYS_FILE"] == "" and "15:Enter" in env["JAXE_KEYS"]
+        # no key file: the layer's timed Enter list passes the title, so partial (amber), not unsupported
+        s = support(a, vendors=["amd"], platform="windows")
+        assert s["level"] == "partial", s
+        assert any("the layer presses A on the title screen itself" in r for r in s["reasons"]), s["reasons"]
         assert a.profile.data["upscaling"]["vendors"] == ["amd"]
         # the NVIDIA build: key file and DLSS, no JAXE_FSR_4K
         nv = det(exe(t / "nv/jaxe.exe", "JAXE_DATA_DIR", "JAXE_KEYS_FILE", "JAXE_DLSS_DIR", "JAXE_FIDELITYFX_DIR", "JAXE_FRAME_TIMES"))

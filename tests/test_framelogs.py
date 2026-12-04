@@ -87,3 +87,12 @@ def test_family_detection_on_fake_folders():
         assert any("5 s average" in x for x in sc["degradations"])
         assert p["shader_cache_warning"] and sc["shader_cache"]["state"] == "unknown"
         assert not (d / "out").exists()
+
+
+def test_an_elapsed_s_column_is_seconds(tmp_path):
+    from gtavi_bench.framelogs import elapsed_ms_per_unit, read_csv_header
+    assert (elapsed_ms_per_unit("elapsed_s"), elapsed_ms_per_unit("elapsed_ms")) == (1000.0, 1.0)
+    p = tmp_path / "frames.csv"
+    p.write_text("elapsed_s,dt_ms,draws\n10.000,16.667,3000\n10.017,16.700,3100\n", encoding="utf-8")   # jaxe-amd
+    rows = read_csv_header(p, {"frame_ms": "dt_ms", "elapsed_ms": "elapsed_s"}, 1000.0)
+    assert [round(t, 6) for t, _ in rows] == [1010.0, 1010.017] and [ms for _, ms in rows] == [16.667, 16.7]

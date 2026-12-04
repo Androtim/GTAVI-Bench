@@ -26,6 +26,12 @@ STATS_LINE = re.compile(r"(?:^|[\s:])([\d.]+) fps, ([\d.]+) ms/frame.*?([\d.]+) 
 BEING_MADE = re.compile(r"dropped [\d.]+ [^()]*\((\d+) being made\)")
 
 
+def elapsed_ms_per_unit(col: str) -> float:
+    """Milliseconds per unit of an elapsed-time column, told by its name: `*_s` (jaxe-amd's
+    `elapsed_s`) is seconds, any other (`elapsed_ms`) milliseconds."""
+    return 1000.0 if col.endswith("_s") else 1.0
+
+
 def read_csv_header(path: Path, columns: dict, origin_s: float | None = None) -> list[tuple[float, float]]:
     ms_col = columns.get("frame_ms", "frame_ms")
     epoch_col, elapsed_col = columns.get("epoch_us"), columns.get("elapsed_ms", "elapsed_ms")
@@ -38,7 +44,7 @@ def read_csv_header(path: Path, columns: dict, origin_s: float | None = None) ->
             if epoch_col and r.get(epoch_col):
                 t = int(r[epoch_col]) / 1e6
             elif origin_s is not None and r.get(elapsed_col) not in (None, ""):
-                t = origin_s + float(r[elapsed_col]) / 1000.0
+                t = origin_s + float(r[elapsed_col]) * elapsed_ms_per_unit(elapsed_col) / 1000.0
             else:
                 raise ValueError(f"{path.name}: no {epoch_col or 'epoch'} column and no frames_epoch_origin_s to place {elapsed_col}")
             out.append((t, float(ms)))

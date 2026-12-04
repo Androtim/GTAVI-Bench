@@ -73,9 +73,10 @@ pub fn annotate_csv(text: &str, time: &RowTime, windows: &[SegWindow], phases: &
                 return Err(format!("no epoch column, and no {elapsed_ms} column with a clock origin"));
             }
             let o = *origin_s;
+            let per_unit = crate::framelogs::elapsed_ms_per_unit(elapsed_ms);
             Box::new(move |v: &[&str]| match ep {
                 Some(i) => v.get(i).and_then(|s| s.trim().parse::<f64>().ok()).map(|us| us / 1e6),
-                None => v.get(el?).and_then(|s| s.trim().parse::<f64>().ok()).and_then(|ms| o.map(|o| o + ms / 1000.0)),
+                None => v.get(el?).and_then(|s| s.trim().parse::<f64>().ok()).and_then(|x| o.map(|o| o + x * per_unit / 1000.0)),
             })
         }
     };
@@ -203,6 +204,12 @@ mod tests {
         assert_eq!(out, "frame_ms,epoch_us,segment,shot,role,phase\n16.6,120000000,s1-measure,s1,measure,\n");
         let none = RowTime::Frames { epoch_us: None, elapsed_ms: "elapsed_ms".into(), origin_s: None };
         assert!(annotate_csv(text, &none, &wins(), &[]).is_err(), "no clock: left alone");
+        // jaxe-amd's elapsed_s column is seconds: the same rows as above in seconds land in the same segments
+        let secs = RowTime::Frames { epoch_us: None, elapsed_ms: "elapsed_s".into(), origin_s: Some(100.0) };
+        let (out, n) = annotate_csv("elapsed_s,dt_ms,draws\n9.000,16.6,3000\n10.000,16.6,3000\n30.500,16.6,3000\n", &secs, &wins(), &[]).unwrap();
+        assert_eq!(out, "elapsed_s,dt_ms,draws,segment,shot,role,phase\n9.000,16.6,3000,settle-1,,settle,\n\
+                         10.000,16.6,3000,s1-measure,s1,measure,\n30.500,16.6,3000,s2-measure,s2,measure,\n");
+        assert_eq!(n, 3);
     }
 
     #[test]

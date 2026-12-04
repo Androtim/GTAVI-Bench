@@ -32,6 +32,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Added
 
+- Frame-time CSVs whose elapsed column is named `*_s` (jaxe-amd's `elapsed_s`) are read as seconds, so `jaxe-amd` gets per-frame times; without a key file its timed `JAXE_KEYS` Enter list passes the title (support: partial).
 - `jaxe-amd` profile for jaxe's AMD release (FSR through `JAXE_FSR_4K`, AMD's files in its `fidelityfx` folder);
   the FidelityFX lookups of `revictory` and `victory-fsr4k` also look in `ffx` beside the layer (victory-amd-xen).
 

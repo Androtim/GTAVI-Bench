@@ -122,7 +122,9 @@ impl FrameTail {
                 continue;
             }
             let get = |name: &str| h.iter().position(|c| c == name).map(|i| vals[i].as_str()).filter(|v| !v.is_empty());
-            let el = get(&self.cols.elapsed_ms).and_then(|v| v.parse::<f64>().ok());
+            // the layer clock in ms (an `elapsed_s` column is seconds: jaxe-amd)
+            let el = get(&self.cols.elapsed_ms).and_then(|v| v.parse::<f64>().ok())
+                .map(|v| v * bench_core::framelogs::elapsed_ms_per_unit(&self.cols.elapsed_ms));
             let ep = self.cols.epoch_us.as_deref().and_then(get).and_then(|v| v.parse::<i64>().ok()).map(|u| u as f64 / 1e6);
             self.rows += 1;
             self.first_seen.get_or_insert(seen_at);
@@ -202,5 +204,17 @@ mod tests {
         assert_eq!(ft.alignment().observations, 2);
         assert!((ft.origin.unwrap() - (1000.0 - 1.0167)).abs() < 1e-9);
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn an_elapsed_s_column_is_seconds() {
+        // jaxe-amd's JAXE_FRAME_TIMES_FILE: elapsed_s,dt_ms,draws
+        let cols = FrameColumns { frame_ms: "dt_ms".into(), elapsed_ms: "elapsed_s".into(), epoch_us: None, draws: "draws".into() };
+        let mut ft = FrameTail::new(Path::new("unused.csv"), cols);
+        let rows = ft.feed(&["elapsed_s,dt_ms,draws".into(), "1.000,16.667,3000".into(), "1.017,16.700,3100".into()], 1000.0);
+        assert_eq!(rows.len(), 2);
+        assert!((rows[0].elapsed_ms - 1000.0).abs() < 1e-9 && (rows[1].elapsed_ms - 1017.0).abs() < 1e-9, "{rows:?}");
+        assert_eq!((rows[0].frame_ms, rows[1].draws), (Some(16.667), Some(3100.0)));
+        assert!((ft.origin.unwrap() - (1000.0 - 1.017)).abs() < 1e-9);
     }
 }
