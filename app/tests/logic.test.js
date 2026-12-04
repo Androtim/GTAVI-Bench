@@ -458,3 +458,10 @@ test("the end of a warm-up-only job is a short card that stays: good line and Ru
   assert.equal(cancelled.title, "The warm-up was cancelled");
   assert.equal(cancelled.phase, "Cancelled");
 });
+
+test("resultNote: a clean run shows nothing above the result image; a failed run keeps one line", () => {
+  assert.deepEqual(L.resultNote({ status: "completed", message: "ok" }), []);
+  assert.deepEqual(L.resultNote({ status: "failed", message: "The game closed.\nmore" }), ["The game closed."]);
+  assert.deepEqual(L.resultNote({ status: "failed" }), []);
+  assert.deepEqual(L.resultNote({ status: "cancelled" }), ["The test was cancelled."]);
+});

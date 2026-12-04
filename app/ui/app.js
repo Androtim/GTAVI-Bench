@@ -556,10 +556,11 @@
     $("view-setup").hidden = true; $("view-run").hidden = false;
     $("hands-off").hidden = !BenchLogic.handsOffShown(warmOnly);   // a warm-up-only job has no shots and no flagged input: the card is for a Run
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
+    $("update-bar").hidden = true;   // no update check on the benchmark screen (launcher only)
     $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true; $("run-now").hidden = true; $("back").textContent = "Done";
     $("run-result").hidden = true;
     lastResult = null;
-    $("result-figure").hidden = true; $("result-score").hidden = true; $("result-card").removeAttribute("src");
+    $("result-figure").hidden = true; $("copy-image").hidden = true; $("result-card").removeAttribute("src");
     $("image-status").textContent = ""; $("result-files").textContent = "";
     $("run-phase").textContent = "Preparing"; $("run-detail").textContent = ""; $("run-ends").textContent = "";
     $("run-shot").textContent = "Waiting for the world";
@@ -578,6 +579,8 @@
     warmOnly = false;
     $("view-setup").hidden = false; $("view-run").hidden = true;
     $("setup-actions").hidden = false; $("run-actions").hidden = true;
+    $("update-bar").hidden = false;
+    $("copy-image").hidden = true;
     checkCache();
   }
 
@@ -684,33 +687,11 @@
     lastResult = r;
     const f = r.result;
     if (!f) return;
-    const d = f.display;
-    const box = $("result-score");
-    box.replaceChildren();
-    if (d) {
-      box.hidden = false;
-      const pct = d.playablePct;
-      box.append(el("div", { class: "rs-head" },
-        el("div", { class: "rs-pct" }, pct === null || pct === undefined ? "–" : pct.toFixed(1), el("sup", {}, "%")),
-        el("div", { class: "rs-sub" },
-          el("div", { class: "rs-playable" }, d.playable),
-          el("div", { class: "rs-total" }, d.headline, d.qualifier ? el("span", { class: "rs-qual" }, " " + d.qualifier) : null))));
-      box.append(el("div", { class: "rs-parts" }, ...d.parts.map((p) => {
-        const w = p.points === null || p.points === undefined ? null : Math.min(100, p.points / 20);
-        return el("div", { class: "rs-part" },
-          el("div", { class: "rs-part-head" }, el("span", {}, p.label.split(" (")[0]),
-            p.judge ? el("b", { style: `color:${p.judgeColour}` }, p.judge) : null),
-          el("div", { class: "rs-part-val" }, p.points === null || p.points === undefined ? "not measured" : `${Math.round(p.points)} points`),
-          el("div", { class: "rs-bar", title: "0 to 2000 points; the line is the 1000-point reference" },
-            w === null ? null : el("i", { style: `width:${w.toFixed(1)}%;background:${p.judgeColour}` }), el("b")));
-      })));
-      const facts = [];
-      if (d.gameRam) facts.push(el("li", {}, `RAM used (game process): ${d.gameRam.value} working set median · ${d.gameRam.detail}`));
-      if (d.gpu || d.bottleneck) facts.push(el("li", {}, [d.gpu, d.bottleneck && d.bottleneck.text].filter(Boolean).join(" · ")));
-      if (d.paging) facts.push(el("li", { class: d.paging.high ? "amber" : "" }, d.paging.text));
-      if (d.pcRam) facts.push(el("li", { class: d.pcRam.low ? "amber" : "" }, d.pcRam.text + (d.pcRam.low ? " · low: explains hitches and paging" : "")));
-      if (facts.length) box.append(el("ul", { class: "rs-facts" }, ...facts));
-    }
+    const src = resultPath("image");
+    // with the result image shown, only a short note stays above it (a failed run's reason);
+    // everything else is in the image
+    const setLines = (lines) => $("result-lines").replaceChildren(...lines.map((l) => el("li", {}, l)));
+    if (src) setLines(L.resultNote(r));
     const files = [];
     if (f.htmlPath) files.push(`Report: ${f.htmlPath}`);
     if (f.imagePath) files.push(`Image: ${f.imagePath}`);
@@ -719,7 +700,6 @@
     for (const p of f.problems || []) files.push(p);
     $("result-files").replaceChildren(...files.map((t) => el("div", {}, t)));
     $("open-html").hidden = !f.htmlPath;
-    const src = resultPath("image");
     if (src) {
       const img = await call("result_image", { path: src });
       if (lastResult !== r) return;
@@ -731,8 +711,12 @@
         await card.decode().catch(() => {});
         if (lastResult !== r) return;
         $("result-figure").hidden = false;
+        $("copy-image").hidden = false;
       }
-      else $("result-files").append(el("div", { class: "amber" }, `The result image could not be shown: ${img.err.message || img.err}`));
+      else {
+        setLines(L.resultLines(r));
+        $("result-files").append(el("div", { class: "amber" }, `The result image could not be shown: ${img.err.message || img.err}`));
+      }
     }
   }
 

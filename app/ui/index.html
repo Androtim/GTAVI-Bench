@@ -122,24 +122,22 @@
 
     <div id="run-result" class="result" hidden>
       <div id="result-title" class="h1"></div>
-      <div id="result-score" class="result-score" hidden></div>
+      <ul id="result-lines" class="result-lines"></ul>
       <figure id="result-figure" class="result-figure" hidden>
         <img id="result-card" decoding="async" alt="The result image: playable score, parts, game RAM and the shots">
         <div class="result-actions">
-          <button id="copy-image" class="btn">Copy image</button>
           <button id="save-image" class="btn">Save image&hellip;</button>
           <button id="open-html" class="btn btn-quiet">Open the HTML report</button>
           <span id="image-status" class="muted small" role="status"></span>
         </div>
       </figure>
       <div id="result-files" class="muted small"></div>
-      <ul id="result-lines" class="result-lines"></ul>
     </div>
   </section>
 
   <!-- ===================== bottom bar ===================== -->
   <footer class="bottom">
-    <div class="left">
+    <div class="left" id="update-bar">
       <button id="updates" class="btn btn-quiet">Check for updates</button>
       <span id="update-text" class="muted small"></span>
       <button id="update-install" class="btn btn-quiet" hidden>Install</button>
@@ -155,6 +153,7 @@
       <button id="start-now" class="btn" title="Start measuring now (the report is flagged MANUAL_START)">Start test now</button>
       <button id="open-results" class="btn" hidden>Open results folder</button>
       <button id="run-now" class="btn btn-primary" hidden>Run now</button>
+      <button id="copy-image" class="btn" hidden>Copy results image</button>
       <button id="back" class="btn btn-primary" hidden>Done</button>
     </div>
   </footer>
