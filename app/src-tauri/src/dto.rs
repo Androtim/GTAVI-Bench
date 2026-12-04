@@ -213,6 +213,12 @@ pub struct EffectiveSettings {
     pub based_on: Option<BasedOn>,
     /// One line: "Series X profile, 2560x1440, DLSS quality" plus overridden values.
     pub summary: String,
+    /// Why a run with this preset on the given layer can't start, known before Run (the PortWatch
+    /// checks: the desktop must be 3840x2160 unless the layer sets the resolution, the layer must
+    /// set the upscaler asked for). The launcher shows it under the preset and greys Run out.
+    /// None: nothing found, or no layer given.
+    #[serde(default)]
+    pub run_blocker: Option<String>,
 }
 
 // ---------------------------------------------------------------- shader cache

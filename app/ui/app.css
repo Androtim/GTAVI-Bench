@@ -245,3 +245,5 @@ select:disabled { opacity: .6; cursor: progress; }
 .run-reason.blocked { color: var(--red, #ef4444); }
 .preset-item:disabled { opacity: .6; cursor: progress; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+/* The preset's refusal known before Run (PortWatch: desktop not 3840x2160), steps on their own lines */
+.preset-blocker { white-space: pre-line; margin-top: 6px; }

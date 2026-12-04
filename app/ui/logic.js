@@ -176,7 +176,23 @@
     }
     if (st.settingsBusy) return { enabled: false, loading: true, reason: "Loading the preset…" };
     if (lv.state === "unsupported") return { enabled: false, loading: false, reason: "Can't run: " + (lv.reasons[0] || lv.label) };
+    const pb = presetBlocker(st);
+    if (pb) return { enabled: false, loading: false, reason: "Can't run: " + pb.short };
     return { enabled: true, loading: false, reason: null };
+  }
+
+  /** The preset's refusal known before Run (EffectiveSettings.runBlocker: the PortWatch checks for
+   *  this layer and desktop), or null. text: the full message with its steps, shown under the
+   *  preset; short: its first clause, for the line by Run. Only with a usable layer (the check
+   *  depends on it). */
+  function presetBlocker(st) {
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    const text = st.eff && st.eff.runBlocker;
+    if (!usableLayer(lv) || blank(text)) return null;
+    const head = String(text).split("\n")[0];
+    const cut = [head.indexOf(": "), head.indexOf(". ")].filter((i) => i > 0);
+    const short = cut.length ? head.slice(0, Math.min(...cut)) : head.replace(/\.$/, "");
+    return { text: String(text), short: short + " (see under the preset)" };
   }
 
   /** Request ids for one kind of question: begin() before asking, isLatest(id) when the answer
@@ -273,5 +289,5 @@
   else root.BenchLogic = api;
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, latest, startupConfig, configToSave });
+  Object.assign(api, { runState, presetBlocker, latest, startupConfig, configToSave });
 })(typeof self !== "undefined" ? self : this);

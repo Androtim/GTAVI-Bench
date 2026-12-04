@@ -213,3 +213,23 @@ test("startup: a saved layer is not filled in, but stays in the config file unti
   assert.equal(L.startupConfig(null).cfg.layerPath, "");
   assert.equal(L.startupConfig(undefined).keptLayer, "");
 });
+
+test("PortWatch refusal before Run: shown under the preset, Run greyed out", () => {
+  const s = base();
+  const msg = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this layer draws at the desktop's size. GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n1. In the NVIDIA Control Panel, turn on DSR.\n2. Set the display resolution to 3840x2160.\n3. Click Run.";
+  s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: msg };
+  const pb = L.presetBlocker(s);
+  assert.equal(pb.text, msg, "the full message with its steps goes under the preset");
+  assert.equal(pb.short, "PortWatch needs a 3840x2160 desktop (see under the preset)");
+  assert.deepEqual(L.runState(s), { enabled: false, loading: false, reason: "Can't run: PortWatch needs a 3840x2160 desktop (see under the preset)" });
+  assert.equal(L.runDecision(s).action, "blocked");
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: null };
+  assert.equal(L.presetBlocker(s), null);
+  assert.equal(L.runState(s).enabled, true);
+  s.eff = { ...eff(), runBlocker: "PortWatch picks the upscaler by the graphics card's maker, and the tool could not tell which one this computer has." };
+  assert.equal(L.presetBlocker(s).short, "PortWatch picks the upscaler by the graphics card's maker, and the tool could not tell which one this computer has (see under the preset)");
+  s.det = det("unsupported");
+  assert.equal(L.presetBlocker(s), null, "an unsupported layer says its own reason");
+  assert.equal(L.runState(s).reason, "Can't run: reason one");
+});

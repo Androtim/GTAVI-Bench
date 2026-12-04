@@ -15,6 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The default preset (owner, 2026-12-04: "portwatch should be the default preset"). A preset the
+/// user picked and the launcher remembered (or `--preset`) still wins.
+pub const DEFAULT_PRESET: &str = "portwatch";
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub const SCENARIO: &str = "standard";
 
@@ -279,10 +282,34 @@ impl RealService {
         }
     }
 
+    /// The default preset (the launcher's first choice, the CLI's when none is given or
+    /// remembered): [`DEFAULT_PRESET`]. Not the scenario's `preset` field: the scenario file's
+    /// sha-256 is in every report, so editing it would make new runs look like another scenario;
+    /// that field stays the preset `report-from-run` falls back to for an old run folder.
     fn default_preset(&self) -> String {
-        defs::load_scenario(&self.scenario_id(), &self.src).ok()
-            .and_then(|s| s.data.get("preset").and_then(|v| v.as_str()).map(String::from))
-            .unwrap_or_else(|| "series-x-default".into())
+        DEFAULT_PRESET.into()
+    }
+
+    /// Before Run, for the launcher: why a run with this preset on this layer would be refused by
+    /// the PortWatch checks, or None. The same checks as [`Self::portwatch_gate`]; a desktop that
+    /// is not 3840x2160 (and a layer that cannot set the resolution) gets the before-Run wording
+    /// ("PortWatch needs a 3840x2160 desktop: ... steps").
+    pub(crate) fn portwatch_blocker(&self, preset: &defs::Loaded, profile: &layers::Profile, resolved: &layers::Resolved) -> Option<String> {
+        if !portwatch::is_portwatch(preset) {
+            return None;
+        }
+        let why = self.portwatch_gate(profile, resolved).err()?;
+        let facts = self.vendor_facts();
+        let (_, desktop) = self.machine_facts();
+        let mapping = layers::map_settings(profile, &resolved.settings);
+        let output_blocked = facts.override_error.is_none() && facts.used.is_some()
+            && matches!(portwatch::output_check(desktop, portwatch::layer_sets_resolution(&mapping), facts.used), portwatch::OutputCheck::Block(_))
+            && facts.used.is_some_and(|v| portwatch::upscaler_check(profile, &mapping, &resolved.settings, v).is_ok());
+        Some(if output_blocked {
+            portwatch::desktop_needed_message(desktop, facts.used)
+        } else {
+            why.replace(" The run was not started.", "")
+        })
     }
 
     pub(crate) fn check_overrides(&self, overrides: &Overrides) -> ServiceResult<IndexMap<String, Value>> {
@@ -765,8 +792,10 @@ impl Service for RealService {
         } else {
             changed.join("; ")
         };
+        // the PortWatch refusal, known before Run (only with a layer: the checks depend on it)
+        let run_blocker = profile.as_ref().and_then(|p| self.portwatch_blocker(&preset, p, &resolved));
         Ok(EffectiveSettings { preset_id: preset.id.clone(), preset_version: preset.version.clone(), custom: kind != "base", settings, summary,
-            kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on })
+            kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker })
     }
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
@@ -1235,6 +1264,37 @@ mod portwatch_tests {
         ch.insert("upscaler_mode".into(), "balanced".into());
         assert_eq!(svc.effective_settings("portwatch", &ch, None).unwrap_err().code, "preset-locked");
         assert_eq!(svc.edit_custom_preset("portwatch", &ch).unwrap_err().code, "preset-locked");
+    }
+
+    #[test]
+    fn portwatch_is_the_default_preset_and_listed_first() {
+        let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
+        let list = svc.list_presets().unwrap();
+        assert_eq!(list[0].id, "portwatch");
+        assert!(list[0].default);
+        assert_eq!(list.iter().filter(|p| p.default).count(), 1);
+    }
+
+    #[test]
+    fn the_portwatch_refusal_is_known_before_run() {
+        // a 2560x1440 desktop and a layer that cannot set the resolution: the before-Run line with the steps
+        let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 2560, 1440);
+        let p = svc.load_preset("portwatch").unwrap();
+        let r = svc.resolve(&p);
+        let why = svc.portwatch_blocker(&p, &generic(), &r).expect("blocked");
+        assert!(why.starts_with("PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440"), "{why}");
+        assert!(why.contains("DSR") && why.contains("3. Click Run.") && !why.contains("was not started"), "{why}");
+        // a layer that sets the resolution, or a 4K desktop: nothing to say
+        assert_eq!(svc.portwatch_blocker(&p, &victory(), &r), None);
+        let k4 = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
+        assert_eq!(k4.portwatch_blocker(&p, &generic(), &k4.resolve(&p)), None);
+        // other presets are never checked
+        let sx = svc.load_preset("series-x-default").unwrap();
+        assert_eq!(svc.portwatch_blocker(&sx, &generic(), &svc.resolve(&sx)), None);
+        // an unknown card: refused before Run too, without "The run was not started."
+        let none = host(&[("Microsoft Basic Render Driver", 0)], 3840, 2160);
+        let why = none.portwatch_blocker(&p, &generic(), &none.resolve(&p)).expect("blocked");
+        assert!(why.contains("could not tell") && !why.contains("was not started"), "{why}");
     }
 
     #[test]

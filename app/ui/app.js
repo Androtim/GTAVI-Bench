@@ -148,6 +148,9 @@
     $("settings-line").replaceChildren(...(st.settingsBusy
       ? [el("span", { class: "spinner", "aria-hidden": "true" }), "Loading the preset…"] : [s.line]));
     $("settings-line").classList.toggle("loading", st.settingsBusy);
+    const pb = st.settingsBusy ? null : L.presetBlocker(st);
+    $("preset-blocker").hidden = !pb;
+    $("preset-blocker").textContent = pb ? pb.text : "";
     $("custom-badge").hidden = !s.custom;
     $("lock-badge").hidden = !s.locked;
     const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache, cfg.advanced.warmup);

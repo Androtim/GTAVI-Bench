@@ -35,7 +35,7 @@ node --test ../tests/logic.test.js   # 7 tests
 
 The release exe imports only Windows system DLLs (the WebView2 loader is built in; the VC runtime is
 static). Assets in `app/ui` are embedded at compile time (`custom-protocol` feature, on by default).
-Off-screen preview: open `app/ui/index.html?preview=<empty|cold|source|unsupported|loading|partial|settings|custom|create|details|run|result>`
+Off-screen preview: open `app/ui/index.html?preview=<empty|cold|source|unsupported|loading|portwatch|partial|settings|custom|create|details|run|result>`
 in headless Edge (`--headless=new --screenshot`); `preview.js` answers the commands with canned data and
 does nothing inside the app.
 

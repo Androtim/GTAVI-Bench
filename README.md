@@ -27,11 +27,12 @@ only adds GPU clocks, temperature and power.
 1. Download `GTAVI-Bench.exe` from the **Releases** page. It is one file. Nothing else is needed.
 2. Double-click it. The launcher opens.
 3. Set these, top to bottom:
-   - **Compat layer**: the layer's folder or its `.exe`. A coloured label tells you whether the
-     layer is recognised and supported.
+   - **Compat layer**: the layer's folder or its `.exe`. The box starts empty each time. A coloured
+     label tells you whether the layer is recognised and supported. **Run** is greyed out while the
+     layer is checked, and stays greyed out for a layer the tool does not support.
    - **Game folder**: the folder that holds `game_scarlett_master.exe`.
-   - **Preset**: the settings the run uses. The built-in presets are locked, so runs stay
-     comparable. To change a setting, press **Change...**, then make a custom preset from a locked
+   - **Preset**: the settings the run uses. **PortWatch** is the default (see below). The built-in
+     presets are locked, so runs stay comparable. To change a setting, press **Change...**, then make a custom preset from a locked
      one. Reports name the preset it came from.
    - **Results folder**: where reports go. The default is shown in the box.
    - **Show overlay on the game**: a small panel on the game with the shot, the time left and live
@@ -63,8 +64,8 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
 3840x2160 picture of the game in the world with the fps on it.
 
 - **Before the run** the tool checks that the game can draw at 3840x2160. Most layers draw at the
-  size of your Windows desktop. If your desktop is smaller, the run does not start and the message
-  tells you what to do: turn on your driver's supersampling (NVIDIA DSR 2.25x DL on a 1440p screen,
+  size of your Windows desktop. If your desktop is smaller, the launcher says so under the preset
+  as soon as the layer is picked, **Run** is greyed out, and the message tells you what to do: turn on your driver's supersampling (NVIDIA DSR 2.25x DL on a 1440p screen,
   4.00x on a 1080p screen; AMD Virtual Super Resolution), set Windows' display resolution to
   3840x2160, run, then set it back. **GTAVI-Bench never changes your display settings.**
 - **After the run** the run folder holds `portwatch-evidence.png`: the game window at full

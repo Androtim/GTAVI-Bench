@@ -28,12 +28,17 @@
     ["framegen", "Framegen", ["off", "2x", "3x", "4x"], "off"], ["framegen_type", "Framegen type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
     ["ray_tracing", "Ray tracing", ["off", "software", "hardware"], "off"], ["frame_cap_fps", "Frame cap (fps)", [], "0"], ["window_mode", "Window mode", ["windowed", "borderless"], "windowed"]];
   const overrides = {};
-  const presetList = [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no framegen", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
+  // portwatch: the default preset; ?preview=portwatch shows its refusal before Run (a 2560x1440 desktop)
+  const presetList = [{ id: "portwatch", version: "1.0.0", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
+    { id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no framegen", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
     { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
     { id: "fg-2x-borderless", version: "3", title: "Custom", description: "", default: false, kind: "custom", locked: false, settingsHash: "",
       basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "" } }];
   const customValues = { framegen: "2x", window_mode: "borderless" };
-  const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : "series-x-default";
+  const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : mode === "portwatch" ? "portwatch" : "series-x-default";
+  const portwatchBlocker = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this layer draws at the desktop's size (its settings cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n"
+    + "1. In the NVIDIA Control Panel, Manage 3D settings, turn on DSR - Factors (2.25x DL on a 2560x1440 screen), then Apply.\n"
+    + "2. In Windows Settings, System, Display, set the display resolution to 3840x2160.\n3. Click Run.\n4. When it has finished, set Windows' display resolution back.";
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
     .map(([id, area, camera]) => ({ id, area, camera }));
   const listeners = {};
@@ -61,7 +66,8 @@
         return { key, label, presetValue: pv, value, overridden: value !== pv, supportedByLayer: true };
       });
       const p = presetList.find((x) => x.id === a.presetId) || presetList[0];
-      return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "" };
+      return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "",
+        runBlocker: mode === "portwatch" && p.id === "portwatch" && a.layer ? portwatchBlocker : null };
     },
     check_shader_cache: () => mode === "cold" ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
     start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
