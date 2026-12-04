@@ -932,7 +932,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
-| `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE` | invalid (shot) | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
+| `HUD_VISIBLE` (warn, HUD badge), `IDLE_CAMERA_ACTIVE` (info, never on the card) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
 | `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
 | `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
@@ -962,7 +962,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |
 
-A report is `valid` when no flag is `invalid`. A shot is valid when none of its segments carries an
+A report is `valid` when no run-wide flag is `invalid`: an invalid shot flag drops only that shot
+(`validity.dropped_shots`, owner 2026-12-04), and `NO_VALID_SHOTS` (run-wide) when every shot was dropped. A shot is valid when none of its segments carries an
 invalid flag and no run-wide flag is invalid.
 
 ### Input guard
@@ -1040,8 +1041,8 @@ card may let a layer keep more resident, so compare VRAM across cards with care.
 depend on the machine's RAM in the same way.
 
 **Missing and invalid input.** A component without input is *not measured*, never 0. A part
-with no measured component is not scored and makes the total *partial*. An invalid run or an
-invalid shot makes the total *provisional*. Shots flagged `IDLE_CAMERA_ACTIVE`, `HUD_VISIBLE`,
+with no measured component is not scored and makes the total *partial*. An invalid run makes the total *provisional*; a
+dropped (invalid) shot is left out and counted ("1 shot dropped"), without making the total provisional. Shots flagged
 `CAMERA_OVERRIDDEN`, `FOCUS_UNAVAILABLE` or `IMAGE_SOFTENED` are left out of every part. The
 labels are plain words: "partial: streaming not measured", "provisional: the run is invalid".
 

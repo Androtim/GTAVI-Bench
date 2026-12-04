@@ -12,8 +12,9 @@
 //!
 //! The total is sum(w x points) / sum(w) over the parts that were scored: with every part scored
 //! the weights sum to 1 and it is the plain weighted sum. A missing input is "not scored" with
-//! its reason, never 0 points; a part left out makes the total "partial". An invalid run or an
-//! invalid shot makes it "provisional".
+//! its reason, never 0 points; a part left out makes the total "partial". An invalid run makes it
+//! "provisional"; an invalid shot is dropped from every part and does not (owner, 2026-12-04:
+//! "Only drop that shot").
 
 use serde_json::{json, Value};
 
@@ -22,8 +23,9 @@ pub const VERSION: &str = "score/1";
 pub const PLAYABLE_FPS: f64 = 30.0;
 
 /// Shot flags that make a shot unusable for scoring (the picture is not the scene the shot
-/// means): such a shot is left out of every part.
-pub const EXCLUDE_FLAGS: [&str; 5] = ["IDLE_CAMERA_ACTIVE", "HUD_VISIBLE", "CAMERA_OVERRIDDEN", "FOCUS_UNAVAILABLE", "IMAGE_SOFTENED"];
+/// means): such a shot is left out of every part. Not the HUD (a warning, owner 2026-12-04) nor
+/// the idle camera (ignored for ranking, owner 2026-12-04).
+pub const EXCLUDE_FLAGS: [&str; 3] = ["CAMERA_OVERRIDDEN", "FOCUS_UNAVAILABLE", "IMAGE_SOFTENED"];
 /// Shot flags that say the world had not streamed in (counted by the streaming part).
 pub const STREAM_FLAGS: [&str; 2] = ["STREAM_NOT_SETTLED", "STREAMING_NOT_READY"];
 pub const STREAMING_CATEGORY: &str = "streaming";
@@ -368,18 +370,17 @@ pub fn compute(rep: &Value) -> Value {
     let total = (wsum > 0.0).then(|| scored.iter().map(|p| p["weight"].as_f64().unwrap_or(0.0) * p["points"].as_f64().unwrap_or(0.0)).sum::<f64>() / wsum);
     let not_scored: Vec<String> = parts.iter().filter(|p| !p["points"].is_number()).map(|p| p["id"].as_str().unwrap_or("").to_string()).collect();
 
-    // provisional: the run or a shot is invalid
+    // provisional: the run is invalid (its run-wide invalid flags); an invalid shot is only dropped
+    // (shots_left_out), it does not make the run's score provisional (owner, 2026-12-04)
     let mut prov = vec![];
     if rep.pointer("/validity/valid").and_then(Value::as_bool) == Some(false) {
         let codes: Vec<String> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
             .filter(|f| f.get("severity").and_then(Value::as_str) == Some("invalid"))
+            .filter(|f| f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()))
             .filter_map(|f| f.get("code").and_then(Value::as_str).map(String::from)).collect();
         prov.push(if codes.is_empty() { "the run is invalid".to_string() } else { format!("the run is invalid ({})", codes.join(", ")) });
     } else if rep.pointer("/validity/valid").is_none() {
         prov.push("the report has no validity verdict".to_string());
-    }
-    for lo in &sets.left_out {
-        prov.push(format!("shot {} left out: {}", lo["id"].as_str().unwrap_or("?"), lo["reason"].as_str().unwrap_or("")));
     }
     // comparability notes: the run's warnings
     let notes: Vec<String> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
@@ -440,6 +441,9 @@ pub struct Display {
     pub total: Option<i64>,
     pub provisional: bool,
     pub partial: bool,
+    /// shots dropped by their own invalid flags while the run stays valid (owner, 2026-12-04)
+    #[serde(default)]
+    pub dropped: usize,
     /// "Playable: 59.8 % (17.9 fps average)"
     pub playable: String,
     pub playable_pct: Option<f64>,
@@ -682,6 +686,18 @@ fn label_of(id: &str) -> &str {
     PARTS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id)
 }
 
+/// Shots dropped by their own invalid flags in a valid run (`validity.dropped_shots`; older
+/// reports: the shots not valid); 0 for an invalid run, where every shot is out.
+pub fn dropped_count(rep: &Value) -> usize {
+    if rep.pointer("/validity/valid").and_then(Value::as_bool) == Some(false) {
+        return 0;
+    }
+    match rep.pointer("/validity/dropped_shots").and_then(Value::as_array) {
+        Some(d) => d.len(),
+        None => rep.get("shots").and_then(Value::as_array).into_iter().flatten().filter(|s| s.get("valid").and_then(Value::as_bool) == Some(false)).count(),
+    }
+}
+
 /// The plain-word display of a report's score and key numbers.
 pub fn display(rep: &Value) -> Display {
     let sc = of(rep);
@@ -698,6 +714,10 @@ pub fn display(rep: &Value) -> Display {
     }
     if partial {
         q.push(format!("partial: {} not measured", not_scored.join(", ")));
+    }
+    let dropped = dropped_count(rep);
+    if dropped > 0 {
+        q.push(format!("{dropped} shot{} dropped", if dropped == 1 { "" } else { "s" }));
     }
     let qualifier = if q.is_empty() { String::new() } else { format!("({})", q.join("; ")) };
     let headline = match total {
@@ -807,6 +827,8 @@ pub fn display(rep: &Value) -> Display {
         about.push(("Date".into(), format!("{} UTC", d.get(..16).unwrap_or(d).replace('T', " "))));
     }
     let mut notes: Vec<String> = sc["provisional_reasons"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+    notes.extend(sc["shots_left_out"].as_array().into_iter().flatten()
+        .map(|lo| format!("shot {} left out: {}", lo["id"].as_str().unwrap_or("?"), lo["reason"].as_str().unwrap_or(""))));
     notes.extend(sc["notes"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)));
     let game_ram = game_ram(rep);
     let pc_ram = pc_ram(rep);
@@ -817,7 +839,7 @@ pub fn display(rep: &Value) -> Display {
     if let Some(p) = &pc_ram {
         k.push(format!("{}{}", p.text, if p.low { " (low: explains hitches and paging)" } else { "" }));
     }
-    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram,
+    Display { headline, qualifier, total, provisional, partial, dropped, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram,
         gpu: gpu_line(rep), bottleneck: bottleneck(rep), paging: paging(rep) }
 }
 
@@ -950,23 +972,42 @@ mod tests {
         let sc = compute(&r);
         assert_eq!(sc["provisional"], true);
         let reasons: Vec<&str> = sc["provisional_reasons"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert!(reasons.iter().any(|x| x.contains("WRONG_BUILD")), "{reasons:?}");
-        assert!(reasons.iter().any(|x| x.contains("shot jump left out")), "{reasons:?}");
+        assert_eq!(reasons, vec!["the run is invalid (WRONG_BUILD)"]);
         assert_eq!(sc["notes"][0], "HOST_LOAD: busy");
         // the invalid shot is out of the frame rate
         assert_eq!(sc["mean_fps"], json!(30.0));
-        assert!(display(&r).qualifier.starts_with("(provisional: the run is invalid (WRONG_BUILD), and 1 more"));
+        assert_eq!(display(&r).qualifier, "(provisional: the run is invalid (WRONG_BUILD))");
+        assert_eq!(display(&r).dropped, 0, "an invalid run drops no single shot");
+    }
+
+    #[test]
+    fn a_dropped_shot_leaves_the_run_valid_and_not_provisional() {
+        // owner, 2026-12-04: "Only drop that shot"
+        let mut r = at_anchor();
+        r["validity"] = json!({"valid": true, "flags": [{"code": "STREAM_NOT_SETTLED", "severity": "invalid", "detail": "x", "segments": ["jump"]}],
+                               "dropped_shots": [{"id": "jump", "codes": ["STREAM_NOT_SETTLED"]}]});
+        let sc = compute(&r);
+        assert_eq!(sc["provisional"], false);
+        assert_eq!(sc["mean_fps"], json!(30.0));
+        assert!(sc["shots_left_out"].as_array().unwrap().iter().any(|v| v["id"] == "jump"));
+        let d = display(&r);
+        assert_eq!((d.dropped, d.qualifier.as_str()), (1, "(1 shot dropped)"));
+        assert!(d.notes.iter().any(|n| n.starts_with("shot jump left out: invalid")), "{:?}", d.notes);
+        // an invalid run flag on a segment only (a 1.6.0 report's shot flag) is not a run-wide reason
+        r["validity"]["valid"] = json!(false);
+        r["validity"]["flags"] = json!([{"code": "STREAM_NOT_SETTLED", "severity": "invalid", "detail": "x", "segments": ["jump"]}]);
+        assert_eq!(compute(&r)["provisional_reasons"], json!(["the run is invalid"]));
     }
 
     #[test]
     fn camera_flags_leave_a_shot_out_of_every_part() {
         let mut r = at_anchor();
-        r["shots"][0]["flags"] = json!([{"code": "HUD_VISIBLE"}]);
+        r["shots"][0]["flags"] = json!([{"code": "CAMERA_OVERRIDDEN"}]);
         r["shots"][0]["frame_time"]["frames"] = json!(99_999);
-        r["shots"][2]["flags"] = json!(["IDLE_CAMERA_ACTIVE"]);
+        r["shots"][2]["flags"] = json!(["FOCUS_UNAVAILABLE"]);
         let sc = compute(&r);
         assert_eq!(sc["mean_fps"], json!(30.0));
-        assert_eq!(sc["provisional"], true);
+        assert_eq!(sc["provisional"], false, "left-out shots do not make the run's score provisional");
         let left: Vec<&str> = sc["shots_left_out"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
         assert_eq!(left, vec!["a", "run", "jump"]);
         // the streaming shot is gone: its hitches are not scored; the settle time came from it too

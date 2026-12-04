@@ -634,6 +634,46 @@ fn streaming_gate_and_camera_state() {
     let s0 = shot_of(&r, &m0.id);
     assert_eq!(s0["valid"], false);
     assert!(s0["flags"].as_array().unwrap().iter().any(|f| f == "CAMERA_STATE_DRIFT"), "{}", s0["flags"]);
+    // owner, 2026-12-04: the HUD is a warning, the idle camera information only; an invalid shot
+    // drops only that shot, so the run stays valid and names it in dropped_shots
+    let sev = |r: &Value, code: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).unwrap()["severity"].clone();
+    assert_eq!((sev(&r, "HUD_VISIBLE"), sev(&r, "IDLE_CAMERA_ACTIVE")), (json!("warn"), json!("info")));
+    assert_eq!(r["validity"]["valid"], true, "{}", r["validity"]);
+    let dropped = r["validity"]["dropped_shots"].as_array().unwrap();
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0]["id"], s0["id"]);
+    assert!(dropped[0]["codes"].as_array().unwrap().iter().any(|c| c == "CAMERA_STATE_DRIFT"), "{dropped:?}");
+    assert!(!dropped[0]["codes"].as_array().unwrap().iter().any(|c| c == "HUD_VISIBLE"), "{dropped:?}");
+    assert!(!codes(&r).iter().any(|c| c == "NO_VALID_SHOTS"));
+    assert_eq!(r["run_summary"]["shots_valid"], json!(r["shots"].as_array().unwrap().len() - 1));
+    // a map's idle-camera state entry is information only, whatever severity it carries
+    let mut run2 = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run2.events.push(json!({"t": t0 + (m0.start + m0.end) / 2.0, "event": "camera-state", "name": "idle_camera", "flag": "IDLE_CAMERA_NOT_ACTIVE",
+                            "severity": "invalid", "detail": "reads 00 (expected 11 under mask)", "segment": null}));
+    let r2 = report::build(&run2, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r2), Vec::<String>::new());
+    assert_eq!(sev(&r2, "IDLE_CAMERA_NOT_ACTIVE"), json!("info"));
+    assert_eq!(r2["validity"]["valid"], true);
+    assert!(r2["validity"].get("dropped_shots").is_none());
+    // every shot dropped: the run is invalid, NO_VALID_SHOTS (run-wide) says why
+    for m in plan.iter().filter(|s| s.measured) {
+        run.events.push(json!({"t": t0 + (m.start + m.end) / 2.0, "event": "camera-state", "name": "fov", "flag": "CAMERA_STATE_DRIFT", "severity": "invalid",
+                               "detail": "changed", "segment": null}));
+    }
+    let r3 = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r3), Vec::<String>::new());
+    assert_eq!(r3["validity"]["valid"], false);
+    let nv = r3["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "NO_VALID_SHOTS").expect("NO_VALID_SHOTS");
+    assert_eq!(nv["severity"], "invalid");
+    assert!(nv.get("segments").is_none());
+    assert_eq!(r3["validity"]["dropped_shots"].as_array().unwrap().len(), r3["shots"].as_array().unwrap().len());
+    // a report that calls itself valid with a run-wide invalid flag, or names a valid shot as dropped, is wrong
+    let mut bad = r.clone();
+    bad["validity"]["dropped_shots"][0]["id"] = json!("no-such-shot");
+    assert!(!report::validate(&bad).is_empty());
+    let mut bad = r3.clone();
+    bad["validity"]["valid"] = json!(true);
+    assert!(!report::validate(&bad).is_empty());
 
     // a gate shifted the timeline: the measured window follows the segment marker's `planned`
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();

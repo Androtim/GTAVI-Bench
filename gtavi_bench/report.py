@@ -503,12 +503,12 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                           seg["id"])
                 sflags.append("LAYER_MEMORY_PRESSURE")
             # what the stills checker saw in the shot's pictures (`image-check` events written by the tool after each
-            # measured segment), as report.rs: the HUD and the idle camera's letterbox invalidate the shot; a softened
-            # picture is a warning, judged on held shots only (a moving shot's view changes between its stills)
+            # measured segment), as report.rs (owner, 2026-12-04): the HUD is a warning, the idle camera's letterbox
+            # information only; a softened picture is a warning, judged on held shots only
             for ic in (e for e in run.events if e.get("event") == "image-check" and e.get("segment") == seg["id"]):
                 why = f" ({ic['detail']})" if isinstance(ic.get("detail"), str) else ""
-                for key, code, sev, what in (("hud_visible", "HUD_VISIBLE", "invalid", "the HUD shows in the shot's picture"),
-                                             ("letterbox", "IDLE_CAMERA_ACTIVE", "invalid", "letterbox bars in the shot's picture: the title's idle camera"),
+                for key, code, sev, what in (("hud_visible", "HUD_VISIBLE", "warn", "the HUD shows in the shot's picture"),
+                                             ("letterbox", "IDLE_CAMERA_ACTIVE", "info", "letterbox bars in the shot's picture: the title's idle camera"),
                                              ("softened", "IMAGE_SOFTENED", "warn", "the shot's picture is softened (depth of field or blur)")):
                     if ic.get(key) is True and (code != "IMAGE_SOFTENED" or seg["kind"] == "hold"):
                         flags.add(code, sev, f"{what}{why}", seg["id"])

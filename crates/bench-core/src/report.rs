@@ -26,6 +26,9 @@ const TIMING_TOLERANCE_S: f64 = 0.05;
 const READY_DRAWS: f64 = 1000.0;
 /// A frame this long (ms) in a measured window makes the shot not ready (defect 30, Run 13).
 pub const SHOT_STALL_MS: f64 = 2000.0;
+/// Flags from the title's idle camera (IDLE_CAMERA_ACTIVE, IDLE_CAMERA_NOT_ACTIVE, a map's own):
+/// information only, never on the card, never in the score (owner, 2026-12-04).
+pub const IDLE_CAMERA_PREFIX: &str = "IDLE_CAMERA";
 
 /// A report document. It is kept as JSON (its schema is the contract); see `schema/report.schema.json`.
 pub type Report = Value;
@@ -880,9 +883,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         if seg.measured {
             for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("image-check") && e["segment"] == json!(id)) {
                 let why = e["detail"].as_str().map(|d| format!(" ({d})")).unwrap_or_default();
-                // the HUD and the idle camera's letterbox invalidate the shot; a softened picture is a warning
-                for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "invalid", "the HUD shows in the shot's picture"),
-                                               ("letterbox", "IDLE_CAMERA_ACTIVE", "invalid", "letterbox bars in the shot's picture: the title's idle camera"),
+                // owner, 2026-12-04: the HUD is a warning (the shot keeps its place in the score, the card shows
+                // a HUD badge); the idle camera's letterbox is information only; a softened picture is a warning
+                for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "warn", "the HUD shows in the shot's picture"),
+                                               ("letterbox", "IDLE_CAMERA_ACTIVE", "info", "letterbox bars in the shot's picture: the title's idle camera"),
                                                ("softened", "IMAGE_SOFTENED", "warn", "the shot's picture is softened (depth of field or blur)")] {
                     // softened is judged on held shots only: a moving shot's view changes between its stills
                     if e[key] == json!(true) && (code != "IMAGE_SOFTENED" || seg.kind == "hold") {
@@ -904,7 +908,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         for e in run.events.iter().filter(|e| seg.measured && e.get("event").and_then(|v| v.as_str()) == Some("camera-state")
             && e["t"].as_f64().map(|t| a <= t && t < b).unwrap_or(false)) {
             let code = e["flag"].as_str().unwrap_or("CAMERA_STATE_DRIFT");
-            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
+            // the idle camera's flags are information only, whatever the map says (owner, 2026-12-04)
+            let sev = if code.starts_with(IDLE_CAMERA_PREFIX) { "info" } else { e["severity"].as_str().unwrap_or("invalid") };
+            flags.add(code, sev, format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
             state_codes.push(code.to_string());
         }
         let (ft, s_start, s_end, straddle) = frame_block(run, a, b);
@@ -1119,12 +1125,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     };
     let rwi = flags.run_wide_invalid();
     let mut shot_rows: Vec<Value> = vec![];
+    let mut shot_segs: Vec<(String, Vec<String>)> = vec![];
     for sh in &shots {
         let sid = py_str(&sh["id"]);
         let mine: Vec<&defs::TimelineEntry> = timeline.iter().filter(|x| x.shot.as_deref() == Some(sid.as_str())).collect();
         let meas = mine.iter().find(|x| x.measured);
         let ids: Vec<&str> = mine.iter().map(|x| x.id.as_str()).collect();
         let (codes, bad) = flag_hits(&flags, &ids);
+        shot_segs.push((sid.clone(), ids.iter().map(|x| x.to_string()).collect()));
         let m = meas.and_then(|me| segments.iter().find(|s| s["id"] == json!(me.id)));
         let ser_or = |k: &str, f: &dyn Fn() -> Value| m.map(|s| s[k].clone()).unwrap_or_else(|| f());
         shot_rows.push(json!({
@@ -1333,11 +1341,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if !dropped.is_empty() {
         flags.add("COLLECTOR_DROPPED", "warn", format!("enabled collectors delivered no data: {}", dropped.join(", ")), None);
     }
+    // an invalid shot drops that shot only (owner, 2026-12-04: "Only drop that shot"): the run is
+    // invalid for a run-wide invalid flag, or when no shot is left
+    let dropped = dropped_shots(&flags, &shot_rows, &shot_segs);
+    if !shot_rows.is_empty() && !flags.run_wide_invalid() && dropped.len() == shot_rows.len() {
+        flags.add("NO_VALID_SHOTS", "invalid", format!("every shot was dropped ({} of {}): no shot is left to measure the run", dropped.len(), shot_rows.len()), None);
+    }
     let rwi = flags.run_wide_invalid();
     for row in shot_rows.iter_mut() {
         let v = row["valid"] == json!(true) && !rwi;
         row["valid"] = json!(v);
     }
+    let run_valid = if shot_rows.is_empty() { !flags.any_invalid() } else { !rwi };
     summary["shots_valid"] = json!(shot_rows.iter().filter(|s| s["valid"] == json!(true)).count());
 
     let inputs = id_inputs(run, scenario, path, preset);
@@ -1404,7 +1419,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "shots": shot_rows,
         "run_summary": summary,
         "host_context": host,
-        "validity": {"valid": !flags.any_invalid(), "flags": flags.out()},
+        "validity": {"valid": run_valid, "flags": flags.out()},
         "recording": {"video": run.video},
         "notes": notes,
     });
@@ -1433,17 +1448,40 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "stopped": stop.is_some(),
         });
     }
+    if !dropped.is_empty() {
+        report["validity"]["dropped_shots"] = json!(dropped);
+    }
     report["provenance"]["save"] = json!({"name": scenario.data.get("save").cloned().unwrap_or(Value::Null), "tree_sha256": pv("save_tree_sha256")});
     Ok(report)
+}
+
+/// The shots dropped by their own invalid flags (`validity.dropped_shots`): id and the invalid
+/// codes on its segments (a shot without a measured window is dropped with what it has).
+fn dropped_shots(flags: &Flags, rows: &[Value], segs: &[(String, Vec<String>)]) -> Vec<Value> {
+    rows.iter().zip(segs).filter_map(|(r, (_, ids))| {
+        let codes: Vec<&String> = flags.items.iter().filter(|(_, f)| f.0 == "invalid" && f.2.iter().any(|s| ids.contains(s))).map(|(c, _)| c).collect();
+        (!codes.is_empty() || r["measured_segment"].is_null()).then(|| json!({"id": r["id"], "codes": codes}))
+    }).collect()
 }
 
 /// Checks a schema cannot express.
 pub fn semantic_errors(r: &Value) -> Vec<String> {
     let mut out = vec![];
     let flags = r.pointer("/validity/flags").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    let invalid = flags.iter().any(|f| f.get("severity").and_then(|v| v.as_str()) == Some("invalid"));
-    if r.pointer("/validity/valid") == Some(&json!(invalid)) {
+    // an invalid flag on shots drops those shots only (owner, 2026-12-04); a run-wide one (no
+    // segments) makes the run invalid, and an invalid run has at least one invalid flag
+    let sev = |f: &Value| f.get("severity").and_then(|v| v.as_str()) == Some("invalid");
+    let invalid = flags.iter().any(sev);
+    let run_wide = flags.iter().any(|f| sev(f) && f.get("segments").and_then(|v| v.as_array()).is_none_or(|a| a.is_empty()));
+    let valid = r.pointer("/validity/valid").and_then(|v| v.as_bool());
+    if (run_wide && valid == Some(true)) || (!invalid && valid == Some(false)) {
         out.push("validity.valid disagrees with the flags' severities".into());
+    }
+    for d in r.pointer("/validity/dropped_shots").and_then(|v| v.as_array()).into_iter().flatten() {
+        let id = d.get("id").cloned().unwrap_or(Value::Null);
+        if !r.get("shots").and_then(|v| v.as_array()).into_iter().flatten().any(|s| s["id"] == id && s["valid"] == json!(false)) {
+            out.push(format!("validity.dropped_shots names {id}, which is not an invalid shot"));
+        }
     }
     let codes: Vec<String> = flags.iter().map(|f| py_str(f.get("code").unwrap_or(&Value::Null))).collect();
     let mut prev_end: Option<f64> = None;

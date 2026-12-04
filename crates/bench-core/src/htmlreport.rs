@@ -213,8 +213,9 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
             .map(|t| format!("<img class=thumb data-shot=\"{}\" alt=\"{}\" src=\"data:image/jpeg;base64,{}\">", esc(id), esc(id), b64_encode(&t.1))).unwrap_or_default();
         let ft = &s["frame_time"];
         let flags: Vec<String> = score::flag_codes(s);
-        // the user's input reached the game in this shot: a small amber chip (a warning, owner 2026-12-04)
-        let input = if crate::card::had_input(s) { "<span class=chip-input title=\"Your input reached the game during this shot\">INPUT</span>" } else { "" };
+        // warnings with a small amber chip (owner 2026-12-04): INPUT (your input reached the game), HUD (the HUD showed)
+        let input: String = crate::card::shot_chips(s).iter().map(|c| format!("<span class=chip-input title=\"{}\">{c}</span>",
+            if *c == "HUD" { "The HUD showed in this shot's picture" } else { "Your input reached the game during this shot" })).collect();
         h += &format!("<tr><td>{thumb}</td><td><b>{}</b>{input}<br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
             esc(s["title"].as_str().unwrap_or(id)), esc(id), esc(s["category"].as_str().unwrap_or("")),
             if s["valid"] == true { "yes" } else { "<b>no</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),
@@ -452,7 +453,13 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     h += &format!("<section class=card><h2>Loading</h2>{}</section>", loading_html(&rep));
     h += &format!("<section class=card><h2>Memory</h2>{}</section>", memory_html(&rep));
     h += "<section class=card><h2>Validity</h2>";
-    h += &format!("<p>{}</p><ul>", if rep.pointer("/validity/valid") == Some(&json!(true)) { "The run is valid." } else { "<b>The run is not valid.</b>" });
+    h += &format!("<p>{}</p>", if rep.pointer("/validity/valid") == Some(&json!(true)) { "The run is valid." } else { "<b>The run is not valid.</b>" });
+    let dropped: Vec<String> = rep.pointer("/validity/dropped_shots").and_then(Value::as_array).into_iter().flatten()
+        .map(|d| format!("{} ({})", d["id"].as_str().unwrap_or("?"), d["codes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))).collect();
+    if !dropped.is_empty() {
+        h += &format!("<p>Shots dropped (only those shots are left out): {}</p>", esc(&dropped.join("; ")));
+    }
+    h += "<ul>";
     for fl in rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten() {
         h += &format!("<li><b>{}</b> ({}) {}</li>", esc(fl["code"].as_str().unwrap_or("")), esc(fl["severity"].as_str().unwrap_or("")), esc(fl["detail"].as_str().unwrap_or("")));
     }

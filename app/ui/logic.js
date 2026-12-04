@@ -200,6 +200,18 @@
     return s && (s.flags || []).includes("USER_INPUT_DURING_SHOT") ? s : null;
   }
 
+  /** The small amber warning badges of result line i (owner, 2026-12-04): "input" when the user's
+   *  input reached the game, "HUD" when the HUD showed in the shot's picture. Never the idle camera. */
+  function shotBadgesAt(r, i) {
+    const s = r.shots && r.shots.length && i >= 1 && i <= r.shots.length ? r.shots[i - 1] : null;
+    if (!s) return [];
+    const f = s.flags || [];
+    const out = [];
+    if (f.includes("USER_INPUT_DURING_SHOT")) out.push({ label: "input", title: "Your input reached the game during this shot" });
+    if (f.includes("HUD_VISIBLE")) out.push({ label: "HUD", title: "The HUD showed in this shot's picture" });
+    return out;
+  }
+
   /** Result summary lines for the finished run. */
   function resultLines(r) {
     const lines = [];
@@ -227,7 +239,7 @@
   }
 
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt, shotBadgesAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
 })(typeof self !== "undefined" ? self : this);

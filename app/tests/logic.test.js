@@ -119,6 +119,11 @@ test("formatting", () => {
   assert.equal(L.inputShotAt(r, 1), null);
   assert.equal(L.inputShotAt(r, 2).name, "b");
   assert.equal(L.inputShotAt({ shots: [] }, 1), null);
+  // HUD in the picture: a warning badge too (owner, 2026-12-04); the idle camera never gets one
+  const h = { shots: [{ name: "a", valid: true, flags: ["HUD_VISIBLE", "USER_INPUT_DURING_SHOT"] }, { name: "b", valid: true, flags: ["IDLE_CAMERA_ACTIVE"] }] };
+  assert.deepEqual(L.shotBadgesAt(h, 1).map((b) => b.label), ["input", "HUD"]);
+  assert.deepEqual(L.shotBadgesAt(h, 2), []);
+  assert.deepEqual(L.shotBadgesAt(h, 0), []);
   // loading: its own block after the shots; a phase not measured says so
   const withLoading = L.resultLines({ shots: [], loadingCache: "stale", flags: [],
     loading: [{ label: "Launch to game window", seconds: 4.764, detail: "" },
