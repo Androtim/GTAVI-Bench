@@ -4,6 +4,20 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.17] - Unreleased
+
+### Added
+
+- The precompile's sub-steps (translate, pipelines, library) each get their own progress, elapsed time and time left. The steps are weighted by this layer's previous durations, so the bar never goes back. It never shows 100 % or "0 s left" while a later step runs, and says "time left unknown" when a later step's length is not known.
+- Full preload as an opt-in: the launcher setting "Precompile every shader of the game first (slow, minutes; only needed for free play)", `--full-preload`, or `[prewarm] full_preload = true`.
+- When Bench is not elevated, an orange banner under the shader notice says "Frame times won't be precise", with a "Restart GTAVI-Bench as administrator" button.
+
+### Changed
+
+- Warm shaders and run translates only by default for longroad: its `shaders <game folder>` command (25,776 shaders, about 2.5 min, skipped when the cache holds them all) with `LONGROAD_EARLY_DEPTH=1` for that command. The warm-up route makes the pipelines it uses. The full preload (`LONGROAD_PRELOAD=1`, 83,553 pipelines, about 35 min) moved to `[prewarm.full]`, opt-in only.
+- The shader total is the layer's own (longroad 209, hitman-v7 216); a count above it reads "N so far, the last ones".
+- Launcher footer: the update link on the left; Settings, Warm shaders and run, and Run on the right. It wraps with no horizontal overflow. The duplicate layer bullet is gone.
+
 ## [0.5.16] - Unreleased
 
 ### Added
