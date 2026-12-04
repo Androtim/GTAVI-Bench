@@ -183,7 +183,7 @@ summary, the logs, the samples and the video. The report records `run.output` wi
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
-## The benchmark: one scenario, 16 shots, dawn to night, 5 minutes
+## The benchmark: one scenario, 12 shots, dawn to night, 5 minutes
 
 There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
 one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundled as the fallback)
@@ -198,38 +198,36 @@ recomputes the joaat checksums. The renamed save has not been loaded in the game
 house, and every shot is a camera placed by the harness (a pinned pose, or a keyframed move),
 independently of the player.
 
-| # | Shot (id) | Category | Lighting | Starts at | Measured | Settle before | Notes |
-|---|---|---|---|---|---|---|---|
-| 1 | Bedroom through the hall doorway (`bedroom-doorway`) | indoor static | day 12:00 | 2 s | 12 s | 2 s |  |
-| 2 | Kitchen corner with the terrarium (`kitchen-terrarium`) | indoor static | day 12:00 | 16 s | 12 s | 2 s |  |
-| 3 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | day 12:00 | 30 s | 12 s | 2 s |  |
-| 4 | House: back deck with the ladder, bay behind (`house-ladder`) | outdoor static | dawn 06:15 | 48 s | 12 s | 6 s |  |
-| 5 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | dawn 06:15 | 62 s | 12 s | 2 s |  |
-| 6 | Neighbour's house and the canal wall (`neighbour-canal`) | outdoor static | day 12:00 | 80 s | 12 s | 6 s |  |
-| 7 | Street of bungalows over a white roof (`bungalow-street`) | outdoor static | day 12:00 | 94 s | 12 s | 2 s |  |
-| 8 | House, slow orbit round the stilts deck (`house-orbit`) | outdoor moving | day 12:00 | 108 s | 12 s | 2 s |  |
-| 9 | Bay and the bridge, slow pan (`bay-pan`) | outdoor moving | day 12:00 | 122 s | 12 s | 2 s |  |
-| 10 | Blue house and flame tree, crane up (traffic) (`flame-tree-crane`) | outdoor moving | day 12:00 | 136 s | 12 s | 2 s | traffic |
-| 11 | Swamp, 10 m up looking down (`swamp-aerial`) | outdoor static | day 12:00 | 161 s | 12 s | 13 s | needs focus |
-| 12 | Swamp shacks from a rooftop, wide (`swamp-village-wide`) | outdoor static | day 12:00 | 177 s | 12 s | 4 s | fov 67, needs focus |
-| 13 | Islands past the dock (`dock-islands`) | outdoor static | dusk 19:45 | 199 s | 12 s | 10 s |  |
-| 14 | Quiet junction facing the busy road (traffic) (`busy-road-junction`) | outdoor static | dusk 19:45 | 217 s | 12 s | 6 s | traffic |
-| 15 | Flight from the house area to the city centre at night (streaming test) (`flyover-m1-m10`) | streaming | night 23:00 | 243 s | 41 s | 14 s | needs focus, traffic |
-| 16 | City centre at night from 150 m, towards the towers (`city-night-aerial`) | outdoor static | night 23:00 | 288 s | 12 s | 4 s | needs focus, hero still, traffic |
+| # | Shot (id) | Category | Lighting | Starts at | Measured | Settle before | What it tests | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | day 12:00 | 2 s | 16 s | 2 s | indoor rendering: interior lighting, shadows and parallax in a small room (the one indoor shot). |  |
+| 2 | Swamp, 10 m up looking down (`swamp-aerial`) | outdoor static | dawn 06:15 | 30 s | 16 s | 12 s | dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. | needs focus |
+| 3 | Swamp shacks from a rooftop, wide (`swamp-village-wide`) | outdoor static | dawn 06:15 | 50 s | 16 s | 4 s | a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. | fov 67, needs focus |
+| 4 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | day 12:00 | 76 s | 16 s | 10 s | a suburban view at midday at mid distance: the house on stilts, yard, car and canal (the one house exterior). |  |
+| 5 | Junction facing the busy road, slow drift (traffic) (`busy-road-drift`) | outdoor moving | day 12:00 | 96 s | 16 s | 4 s | traffic at street level: a slow drift facing a busy multi-lane road (CPU: vehicle simulation). | traffic |
+| 6 | Busy road from 22 m up, looking down (traffic) (`busy-road-overhead`) | outdoor static | dusk 19:45 | 118 s | 16 s | 6 s | a busy road from above at dusk: traffic, headlights, road surface detail. | traffic |
+| 7 | Fast run down the busy road (streaming test) (`busy-road-streaming`) | streaming | dusk 19:45 | 136 s | 10 s | 2 s | texture and world streaming at dusk: a fast 427 m run along the busy road. | traffic |
+| 8 | Aerial over the long bridge, towards the horizon (`bridge-aerial`) | outdoor static | dusk 19:45 | 157 s | 16 s | 11 s | view distance and LOD at dusk: the far bridge with traffic, the horizon. | needs focus, traffic |
+| 9 | Night flight from the house area to the city centre (streaming test) (`flyover-m1-m10`) | streaming | night 23:00 | 187 s | 41 s | 14 s | streaming at flight speed at night: 5.3 km from the suburbs to the city centre. | needs focus, traffic |
+| 10 | Fast run down the long city road (streaming test) (`city-road-streaming`) | streaming | night 23:00 | 243 s | 11 s | 15 s | streaming between tall buildings at night: a fast 527 m run down a long city road. | needs focus, traffic |
+| 11 | City-centre intersection (traffic and pedestrians) (`city-centre-intersection`) | outdoor static | night 23:00 | 264 s | 16 s | 10 s | the CPU- and draw-call-heavy city centre at night: traffic, pedestrians and lit buildings at street level. | needs focus, traffic |
+| 12 | City centre at night from 150 m, towards the towers (`city-night-aerial`) | outdoor static | night 23:00 | 284 s | 16 s | 4 s | night lighting at distance: lit towers and a freeway interchange to the horizon from 150 m. | needs focus, hero still, traffic |
 
-Path 0.6.0 (2026-12-04, owner: "the benchmark should last 5 minutes", "some of your shots are redundants", "having
-some shots be at day some at night some at dawn some at dusk", "the city shots should be at night"). Every
-steady-state shot measures **12 s** after a fixed unmeasured settle: 2 s after a short move, longer where the
-clock changes or the camera jumps far (the swamp is 1.5 km from the house, the flight starts above mark 1); the
-indoor-to-outdoor cut is a 6 s transition with the clock to dawn. The flight (`flyover-m1-m10`, 38 s at about
-139 m/s plus a 3 s hold) is a streaming test, measured apart from the steady state. Lighting runs through the day
-once and never back: indoor at midday, dawn, day, dusk, then the night block last. The tool sets and holds a
-shot's `time_of_day` from the start of its settle; shots without one use the run clock (12:00). Total **300 s**
-from the first settle to the end of the last measured window (the path schema refuses more than 300 s). Generator:
-`analysis/gtavi-bench-shots-20261204/make_path.py` in the research library (sources: path 0.5.0, the busy-road
-and city shot files, the flight generator). Loading into the world and an optional shader warm-up pass come
-before this timeline and are reported separately (`run.timeline_s`, `shader_cache`). 0.6.0 dropped from 0.5.0:
-`house-stairs`, `house-doors`, `three-islands`, `road-junction` and `side-street` (redundant views).
+Path 0.6.0 (2026-12-04, owner: "the benchmark should last 5 minutes", "having some shots be at day some at
+night some at dawn some at dusk", "the city shots should be at night", "just move the camera far away we care about
+core rendering", and on a 16-shot draft: "you got too many redundant shots in there"). Twelve shots, each testing
+something the others do not (the first sentence of each shot's description says what). Every steady-state shot
+measures **16 s** after a fixed unmeasured settle: 2 s after a short move, longer where the clock changes or the
+camera jumps far (the swamp is 1.5 km from the house, the bridge 2.6 km, the city 5.6 km); the indoor-to-outdoor cut
+is a 12 s transition with the jump to the swamp and the clock to dawn. Three streaming runs (the busy road, 427 m in
+8 s; the night flight, 5.3 km in 38 s; the city road, 527 m in 9 s; each then a short hold) are measured apart from
+the steady state. Lighting runs through the day once and never back: the indoor shot at midday, dawn, day, dusk,
+then the night block last. The tool sets and holds a shot's `time_of_day` from the start of its settle; shots
+without one use the run clock (12:00). Shots far from the spawn need the streaming focus to follow the camera
+(`requires: ["focus"]`). Total **300 s** from the first settle to the end of the last measured window (the path
+schema refuses more than 300 s). Generator: `analysis/gtavi-bench-shots-20261204/make_path.py` in the research
+library. Loading into the world and an optional shader warm-up pass come before this timeline and are reported
+separately (`run.timeline_s`, `shader_cache`).
 
 **Why these shots (path 0.5.0, owner 2026-12-03: "a shot is actually a shot", "make sure they're unique",
 "we've gotta pick the most unique shots", "there's a road nearby next to the house you can film cars

@@ -88,15 +88,16 @@ def test_standard_is_many_unique_shots():
     assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 300
     shots = path_shots(p)
     # 0.6.0 (owner 2026-12-04): redundant shots cut, a busy road with traffic in, exactly 5 minutes
-    assert 13 <= len(shots) <= 16 and len({s["id"] for s in shots}) == len(shots)
+    assert 10 <= len(shots) <= 12 and len({s["id"] for s in shots}) == len(shots)   # owner: no redundant shots
     assert all(s["status"] == "scouted" for s in shots)
     assert all(s["category"] == (f"{s['area']}-{s['camera']}" if s["category"] != "streaming" else "streaming") for s in shots)
-    assert {s["category"] for s in shots} == {"indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving", "streaming"}
+    assert {s["category"] for s in shots} == {"indoor-moving", "outdoor-static", "outdoor-moving", "streaming"}
     assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 6
     assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == [
-        "flame-tree-crane", "busy-road-junction", "flyover-m1-m10", "city-night-aerial"]
-    assert not {"house-stairs", "house-doors", "three-islands", "road-junction", "side-street", "busy-road-aerial",
-                "busy-road-streaming"} & {s["id"] for s in shots}
+        "busy-road-drift", "busy-road-overhead", "busy-road-streaming", "bridge-aerial", "flyover-m1-m10", "city-road-streaming",
+        "city-centre-intersection", "city-night-aerial"]
+    assert [s["id"] for s in shots if s["area"] == "indoor"] == ["kitchen-dolly"]
+    assert all(s["description"].startswith("Tests ") for s in shots)   # what each shot tests, first
     # lighting (owner 2026-12-04): dawn, day, dusk, night, 2 shots or more each; no flip back; night last; one hero
     rank = {"06:15": 0, None: 1, "19:45": 2, "23:00": 3}
     outdoor = [rank[s.get("time_of_day")] for s in shots if s["area"] == "outdoor"]
@@ -111,14 +112,13 @@ def test_standard_is_many_unique_shots():
     assert len({x["end"] - x["start"] for x in t if x["measured"] and x["shot"] not in streaming}) == 1   # one steady length
     assert [x["role"] for x in t].count("transition") == 1
     cut = next(x for x in t if x["role"] == "transition")
-    assert cut["end"] - cut["start"] == 6.0   # the cut and the clock to dawn
+    assert cut["end"] - cut["start"] == 12.0   # the cut, the jump to the swamp and the clock to dawn
     settles = [x["end"] - x["start"] for x in t if x["role"] == "settle"]
     assert min(settles) == 2.0 and max(settles) <= 20.0   # longer where the clock changes or the camera jumps far
     assert min(x["end"] - x["start"] for x in t if x["measured"]) >= 12.0
     assert all(x["shot"] for x in t if x["role"] != "transition")
     areas = [s["area"] for s in shots]
     assert areas[0] == "indoor" and sum(a != b for a, b in zip(areas, areas[1:])) == 1   # one cut only
-    assert p["poses"]["bedroom-doorway"]["derive"] == {"from": "kitchen", "yaw_deg": -60.0}
     assert all(v.get("derive") for k, v in p["poses"].items() if k != "kitchen")      # bytes only for the kitchen
     assert load_scenario("standard").data["path"] == "standard"
 
