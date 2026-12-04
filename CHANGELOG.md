@@ -8,6 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Changed
 
+- The footer's Warm shaders and run button is hidden while the shader cache is warm (owner 2026-12-04: "why show warm shaders and run if theyre already warm"). It shows again when the cache is cold, stale or partial, or when the check failed; while the check runs the last known state stands (no flashing), and the button stays hidden until the first result. Run stays the primary button; the cold-cache Run dialog is unchanged.
 - A shader warm-up pass skips ahead harder when nothing is being compiled (owner 2026-12-04: "can u make improvements on the cache warming run speed if nothing is getting compiled for a few s"; the measured pass is unchanged). The world counts as reached after 3 s of drawn world instead of 15 s, and the settle ends once nothing has been made for 1 s; a stream gate before a still shot ends 5 s or more after the camera's jump once nothing has been made for 2 s; a moving shot plays its camera path 2x faster while nothing is being made and at 1x again as soon as something is (every view is still visited). Replayed on three recorded warm-ups of 2026-12-04, about 39-85 s saved per warm-up (55 s on average). The values are `[warmup] world_stable_s`, `world_quiet_s`, `gate_min_s`, `gate_quiet_s`, `move_fast_rate`, `move_quiet_s` (config.example.toml); `events.jsonl` records `warmup-settle-quiet`, `warmup-gate-shortened` and `warmup-move-faster` with the seconds saved, and the warm-up summary its `time_saved`.
 
 ## [0.5.21] - Unreleased

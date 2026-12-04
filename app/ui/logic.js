@@ -410,11 +410,19 @@
   }
 
   /** "Warm shaders and run" button (footer): shown with a usable port; usable when Run would be
-   *  and nothing is running. Clicking it is runDecision(st, "warm-then-measure"). */
+   *  and nothing is running. Clicking it is runDecision(st, "warm-then-measure").
+   *  owner, 2026-12-04: hidden while the shader cache is warm (nothing to warm). While the check
+   *  runs (st.cache null) the last known state (st.lastCacheState) stands, so the button does not
+   *  flash; with no known state yet it stays hidden until the first result. A failed or unknown
+   *  check shows it. */
   function warmRunButton(st) {
     const lv = layerView(st.layerPath, st.det, st.detErr);
+    const gv = gameView(st.gamePath, st.game, st.gameErr);
     const rs = runState(st);
-    return { shown: usableLayer(lv) || lv.state === "checking", enabled: rs.enabled && !st.running };
+    const known = st.cache ? st.cache.state : (st.lastCacheState || null);
+    const waiting = !known && shouldCheckCache(lv, gv) && !st.effErr;
+    const shown = (usableLayer(lv) || lv.state === "checking") && known !== "warm" && !waiting;
+    return { shown, enabled: rs.enabled && !st.running };
   }
 
   /** Run (choice null), Warm shaders and run (choice "warm-then-measure") or the warning's Run

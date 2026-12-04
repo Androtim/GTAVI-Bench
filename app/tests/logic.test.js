@@ -361,10 +361,30 @@ test("the shot card's end line: the test's, or the warm-up's own, never 'Test en
   assert.equal(L.endsLine({ endsInS: 0, warmupFraction: null, overallFraction: 0.99 }, true), "");
 });
 
-test("Warm shaders and run: the footer button, the dialog's order, one overall bar that never jumps back", () => {
+test("Warm shaders and run is hidden while the cache is warm (owner, 2026-12-04)", () => {
   const s = base();
   s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
   s.cache = { state: "warm", message: "" };
+  assert.equal(L.warmRunButton(s).shown, false, "warm: hidden");
+  for (const state of ["cold", "stale", "partial", "unknown"]) {
+    s.cache = { state, message: "" };
+    assert.equal(L.warmRunButton(s).shown, true, state + ": shown");
+  }
+  s.cache = { state: "cold", play: { bytes: 5 }, message: "" };
+  assert.equal(L.warmRunButton(s).shown, true, "play offer: shown");
+  // checking (cache null): the last known state stands
+  s.cache = null; s.lastCacheState = "warm";
+  assert.equal(L.warmRunButton(s).shown, false, "checking after warm: still hidden");
+  s.lastCacheState = "cold";
+  assert.equal(L.warmRunButton(s).shown, true, "checking after cold: still shown");
+  s.lastCacheState = null;
+  assert.equal(L.warmRunButton(s).shown, false, "checking, nothing known yet: hidden until the first result");
+});
+
+test("Warm shaders and run: the footer button, the dialog's order, one overall bar that never jumps back", () => {
+  const s = base();
+  s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  s.cache = { state: "cold", message: "" };
   assert.deepEqual(L.warmRunButton(s), { shown: true, enabled: true });
   s.running = true;
   assert.deepEqual(L.warmRunButton(s), { shown: true, enabled: false }, "not while a run goes");

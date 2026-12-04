@@ -83,7 +83,7 @@
   async function checkLayer() {
     const my = req.layer.begin();
     req.ident.begin();                  // drop a pending identity answer for the old layer
-    st.layerPath = cfg.layerPath; st.det = null; st.detErr = null; st.cache = null; st.layerId = null;
+    st.layerPath = cfg.layerPath; st.det = null; st.detErr = null; st.cache = null; st.lastCacheState = null; st.layerId = null;
     st.layerBusy = !!cfg.layerPath.trim();
     since.layer = Date.now();
     renderLayerName();
@@ -143,7 +143,7 @@
 
   async function checkGame() {
     const my = req.game.begin();
-    st.gamePath = cfg.gamePath; st.game = null; st.gameErr = null; st.cache = null;
+    st.gamePath = cfg.gamePath; st.game = null; st.gameErr = null; st.cache = null; st.lastCacheState = null;
     if (cfg.gamePath.trim()) {
       render();
       const r = await call("validate_game_folder", { path: cfg.gamePath });
@@ -223,6 +223,7 @@
       // no "Run anyway" here: Run itself asks (owner, 2026-12-04)
       $("cache-choice").replaceChildren(b.choiceText);
     }
+    if (st.cache) st.lastCacheState = st.cache.state;
     const wr = L.warmRunButton(st);
     $("warm-run").hidden = !wr.shown;
     $("warm-run").disabled = !wr.enabled;
