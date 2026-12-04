@@ -1101,9 +1101,11 @@ times, the shots' thumbnails, the result image and its backdrop are embedded as 
 type="application/json">` blocks and data URLs. Next to it are the result image `<run>.png` and,
 when "Stills mosaic" is on (`[output] stills_mosaic`, `--stills-mosaic`), `<run>-mosaic.jpg`.
 The mosaic is about 3840 px wide and is skipped with a note when there are no stills.
-`<run>` is `GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>`, with the same `<layer>` slug as the
-folder name (falling back to the report's layer name or profile id); the HTML title starts with
-it.
+`<run>` is `GTAVI-Bench <layer>`, with the same `<layer>` slug as the folder name and no date
+(owner, 2026-12-04: the run folder's name carries it); without an identity, the exe's stem, else
+the report's layer name or profile id. The HTML title adds the date (`GTAVI-Bench <layer>
+<YYYY-MM-DD HH-MM-SS>`) for browser tabs. Older runs' `GTAVI-Bench <layer> <date>.html` files
+still load.
 
 How the folder is finalized:
 
@@ -1186,10 +1188,13 @@ that exists, and `name_source` records which one won:
 2. the exe's version resource ProductName;
 3. its FileDescription;
 4. its window title, when not generic;
-5. the README heading next to the exe;
-6. its folder name, skipping generic build folders (`release`, `target`, `bin`, ...) and
-   user-profile parts;
-7. the exe's file name.
+5. a release file's name: a JSON build file (`project`, `productName`, `name`), `SOURCE.txt`'s
+   first line ("VIctory-SandBar 0.3.1"), `BUILD.txt`'s "Name by Author";
+6. the README heading next to the exe;
+7. its folder name without the version, walking up past generic build folders (`release`,
+   `target`, `bin`, `runner`, `target\<profile>`), the extraction folder `x` and user-profile
+   parts: "jaxe-amd-v2026.12.03.1" gives "jaxe-amd";
+8. the exe's file name.
 
 Details recorded:
 
@@ -1198,7 +1203,24 @@ Details recorded:
 - the sha-256 (and sha8);
 - the git branch, commit, tags and `describe`, and whether the tree is dirty.
 
-The release comes from a tag at HEAD, else from a "landingNN:" commit subject.
+The release (`release`, `release_source`) is the first of:
+
+1. a git tag at HEAD, else a "landingNN:" commit subject;
+2. a release file beside the exe (read only, never run): a plain version file's first line
+   (`version.txt`, `fire\fire-version.txt`, `source\BUILD-VERSION.txt`), a JSON build file's
+   `version`/`build` (`linkoarts.json`, `build-info.json`, `recomplauncher.json`, also in the
+   parent folder), `SOURCE.txt`'s version. Files come from the exe's folder, version files in its
+   subfolders, and the parent folder unless it is `x` or a download folder with `MANIFEST.json`;
+3. the folder or archive name, split into name and version: "Broadside-RT-test-14" gives
+   "test-14", "OceanDrive-0.1.23-by-SpaYco-windows-x64" gives "0.1.23" (platform words, a
+   trailing commit hash and "by <author>" dropped). A name-only folder takes the version from
+   the tag folder up to two folders above ("...\v2026.12.02.01\x\cool_fox-windows-x64");
+4. the exe's ProductVersion, then its FileVersion.
+
+`kind` is `git` (a checkout: the commit is shown), `release` (no git; the release came from a
+release file or a folder name) or `exe`. A release reads "Name · v1.2 (release)" on the card,
+with no commit. The run folder's slug and the result file names follow from the name and
+release ("jaxe-amd-v2026-12-03-1").
 
 The card shows "name · release" as the most prominent text after the %, then a detail line. It
 never shows a user path. The HTML has a full "Layer" section listing every field and its source.

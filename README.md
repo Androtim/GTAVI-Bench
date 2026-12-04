@@ -92,7 +92,9 @@ Ultra Quality on Intel; the tool picks the row from your main graphics card), an
 ## Where the results go
 
 Each run gets its own folder under `Documents\GTAVI-Bench` (or the folder you chose). **Open
-results folder** in the launcher opens it. A run folder holds:
+results folder** in the launcher opens it. The folder's name starts with the date and time, then
+the layer (`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`). It holds, with
+`<run>` standing for `GTAVI-Bench <layer>` (for example `GTAVI-Bench kilo-nvidia-landing13`):
 
 - `<run>.html`: the whole result in one file. Open it in a browser. It holds the score and how it
   is computed, the layer, every number, the frame-time charts and the shots' pictures. The report
