@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.22] - Unreleased
+
+### Changed
+
+- A shader warm-up pass skips ahead harder when nothing is being compiled (owner 2026-12-04: "can u make improvements on the cache warming run speed if nothing is getting compiled for a few s"; the measured pass is unchanged). The world counts as reached after 3 s of drawn world instead of 15 s, and the settle ends once nothing has been made for 1 s; a stream gate before a still shot ends 5 s or more after the camera's jump once nothing has been made for 2 s; a moving shot plays its camera path 2x faster while nothing is being made and at 1x again as soon as something is (every view is still visited). Replayed on three recorded warm-ups of 2026-12-04, about 39-85 s saved per warm-up (55 s on average). The values are `[warmup] world_stable_s`, `world_quiet_s`, `gate_min_s`, `gate_quiet_s`, `move_fast_rate`, `move_quiet_s` (config.example.toml); `events.jsonl` records `warmup-settle-quiet`, `warmup-gate-shortened` and `warmup-move-faster` with the seconds saved, and the warm-up summary its `time_saved`.
+
 ## [0.5.21] - Unreleased
 
 ### Fixed
@@ -24,7 +30,6 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Added
 
-- A shader warm-up pass skips ahead harder when nothing is being compiled (owner 2026-12-04: "can u make improvements on the cache warming run speed if nothing is getting compiled for a few s"; the measured pass is unchanged). The world counts as reached after 3 s of drawn world instead of 15 s, and the settle ends once nothing has been made for 1 s; a stream gate before a still shot ends 5 s or more after the camera's jump once nothing has been made for 2 s; a moving shot plays its camera path 2x faster while nothing is being made and at 1x again as soon as something is (every view is still visited). Replayed on three recorded warm-ups of 2026-12-04, about 39-85 s saved per warm-up (55 s on average). The values are `[warmup] world_stable_s`, `world_quiet_s`, `gate_min_s`, `gate_quiet_s`, `move_fast_rate`, `move_quiet_s` (config.example.toml); `events.jsonl` records `warmup-settle-quiet`, `warmup-gate-shortened` and `warmup-move-faster` with the seconds saved, and the warm-up summary its `time_saved`.
 - Closest PortWatch: a port that can't run PortWatch exactly (no DLSS, DLAA only, a 2560x1440 desktop it can't change, frame generation it can't turn off...) now runs the closest settings it supports instead of being refused. The launcher shows an amber "Not exact" badge by the preset and lists each setting that differs; the result is labelled "PortWatch (closest)", flagged `PORTWATCH_CLOSEST` and never ranked as a PortWatch result. Ports made for another graphics card maker are still refused.
 - A port that logs its own frames gets a soft banner, "More data with administrator rights", with "Don't show again" (`advanced.hideElevateOffer`); a port without a frame log keeps the strong warning. The HTML report shows displayed and discarded frames, the presentation mode and display latency per shot.
 
