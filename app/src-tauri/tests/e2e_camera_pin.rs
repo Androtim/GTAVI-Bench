@@ -44,7 +44,7 @@ fn setup(cmap: impl Fn(&Path, &[String]) -> Option<PathBuf>) -> (Setup, PathBuf)
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     let camera = cmap(&d, &poses).map(|m| format!("\n[camera]\nmap = \"{}\"\n", fwd(&m))).unwrap_or_default();
     write(&d.join("home/config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n{camera}\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
+        "[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n{camera}\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves"))));
     (Setup { _tmp: tmp, d, layer, game }, defs)
 }

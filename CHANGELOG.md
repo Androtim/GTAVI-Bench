@@ -4,6 +4,22 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.4.0] - Unreleased
+
+### Changed
+
+- The tool's own present capture (`[collectors] present_etw`) is now automatic: tried on every run,
+  skipped with the reason and how to enable it (run as administrator, or join "Performance Log
+  Users") when Windows refuses. `true` and `false` still override. Nothing extra (PresentMon,
+  `nvidia-smi`) is needed to run; they only add data.
+
+### Removed
+
+- `[run] allow_launch`: Run and `launch --run` start the game directly; pressing them is the
+  consent. An old config that still has the key is ignored (one log line, never honoured, even `false`).
+- `[run] close_apps` and the code behind it: the tool never closes a program it did not start.
+  Old config keys are ignored (one log line). Other heavy programs are only detected, as information.
+
 ## [0.3.0] - Unreleased
 
 First public release. Set the date when the release is published.
@@ -16,18 +32,20 @@ First public release. Set the date when the release is published.
   (settings, camera, frame log, ready signal). The launcher shows the result as a coloured label.
 - Locked base presets and custom presets made from them. A report names the base preset and holds
   a hash of the settings, so results stay comparable.
-- Frame generation settings and counts (rendered, displayed and generated frames), using PresentMon
-  when you have it installed.
+- Frame generation settings and counts (rendered, displayed and generated frames). The tool captures
+  them itself when the account is an administrator or in "Performance Log Users"; your own PresentMon
+  is used instead when installed. Neither is required to run.
 - Time of day: the path sets the time (noon) and holds the game clock for the whole run.
 - The standard benchmark: 16 unique camera shots, indoor and outdoor, still and moving, 226 seconds
   in all, with per-category summaries. A path player moves the camera for the moving shots.
 - A status overlay on the game: shot name, time left, and live numbers.
-- Process memory (private commit, working set), CPU, GPU and disk collectors; `nvidia-smi` and
-  PresentMon are used when installed.
+- Process memory (private commit, working set), CPU, GPU and disk collectors, which need nothing
+  extra; `nvidia-smi` (clocks, temperature, power) and PresentMon are used only when installed.
 - Reports with a versioned JSON schema (1.6.0), a Markdown summary, validation and a two-report
   comparison with noise caveats.
 - The tool's own present capture, for displayed and generated frames without PresentMon
-  (`[collectors] present_etw = true`, off by default): an ETW session on the game's DXGI, DxgKrnl
+  (`[collectors] present_etw`, automatic by default: tried on every run, skipped with the reason when
+  the rights are missing; `true` and `false` override): an ETW session on the game's DXGI, DxgKrnl
   and Win32k present events. Windows allows it only for administrators and members of Performance
   Log Users; the tool never asks for elevation and records why the capture did not run. Report
   schema 1.6.0 adds `present_capture` and per-window `presents` counts (displayed, discarded,

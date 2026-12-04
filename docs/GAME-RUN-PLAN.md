@@ -10,7 +10,6 @@ the player in the house and every shot is a camera placed by the harness.
 ## 0. Before any launch (no game needed)
 
 - Write the local camera map for the game build (`[camera] map`, format in docs/DESIGN.md).
-- Set `[run] allow_launch = true` in `config.toml`.
 - Optional but valuable: the layer-side items in `docs/LAYER-WISHLIST.md` (a host-clock column
   makes alignment exact; a path player makes the moving shots measurable).
 

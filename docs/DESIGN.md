@@ -11,7 +11,7 @@ comparisons, the sanitiser, the launcher, layer detection, run planning, the col
 updater and the **launch sequence** are implemented. The launch sequence is tested end to end
 against a fake game (`tests/fakegame.py`, a test-only process that imitates the reference layer's
 logs, window, camera and clock); it has not run against the real game yet (see
-`docs/GAME-RUN-PLAN.md`). Run refuses to start anything until the user sets `[run] allow_launch = true`.
+`docs/GAME-RUN-PLAN.md`). Run and `launch --run` start the game directly: pressing them is the consent. The tool never closes a program it did not start.
 
 ## Pieces
 
@@ -35,7 +35,7 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
 | `gtavi_bench/settings.py` | the abstract settings, their allowed values, preset + per-setting changes resolved into one set |
 | `gtavi_bench/layers.py` | layer profiles (`adapters/*.toml`), detection of a layer folder, settings mapping, capability matrix |
 | `gtavi_bench/adapter.py` | a profile as an adapter: launch command, environment and settings file; effective settings read back |
-| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` checks `allow_launch` and hands over to the engine |
+| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` hands over to the engine |
 | `gtavi_bench/engine.py` | the launch sequence (below): gates, background start, navigation, pin, fixed timeline, close, report |
 | `gtavi_bench/winproc.py` | background start without focus, window lookup, graceful close of the started PID only, user-listed app closing |
 | `gtavi_bench/audio.py` | per-process mute through Windows Core Audio (no external tool) |
@@ -74,10 +74,10 @@ same choices as flags. Fields:
   changed per run: `--set` is refused with a hint to create a custom preset (see "Presets").
 - **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
-- **Record a video of the game window** (on by default; see "Video").
+- **Record a video of the game window** (off by default, tick it to record; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
-  needed, asks for confirmation, then runs (only with `[run] allow_launch = true`); **Check for updates** queries
+  needed, asks for confirmation, then runs; **Check for updates** queries
   the configured release repository.
 
 The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
@@ -289,9 +289,9 @@ at least one valid shot.
 Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-clock stamp to
 `events.jsonl` (markers to `markers.jsonl`).
 
-1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags. Run then refuses unless `[run] allow_launch = true`.
+1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
 2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`.
-3. **Close listed apps.** Only the image names in `[run] close_apps` (empty by default): a normal close request, then forced.
+3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; any failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
    - available physical memory and commit headroom above the floors;
@@ -557,9 +557,10 @@ harness at launch), `warmup_pass_before`, `this_run_is_warmup`, and `compiles.pe
 
 `crates/bench-win/src/video.rs`. The run records the game's own window, found by its HWND at
 launch, with Windows Graphics Capture (never the desktop; no focus change, no input; the cursor is
-left out and the yellow capture border is turned off where Windows allows it). It is on by default:
-`[video] enabled`, and the launcher's "Record a video of the game window" checkbox (CLI `--no-video`)
-turns it off for a run. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
+left out and the yellow capture border is turned off where Windows allows it). It is off by default:
+the launcher's "Record a video of the game window" checkbox (CLI `--video`) records one run, and
+`[video] enabled = true` in the tool config records every run (how an unattended harness asks for it).
+The per-shot stills and the contact sheet come from the recorder, so they exist only when the video is on. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
 
 - **Capture thread:** at each tick of a fixed clock (`[video] fps`, default 10) it takes the newest
   compositor frame, copies the client area, and the D3D11 video processor scales it (aspect kept,
@@ -625,9 +626,9 @@ at by the user in `config.toml` and never bundled.
 | `process_memory` | implemented | game PID: working set, private working set, private commit, shared commit, page faults, hard faults (system process list), I/O bytes |
 | `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
-| `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
-| `presentmon` | implemented, used when installed | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
-| `present_etw` | implemented, opt-in | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
+| `nvidia_smi` | implemented, optional, used when installed | clocks, temperature, power (extras; GPU memory and engine use come from PDH); the user's own nvidia-smi |
+| `presentmon` | implemented, optional, used when installed (preferred over `present_etw`) | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
+| `present_etw` | implemented, automatic (`"auto"` default; `true`/`false` override) | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
 | `gpu_engine` | implemented | game PID: GPU engine utilisation (PDH "GPU Engine", `Utilization Percentage`) by kind: 3D, compute, copy, video decode, video encode, busiest; `gpuengine.csv`, the first collection only primes the rates |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
 | `video` | implemented | Windows Graphics Capture of the game window only, Media Foundation H.264 MP4 (see "Video") |
@@ -637,7 +638,7 @@ I/O are reported where the run recorded them.
 
 **Present capture.** Displayed frames (and so generated frames) need a record of every present
 and its fate. The user's own PresentMon is preferred. When it is turned off, not found or not
-started, `[collectors] present_etw = true` makes the tool run its own: an ETW real-time session
+started, the tool runs its own (`[collectors] present_etw`, default `"auto"`: tried on every run; `true` and `false` override): an ETW real-time session
 ("GTAVI-Bench presents", started and stopped by the run) on the providers PresentMon uses
 (Microsoft-Windows-DXGI, Microsoft-Windows-DxgKrnl and Microsoft-Windows-Win32k), filtered by event
 id and then by the game PID, decoded with our own code (`bench_core::presents`, PresentMon's public
@@ -653,8 +654,9 @@ documentation as reference, none of its code).
   starts. It counts as `failed` when it saw no present or no displayed present, when more than 5 %
   of presents stay unknown, or when the session lost events.
 - Rights: Windows lets only administrators and members of Performance Log Users start such a
-  session. The tool never asks for elevation. Without the rights the capture is refused cleanly
-  (`no_rights`, with the reason), and an administrator can add the account to Performance Log
+  session. The tool never asks for elevation. Without the rights the capture is skipped cleanly
+  (`no_rights`, with the reason and how to enable it; in auto mode the run goes on and only the
+  info flag `FG_DISPLAYED_NOT_MEASURED` says so), and an administrator can add the account to Performance Log
   Users (effective at the next sign-in).
 - In run.json: `external_tools.present_etw` holds the status (`measured`, `failed`, `no_rights`,
   `disabled`, `not_needed` when PresentMon ran), the reason, the source, the counts, lost

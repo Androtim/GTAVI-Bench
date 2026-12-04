@@ -2,8 +2,7 @@
 """Preflight gates: conditions that must hold before the game is started.
 
 Gate values come from the scenario's [gates] table; config.toml [run] may override them. Every
-check only reads counters or the process list; closing the user-listed applications (config
-`[run] close_apps`, empty by default) is the one action, and it happens before the checks.
+check only reads counters or the process list; no program is ever closed.
 """
 from __future__ import annotations
 

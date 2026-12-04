@@ -24,9 +24,7 @@ Product:
 - One self-contained exe, nothing next to it. User data in `%LOCALAPPDATA%\GTAVI-Bench` (config,
   launcher state, caches, logs); results by default in `Documents\GTAVI-Bench` (Known Folder API),
   shown in the window. The CLI is the same exe. `SHA256SUMS` is a release asset only.
-- Run starts the game only when config says `[run] allow_launch = true`; otherwise it explains.
-- Before every launch the tool closes only the image names listed in `[run] close_apps` (empty by
-  default, e.g. `close_apps = ["firefox.exe", "Spotify.exe"]` in `config.toml`), gently then forced.
+- Run starts the game directly; the tool never closes a program it did not start.
 
 Window (owner verdict on the tkinter version: "god ugly and also blurry"; on the profile list:
 "layer profile should not be selectable"):

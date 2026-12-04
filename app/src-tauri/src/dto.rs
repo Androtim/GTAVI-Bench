@@ -477,7 +477,7 @@ impl Default for UserConfig {
             overrides: Overrides::new(),
             output_dir: String::new(),
             overlay: true,
-            video: true,
+            video: false,
             advanced: AdvancedSettings::default(),
         }
     }

@@ -415,29 +415,6 @@ pub fn processes() -> Vec<(u32, String)> {
     out
 }
 
-/// Close the user-listed applications by image name (config; empty by default): a normal close
-/// request first (taskkill without /F), then forced after `wait`. Returns the names that were running.
-pub fn close_apps(names: &[String], wait: Duration) -> Vec<String> {
-    if names.is_empty() {
-        return vec![];
-    }
-    let running = |ns: &[String]| -> Vec<String> {
-        let procs: std::collections::HashSet<String> = processes().into_iter().map(|p| p.1.to_lowercase()).collect();
-        ns.iter().filter(|n| procs.contains(&n.to_lowercase())).cloned().collect()
-    };
-    let found = running(names);
-    for n in &found {
-        let _ = crate::util::run_hidden("taskkill", &["/IM", n, "/T"], Duration::from_secs(15));
-    }
-    if !found.is_empty() {
-        std::thread::sleep(wait);
-        for n in running(&found) {
-            let _ = crate::util::run_hidden("taskkill", &["/F", "/IM", &n, "/T"], Duration::from_secs(15));
-        }
-    }
-    found
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

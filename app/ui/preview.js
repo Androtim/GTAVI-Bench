@@ -45,7 +45,7 @@
     edit_custom_preset: (a) => { const p = presetList.find((x) => x.id === a.name); Object.assign(customValues, a.changes); p.version = String(+p.version + 1); return p; },
     list_settings: () => specs.map(([key, label, choices]) => ({ key, label, help: "", kind: choices.length ? "choice" : "integer", choices })),
     shots: () => shots,
-    load_config: () => ({ layerPath: layer, gamePath: game, presetId: startPreset, overrides, outputDir: "", overlay: true, video: true,
+    load_config: () => ({ layerPath: layer, gamePath: game, presetId: startPreset, overrides, outputDir: "", overlay: true, video: false,
       advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable" } }),
     detect_layer: (a) => det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),

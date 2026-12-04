@@ -15,6 +15,13 @@ game and your own compatibility layer.
 - Windows 10 or 11, 64-bit.
 - Your own copy of the game and a compatibility layer to test.
 
+Nothing else is needed: frame times, memory, GPU memory and GPU engine use work out of the box.
+Counts of displayed and generated frames (frame generation) are captured by the tool itself when
+you run it as administrator or your account is in the "Performance Log Users" group (add it in
+Computer Management, then sign out and in). Otherwise the run still works and the report says
+those counts were not measured. Your own PresentMon is used instead if installed; `nvidia-smi`
+only adds GPU clocks, temperature and power.
+
 ## Quick start
 
 1. Download `GTAVI-Bench.exe` from the **Releases** page. It is one file. Nothing else is needed.
@@ -30,7 +37,7 @@ game and your own compatibility layer.
    - **Show overlay on the game**: a small panel on the game with the shot, the time left and live
      numbers. It is on by default.
    - **Record a video of the game window**: saves a recording of the game window as `video.mp4` in
-     the run's folder, with a still picture of each shot. It is on by default.
+     the run's folder, with a still picture of each shot. It is off by default: tick it to record.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 
@@ -58,7 +65,7 @@ results folder** in the launcher opens it. A run folder holds:
   a category table (indoor static, indoor moving, outdoor static, outdoor moving, and the whole
   run) with shots, valid shots, measured seconds, frames, median, p95, p99, fps, 1% low and the
   count of 50 ms and 100 ms hitches, then one row per shot.
-- When **Record a video of the game window** was on:
+- When **Record a video of the game window** was ticked:
   - `video.mp4`: the game window, H.264.
   - `video-markers.json`: where each shot starts and ends in the video, so you can jump to it.
   - `stills\<shot-id>.jpg`: one picture per shot.

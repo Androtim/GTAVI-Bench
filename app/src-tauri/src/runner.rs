@@ -2,8 +2,7 @@
 //! The launch sequence (port of the Python `run.launch` + `engine.run_once`): one benchmark run,
 //! from preflight to report.
 //!
-//!   preflight  refuse a cold cache without a decision; `[run] allow_launch`; close the apps listed in
-//!              `[run] close_apps` (none by default); gates (RAM
+//!   preflight  refuse a cold cache without a decision; gates (RAM
 //!              and commit headroom, no other layer process, quiet disks and CPU); host state before
 //!              the test; system specs
 //!   start      the layer with the profile's command line, environment and settings file, in the
@@ -36,7 +35,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const START_NOW: &str = "start.now";
-pub const LAUNCH_OFF: &str = "Launching is off: set [run] allow_launch = true in config.toml (beside the remembered settings) to let Run start the game.";
 const GIB: f64 = (1u64 << 30) as f64;
 /// Seconds allowed past `close_graceful_s` for the steps around the close (camera back, unmute,
 /// the forced stop's own wait).
@@ -165,9 +163,6 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
     }
-    if !cfg["run"]["allow_launch"].as_bool().unwrap_or(false) {
-        return Err(err("launch-off", LAUNCH_OFF));
-    }
     let mut slot = svc.current.lock().unwrap();
     if slot.is_some() {
         return Err(err("busy", "A run is already going."));
@@ -184,7 +179,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
-        video: req.video && cfg["video"]["enabled"].as_bool().or_else(|| cfg["recording"]["video"].as_bool()).unwrap_or(true),
+        video: video_wanted(req.video, &cfg),
         video_opt: video_options(&cfg),
         presentmon_path: req.advanced.presentmon_path.clone(),
         ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
@@ -593,31 +588,59 @@ impl ExtTools {
     }
 }
 
+/// How `[collectors] present_etw` is set: `true` (always try), `false` (never) or auto (the default:
+/// try on every run; missing rights are not an error). `"synthetic"` is the end-to-end test seam.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum EtwSetting {
+    On,
+    Off,
+    Auto,
+}
+
+fn etw_setting(v: &Value) -> EtwSetting {
+    match v {
+        Value::Bool(true) => EtwSetting::On,
+        Value::Bool(false) => EtwSetting::Off,
+        Value::String(s) if s.eq_ignore_ascii_case("true") => EtwSetting::On,
+        Value::String(s) if s.eq_ignore_ascii_case("false") => EtwSetting::Off,
+        _ => EtwSetting::Auto,
+    }
+}
+
+/// What to do about missing rights, in the report's words.
+const ETW_HOW_TO: &str = "to measure displayed and generated frames, run GTAVI-Bench as administrator or add this account to the     \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
+
 /// The tool's own present capture (`[collectors] present_etw`): an ETW real-time session on the
-/// game PID, started only when PresentMon is not measuring. Opt-in (`true`), because Windows lets
-/// only administrators and Performance Log Users start one. `"synthetic"` (a test seam for the
-/// end-to-end tests) feeds made-up events; the report names that source in `present_capture`.
+/// game PID, started only when PresentMon is not measuring. Automatic by default: tried on every run,
+/// and when Windows refuses (only administrators and Performance Log Users may start one) the run
+/// goes on without it and says why (an info flag, never an error, never an elevation prompt).
+/// `"synthetic"` (a test seam for the end-to-end tests) feeds made-up events; the report names that
+/// source in `present_capture`.
 fn native_presents(coll: &Value, presentmon_running: bool, pid: u32) -> (Option<bench_win::etw::PresentCapture>, Value) {
     use bench_win::etw;
     let setting = &coll["present_etw"];
     if setting.as_str() == Some("synthetic") {
         return (Some(etw::PresentCapture::synthetic(pid, 120.0, 10)), json!({"status": "running", "source": "etw-native (synthetic test events)"}));
     }
+    let mode = etw_setting(setting);
     let rights = etw::rights();
     let rights_v = match &rights { Ok(how) => json!({"ok": true, "how": how}), Err(why) => json!({"ok": false, "why": why}) };
     if presentmon_running {
         return (None, json!({"status": "not_needed", "reason": "PresentMon is measuring the presents", "rights": rights_v}));
     }
-    if setting.as_bool() != Some(true) {
-        let why = match &rights {
-            Ok(how) => format!("turned off (opt-in: [collectors] present_etw = true); this session could start it ({how})"),
-            Err(why) => format!("turned off (opt-in: [collectors] present_etw = true); it would not start here: {why}"),
-        };
-        return (None, json!({"status": "disabled", "reason": why, "rights": rights_v}));
+    if mode == EtwSetting::Off {
+        return (None, json!({"status": "disabled", "reason": "turned off in config.toml ([collectors] present_etw = false)", "rights": rights_v}));
+    }
+    if let Err(why) = &rights {
+        // known up front: do not even try (no UAC, no error); the reason says how to enable it
+        return (None, json!({"status": "no_rights", "reason": format!("{why}; {ETW_HOW_TO}"), "rights": rights_v}));
     }
     match etw::PresentCapture::start(pid) {
         Ok(c) => (Some(c), json!({"status": "running", "source": "etw-native", "rights": rights_v})),
-        Err(e) => (None, json!({"status": e.status(), "reason": e.reason(), "rights": rights_v})),
+        Err(e) => {
+            let reason = if e.status() == "no_rights" { format!("{}; {ETW_HOW_TO}", e.reason()) } else { e.reason().to_string() };
+            (None, json!({"status": e.status(), "reason": reason, "rights": rights_v}))
+        }
     }
 }
 
@@ -630,6 +653,12 @@ struct Sampler {
     stop: Arc<AtomicBool>,
     threads: Vec<(&'static str, std::thread::JoinHandle<Value>)>,
     interval: f64,
+}
+
+/// Whether this run records the game window: off unless the launcher's checkbox (or `--video`) asks
+/// for it, or the tool config says `[video] enabled = true` (how an unattended harness turns it on).
+fn video_wanted(requested: bool, cfg: &Value) -> bool {
+    requested || cfg["video"]["enabled"].as_bool().unwrap_or(false)
 }
 
 /// Run `f` every `interval` until `stop` or until `game` exits: ticks stay on the schedule
@@ -1130,12 +1159,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
     };
 
-    // ---- preflight: the owner's apps, gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None,
-        prep("closing listed programs and checking the computer is quiet"));
-    let close: Vec<String> = ctx.cfg["run"]["close_apps"].as_array().into_iter().flatten().map(vstr).filter(|s| !s.is_empty()).collect();
-    let closed = if close.is_empty() { vec![] } else { winproc::close_apps(&close, Duration::from_secs(5)) };
-    ev.ev(json!({"event": "apps-closed", "names": closed}));
+    // ---- preflight: gates, host state before the test, system specs
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking the computer is quiet".into()), None, None, None, None,
+        prep("checking the computer is quiet"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect())
         .filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| vec![ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
@@ -2489,12 +2515,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn video_is_off_by_default_and_the_config_can_turn_it_on() {
+        assert!(!video_wanted(false, &json!({"video": {"enabled": false}})));
+        assert!(!video_wanted(false, &json!({})));
+        assert!(video_wanted(true, &json!({"video": {"enabled": false}})));
+        assert!(video_wanted(false, &json!({"video": {"enabled": true}})));
+    }
+
+    #[test]
+    fn present_etw_setting_defaults_to_auto() {
+        assert_eq!(etw_setting(&json!("auto")), EtwSetting::Auto);
+        assert_eq!(etw_setting(&Value::Null), EtwSetting::Auto);
+        assert_eq!(etw_setting(&json!(true)), EtwSetting::On);
+        assert_eq!(etw_setting(&json!("false")), EtwSetting::Off);
+        assert_eq!(etw_setting(&json!(false)), EtwSetting::Off);
+    }
+
+    #[test]
+    fn present_etw_off_and_presentmon_win_and_auto_never_errors() {
+        let off = json!({"present_etw": false});
+        let (c, info) = native_presents(&off, false, 1);
+        assert!(c.is_none());
+        assert_eq!(info["status"], "disabled");
+        let (c, info) = native_presents(&json!({"present_etw": "auto"}), true, 1);
+        assert!(c.is_none());
+        assert_eq!(info["status"], "not_needed");
+        // auto on an account without rights: refused with the how-to, no capture, no error
+        if etw_rights_missing() {
+            let (c, info) = native_presents(&json!({}), false, 1);
+            assert!(c.is_none());
+            assert_eq!(info["status"], "no_rights");
+            assert!(info["reason"].as_str().unwrap().contains("Performance Log Users"), "{info}");
+        }
+    }
+
+    fn etw_rights_missing() -> bool {
+        bench_win::etw::rights().is_err()
+    }
+
+    #[test]
     fn gate_overrides_from_run_and_gates_sections() {
         let scen = json!({"min_available_physical_gib": 8.0, "disk_quiet_s": 30});
         let g = merged_gates(Some(&scen), &json!({}));
         assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (8.0, 30.0));
         // [run] (older examples) still read
-        let g = merged_gates(Some(&scen), &json!({"run": {"allow_launch": true, "min_available_physical_gib": 11}}));
+        let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}}));
         assert_eq!(g.min_available_physical_gib, 11.0);
         // [gates] wins over [run]
         let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}, "gates": {"min_available_physical_gib": 12.5, "disk_quiet_s": 15}}));
