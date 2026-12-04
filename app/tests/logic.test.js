@@ -65,7 +65,7 @@ test("no cache banner until a usable layer, a valid game folder and a finished c
   const pb = L.cacheBanner(ok, g, { state: "partial", message: "Shaders partly warmed (about 40 %, the last warm-up was stopped)." }, "ask");
   assert.equal(pb.forced, true, "a partly warmed cache gets the warm-up pass first");
   assert.equal(pb.canWarm, true);
-  assert.match(pb.message, /partly warmed (about 40 %/);
+  assert.match(pb.message, /partly warmed \(about 40 %/);
   const u = L.cacheBanner(ok, g, { state: "unknown", message: "m" }, "ask");
   assert.equal(u.forced, false);
   assert.match(u.choiceText, /asked/);
