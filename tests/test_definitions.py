@@ -160,7 +160,11 @@ def test_launch_plan_is_isolated():
     settings = resolve(load_preset("series-x-default")).settings
     lp = ad.launch_plan(settings, Path("L/victory.exe"), Path("G/game.exe"), Path("R"), Path("C"), Path("R/data"))
     assert lp.supported and lp.argv[1] == "play" and lp.argv[2].endswith("game.exe")
-    assert lp.env["VICTORY_HOME"].endswith("home") and "VICTORY_CACHE_DIR" in lp.env and "VICTORY_DATA_DIR" in lp.env
+    # the port's home inside a private LOCALAPPDATA (forks that ignore VICTORY_HOME land there too)
+    home, lad = (lp.env[k].replace("\\", "/") for k in ("VICTORY_HOME", "LOCALAPPDATA"))
+    assert lad.endswith("home/localappdata") and home == lad + "/victory"
+    assert "VICTORY_CACHE_DIR" in lp.env and "VICTORY_DATA_DIR" in lp.env
+    assert "VICTORY_ADVISOR_FIRST=0" in lp.argv
     assert "VICTORY_BENCH_CSV=R/frames.csv" in [a.replace("\\", "/") for a in lp.argv]
     assert "VICTORY_FULLSCREEN=0" in lp.argv
     assert lp.settings_file["entries"]["VICTORY_MENU_RES"] == "1440"

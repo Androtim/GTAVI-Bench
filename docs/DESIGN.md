@@ -772,6 +772,23 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
   `{save}`, `{home}` placeholders. `{home}` is the layer's home owned by the harness
   (`<cache root>/home-<profile>`): kept between runs, so the layer's own warm-up marks survive,
   and never the user's own home, so the user's saved menu choices never reach a run.
+- **Isolation.** Every launchable VIctory-derived profile (and `generic`) keeps the port out of
+  the user's own folders with four `[launch]` keys: `LOCALAPPDATA` in `[launch.env]` points into
+  `{home}/localappdata` (the port's `%LOCALAPPDATA%\<name>` defaults: logs, menus, marks, caches),
+  `make_dirs` creates it, `scrub_env` removes the user's own `<P>_*` variables from the inherited
+  environment before the profile's variables are set again, and `cwd = "{run}"` starts the port in
+  the run folder (a `victory.toml` or `leonida.toml` in the port's folder is never read). The
+  `play` front-end profiles (`victory`, `victory-menu`, `victory-intel`) put `VICTORY_HOME` inside
+  that folder, `{home}/localappdata/victory`, with the menu file and the warm marks, so
+  `VICTORY_HOME` and `%LOCALAPPDATA%\victory` are the same folder: forks that ignore
+  `VICTORY_HOME` (fxceless-victory, victory-tapin) and the first-start mark of kilo-nvidia and its
+  forks (`advisor-shown\<build>`) stay in the tool's home, and `--set VICTORY_ADVISOR_FIRST=0`
+  keeps that 60 s explainer panel out of every run (the renamed forks set `<P>_ADVISOR_FIRST=0`
+  too). The lookups that must find the user's own files, read only (the DLSS runtime,
+  `user_warm_marks`, the play-cache candidates), expand `{localappdata}` from the tool's own
+  environment, never the port's. The launch plan lists the starting folder, the scrubbed prefixes
+  and whether `LOCALAPPDATA` is redirected; a variable naming the user's own layer data blocks the
+  run.
 - `[capabilities]`: the capability matrix. A non-empty string describes how the layer offers the
   capability; empty means absent.
 - `[frame_log]`: which reader turns the layer's per-frame file into frame times (below).
@@ -837,7 +854,7 @@ The tool runs the layer exe itself with the profile's argv. It never runs a rele
 - or they are downloads and installs, which are out of scope;
 - running them would touch the owner's data.
 
-The env lineage gets its own `LOCALAPPDATA` per run. The layout survey is in the research library: `analysis/gtavi-bench-layers-20261204.md`, section "Published releases".
+Every launchable VIctory-derived profile gets its own `LOCALAPPDATA` (see "Isolation" above). The layout survey is in the research library: `analysis/gtavi-bench-layers-20261204.md`, section "Published releases".
 
 Extra capabilities named by the survey and recorded in the matrix: `teleport` (Leonida:
 `LEONIDA_TELEPORT=<delay s>,<x>,<y>,<z>[,<hold ms>]`, a one-shot player move, not a camera pin) and
@@ -873,7 +890,7 @@ Missing capabilities degrade instead of failing:
 
 | Capability | What the harness needs | VIctory family |
 |---|---|---|
-| Launch | command line, environment, settings file for a preset | `victory.exe play <game> --set NAME=VALUE ...`; the preset becomes a settings-menu file in a per-run `VICTORY_HOME` (the layer applies that file over its command line, so a private home keeps the user's own menu choices out of the run); `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` point at the run's cache and save copy |
+| Launch | command line, environment, settings file for a preset | `victory.exe play <game> --set NAME=VALUE ...`; the preset becomes a settings-menu file in the harness's `VICTORY_HOME` (the layer applies that file over its command line, so a private home keeps the user's own menu choices out of the run); that home is `%LOCALAPPDATA%\victory` of a private `LOCALAPPDATA` (`{home}/localappdata`), the user's `VICTORY_*` are scrubbed and the run folder is the working folder (see "Isolation" above); `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` point at the run's cache and save copy |
 | Input without focus | a file the layer polls | `VICTORY_KEYS_FILE`: lines `<key> [<hold s> [<after s>]]`, read every 50 ms, delivered as keyboard keys and as the first pad's buttons; Leonida's `LEONIDA_KEYS_FILE` (diagnostics builds) is a held state instead: the keys named in the file are held while named, so with the profile's `[launch] keys_file_format = "held"` a press writes the key alone, waits its hold (at least 0.2 s) and empties the file (defect 33: Run 15's appended `Enter 0.2` held Enter down for good) |
 | Live settings and markers | change a switch while running | `VICTORY_LIVE_FILE`, read every 100 ms; the layer logs a stretch line at each change |
 | Camera pin | hold the rendered camera at a pose | external: the title's per-frame camera publish is patched out in memory (process suspended for each write) and the pose written into the camera frame; build-specific addresses come from a local map file, not from this repository |
@@ -984,9 +1001,12 @@ played and drained and the game closed (or the cache grew), else partial.
 game window shows the phase only.
 
 **Warm marks.** The reference family records a finished first-start preload as a file named by the
-executable's BLAKE3 prefix in `<layer home>/warmed`. The tool runs the layer with its own home, so a
+executable's BLAKE3 prefix in `<layer home>/warmed` (`warm_marks`; for the `play` profiles
+`{home}/localappdata/victory/warmed`, the port's `VICTORY_HOME`). Marks in the harness home's
+earlier folder, `{home}/warmed` (`old_warm_marks`, before the home moved on 2026-12-04), still count, read only. The tool
+runs the layer with its own home, so a
 fresh tool home has no mark: the user's own layer home (`user_warm_marks`, read only) counts too
-(note "warm mark found in the user's own layer home"). With no mark in either, the cache is stale
+(note "warm mark found in the user's own layer home"). With no mark in any, the cache is stale
 with the note and message "warm mark missing", not "made by another layer build".
 
 **During the run.** Where the profile names a compile source (reference family: the 5 s stats

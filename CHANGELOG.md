@@ -4,6 +4,14 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Fixed
+
+- The VIctory ports started through their `play` front-end (profiles `victory`, `victory-menu`, `victory-intel`; kilo-nvidia among them) could write into the user's own `%LOCALAPPDATA%\victory`: Bench set their home, cache and save folders but left `LOCALAPPDATA` and the user's own `VICTORY_*` variables as they were and started them in the port's folder. Two forks that ignore `VICTORY_HOME` (fxceless-victory, victory-tapin) read the user's `victory-settings.txt` over Bench's preset, wrote their play logs there and pruned the user's older ones; kilo-nvidia and seven forks wrote a first-start mark (`advisor-shown\<build>`) there. These profiles now run like the others: `LOCALAPPDATA` points into Bench's home for the port (`{home}/localappdata`), `VICTORY_HOME` is `%LOCALAPPDATA%\victory` inside it (the menu file and the warm marks moved with it), inherited `VICTORY_*` variables are removed before Bench's own are set, and the port starts in the run folder. `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` are unchanged. The DLSS runtime, the play-cache seed and the user's warm marks are still looked up, read only, in the user's own `%LOCALAPPDATA%`; warm marks in the old home folder (`{home}/warmed`) still count.
+- No first-start explainer panel in a run of those ports: with a private home every Bench home's first run of a build would have shown kilo-nvidia's 60 s "first start of a new build" performance panel over the picture. `--set VICTORY_ADVISOR_FIRST=0` turns it off (checked by the port before it writes its mark).
+- The `generic` profile (refused before launch today: no camera pin) gets the same isolation as the env-only VIctory profiles: a private `LOCALAPPDATA`, `VICTORY_HOME`, cache and save folders, inherited `VICTORY_*` removed, the run folder as the working folder.
+
 ## [1.0.3] - Unreleased
 
 ### Changed

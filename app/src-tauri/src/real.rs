@@ -548,6 +548,15 @@ fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, set
         let n = std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count() as u64).unwrap_or(0);
         step.now("checking the warm-up marks");
         let mut mark = bench_win::shadercache::victory_mark(&dir, exe);
+        // the harness home's earlier mark folder (`old_warm_marks`: before the port's home moved
+        // into the private LOCALAPPDATA), read only: a preload finished there still counts
+        if mark == "mismatch" {
+            if let Some(old) = spec.get("old_warm_marks").and_then(|v| v.as_str()) {
+                if bench_win::shadercache::victory_mark(&PathBuf::from(layers::expand(old, &vals)), exe) == "match" {
+                    mark = "match";
+                }
+            }
+        }
         let mut found_in_user_home = false;
         // a fresh tool-owned home has no marks: a preload finished in the user's own layer home
         // counts too (read only)

@@ -269,3 +269,86 @@ fn owner_builds_name_their_commit() {
         }
     }
 }
+
+/// The VIctory profiles launched through the port's `play` front-end (`victory`, `victory-menu`,
+/// `victory-intel`; kilo-nvidia among them): a private LOCALAPPDATA with the port's home inside
+/// it, so forks that ignore `VICTORY_HOME` (fxceless-victory, victory-tapin) and the first-start
+/// mark (`%LOCALAPPDATA%\victory\advisor-shown`) stay in the tool's home; the user's own
+/// `VICTORY_*` scrubbed with every variable the tool sets still reaching `play`; the run folder as
+/// the working folder; no first-start panel. The user's `%LOCALAPPDATA%` is still where the
+/// read-only lookups (DLSS runtime, play cache, warm marks) look (port folder audit 2026-12-04, F1).
+#[test]
+fn victory_play_profiles_keep_out_of_the_users_folders() {
+    const OWNER: &str = r"C:\Users\Alex\AppData\Local";
+    let lad = format!("{HOME}/localappdata");
+    let vhome = format!("{HOME}/localappdata/victory");
+    for id in ["victory", "victory-menu", "victory-intel"] {
+        let (p, mut lp, ex) = plan(id);
+        assert!(lp.supported && lp.argv[1] == "play", "{id}");
+        // the private LOCALAPPDATA, made before the start, and VICTORY_HOME = %LOCALAPPDATA%\victory
+        assert_eq!(lp.env.get("LOCALAPPDATA"), Some(&lad), "{id}");
+        assert_eq!(lp.env.get("VICTORY_HOME"), Some(&vhome), "{id}");
+        assert!(ex.make_dirs.iter().any(|d| d == &vhome), "{id}: {:?}", ex.make_dirs);
+        // the cache and the save copy unchanged
+        assert_eq!(lp.env["VICTORY_CACHE_DIR"], r"C:\cache\standard-x", "{id}");
+        assert_eq!(lp.env["VICTORY_DATA_DIR"], r"C:\out\run1\data", "{id}");
+        // the menu file and the warm marks in that home (where `play` reads and writes them)
+        assert_eq!(lp.settings_file["path"].as_str(), Some(format!("{vhome}/victory-settings.txt").as_str()), "{id}");
+        let mut vals = IndexMap::new();
+        vals.insert("home".to_string(), HOME.to_string());
+        let marks = p.data["shader_cache"]["warm_marks"].as_str().unwrap();
+        assert_eq!(layers::expand(marks, &vals), format!("{vhome}/warmed"), "{id}");
+        assert_eq!(layers::expand(p.data["shader_cache"]["old_warm_marks"].as_str().unwrap(), &vals), format!("{HOME}/warmed"), "{id}");
+        // the run folder as the working folder, the user's VICTORY_* scrubbed
+        assert_eq!(ex.cwd.as_deref(), Some(RUN), "{id}");
+        assert_eq!(ex.scrub_env, vec!["VICTORY_".to_string()], "{id}");
+        // no first-start explainer panel (`--set`: play clears an inherited one)
+        assert!(lp.argv.iter().any(|a| a == "VICTORY_ADVISOR_FIRST=0"), "{id}: {:?}", lp.argv);
+        // the read-only lookups expand {localappdata} from the tool's own environment: the user's folder
+        let getenv = |k: &str| match k {
+            "LOCALAPPDATA" => Some(OWNER.to_string()),
+            "VICTORY_CONFIG" => Some(format!(r"{OWNER}\victory\victory.toml")),
+            _ => None,
+        };
+        let sdk = format!(r"{OWNER}\victory\nvidia-sdk\Streamline\bin\x64");
+        let rt = layers::find_runtime(&p, &IndexMap::new(), r"D:\layers\x\target\release\x.exe", &getenv,
+            &|f| f.to_string_lossy().eq_ignore_ascii_case(&format!(r"{sdk}\sl.interposer.dll"))).unwrap();
+        assert_eq!(rt.dir.as_deref(), Some(sdk.as_str()), "{id}");
+        let seed = bench_core::playseed::Spec::from_profile(&p.data).unwrap();
+        let found = bench_core::playseed::candidates(&seed, &getenv, r"D:\layers\x\target\release");
+        assert!(found.iter().any(|(_, d)| d == &format!(r"{OWNER}\victory\cache")), "{id}: {found:?}");
+        assert!(p.data["shader_cache"]["user_warm_marks"].as_str().unwrap().starts_with("{localappdata}/"), "{id}");
+        // the launch as the runner makes it: the runtime named through its switch, the parent's
+        // VICTORY_* gone, every variable the tool sets present with its value
+        lp.env.insert(rt.env.clone(), rt.dir.clone().unwrap());
+        let parent = vec![("Path".to_string(), r"C:\W".to_string()), ("LOCALAPPDATA".into(), OWNER.into()),
+                          ("VICTORY_HOME".into(), format!(r"{OWNER}\victory")), ("VICTORY_CONFIG".into(), format!(r"{OWNER}\victory\victory.toml")),
+                          ("victory_adapter".into(), "1".into()), ("VICTORY_ADVISOR_FIRST".into(), "1".into())];
+        let env = layers::scrubbed_env(parent, &ex.scrub_env, &lp.env).expect("scrubbed");
+        let get = |k: &str| env.iter().filter(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        for (k, v) in &lp.env {
+            assert_eq!(get(k), vec![v.as_str()], "{id}: {k}");
+        }
+        assert!(get("VICTORY_CONFIG").is_empty() && get("VICTORY_ADAPTER").is_empty() && get("VICTORY_ADVISOR_FIRST").is_empty(), "{id}: {env:?}");
+        assert_eq!(get("Path"), vec![r"C:\W"], "{id}");
+        // only the DLSS runtime (loaded, never written) names the user's folder
+        for (k, v) in &env {
+            assert!(k == &rt.env || !v.to_lowercase().starts_with(&OWNER.to_lowercase()), "{id}: {k}={v}");
+        }
+    }
+}
+
+/// G6: the generic profile (refused today: no camera pin) carries the env lineage's isolation, so
+/// it stays out of the user's folders if it is ever allowed to run.
+#[test]
+fn generic_profile_is_isolated() {
+    let (_, lp, ex) = plan("generic");
+    assert!(lp.supported);
+    assert_eq!(lp.env.get("LOCALAPPDATA").map(String::as_str), Some(r"C:\cache\home-x/localappdata"));
+    assert!(ex.make_dirs.iter().any(|d| d == r"C:\cache\home-x/localappdata"));
+    assert_eq!(lp.env["VICTORY_HOME"], HOME);
+    assert_eq!(lp.env["VICTORY_CACHE_DIR"], r"C:\cache\standard-x");
+    assert_eq!(lp.env["VICTORY_DATA_DIR"], r"C:\out\run1\data");
+    assert_eq!(ex.scrub_env, vec!["VICTORY_".to_string()]);
+    assert_eq!(ex.cwd.as_deref(), Some(RUN));
+}
