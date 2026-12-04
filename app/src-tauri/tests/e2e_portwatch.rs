@@ -52,6 +52,7 @@ fn run_case(d: &Path, desk: Option<&TestDesktop>) -> Case {
         pretest_seconds: Some(1.0),
         desktop: desk.map(|d| (d.handle, d.startup_name())),
         portwatch_host: Some(PortwatchHost { gpus: vec![("NVIDIA GeForce RTX 4080".into(), Some(16384))], desktop: (Some(3840), Some(2160)) }),
+        legacy_layout: true,
         cold_run_without_warmup: true,
         ..Default::default()
     });

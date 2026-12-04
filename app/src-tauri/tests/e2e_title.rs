@@ -136,7 +136,9 @@ fn a_loading_screen_drawing_like_the_world_is_not_ready() {
     // 3.5 s holds at least three of the fake's 1 s stats lines, so always a burst while loading
     assert_eq!(ready[0]["criteria"]["compile_quiet_s"], 3.5, "{}", ready[0]);
     let checks = events(&c, "shot-check");
-    assert_eq!(checks.len(), 16, "one check per measured shot");
+    let standard: Value = serde_json::from_str(&std::fs::read_to_string(format!("{REPO}/paths/standard.json")).unwrap()).unwrap();
+    let measured = standard["segments"].as_array().unwrap().iter().filter(|s| s["measured"] == true).count();
+    assert_eq!(checks.len(), measured, "one check per measured shot");
     assert!(checks.iter().all(|e| e["ok"] == true && e["stats"]["draws"] == 3000.0), "{checks:?}");
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(c.dir.join("report.json")).unwrap()).unwrap();
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());

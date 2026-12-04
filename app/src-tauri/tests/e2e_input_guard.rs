@@ -80,9 +80,9 @@ fn input_and_focus_during_shots_are_flagged_and_the_layer_is_told_to_ignore_real
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
 
     // the layer was told to leave real input out (its key file still works: the title press)
-    let launch = std::fs::read_to_string(dir.join("run.json")).unwrap();
-    assert!(launch.contains("VICTORY_SCRIPTED_INPUT_ONLY=1"), "the profile sets the switch for runs");
     let events = std::fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    let launch = events.lines().find(|l| l.contains("\"event\":\"launch\"")).unwrap_or_default();
+    assert!(launch.contains("VICTORY_SCRIPTED_INPUT_ONLY=1"), "the profile sets the switch for runs (the launch's --set): {launch}");
     assert_eq!(events.lines().filter(|l| l.contains("\"event\":\"key\"")).count(), 1, "the key file press still went through");
     // this fake executable lacks the switch's name, so the guard watches pads too
     assert!(events.contains("\"kind\":\"start\"") && events.contains("\"pads_watched\":true"), "{events}");

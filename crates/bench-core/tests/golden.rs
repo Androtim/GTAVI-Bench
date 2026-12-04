@@ -99,37 +99,57 @@ fn framegen_counts() {
 #[test]
 fn definitions_settings_mapping_match_python() {
     let g = load("definitions.json");
+    // GTAVI_BENCH_BLESS_DEFS=<file>: write definitions.json with the Rust values in place of the
+    // compared ones (after a deliberate definitions change, when gen_golden.py cannot regenerate it;
+    // reformat with `json.dumps(indent=1)` and review the diff)
+    let bless = std::env::var_os("GTAVI_BENCH_BLESS_DEFS");
+    let gm = std::cell::RefCell::new(g.clone());
+    let same = |got: &Value, ptr: &str, what: &str| {
+        if bless.is_some() {
+            let mut gb = gm.borrow_mut();
+            if let Some(v) = gb.pointer_mut(ptr) {
+                *v = got.clone();
+            } else if let Some((parent, key)) = ptr.rsplit_once('/') {
+                if let Some(o) = gb.pointer_mut(parent).and_then(Value::as_object_mut) {
+                    o.insert(key.to_string(), got.clone());
+                }
+            }
+        } else {
+            assert_same(got, g.pointer(ptr).unwrap_or(&Value::Null), what);
+        }
+    };
     let src = Source::embedded();
     for (id, p) in g["presets"].as_object().unwrap() {
         let l = defs::load_preset(id, &src).unwrap();
-        assert_same(&l.reference(), &p["ref"], id);
-        assert_same(&ser(&layers::from_preset(&l.data)), &p["resolved"], id);
+        let _ = p;
+        same(&l.reference(), &format!("/presets/{id}/ref"), id);
+        same(&ser(&layers::from_preset(&l.data)), &format!("/presets/{id}/resolved"), id);
     }
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
     for (id, p) in g["plans"].as_object().unwrap() {
         let l = defs::load_path(id, &fixture).unwrap();
-        assert_same(&l.reference(), &p["ref"], id);
+        let _ = p;
+        same(&l.reference(), &format!("/plans/{id}/ref"), id);
         let plan: Vec<Value> = defs::plan(&l.data).iter().map(|e| {
             let mut v = ser(e);
             if v["keyframes"].is_null() { v["keyframes"] = Value::Null }
             v
         }).collect();
-        assert_same(&json!(plan), &p["plan"], &format!("plan {id}"));
-        assert_same(&json!(defs::path_shots(&l.data)), &p["shots"], &format!("shots {id}"));
-        assert_same(&json!(defs::check_path_semantics(&l.data)), &p["check"], &format!("check {id}"));
+        same(&json!(plan), &format!("/plans/{id}/plan"), &format!("plan {id}"));
+        same(&json!(defs::path_shots(&l.data)), &format!("/plans/{id}/shots"), &format!("shots {id}"));
+        same(&json!(defs::check_path_semantics(&l.data)), &format!("/plans/{id}/check"), &format!("check {id}"));
     }
     let sc = defs::load_scenario("standard", &src).unwrap();
-    assert_same(&sc.reference(), &g["scenario"]["ref"], "scenario");
+    same(&sc.reference(), "/scenario/ref", "scenario");
     let all = layers::load_profiles(&src).unwrap();
     let mut names: Vec<&String> = all.keys().collect();
     names.sort();
-    assert_same(&json!(names), &g["profile_names"], "profile names");
+    same(&json!(names), "/profile_names", "profile names");
     let profiles = layers::distinct_profiles(&src).unwrap();
     for p in &profiles {
-        let w = &g["profiles"][&p.id];
-        assert_same(&json!({"version": p.version, "status": p.status, "title": p.title, "file": p.file, "capabilities": p.capability_matrix(),
+        same(&json!({"version": p.version, "status": p.status, "title": p.title, "file": p.file, "capabilities": p.capability_matrix(),
                             "capability_lines": layers::capability_lines(p), "save_env": layers::save_env(p), "launchable": p.launchable(), "data": p.data}),
-                    w, &p.id);
+                    &format!("/profiles/{}", p.id), &p.id);
     }
     assert_eq!(profiles.len(), g["profiles"].as_object().unwrap().len());
     for (key, r) in g["resolve"].as_object().unwrap() {
@@ -137,15 +157,16 @@ fn definitions_settings_mapping_match_python() {
         let preset = defs::load_preset(preset_id, &src).unwrap();
         let ov = layers::overrides_from_value(&r["overrides_in"]).unwrap();
         let res = layers::resolve(&preset, &ov);
-        assert_same(&json!({"overrides_in": r["overrides_in"], "settings": res.settings, "overrides": res.overrides, "custom": res.custom()}), r, key);
+        same(&json!({"overrides_in": r["overrides_in"], "settings": res.settings, "overrides": res.overrides, "custom": res.custom()}), &format!("/resolve/{key}"), key);
         for p in &profiles {
             let m = layers::map_settings(p, &res.settings);
-            assert_same(&ser(&m), &g["mapping"][format!("{key}@{}", p.id)], &format!("map {key}@{}", p.id));
+            same(&ser(&m), &format!("/mapping/{key}@{}", p.id), &format!("map {key}@{}", p.id));
             if let Some(want) = g["launch"].get(format!("{key}@{}", p.id)) {
                 let lp = layers::launch_plan(p, &res.settings, &layers::LaunchPaths { layer_exe: "L/layer.exe", game_exe: "G/game.exe", run_dir: "R",
                     cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") }, None);
-                assert_same(&json!({"supported": lp.supported, "argv": lp.argv, "env": lp.env, "settings_file": lp.settings_file, "files": lp.files}),
-                            want, &format!("launch {key}@{}", p.id));
+                let _ = want;
+                same(&json!({"supported": lp.supported, "argv": lp.argv, "env": lp.env, "settings_file": lp.settings_file, "files": lp.files}),
+                     &format!("/launch/{key}@{}", p.id), &format!("launch {key}@{}", p.id));
             }
         }
     }
@@ -158,6 +179,9 @@ fn definitions_settings_mapping_match_python() {
     vals.insert("home".to_string(), "H".to_string());
     assert_eq!(layers::expand("{run}/keys.txt {x} {home}", &vals), g["expand"].as_str().unwrap());
     assert!(defs::save_manifest("first").unwrap().len() >= 10);
+    if let Some(out) = &bless {
+        std::fs::write(out, serde_json::to_string_pretty(&*gm.borrow()).unwrap()).unwrap();
+    }
 }
 
 #[test]

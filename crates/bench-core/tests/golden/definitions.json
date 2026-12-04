@@ -4,7 +4,7 @@
    "ref": {
     "id": "portwatch",
     "version": "1.0.0",
-    "sha256": "ff096e61983c7d2e7c4c90e959d47f1d3157e5fba32071d1a6e9a070d081bbd7"
+    "sha256": "d1f30abcf38b2608e5e709f2a1cbe6ecf1707ccd134a83f040efccc3a99554e6"
    },
    "resolved": {
     "console_profile": "series-x",
@@ -4206,7 +4206,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -4329,7 +4329,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -4487,7 +4487,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": null,
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -4608,7 +4608,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -7012,7 +7012,7 @@
     "camera_path_player": null,
     "frame_log": null,
     "frame_log_summary": "stats-line-5s",
-    "graceful_close": "wm-close",
+    "graceful_close": "sc-close",
     "effective_settings_readback": "victory-play-log",
     "shader_compile_log": "stats-line-being-made",
     "launch": true
@@ -7078,7 +7078,8 @@
      ]
     },
     "capability_evidence": {
-     "key_file_input": "VICTORY_KEYS_FILE"
+     "key_file_input": "VICTORY_KEYS_FILE",
+     "real_input_ignored": "VICTORY_SCRIPTED_INPUT_ONLY"
     },
     "save": {
      "data_env": "VICTORY_DATA_DIR",
@@ -7133,7 +7134,8 @@
       "VICTORY_WARMUP_RESTART": "0",
       "VICTORY_MOUSE_CAPTURE": "0",
       "VICTORY_KEYS_FILE": "{run}/keys.txt",
-      "VICTORY_LIVE_FILE": "{run}/live.txt"
+      "VICTORY_LIVE_FILE": "{run}/live.txt",
+      "VICTORY_SCRIPTED_INPUT_ONLY": "1"
      }
     },
     "camera": {
@@ -7153,6 +7155,7 @@
      ],
      "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
      "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
+     "real_input_ignored": "VICTORY_SCRIPTED_INPUT_ONLY=1",
      "camera_pin": "",
      "clock_pin": "",
      "weather_pin": "",
@@ -7161,7 +7164,7 @@
      "camera_path_player": "",
      "frame_log": "",
      "frame_log_summary": "stats-line-5s",
-     "graceful_close": "wm-close",
+     "graceful_close": "sc-close",
      "effective_settings_readback": "victory-play-log",
      "shader_compile_log": "stats-line-being-made"
     },
@@ -7759,12 +7762,12 @@
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
-    "window_mode"
+    "window_mode",
+    "upscaler",
+    "upscaler_mode"
    ]
   },
   "portwatch+none@victory-xmem": {
@@ -7780,11 +7783,13 @@
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none"
    },
-   "unsupported": [],
+   "unsupported": [
+    "upscaler: VIctory-xmem has no DLSS (its upscaler is FSR 4.1) and no switch for no upscaling",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=quality: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
@@ -8284,12 +8289,12 @@
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
-    "window_mode"
+    "window_mode",
+    "upscaler",
+    "upscaler_mode"
    ]
   },
   "portwatch+s@victory-xmem": {
@@ -8305,11 +8310,13 @@
     "console_profile": "cli:--console=series-s",
     "ray_tracing": "none"
    },
-   "unsupported": [],
+   "unsupported": [
+    "upscaler: VIctory-xmem has no DLSS (its upscaler is FSR 4.1) and no switch for no upscaling",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=quality: no mapping rule matched"
+   ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
@@ -8810,12 +8817,12 @@
    "applied": {
     "console_profile": "cli:--console=series-x",
     "ray_tracing": "none",
-    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "none",
+    "upscaler_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
@@ -8833,13 +8840,13 @@
    },
    "applied": {
     "console_profile": "cli:--console=series-x",
-    "ray_tracing": "none"
+    "ray_tracing": "none",
+    "upscaler": "none",
+    "upscaler_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
@@ -9366,12 +9373,12 @@
     "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
    ],
    "uncontrolled": [
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
-    "window_mode"
+    "window_mode",
+    "upscaler",
+    "upscaler_mode"
    ]
   },
   "portwatch+rt@victory-xmem": {
@@ -9390,12 +9397,13 @@
     "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
    },
    "unsupported": [
-    "hardware ray tracing is not exposed by this lineage (software BVH builder only)"
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)",
+    "upscaler: VIctory-xmem has no DLSS (its upscaler is FSR 4.1) and no switch for no upscaling",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=dlaa: no mapping rule matched"
    ],
    "uncontrolled": [
     "output_resolution",
-    "upscaler",
-    "upscaler_mode",
     "framegen",
     "framegen_type",
     "frame_cap_fps",
@@ -19633,6 +19641,355 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "portwatch+none@victory-fsr4k": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [
+    "upscaler: these forks' upscaler is AMD FSR (DLSS, where inherited, is not mapped)",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=quality: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@victory-xess": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none"
+   },
+   "unsupported": [
+    "upscaler: VIctory-Intel-Arc's upscaler the tool can set is Intel XeSS (or the game's own)",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=quality: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+none@victory-intel": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000",
+     "VICTORY_XESS": "0"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=quality; menu:VICTORY_XESS=0",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+s@victory-fsr4k": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "1920x1080"
+    },
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=1920x1080"
+   },
+   "unsupported": [
+    "upscaler: these forks' upscaler is AMD FSR (DLSS, where inherited, is not mapped)",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=quality: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@victory-xess": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {
+     "--console": "series-s"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-s",
+    "ray_tracing": "none"
+   },
+   "unsupported": [
+    "upscaler: VIctory-Intel-Arc's upscaler the tool can set is Intel XeSS (or the game's own)",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=quality: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+s@victory-intel": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-s",
+     "VICTORY_MENU_RES": "1440",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "quality",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000",
+     "VICTORY_XESS": "0"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-s",
+    "output_resolution": "menu:VICTORY_MENU_RES=1440",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=quality; menu:VICTORY_XESS=0",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+fg@victory-fsr4k": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160",
+    "upscaler": "none",
+    "upscaler_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@victory-xess": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_XESS": "0"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "none",
+    "upscaler": "env:VICTORY_XESS=0",
+    "upscaler_mode": "none"
+   },
+   "unsupported": [],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+fg@victory-intel": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "off",
+     "VICTORY_MENU_FRAMEGEN": "2",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "60",
+     "VICTORY_XESS": "0"
+    },
+    "set": {
+     "VICTORY_FULLSCREEN": "0"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=off; menu:VICTORY_XESS=0",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=2",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "none",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=60",
+    "window_mode": "set:VICTORY_FULLSCREEN=0"
+   },
+   "unsupported": [],
+   "uncontrolled": []
+  },
+  "portwatch+rt@victory-fsr4k": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_OUTPUT": "3840x2160"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1",
+    "output_resolution": "env:VICTORY_OUTPUT=3840x2160"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)",
+    "upscaler: these forks' upscaler is AMD FSR (DLSS, where inherited, is not mapped)",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=dlaa: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@victory-xess": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {
+     "VICTORY_BVH_BUILDER": "1"
+    },
+    "cli": {
+     "--console": "series-x"
+    }
+   },
+   "applied": {
+    "console_profile": "cli:--console=series-x",
+    "ray_tracing": "env:VICTORY_BVH_BUILDER=1"
+   },
+   "unsupported": [
+    "hardware ray tracing is not exposed by this lineage (software BVH builder only)",
+    "upscaler: VIctory-Intel-Arc's upscaler the tool can set is Intel XeSS (or the game's own)",
+    "upscaler=dlss: no mapping rule matched",
+    "upscaler_mode=dlaa: no mapping rule matched"
+   ],
+   "uncontrolled": [
+    "output_resolution",
+    "framegen",
+    "framegen_type",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
+  "portwatch+rt@victory-intel": {
+   "channels": {
+    "menu": {
+     "VICTORY_MENU_CONSOLE": "series-x",
+     "VICTORY_MENU_RES": "4k",
+     "VICTORY_MENU_S_RES": "720",
+     "VICTORY_MENU_DLSS": "dlaa",
+     "VICTORY_MENU_FRAMEGEN": "0",
+     "VICTORY_MENU_FG_TYPE": "auto",
+     "VICTORY_MENU_FPS": "1000",
+     "VICTORY_XESS": "0"
+    },
+    "set": {
+     "VICTORY_BVH_BUILDER": "1",
+     "VICTORY_HW_RT": "1",
+     "VICTORY_FULLSCREEN": "1"
+    },
+    "env": {},
+    "cli": {}
+   },
+   "applied": {
+    "console_profile": "menu:VICTORY_MENU_CONSOLE=series-x",
+    "output_resolution": "menu:VICTORY_MENU_RES=4k",
+    "upscaler_mode": "menu:VICTORY_MENU_S_RES=720",
+    "upscaler": "menu:VICTORY_MENU_DLSS=dlaa; menu:VICTORY_XESS=0",
+    "framegen": "menu:VICTORY_MENU_FRAMEGEN=0",
+    "framegen_type": "menu:VICTORY_MENU_FG_TYPE=auto",
+    "ray_tracing": "set:VICTORY_BVH_BUILDER=1; set:VICTORY_HW_RT=1",
+    "frame_cap_fps": "menu:VICTORY_MENU_FPS=1000",
+    "window_mode": "set:VICTORY_FULLSCREEN=1"
+   },
+   "unsupported": [],
+   "uncontrolled": []
   }
  },
  "resolve": {
@@ -23246,7 +23603,7 @@
   "ref": {
    "id": "standard",
    "version": "0.3.0",
-   "sha256": "ab0f52994b0d1e65f7695ef7ea15848cde23a397e7ca81ced01e82985658c1c4",
+   "sha256": "00ab558d4f23f9b4f3e7e7ded853197e0f475fa473408fe150573a0ca9b4b4e8",
    "status": "ready"
   },
   "path": "standard",
