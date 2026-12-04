@@ -123,6 +123,10 @@ pub fn summarize(r: &Value) -> String {
         let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();
         out.push(format!("  - {} {}{}: {}", py_str(&fl["severity"]), py_str(&fl["code"]), seg, py_str(&fl["detail"])));
     }
+    // loading: each phase's time and its measurements, apart from the shots (not measured says why, never 0)
+    if let Some(ld) = run.get("loading").filter(|v| truthy(v)) {
+        out.extend(loading_section(ld));
+    }
     out.extend(["".into(), "## Frame times (measured segments)".into(), "".into(),
         "| segment | frames | mean ms | median | p95 | p99 | p99.9 | max | fps | 1% low | 0.1% low | >=50 | >=100 | >=250 | >=1000 | stutter/min |".into(),
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|".into()]);
@@ -450,4 +454,70 @@ pub fn compare(a: &Value, b: &Value) -> String {
         }
     }
     out.join("\n") + "\n"
+}
+
+/// The summary's Loading section from the report's `run.loading` (1.6.0): each phase's time and
+/// its measurements, apart from the shots (not measured says why, never 0), and the shader warm-up.
+pub fn loading_section(ld: &Value) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let m = |x: &Value, k: &str, nd: usize| if x["status"] == "measured" { f(&x[k], nd) } else { "n/m".into() };
+    let mp = |x: &Value, nd: usize| if x["status"] == "measured" { format!("{} / {}", f(&x["median"], nd), f(&x["peak"], nd)) } else { "n/m".into() };
+    out.extend(["".into(), "## Loading (load times and loading performance, not the shots' frame times)".into(), "".into(),
+        "| phase | seconds | frames | mean ms | p95 | p99 | >=100 | >=250 | >=1000 | longest ms | commit GiB med / peak | WS GiB med / peak | private WS GiB med / peak | hard faults | process CPU % med / peak | busiest core % med / peak | GPU % med / peak | VRAM GiB dedicated / shared peak | disk read MiB/s med / peak | MiB read | compile lines (with compiles) | max being made |".into(),
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|".into()]);
+    let mut missing = vec![];
+    for p in ld["phases"].as_array().into_iter().flatten() {
+        if p["status"] != "measured" {
+            out.push(format!("| {} | n/m |{}", py_str(&p["label"]), " n/m |".repeat(20)));
+            missing.push(format!("{}: {}", py_str(&p["label"]), py_str(&p["reason"])));
+            continue;
+        }
+        let st = &p["stats"];
+        let (ft, mem, cpu, gpu, io, c) = (&st["frame_time"], &st["memory"], &st["cpu"], &st["gpu"], &st["disk_read"], &st["compiles"]);
+        let vram = if gpu["dedicated_gib"]["status"] == "measured" || gpu["shared_gib"]["status"] == "measured" {
+            format!("{} / {}", m(&gpu["dedicated_gib"], "peak", 2), m(&gpu["shared_gib"], "peak", 2))
+        } else { "n/m".into() };
+        let gpu_pct = if gpu["utilisation_pct"]["status"] == "measured" { mp(&gpu["utilisation_pct"], 0) } else { mp(&gpu["process_busiest_engine_pct"], 0) };
+        out.push(format!("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {vram} | {} | {} | {} | {} |",
+            py_str(&p["label"]), f(&p["s"], 1), m(ft, "frames", 0), m(ft, "mean_ms", 1), m(ft, "p95_ms", 1), m(ft, "p99_ms", 1), m(ft, "ge_100ms", 0),
+            m(ft, "ge_250ms", 0), m(ft, "ge_1000ms", 0), m(ft, "longest_ms", 0), mp(&mem["private_commit_gib"], 2), mp(&mem["working_set_gib"], 2),
+            mp(&mem["private_working_set_gib"], 2), m(&st["hard_faults"], "count", 0), mp(&cpu["process_pct_of_all_logical"], 0),
+            mp(&cpu["host_busiest_core_pct"], 0), gpu_pct, if io["status"] == "measured" { format!("{} / {}", f(&io["mib_per_s_median"], 1), f(&io["mib_per_s_peak"], 1)) } else { "n/m".into() },
+            m(io, "total_mib", 0), if c["status"] == "measured" { format!("{} ({})", py_str(&c["lines"]), py_str(&c["lines_with_compiles"])) } else { "n/m".into() },
+            m(c, "max_being_made", 0)));
+    }
+    out.push(String::new());
+    let tot: Vec<String> = ld["totals"].as_array().into_iter().flatten().map(|t| format!("{} {}", py_str(&t["label"]).to_lowercase(),
+        if t["status"] == "measured" { format!("{} s", f(&t["s"], 1)) } else { "not measured".into() })).collect();
+    out.push(format!("Totals: {}.", tot.join("; ")));
+    let pr = if ld["title_presses"].is_null() { "not recorded".to_string() } else { py_str(&ld["title_presses"]) };
+    out.push(format!("Shader cache at launch: {} (load times compare only between equal cache states); title presses: {pr}. n/m = not measured.",
+        py_str(&ld["shader_cache_at_launch"])));
+    if !missing.is_empty() {
+        out.push(format!("Not measured: {}.", missing.join("; ")));
+    }
+    let w = &ld["warmup"];
+    if w.is_object() {
+        let pass = py_str(&w["pass"]);
+        if w["status"] == "measured" {
+            let c = &w["compiles"];
+            let comp = if c["status"] == "measured" {
+                let made = if c["made_total"].is_number() { format!(", {} made", f(&c["made_total"], 0)) } else { String::new() };
+                let rate = if c["peak_rate_per_s"].is_number() { format!(", up to {} made per second", f(&c["peak_rate_per_s"], 1)) } else { String::new() };
+                format!("up to {} pipelines being made{rate}{made} ({})", f(&c["max_being_made"], 0), py_str(&c["source"]))
+            } else {
+                format!("compiles not measured: {}", py_str(&c["reason"]))
+            };
+            let drain = match (w["drain_s"].as_f64(), w["drained"].as_bool()) {
+                (Some(_), Some(true)) => format!(", then {} s until the compiles finished", f(&w["drain_s"], 1)),
+                (Some(_), Some(false)) => format!(", then {} s waiting for the compiles (given up, {} still being made)", f(&w["drain_s"], 1), py_str(&c["being_made_at_end"])),
+                _ => String::new(),
+            };
+            out.push(format!("Shader warm-up ({pass}): {} s from the first world frame (route {} s{drain}); {comp}.",
+                f(&w["duration_s"], 1), f(&w["route_s"], 1)));
+        } else {
+            out.push(format!("Shader warm-up ({pass}): not measured: {}.", py_str(&w["reason"])));
+        }
+    }
+    out
 }

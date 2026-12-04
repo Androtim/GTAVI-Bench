@@ -93,6 +93,8 @@ test("settings line and custom badge", () => {
   assert.equal(L.valueLabel("frame_cap_fps", "0"), "Uncapped");
   assert.equal(L.valueLabel("framegen", "2x"), "On (2x)");
   assert.equal(L.valueLabel("output_resolution", "2560x1440"), "2560 x 1440");
+  assert.equal(L.valueLabel("upscaler", "xess"), "XeSS");
+  assert.equal(L.valueLabel("upscaler_mode", "ultraquality"), "Ultra quality");
 });
 
 test("formatting", () => {
@@ -103,6 +105,12 @@ test("formatting", () => {
   const lines = L.resultLines({ shots: [{ name: "a", valid: true, frameTimeMedianMs: 10, frameTimeP95Ms: 13, frameTimeP99Ms: 17 }],
     privateCommitPeakGib: 20.5, workingSetPeakGib: 12, flags: ["X"], message: "done" });
   assert.deepEqual(lines, ["1/1 shots valid", "a: median 10.0 ms, p95 13.0 ms, p99 17.0 ms", "Peak private commit 20.50 GiB, peak working set 12.00 GiB", "Flags: X", "done"]);
+  // loading: its own block after the shots; a phase not measured says so
+  const withLoading = L.resultLines({ shots: [], loadingCache: "stale", flags: [],
+    loading: [{ label: "Launch to game window", seconds: 4.764, detail: "" },
+              { label: "Game window to title screen shown", seconds: null, detail: "not measured: no title_detected event" }] });
+  assert.deepEqual(withLoading, ["Loading (shader cache stale at launch)", "Launch to game window: 4.8 s",
+    "Game window to title screen shown: not measured: no title_detected event"]);
 });
 
 const PRESETS = [

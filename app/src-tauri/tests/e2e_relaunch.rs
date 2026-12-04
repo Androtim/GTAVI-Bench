@@ -52,7 +52,7 @@ fn warm_up_measured_and_one_more_launch_in_one_process_with_video_and_overlay() 
     let home = d.join("home");
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
+        "[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));
     let svc = RealService::with(home, TestOptions {
         legacy_layout: true,

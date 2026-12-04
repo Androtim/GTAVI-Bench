@@ -250,3 +250,69 @@ fn time_of_day_set_hold_mismatch_restore() {
     assert!(r.graceful, "{r:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Start the fake in play mode with `boot` as its fake-game.txt; returns once its window exists.
+fn start_with_boot(tag: &str, boot: &str) -> (bench_win::winproc::Launched, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("bench-win-close-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("home")).unwrap();
+    std::fs::write(dir.join("fake-game.txt"), boot).unwrap();
+    let spec = LaunchSpec {
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_fake_game")),
+        args: vec!["run".into(), "x.exe".into()],
+        cwd: Some(dir.clone()),
+        env: [
+            ("VICTORY_HOME".to_string(), dir.join("home").to_string_lossy().into_owned()),
+            ("FAKEGAME_MAX_S".to_string(), "60".to_string()),
+        ]
+        .into(),
+        stdout_path: Some(dir.join("stdout.txt")),
+        ..Default::default()
+    };
+    let p = launch(&spec).unwrap();
+    let t0 = Instant::now();
+    while windows_of(p.pid).is_empty() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "no window");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    (p, dir)
+}
+
+/// Defect 29: longroad, ReVIctory and mandy end their title only on WM_SYSCOMMAND SC_CLOSE (WM_CLOSE
+/// is ignored); the close request follows the profile and falls back to the other after a third
+/// of the timeout.
+#[test]
+fn close_requests_follow_the_profile_and_fall_back() {
+    use bench_win::winproc::{close_gracefully_with, CloseMethod};
+    let timeout = Duration::from_secs(6);
+    // an SC_CLOSE-only title asked with SC_CLOSE: graceful at once, no fallback
+    let (p, dir) = start_with_boot("sc", "close = sc\n");
+    let r = close_gracefully_with(&p, timeout, CloseMethod::ScClose);
+    assert!(r.graceful && r.fallback.is_none() && r.method.as_deref() == Some("sc-close"), "{r:?}");
+    assert!(r.graceful_s.unwrap() < 2.0, "{r:?}");
+    assert_eq!(r.exit_code, Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+    // the same title asked with WM_CLOSE (the old behaviour: Run 12 ended ungracefully): ignored,
+    // then SC_CLOSE after a third of the timeout closes it gracefully
+    let (p, dir) = start_with_boot("sc-wm", "close = sc\n");
+    let r = close_gracefully(&p, timeout);
+    assert!(r.graceful, "{r:?}");
+    let fb = r.fallback.clone().expect("a fallback");
+    assert!(fb.starts_with("sc-close after"), "{r:?}");
+    assert!(r.graceful_s.unwrap() >= 1.9, "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    // a WM_CLOSE-only title asked with SC_CLOSE first: WM_CLOSE as the fallback
+    let (p, dir) = start_with_boot("wm", "close = wm\n");
+    let r = close_gracefully_with(&p, timeout, CloseMethod::ScClose);
+    assert!(r.graceful && r.fallback.as_deref().is_some_and(|f| f.starts_with("wm-close after")), "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    // the default fake (both): SC_CLOSE ends it at once
+    let (p, dir) = start_with_boot("both", "");
+    let r = close_gracefully_with(&p, timeout, CloseMethod::ScClose);
+    assert!(r.graceful && r.fallback.is_none(), "{r:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(CloseMethod::from_capability("sc-close"), CloseMethod::ScClose);
+    assert_eq!(CloseMethod::from_capability("wm-close"), CloseMethod::WmClose);
+    assert_eq!(CloseMethod::from_capability(""), CloseMethod::WmClose);
+}

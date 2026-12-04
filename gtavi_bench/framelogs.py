@@ -21,7 +21,9 @@ import re
 from pathlib import Path
 
 STATS_LINE = re.compile(r"(?:^|[\s:])([\d.]+) fps, ([\d.]+) ms/frame.*?([\d.]+) draws/frame")
-BEING_MADE = re.compile(r"dropped ([\d.]+) draws or dispatches \((\d+) being made\)")
+# every wording: "dropped <d> draws or dispatches (<n> being made)" (VIctory, Darner) and
+# "dropped <d> without a host pipeline (<n> being made)" (longroad, HITMAN-V7, Leonida)
+BEING_MADE = re.compile(r"dropped [\d.]+ [^()]*\((\d+) being made\)")
 
 
 def read_csv_header(path: Path, columns: dict, origin_s: float | None = None) -> list[tuple[float, float]]:
@@ -80,7 +82,7 @@ def parse_stats_line(line: str) -> dict | None:
     out = {"fps": float(m.group(1)), "ms": float(m.group(2)), "draws": float(m.group(3)), "making": None}
     b = BEING_MADE.search(line)
     if b:
-        out["making"] = int(b.group(2))
+        out["making"] = int(b.group(1))
     return out
 
 

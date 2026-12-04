@@ -28,6 +28,18 @@ map = ""                      # local camera/clock map for your game build, JSON
                               # docs/DESIGN.md, "Camera map"); not distributed with this repository
 
 # path_write_hz = 500         # the path player's frame writes a second during a moving shot (docs/DESIGN.md, "Path player")
+# stream_focus = true         # point the title's streaming focus at the pinned camera (needs a "focus" section in the map;
+                              # docs/DESIGN.md, "Streaming focus"); false: the world streams around the player only
+# state_wait_s = 120          # longest wait before a measured segment for camera-state watches marked "wait"
+# profile_settings = true     # write the camera map's profile settings (default: no idle camera, HUD off) into the run's save copy
+
+[stream]                      # the streaming gate after a far camera jump (docs/DESIGN.md, "Streaming focus")
+# min_move_m = 50             # jumps shorter than this are not gated
+# min_s = 3                   # never settled sooner
+# window_s = 4                # draws must hold steady (and no hitch) over this many seconds
+# draws_tol = 0.05            # within +/- 5 % of their median
+# hitch_ms = 100              # a frame this long means the world is still streaming
+# timeout_s = 60              # then the shot runs anyway, flagged STREAM_NOT_SETTLED
 
 [scout]                       # scouting survey for path authors (docs/DESIGN.md, "Scouting survey"); leave off for benchmarks
 enabled = false               # true: after the fixed shots, hold candidate poses around the spawn (about 3 min) and write scout.json
@@ -46,14 +58,10 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # typical_settle_s = 30       # from world entry to settled
 
 [video]                       # the game window's video (Windows Graphics Capture, Media Foundation H.264 MP4)
-enabled = true                # the launcher's "Record a video" checkbox turns it off per run
+enabled = false               # off by default: the launcher's "Record a video" checkbox (or --video) records one run; true records every run
 fps = 10
 max_width = 1280              # frames wider than this are scaled down (aspect kept)
 # cost_high_core_share = 0.25 # recorder CPU above this share of one core (or > 5 % dropped frames): VIDEO_COST_HIGH
-
-[run]
-allow_launch = false          # Run starts the game only when true
-close_apps = []               # image names closed before a run (normal close, then forced), e.g. ["browser.exe"]; empty: none
 
 [gates]                       # preflight gate overrides (the scenario's [gates] apply otherwise; see docs/DESIGN.md,
                               # "Run sequence"). The same keys under [run] are still read; [gates] wins.
@@ -74,9 +82,10 @@ nvidia_smi_path = ""          # empty: PATH, then the NVIDIA driver's own folder
 presentmon = true             # used when installed (displayed frames, framegen); false: never
 presentmon_path = ""          # your PresentMon exe or its folder; empty: PATH. Needs admin or Performance Log Users
 gpu_engine = true             # PDH "GPU Engine" utilisation of the game PID (3D, compute, copy, video)
-present_etw = false           # the tool's own present capture (ETW) when PresentMon is not used: displayed
-                              # frames and present modes. Opt-in: Windows lets only administrators and members
-                              # of Performance Log Users start the session; the tool never asks for elevation
+present_etw = "auto"          # the tool's own present capture (ETW) when PresentMon is not used: displayed
+                              # frames and present modes. "auto" tries it on every run; true/false force it.
+                              # Windows lets only administrators and members of Performance Log Users start
+                              # the session; without that it is skipped (reason in the report), no elevation prompt
 pretest_seconds = 12          # host state sampled before each launch (secondary context)
 sample_interval_s = 1.0
 

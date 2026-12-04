@@ -72,6 +72,9 @@ def definitions(d: Path, scale: float, scouted: bool) -> Path:
                 p["poses"][name] = dict(p["poses"]["kitchen"], source="test pose")
         for s in p["shots"]:
             s["status"] = "scouted"
+            # the fake game streams no world, so a shot's `requires: ["focus"]` (FOCUS_UNAVAILABLE without the
+            # streaming focus) is dropped; the report tests cover the flag
+            s.pop("requires", None)
         p["status"] = "scouted"
     (root / "paths" / f"{p['id']}.json").write_text(json.dumps(p, indent=1), encoding="utf-8")
     sc = (ROOT / "scenarios" / "standard.toml").read_text(encoding="utf-8")
@@ -106,7 +109,6 @@ no_other_layer_process = false   # the user may be running a real layer: the fak
 
 def config() -> dict:
     cfg = copy.deepcopy(DEFAULTS)
-    cfg["run"]["allow_launch"] = True
     cfg["recording"]["video"] = True
     return cfg
 
@@ -192,7 +194,7 @@ def test_reference_profile_end_to_end_with_warmup():
         # the pose moved with the shots (map bytes written at each segment start)
         events = [json.loads(l) for l in (meas / "events.jsonl").read_text().splitlines()]
         poses = [e["pose"] for e in events if e["event"] == "camera-pose" and e.get("applied")]
-        assert {"kitchen-terrarium", "road-junction", "kitchen-dolly-k0"} <= set(poses), poses
+        assert {"house-yard-wide", "busy-road-overhead", "kitchen-dolly-k0"} <= set(poses), poses
         # input through the key file, graceful close of our own process, mute attempted, alignment recorded
         assert any(e["event"] == "key" and e["key"] == "Enter" for e in events)
         assert r["run"]["exit"]["graceful"] is True and r["run"]["exit"]["forced"] is False
@@ -233,7 +235,7 @@ def test_generic_profile_end_to_end():
 
 
 def test_full_length_standard_timeline():
-    """The real 226 s standard path against the fake game (opt-in: GTAVI_BENCH_SLOW=1)."""
+    """The real 300 s standard path against the fake game (opt-in: GTAVI_BENCH_SLOW=1)."""
     if QUICK or os.environ.get("GTAVI_BENCH_SLOW") != "1":
         return
     with tempfile.TemporaryDirectory() as d:
@@ -242,9 +244,9 @@ def test_full_length_standard_timeline():
         run = next(r for r in runs if r.is_dir())
         r = _report(run)
         assert validate(r) == []
-        assert r["run_summary"]["timeline_s"] == 226.0 and r["run_summary"]["window_s"] == 192.0
+        assert r["run_summary"]["timeline_s"] == 300.0 and r["run_summary"]["window_s"] == 206.0
         shots = {s["id"]: s for s in r["shots"]}
-        assert shots["bedroom-doorway"]["valid"] and "SHOT_UNSCOUTED" not in shots["road-junction"]["flags"]
+        assert shots["house-yard-wide"]["valid"] and "SHOT_UNSCOUTED" not in shots["busy-road-overhead"]["flags"]
 
 
 def test_gate_overrides_run_and_gates_sections():

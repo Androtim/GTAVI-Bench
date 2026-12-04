@@ -12,8 +12,7 @@
     close      unmute, close request to the game's own window, wait, then stop that PID only
     report     run.json, the report (validated against the schema) and its Markdown summary
 
-Nothing here runs unless config.toml says `[run] allow_launch = true` (see run.launch). The game is
-never started any other way. `Options` carries test seams (a fake game process instead of the layer
+The game is started only through run.launch (the Run button, `launch --run`). `Options` carries test seams (a fake game process instead of the layer
 executable, a hidden window); the launcher and the CLI never set them.
 """
 from __future__ import annotations
@@ -307,8 +306,6 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             return result
 
     # ---- preflight
-    closed = winproc.close_apps(list(ctx.cfg.get("run", {}).get("close_apps") or []))
-    ev(event="apps-closed", names=closed)
     g = gates.merged(sc.data.get("gates", {}), ctx.cfg.get("run", {}), ctx.opts.gate_overrides, ctx.cfg.get("gates", {}))
     image_names = list(prof.data.get("detect", {}).get("exe_names", [])) or [ctx.layer_exe.name]
     gate = gates.run_gates(g, image_names, gates.volumes([run_dir, ctx.cache_dir]), ctx.game_exe,
@@ -368,7 +365,7 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             winproc.send_to_back(hwnd)
         rec_cfg = ctx.cfg.get("recording", {})
         recorder = (ctx.opts.recorder or NullRecorder)(run_dir, proc.pid, hwnd, int(rec_cfg.get("fps", 10)))
-        ev(event="recorder", **(recorder.start() if rec_cfg.get("video", True) else {"status": "off"}))
+        ev(event="recorder", **(recorder.start() if rec_cfg.get("video", False) else {"status": "off"}))
         enabled = {k: bool(coll_cfg.get(k, c.default_on)) for k, c in collectors.REGISTRY.items() if c.status == "implemented"}
         sampler = runtime_sampler(run_dir, proc.pid, enabled, coll_cfg)
         LIVE.set(sampler=sampler)
@@ -400,7 +397,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
                  wait_deadline=time.time() + tmo["world_entry_s"])
 
         # ---- into the world
-        keys = KeyFile(keys_path, log=ev) if keys_path and caps.get("key_file_input") else None
+        keys = (KeyFile(keys_path, log=ev, held=str(prof.data.get("launch", {}).get("keys_file_format", "")).strip().lower() == "held")
+            if keys_path and caps.get("key_file_input") else None)
         if keys and nav["boot_press"]:
             first = _wait(lambda: watch.first_seen if watch else True, tmo["world_entry_s"], proc, 0.1)
             if first is None:

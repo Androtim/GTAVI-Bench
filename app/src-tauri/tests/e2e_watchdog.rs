@@ -41,7 +41,7 @@ fn a_post_run_step_that_never_returns_still_ends_with_a_report() {
     let home = d.join("home");
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
+        "[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));
     let svc = RealService::with(home, TestOptions {
         legacy_layout: true,
@@ -53,6 +53,8 @@ fn a_post_run_step_that_never_returns_still_ends_with_a_report() {
         pretest_seconds: Some(1.0),
         fault: Some(FAULT_HANG_AFTER_CLOSE.into()),
         desktop: None,
+        input_script: None,
+        portwatch_host: None,
     });
     let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),

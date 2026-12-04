@@ -19,7 +19,7 @@ from ..config import load_config
 from ..definitions import load_preset, load_scenario, path_shots, load_path
 from ..launcher import load_state, presets, request_from_state, save_state
 from ..livestatus import LIVE
-from ..run import DEFAULT_OUTPUT, LAUNCH_OFF, find_game_exe, launch, plan_run
+from ..run import DEFAULT_OUTPUT, find_game_exe, launch, plan_run
 from ..settings import SETTINGS, from_preset, parse_value
 
 LABELS = {
@@ -277,8 +277,6 @@ class Api:
         cfg = self._cfg()
         req = self._request(warmup)
         plan = plan_run(req)
-        if not cfg.get("run", {}).get("allow_launch"):
-            return {"started": False, "message": LAUNCH_OFF.replace("config.toml", f"config.toml ({_config_hint()})")}
         LIVE.reset()
         LIVE.set("preparing", detail="checking the computer")
 

@@ -22,7 +22,7 @@ pub const SAVE_MANIFEST_V1_0: &str = include_str!("../../../saves/benchmark-save
 pub const PRESET_SCHEMA: &str = "gtavi-bench/preset/1.0.0";
 pub const SCENARIO_SCHEMA: &str = "gtavi-bench/scenario/1.0.0";
 pub const PROFILE_SCHEMA: &str = "gtavi-bench/layer-profile/1.0.0";
-pub const MAX_FIXED_LENGTH_S: f64 = 240.0;
+pub const MAX_FIXED_LENGTH_S: f64 = 300.0;
 
 pub const SETTING_FIELDS: [&str; 10] = ["console_profile", "output_width", "output_height", "upscaler", "upscaler_mode",
     "framegen", "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"];
@@ -30,8 +30,8 @@ pub const SETTING_FIELDS: [&str; 10] = ["console_profile", "output_width", "outp
 fn allowed(k: &str) -> Option<&'static [&'static str]> {
     Some(match k {
         "console_profile" => &["series-x", "series-s"],
-        "upscaler" => &["dlss", "title", "none"],
-        "upscaler_mode" => &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"],
+        "upscaler" => &["dlss", "title", "none", "fsr", "xess"],
+        "upscaler_mode" => &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"],
         "framegen" => &["off", "2x", "3x", "4x", "5x", "6x"],
         "framegen_type" => &["auto", "dlss", "fsr", "fsr4"],
         "ray_tracing" => &["off", "software", "hardware"],
@@ -261,6 +261,41 @@ pub fn check_preset(d: &Value) -> Vec<String> {
             }
         }
     }
+    out.extend(check_vendor_tables(d));
+    out
+}
+
+/// The GPU vendors a preset's `[vendor.<name>]` tables may name.
+pub const VENDOR_KEYS: [&str; 3] = ["nvidia", "amd", "intel"];
+/// The settings a `[vendor.<name>]` table may replace.
+pub const VENDOR_SETTINGS: [&str; 2] = ["upscaler", "upscaler_mode"];
+
+/// Problems in a preset's optional `[vendor.<nvidia|amd|intel>]` tables (each replaces `upscaler`
+/// and/or `upscaler_mode` when the primary GPU is from that vendor).
+fn check_vendor_tables(d: &Value) -> Vec<String> {
+    let mut out = vec![];
+    let Some(v) = d.get("vendor") else { return out };
+    let Some(tables) = v.as_object() else {
+        out.push("vendor must be a table of tables".into());
+        return out;
+    };
+    for (name, t) in tables {
+        if !VENDOR_KEYS.contains(&name.as_str()) {
+            out.push(format!("vendor.{name}: not one of {}", VENDOR_KEYS.join(", ")));
+            continue;
+        }
+        let Some(t) = t.as_object() else {
+            out.push(format!("vendor.{name} must be a table"));
+            continue;
+        };
+        for (k, val) in t {
+            match (VENDOR_SETTINGS.contains(&k.as_str()), allowed(k)) {
+                (true, Some(a)) if val.as_str().map(|x| a.contains(&x)).unwrap_or(false) => {}
+                (true, Some(_)) => out.push(format!("vendor.{name}.{k}={} is not an allowed value", py_repr(val))),
+                _ => out.push(format!("vendor.{name}.{k}: only {} may differ per vendor", VENDOR_SETTINGS.join(" and "))),
+            }
+        }
+    }
     out
 }
 
@@ -444,6 +479,10 @@ pub fn check_shots(d: &Value) -> Vec<String> {
     if uniq.len() != ids.len() {
         out.push("duplicate shot ids".into());
     }
+    // 0.6.0: the hero shot's still is the score card's background; one at most
+    if shots.iter().filter(|s| s.get("hero") == Some(&json!(true))).count() > 1 {
+        out.push("more than one hero shot".into());
+    }
     let poses = d.get("poses").unwrap_or(&empty);
     for shot in shots {
         let sid = s_of(shot, "id").unwrap_or_default();
@@ -462,7 +501,12 @@ pub fn check_shots(d: &Value) -> Vec<String> {
         if (cam == "static") != (kind == "hold") {
             out.push(format!("shot {sid}: camera {cam} but its measure segment is a {kind}"));
         }
-        if let Some(c) = s_of(shot, "category") {
+        if s_of(shot, "category") == Some("streaming") {
+            // 0.6.0: a streaming shot is a fast camera run, so it moves
+            if cam != "moving" {
+                out.push(format!("shot {sid}: category streaming but camera {cam} (a streaming shot moves)"));
+            }
+        } else if let Some(c) = s_of(shot, "category") {
             let area = s_of(shot, "area").unwrap_or_default();
             if c != format!("{area}-{cam}") {
                 out.push(format!("shot {sid}: category {c} but area {area} and camera {cam}"));
@@ -533,7 +577,7 @@ pub struct TimelineEntry {
     pub role: String,
 }
 
-/// The path's timeline: settle, warm-up, then its segments (the fixed, at most 240 s shot timeline).
+/// The path's timeline: settle, warm-up, then its segments (the fixed, at most 300 s shot timeline).
 pub fn plan(path: &Value) -> Vec<TimelineEntry> {
     let mut t = 0.0;
     let mut out = vec![];

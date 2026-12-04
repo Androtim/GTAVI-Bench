@@ -71,6 +71,10 @@ pub struct FrameRow {
     pub elapsed_ms: f64,
     pub frame_ms: Option<f64>,
     pub draws: Option<f64>,
+    /// Running totals of pipelines queued and made, from `pipe_queued`/`pipe_made` columns when the
+    /// log has them (the warm-up's progress; no layer writes them as of 2026-12-04).
+    pub pipe_queued: Option<f64>,
+    pub pipe_made: Option<f64>,
     /// Host epoch of the row when the log has an epoch column, else from the alignment so far.
     pub seen_at: f64,
 }
@@ -144,6 +148,8 @@ impl FrameTail {
                 elapsed_ms: el,
                 frame_ms: get(&self.cols.frame_ms).and_then(|v| v.parse().ok()),
                 draws: get(&self.cols.draws).and_then(|v| v.parse().ok()),
+                pipe_queued: get("pipe_queued").and_then(|v| v.parse().ok()),
+                pipe_made: get("pipe_made").and_then(|v| v.parse().ok()),
                 seen_at: self.origin.map(|o| o + el / 1000.0).unwrap_or(seen_at),
             });
         }

@@ -7,7 +7,7 @@ use crate::dto::*;
 use crate::platform;
 use crate::service::{RunSink, Service};
 use bench_core::defs::{self, Source};
-use bench_core::{detect, layers, presets, report, shadercache, summarize};
+use bench_core::{detect, layers, portwatch, presets, report, shadercache, summarize};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -17,8 +17,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub const SCENARIO: &str = "standard";
-/// Programs closed before a run (normal close, then forced): none by default; `[run] close_apps` lists image names.
-pub const DEFAULT_CLOSE_APPS: [&str; 0] = [];
 
 /// Test seams (never set by the app or the CLI): the end-to-end tests run bench-win's `fake_game`
 /// in place of the layer executable, with test definitions and gates.
@@ -40,9 +38,22 @@ pub struct TestOptions {
     /// starts on it, where its `--visible` window is shown, so the run takes its visible-window
     /// paths (video recorder, overlay) with nothing on the user's screen. None: the tool's own.
     pub desktop: Option<(isize, String)>,
+    /// Simulated focus and input for the input guard (`bench_win::inputguard::Script`), in place of
+    /// the real foreground window, last-input tick and pads. None: the real ones (read only).
+    pub input_script: Option<bench_win::inputguard::Script>,
     /// The run folder stays as the run wrote it: no data/, HTML or result image (docs/DESIGN.md,
     /// "One file per run"). The tests written before that layout read the raw files in place.
     pub legacy_layout: bool,
+    /// PortWatch: the graphics cards and desktop mode the checks see (None: read from Windows).
+    pub portwatch_host: Option<PortwatchHost>,
+}
+
+/// What the PortWatch checks read from the machine: adapters (description, video memory MiB) and
+/// the primary display's mode.
+#[derive(Clone, Debug, Default)]
+pub struct PortwatchHost {
+    pub gpus: Vec<(String, Option<u64>)>,
+    pub desktop: (Option<u32>, Option<u32>),
 }
 
 pub struct RealService {
@@ -95,11 +106,11 @@ impl RealService {
         let mut cfg = json!({
             "game": {"exe_name": GAME_EXE, "exe_sha256": ""},
             "cache": {"root": ""}, "saves": {"root": ""}, "camera": {"map": ""},
-            "video": {"enabled": true, "fps": 10, "max_width": 1280, "cost_high_core_share": 0.25},
-            "run": {"allow_launch": false, "close_apps": DEFAULT_CLOSE_APPS},
+            "video": {"enabled": false, "fps": 10, "max_width": 1280, "cost_high_core_share": 0.25},
+            "run": {},
             "collectors": {"host_state": true, "process_memory": true, "gpu_process_memory": true, "layer_frame_log": true,
                            "nvidia_smi": true, "nvidia_smi_path": "", "presentmon": true, "presentmon_path": "",
-                           "gpu_engine": true, "present_etw": false,
+                           "gpu_engine": true, "present_etw": "auto",
                            "pretest_seconds": 12, "sample_interval_s": 1.0},
             "update": {"repo": "", "channel": "stable"},
         });
@@ -112,7 +123,10 @@ impl RealService {
                 eprintln!("GTAVI-Bench: {msg}");
                 cfg["config_error"] = json!(msg);
             }
-            if let Ok(user) = parsed {
+            if let Ok(mut user) = parsed {
+                for k in drop_retired_keys(&mut user) {
+                    eprintln!("GTAVI-Bench: config.toml: [run] {k} no longer exists and is ignored");
+                }
                 for (sec, vals) in user.as_object().into_iter().flatten() {
                     match (cfg.get_mut(sec), vals) {
                         (Some(Value::Object(base)), Value::Object(over)) => {
@@ -141,6 +155,41 @@ impl RealService {
     /// The custom presets (`<home>\presets\<name>.toml`).
     pub fn custom_store(&self) -> presets::CustomStore {
         presets::CustomStore::new(self.home.join("presets"))
+    }
+
+    /// The facts the PortWatch preset depends on: the main graphics card's maker and the primary
+    /// display's mode (read from Windows unless a test supplies them).
+    pub(crate) fn portwatch_facts(&self) -> (Option<portwatch::Vendor>, (Option<u32>, Option<u32>)) {
+        if let Some(h) = &self.opts.portwatch_host {
+            return (portwatch::primary_vendor(h.gpus.iter().map(|(m, v)| (m.as_str(), *v))), h.desktop);
+        }
+        let gpus = bench_win::sysinfo::gpus();
+        let d = bench_win::sysinfo::display();
+        (portwatch::primary_vendor(gpus.iter().map(|g| (g.model.as_str(), g.vram_mib))), (d.width, d.height))
+    }
+
+    /// The `[vendor.<key>]` table a preset's settings take on this machine (only presets that have
+    /// vendor tables read the graphics card).
+    pub(crate) fn vendor_key(&self, p: &defs::Loaded) -> Option<&'static str> {
+        p.data.get("vendor").is_some().then(|| self.portwatch_facts().0.map(|v| v.key())).flatten()
+    }
+
+    /// The preset's settings in force on this machine (no overrides: presets are not changed per run).
+    pub(crate) fn resolve(&self, p: &defs::Loaded) -> layers::Resolved {
+        layers::resolve_for(p, &IndexMap::new(), self.vendor_key(p))
+    }
+
+    /// The PortWatch output check, before a run: Ok(a note about how the output gets to 3840x2160)
+    /// or Err(why the run must not start and what to do).
+    pub(crate) fn portwatch_gate(&self, profile: &layers::Profile, resolved: &layers::Resolved) -> Result<String, String> {
+        let (vendor, desktop) = self.portwatch_facts();
+        let Some(vendor) = vendor else { return Err(portwatch::vendor_unknown_message()) };
+        let mapping = layers::map_settings(profile, &resolved.settings);
+        match portwatch::output_check(desktop, portwatch::layer_sets_resolution(&mapping), Some(vendor)) {
+            portwatch::OutputCheck::Desktop4k => Ok(format!("PortWatch: the Windows desktop is 3840x2160 ({} graphics card)", vendor.name())),
+            portwatch::OutputCheck::LayerSets(n) => Ok(format!("PortWatch: {n}")),
+            portwatch::OutputCheck::Block(m) => Err(m),
+        }
     }
 
     pub(crate) fn load_preset(&self, id: &str) -> ServiceResult<defs::Loaded> {
@@ -190,7 +239,7 @@ impl RealService {
             default: p.id == default,
             kind: kind.into(),
             locked: kind == "base",
-            settings_hash: presets::settings_hash(&layers::from_preset(&p.data)),
+            settings_hash: presets::settings_hash(&layers::from_preset_for(&p.data, self.vendor_key(p))),
             based_on: Self::based_on(p),
         }
     }
@@ -414,6 +463,8 @@ fn pretty(key: &str, v: &str) -> String {
         ("console_profile", "series-x") => "Series X".into(),
         ("console_profile", "series-s") => "Series S".into(),
         ("upscaler", "dlss") => "DLSS".into(),
+        ("upscaler", "fsr") => "FSR".into(),
+        ("upscaler", "xess") => "XeSS".into(),
         ("upscaler", "title") => "the game's upscaler".into(),
         ("upscaler", "none") => "no upscaler".into(),
         ("framegen", "off") => "no framegen".into(),
@@ -654,14 +705,14 @@ impl Service for RealService {
     fn effective_settings(&self, preset_id: &str, overrides: &Overrides, layer: Option<&Path>) -> ServiceResult<EffectiveSettings> {
         let preset = self.load_preset(preset_id)?;
         self.refuse_overrides(&preset, overrides)?;
-        let resolved = layers::resolve(&preset, &IndexMap::new());
+        let resolved = self.resolve(&preset);
         let kind = self.kind_of(&preset);
         let based_on = Self::based_on(&preset);
         // A custom preset is compared with the base preset it was made from.
         let base = based_on.as_ref().and_then(|b| presets::base_match(&b.name))
             .and_then(|b| defs::load_preset(&b, &Source::embedded()).ok())
-            .map(|b| layers::from_preset(&b.data))
-            .unwrap_or_else(|| layers::from_preset(&preset.data));
+            .map(|b| layers::from_preset_for(&b.data, self.vendor_key(&b)))
+            .unwrap_or_else(|| layers::from_preset_for(&preset.data, self.vendor_key(&preset)));
         let profile = layer.filter(|l| l.exists()).and_then(|l| self.detection(l).ok()).map(|d| d.0.profile);
         let settings: Vec<EffectiveSetting> = resolved.settings.iter().map(|(k, v)| {
             let pv = base.get(k).map(vstr).unwrap_or_default();
@@ -690,7 +741,7 @@ impl Service for RealService {
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
         self.refuse_overrides(&preset, overrides)?;
-        let resolved = layers::resolve(&preset, &IndexMap::new());
+        let resolved = self.resolve(&preset);
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
@@ -717,7 +768,7 @@ impl Service for RealService {
         }
         let game_exe = self.find_game_exe(game).unwrap_or_else(|| game.to_path_buf());
         let preset = self.load_preset(preset_id)?;
-        let resolved = layers::resolve(&preset, &IndexMap::new());
+        let resolved = self.resolve(&preset);
         let cfg = self.tool_config();
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
@@ -791,6 +842,17 @@ impl Service for RealService {
             if redirected { "redirected" } else { "the user's (not redirected)" }, if touches_owner { "; WARNING: a variable names the user's own layer data" } else { "" }));
         if touches_owner {
             out.blockers.push("a launch variable names the user's own layer data (never allowed)".into());
+        }
+        // PortWatch: the game's output must be able to reach 3840x2160
+        if portwatch::is_portwatch(&preset) {
+            match self.portwatch_gate(&prof, &resolved) {
+                Ok(note) => out.lines.push(note),
+                Err(why) => {
+                    out.lines.push("PortWatch: the output cannot be 3840x2160 yet (see the reason above)".into());
+                    out.blockers.push(why);
+                }
+            }
+            out.lines.push(format!("PortWatch evidence: {} in the run folder, the game window at full resolution, stamped with the fps", portwatch::EVIDENCE_FILE));
         }
         // the camera: a path that needs a pinned camera is refused without one
         match self.camera_problem(&prof, &cfg)? {
@@ -928,7 +990,7 @@ impl Service for RealService {
     fn settings_text(&self, preset: &str, profile: Option<&str>, overrides: &Overrides) -> ServiceResult<String> {
         let p = self.load_preset(preset)?;
         self.refuse_overrides(&p, overrides)?;
-        let r = layers::resolve(&p, &IndexMap::new());
+        let r = self.resolve(&p);
         let mut out = format!("preset {} {} ({}), settings hash {}\n", p.id, p.version, self.kind_of(&p), presets::settings_hash(&r.settings));
         for (k, v) in &r.settings {
             out.push_str(&format!("  {k:24} {}\n", vstr(v)));
@@ -1044,12 +1106,31 @@ pub(crate) fn read_json(p: &Path) -> ServiceResult<Value> {
     serde_json::from_str(&t).map_err(|e| err("bad-report", format!("{} is not JSON: {e}", p.display())))
 }
 
+/// Settings that no longer exist (the tool starts the game when asked and never closes any
+/// program): removed from a user's config so they can never act. Returns the names found.
+pub(crate) fn drop_retired_keys(user: &mut Value) -> Vec<&'static str> {
+    let mut found = vec![];
+    if let Some(run) = user.get_mut("run").and_then(|r| r.as_object_mut()) {
+        for k in ["allow_launch", "close_apps"] {
+            if run.remove(k).is_some() {
+                found.push(k);
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
-mod close_apps_default_tests {
-    /// The published tool closes no user programs unless `[run] close_apps` lists them.
+mod retired_key_tests {
+    use serde_json::json;
+    /// An old config that still has the retired keys has them dropped: nothing is closed, and a
+    /// `false` launch switch is not honoured.
     #[test]
-    fn close_apps_is_empty_by_default() {
-        assert!(super::DEFAULT_CLOSE_APPS.is_empty());
+    fn old_config_with_close_apps_and_allow_launch_is_ignored() {
+        let mut user = json!({"run": {"allow_launch": false, "close_apps": ["firefox.exe"], "other": 1}});
+        assert_eq!(super::drop_retired_keys(&mut user), vec!["allow_launch", "close_apps"]);
+        assert_eq!(user, json!({"run": {"other": 1}}));
+        assert!(super::drop_retired_keys(&mut json!({})).is_empty());
     }
 }
 
@@ -1062,8 +1143,93 @@ pub fn strip_bom(text: &str) -> &str {
 mod bom_tests {
     #[test]
     fn a_config_with_a_bom_parses() {
-        let text = "\u{feff}[run]\nallow_launch = true\n";
+        let text = "\u{feff}[run]\nfoo = true\n";
         let v = bench_core::defs::parse_toml(super::strip_bom(text)).unwrap();
-        assert_eq!(v["run"]["allow_launch"], true);
+        assert_eq!(v["run"]["foo"], true);
+    }
+}
+
+#[cfg(test)]
+mod portwatch_tests {
+    use super::*;
+
+    fn host(models: &[(&str, u64)], w: u32, h: u32) -> RealService {
+        RealService::with(std::env::temp_dir().join("gtavi-bench-portwatch-unit"), TestOptions {
+            portwatch_host: Some(PortwatchHost { gpus: models.iter().map(|(m, v)| (m.to_string(), Some(*v))).collect(), desktop: (Some(w), Some(h)) }),
+            ..Default::default()
+        })
+    }
+
+    fn effective(svc: &RealService) -> Vec<(String, String)> {
+        let e = svc.effective_settings("portwatch", &Overrides::new(), None).unwrap();
+        e.settings.iter().map(|s| (s.key.clone(), s.value.clone())).collect()
+    }
+
+    fn get(v: &[(String, String)], k: &str) -> String {
+        v.iter().find(|(a, _)| a == k).map(|(_, b)| b.clone()).unwrap()
+    }
+
+    #[test]
+    fn portwatch_is_listed_as_a_locked_base_preset_and_cannot_be_changed() {
+        let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
+        let list = svc.list_presets().unwrap();
+        let p = list.iter().find(|p| p.id == "portwatch").expect("listed");
+        assert_eq!((p.kind.as_str(), p.locked, p.version.as_str()), ("base", true, "1.0.0"));
+        let mut ch = Overrides::new();
+        ch.insert("upscaler_mode".into(), "balanced".into());
+        assert_eq!(svc.effective_settings("portwatch", &ch, None).unwrap_err().code, "preset-locked");
+        assert_eq!(svc.edit_custom_preset("portwatch", &ch).unwrap_err().code, "preset-locked");
+    }
+
+    #[test]
+    fn the_settings_in_force_follow_the_main_graphics_card() {
+        let nv = effective(&host(&[("Intel(R) UHD Graphics", 128), ("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160));
+        assert_eq!((get(&nv, "upscaler").as_str(), get(&nv, "upscaler_mode").as_str(), get(&nv, "output_resolution").as_str()), ("dlss", "quality", "3840x2160"));
+        let amd = effective(&host(&[("AMD Radeon RX 7900 XTX", 24576)], 3840, 2160));
+        assert_eq!((get(&amd, "upscaler").as_str(), get(&amd, "upscaler_mode").as_str()), ("fsr", "quality"));
+        let intel = effective(&host(&[("Intel(R) Arc(TM) A770 Graphics", 16384)], 3840, 2160));
+        assert_eq!((get(&intel, "upscaler").as_str(), get(&intel, "upscaler_mode").as_str()), ("xess", "ultraquality"));
+        // nothing is shown as a change from the preset on any row
+        let e = host(&[("AMD Radeon RX 7900 XTX", 24576)], 3840, 2160).effective_settings("portwatch", &Overrides::new(), None).unwrap();
+        assert!(!e.custom && e.settings.iter().all(|s| !s.overridden), "{e:?}");
+        // a preset without vendor rows is not affected by the card
+        let e = host(&[("AMD Radeon RX 7900 XTX", 24576)], 3840, 2160).effective_settings("series-x-default", &Overrides::new(), None).unwrap();
+        assert_eq!(e.settings.iter().find(|s| s.key == "upscaler").unwrap().value, "dlss");
+    }
+
+    fn generic() -> layers::Profile {
+        layers::get_profile("generic", &Source::embedded()).unwrap()
+    }
+    fn victory() -> layers::Profile {
+        layers::get_profile("victory", &Source::embedded()).unwrap()
+    }
+
+    #[test]
+    fn the_output_check_passes_on_a_4k_desktop() {
+        let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
+        let p = svc.load_preset("portwatch").unwrap();
+        let r = svc.resolve(&p);
+        assert!(svc.portwatch_gate(&generic(), &r).unwrap().contains("3840x2160"));
+    }
+
+    #[test]
+    fn the_output_check_blocks_a_smaller_desktop_for_a_layer_that_cannot_set_the_resolution() {
+        let svc = host(&[("NVIDIA GeForce RTX 4080", 16384)], 2560, 1440);
+        let p = svc.load_preset("portwatch").unwrap();
+        let r = svc.resolve(&p);
+        let why = svc.portwatch_gate(&generic(), &r).unwrap_err();
+        assert!(why.contains("2560x1440") && why.contains("DSR") && why.contains("never changes Windows"), "{why}");
+        // a layer whose menu file sets the resolution goes on, the frame is checked afterwards
+        let note = svc.portwatch_gate(&victory(), &r).unwrap();
+        assert!(note.contains("PORTWATCH_OUTPUT_NOT_4K"), "{note}");
+        // AMD gets the VSR steps
+        let amd = host(&[("AMD Radeon RX 7900 XTX", 24576)], 1920, 1080);
+        let r = amd.resolve(&amd.load_preset("portwatch").unwrap());
+        let why = amd.portwatch_gate(&generic(), &r).unwrap_err();
+        assert!(why.contains("Virtual Super Resolution") && !why.contains("DSR"), "{why}");
+        // an unknown card: refused, not guessed
+        let none = host(&[("Microsoft Basic Render Driver", 0)], 3840, 2160);
+        let r = none.resolve(&none.load_preset("portwatch").unwrap());
+        assert!(none.portwatch_gate(&generic(), &r).unwrap_err().contains("could not tell"));
     }
 }

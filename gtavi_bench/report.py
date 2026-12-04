@@ -16,7 +16,7 @@ from .definitions import ROOT, Loaded, path_shots, plan
 from .runfolder import RunData
 from .shadercache import compiles_in
 from .settings import preset_block, resolve
-from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, series_stat, summary_stats
+from .stats import STATS_DEFINITIONS, empty_stats, frame_stats, mark_averaged, series_stat, summary_stats
 
 SCHEMA_ID = "gtavi-bench/report/1.5.0"
 OLD_SCHEMA_IDS = ("gtavi-bench/report/1.1.0", "gtavi-bench/report/1.2.0", "gtavi-bench/report/1.3.0", "gtavi-bench/report/1.4.0")
@@ -29,6 +29,7 @@ LOG_GAP_S = 2.0                   # a silence in the layer's per-second records 
 SAMPLE_GAP_FACTOR = 3.0           # a memory sample gap longer than 3x the interval counts as dropped
 CAMERA_DEV_EPS = 1e-4
 TIMING_TOLERANCE_S = 0.05
+SHOT_STALL_MS = 2000.0            # a frame this long in a measured window: the shot is not ready (defect 30)
 READY_DRAWS = 1000                # a measured window whose stats lines drop below this many draws is not a ready scene
 
 
@@ -159,10 +160,17 @@ def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, f
     lines = run.summary_lines or []
     inside = [l for l in lines if l.t_end - l.span_s >= a and l.t_end <= b]
     straddle = sum(1 for l in lines if l not in inside and l.t_end > a and l.t_end - l.span_s < b)
-    st = summary_stats(inside) if inside else empty_stats("approx_per_second_summary")
+    st = _averaged_stats(run, inside) if inside else empty_stats("approx_per_second_summary")
     start = (inside[0].t_end - inside[0].span_s) if inside else None
     end = inside[-1].t_end if inside else None
     return st, start, end, straddle
+
+
+def _longest_frame_in(run: RunData, a: float, b: float) -> float | None:
+    """The longest frame in [a, b): per frame, else the longest of the summary lines overlapping it."""
+    if run.frames is not None:
+        return max((ms for t, ms in run.frames if a <= t < b), default=None)
+    return max((l.longest_ms for l in (run.summary_lines or []) if l.t_end > a and l.t_end - l.span_s < b), default=None)
 
 
 FRAME_GEN_SOURCE = "present trace (displayed) + layer per-frame log (rendered)"
@@ -275,6 +283,15 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         source = {"kind": "per_frame_csv",
                   "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
                   "boundary_rule": "a frame belongs to the segment containing its present time", "exact": True}
+    elif run.summary_from_stats:
+        source = {"kind": "stats_line_average",
+                  "clock": "layer stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
+                  "boundary_rule": "a stats line counts when the interval it averages lies wholly inside the segment",
+                  "exact": False}
+        flags.add("APPROXIMATE_FRAME_TIMES", "info",
+                  "frame times come from the layer's stats lines (one average every few seconds; it logs no per-frame or "
+                  "per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the "
+                  "longest frame and hitch counts are estimates")
     else:
         source = {"kind": "per_second_log_summary",
                   "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
@@ -320,9 +337,6 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                    "weather_requested": wreq, "weather_set": wset, "weather_at_pin": wx_ev.get("observed") if wx_ev else None,
                    "reason": None if tset else why(tod_ev)}
 
-    def tod_check(seg_id):
-        return next((e for e in run.events if e.get("event") == "time-of-day-check" and e.get("segment") == seg_id), None)
-
     if clock_needed and not tod:
         e = next((e for e in run.events if e.get("event") == "clock-pin" and e.get("pinned") is False), None)
         if e is not None:
@@ -342,6 +356,15 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
     segments = []
     compile_rows = []
     measured_windows = []
+    # the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
+    steady_windows = []
+    # 0.6.0: each measured segment's clock (its shot's own time of day, else the path's), by segment id
+    seg_clock = {}
+    # 0.6.0: the streaming focus (the world streamed around the camera, not the player): set when the run recorded a
+    # stream-focus event that set it; else why not
+    focus_set = any(e.get("event") == "stream-focus" and e.get("set") is True for e in run.events)
+    focus_ev = next((e for e in run.events if e.get("event") == "stream-focus"), None)
+    focus_why = (focus_ev or {}).get("reason") or "the run recorded no streaming focus"
     for seg in timeline:
         a, b = t0 + seg["start"], t0 + seg["end"]
         # without a held pin from the cut on, the segment's data stop there
@@ -357,6 +380,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                     {"status": "not_measured", "lines": None, "lines_with_compiles": None, "max_being_made": None})
         compile_rows.append({"id": seg["id"], "measured": seg["measured"], **compiles})
         shot = shot_of.get(seg.get("shot") or "")
+        streaming = bool(shot) and _is_streaming(shot)
         if seg["measured"]:
             if shot and shot["status"] != "scouted" and not shot.get("implicit"):
                 flags.add("SHOT_UNSCOUTED", "invalid", "the shot's poses are placeholders: it ran its time slot unmeasurable",
@@ -368,16 +392,40 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", "no path player in the layer: the moving shot held its "
                           "first keyframe instead of moving", seg["id"])
                 sflags.append("CAMERA_PATH_UNAVAILABLE")
+            not_ready = []
             if draws and min(draws) < READY_DRAWS:
-                flags.add("SHOT_NOT_READY", "invalid", f"the scene was not ready in the measured window (down to "
-                          f"{min(draws):.0f} draws a frame); the harness never extends a shot", seg["id"])
+                not_ready.append(f"down to {min(draws):.0f} draws a frame")
+            # defect 30 (Run 13): a multi-second frame is the scene still being prepared
+            longest = _longest_frame_in(run, a, b)
+            if longest is not None and longest >= SHOT_STALL_MS:
+                not_ready.append(f"a frame of {longest / 1000.0:.1f} s" + ("" if run.frames is not None else " (an interval average)"))
+            chk = next((e for e in run.events if e.get("event") == "shot-check" and e.get("segment") == seg["id"]
+                        and e.get("ok") is False), None)
+            if chk is not None:
+                not_ready.append(f"at its start: {chk.get('why') or 'not ready'}")
+            if not_ready and streaming:
+                flags.add("STREAMING_NOT_READY", "warn", f"the world was not ready during the streaming run "
+                          f"({'; '.join(not_ready)}): what a streaming shot measures, not a fault", seg["id"])
+                sflags.append("STREAMING_NOT_READY")
+            elif not_ready:
+                flags.add("SHOT_NOT_READY", "invalid", f"the scene was not ready in the measured window "
+                          f"({'; '.join(not_ready)}); the harness never extends a shot", seg["id"])
                 sflags.append("SHOT_NOT_READY")
             if compiles["status"] == "measured" and compiles["lines_with_compiles"]:
                 flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn",
                           f"pipelines were being compiled during measurement ({compiles['lines_with_compiles']} of "
                           f"{compiles['lines']} stats lines, up to {compiles['max_being_made']} at once)", seg["id"])
                 sflags.append("SHADERS_COMPILED_DURING_MEASUREMENT")
+            # a shot that needs the streaming focus (`requires: ["focus"]`, a far view whose world must stream around
+            # the camera) in a run without it measured the player's surroundings: invalid, and left out of the pools
+            no_focus = bool(shot) and _needs_focus(shot) and not focus_set
+            if no_focus:
+                flags.add("FOCUS_UNAVAILABLE", "invalid", "the shot needs the world streamed around the camera and the run "
+                          f"had no streaming focus: {focus_why}", seg["id"])
+                sflags.append("FOCUS_UNAVAILABLE")
             measured_windows.append((a, b))
+            if not streaming and not no_focus:
+                steady_windows.append((a, b))
             if ft["frames"] == 0:
                 flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", seg["id"])
                 sflags.append("SEGMENT_INCOMPLETE")
@@ -442,6 +490,28 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("LAYER_MEMORY_PRESSURE", "warn", "the layer reported host memory pressure (it limits prefetch)",
                           seg["id"])
                 sflags.append("LAYER_MEMORY_PRESSURE")
+            # picture checks (the tool's image-check event per measured segment): the idle camera's
+            # letterbox makes the shot invalid, a softened picture is a warning (held shots only: a
+            # moving shot's view changes between its stills)
+            ic = next((e for e in run.events if e.get("event") == "image-check" and e.get("segment") == seg["id"]), None)
+            if ic:
+                detail = ic.get("detail") or ""
+                if ic.get("letterbox") is True:
+                    flags.add("IDLE_CAMERA_ACTIVE", "invalid", f"letterbox bars on the picture: the title's idle camera was running ({detail})", seg["id"])
+                    sflags.append("IDLE_CAMERA_ACTIVE")
+                if ic.get("softened") is True and seg["kind"] == "hold":
+                    flags.add("IMAGE_SOFTENED", "warn", f"the picture lost most of its sharpness after the segment's first second ({detail})", seg["id"])
+                    sflags.append("IMAGE_SOFTENED")
+            # 0.6.0: the shot's time of day (its own, else the path's): requested, set, read at the start and the end
+            # of the window; a time that was set and then drifted is CLOCK_NOT_HELD (a time that could not be set is
+            # recorded, not flagged)
+            req = _shot_time(shot, tod)
+            if req is not None:
+                c, drift = _shot_clock(run, timeline, seg["id"], req, tod_ev)
+                if drift:
+                    flags.add("CLOCK_NOT_HELD", "warn", drift, seg["id"])
+                    sflags.append("CLOCK_NOT_HELD")
+                seg_clock[seg["id"]] = c
         segments.append({
             "id": seg["id"], "kind": seg["kind"], "measured": seg["measured"], "shot": seg.get("shot"),
             "role": seg.get("role") or ("measure" if seg["measured"] else "settle"),
@@ -457,12 +527,12 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
 
     # --- run summary over all measured segments
     if run.frames is not None:
-        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in measured_windows)]
+        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in steady_windows)]
         run_ft = frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
     else:
         pooled_lines = [l for l in (run.summary_lines or [])
-                        if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in measured_windows)]
-        run_ft = summary_stats(pooled_lines) if pooled_lines else empty_stats("approx_per_second_summary")
+                        if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in steady_windows)]
+        run_ft = _averaged_stats(run, pooled_lines) if pooled_lines else empty_stats("approx_per_second_summary")
     wa = min((a for a, _ in measured_windows), default=t0)
     wb = max((b for _, b in measured_windows), default=t0)
     run_mem, _ = memory_block(run, wa, wb)
@@ -479,7 +549,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
         m = by_id.get(meas["id"]) if meas else None
         shot_rows.append({
             "id": sh["id"], "title": sh.get("title"), "area": sh["area"], "camera": sh["camera"],
-            "category": f"{sh['area']}-{sh['camera']}", "dynamic_content": sh.get("dynamic_content"), "status": sh["status"],
+            "category": _shot_category(sh), "dynamic_content": sh.get("dynamic_content"), "status": sh["status"],
             "planned": {"start_s": round(min(x["start"] for x in mine), 3) if mine else 0.0,
                         "settle_s": round(sum(x["end"] - x["start"] for x in mine if not x["measured"]), 3),
                         "measured_s": round(meas["end"] - meas["start"], 3) if meas else 0.0,
@@ -491,18 +561,24 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "memory": m["memory"] if m else memory_block(run, t0, t0)[0],
             "cpu": m["cpu"] if m else cpu_block(run, t0, t0), "gpu": m["gpu"] if m else gpu_block(run, t0, t0),
             "camera_hold": m["camera"] if m else camera_block(run, t0, t0, pinned_needed)})
-        if tod:
-            c = tod_check(meas["id"]) if meas else None
-            shot_rows[-1]["time_of_day"] = {"observed_at_end": c.get("observed") if c else None,
-                                            "weather_at_end": c.get("weather") if c else None}
+        if sh.get("hero") is True:
+            shot_rows[-1]["hero"] = True
+        # 0.6.0: the shot's clock (requested, lighting, set, read at the start and the end of its window)
+        req = _shot_time(sh, tod)
+        if req is not None:
+            shot_rows[-1]["time_of_day"] = (seg_clock.get(meas["id"]) if meas else None) or {
+                "requested": req, "lighting": lighting_of(req), "set": False, "reason": "the shot has no measured window",
+                "observed_at_start": None, "observed_at_end": None, "weather_at_end": None}
     summary = {"segments_measured": len(measured_windows), "window_s": round(sum(b - a for a, b in measured_windows), 3),
                "shots_total": len(shot_rows), "shots_valid": sum(1 for s in shot_rows if s["valid"]),
                "fixed_length_s": path.data.get("fixed_length_s"),
                "timeline_s": round(max((x["end"] for x in timeline), default=0.0), 3),
-               "frame_time": run_ft, "framegen": framegen_block(run, measured_windows),
+               "frame_time": run_ft, "framegen": framegen_block(run, steady_windows),
                "memory": run_mem, "cpu": cpu_block(run, wa, wb),
                "gpu": gpu_block(run, wa, wb), "process_io": io_block(run, wa, wb),
                "categories": _categories(run, shot_rows, timeline, t0, pin_cut)}
+    if any("time_of_day" in r for r in shot_rows):
+        summary["lighting"] = _lighting(run, shot_rows, timeline, t0, pin_cut)
 
     # --- host context (secondary)
     host = {"secondary": True,
@@ -653,6 +729,18 @@ def shader_cache_block(meta: dict, profile, rows: list[dict]) -> dict:
 
 
 CATEGORIES = ("indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving")
+# 0.6.0 paths: a fast camera run that measures streaming (hitches, disk reads, texture uploads). Its shots are
+# summarised in their own category and left out of the run's steady-state frame_time and framegen.
+STREAMING = "streaming"
+
+
+def _is_streaming(shot) -> bool:
+    return shot.get("category") == STREAMING
+
+
+def _shot_category(shot) -> str:
+    """A shot's category: the path's `streaming`, else area x camera."""
+    return STREAMING if _is_streaming(shot) else f"{shot['area']}-{shot['camera']}"
 
 
 def _pooled_frame_time(run, windows):
@@ -660,7 +748,122 @@ def _pooled_frame_time(run, windows):
         pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in windows)]
         return frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
     lines = [l for l in (run.summary_lines or []) if any(l.t_end - l.span_s >= a and l.t_end <= b for a, b in windows)]
-    return summary_stats(lines) if lines else empty_stats("approx_per_second_summary")
+    return _averaged_stats(run, lines) if lines else empty_stats("approx_per_second_summary")
+
+
+def _averaged_stats(run, lines):
+    """Statistics over summary lines, labelled as stats-line averages when they came from them (defect 31)."""
+    st = summary_stats(lines)
+    return mark_averaged(st) if run.summary_from_stats else st
+
+
+def _needs_focus(shot) -> bool:
+    """0.6.0: a shot that needs the streaming focus (`requires: ["focus"]`)."""
+    return "focus" in (shot.get("requires") or [])
+
+
+def _no_focus_row(r) -> bool:
+    """A shot row flagged FOCUS_UNAVAILABLE: left out of the pooled frames (categories, lighting)."""
+    return "FOCUS_UNAVAILABLE" in (r.get("flags") or [])
+
+
+# 0.6.0: the lighting conditions in run order, and how far (game minutes) a held clock may move before CLOCK_NOT_HELD
+LIGHTINGS = ("dawn", "day", "dusk", "night")
+CLOCK_HOLD_TOLERANCE_MIN = 5
+
+
+def _clock_minutes(t):
+    """"h:m[:s]" -> minutes of the day (seconds dropped); None when it is not a clock reading."""
+    if not isinstance(t, str):
+        return None
+    try:
+        p = [int(x.strip()) for x in t.strip().split(":")]
+    except ValueError:
+        return None
+    if not 2 <= len(p) <= 3 or not 0 <= p[0] < 24 or not 0 <= p[1] < 60:
+        return None
+    return p[0] * 60 + p[1]
+
+
+def _clock_gap(a, b):
+    d = (a - b) % 1440
+    return min(d, 1440 - d)
+
+
+def lighting_of(t):
+    """The lighting a time of day gives: dawn 05:00-07:59, day 08:00-17:59, dusk 18:00-20:59, night otherwise."""
+    m = _clock_minutes(t)
+    if m is None:
+        return None
+    h = m // 60
+    return "dawn" if 5 <= h <= 7 else "day" if 8 <= h <= 17 else "dusk" if 18 <= h <= 20 else "night"
+
+
+def _shot_time(shot, tod):
+    """A shot's requested time of day: its own, else the path's run clock; None without either."""
+    t = shot.get("time_of_day") if shot else None
+    if isinstance(t, str) and t.strip():
+        return t.strip()
+    return tod[0] if tod else None
+
+
+def _shot_clock(run, timeline, seg_id, req, run_set):
+    """A measured segment's clock: the time requested, its lighting, whether it was set (the last clock change at
+    or before the segment in the timeline, else the run's own setting), the clock read at the start and at the end
+    of the window, and a CLOCK_NOT_HELD message when a time that was set moved more than CLOCK_HOLD_TOLERANCE_MIN
+    (start or end against the request, or start against end)."""
+    def ev(name):
+        return next((e for e in run.events if e.get("event") == name and e.get("segment") == seg_id), None)
+    pos = {x["id"]: i for i, x in enumerate(timeline)}
+    here = pos.get(seg_id, len(timeline) + 1)
+    changes = [e for e in run.events if e.get("event") == "shot-time-of-day" and pos.get(e.get("segment"), here + 1) <= here]
+    e = changes[-1] if changes else run_set
+    in_force = e.get("requested").strip() if e is not None and isinstance(e.get("requested"), str) else None
+    if e is None:
+        tset, reason = False, "the run recorded no attempt to set it"
+    elif in_force != req:
+        tset, reason = False, f"the clock in force was {e.get('requested') if in_force is not None else 'not set'}"
+    elif e.get("set") is True:
+        tset, reason = True, None
+    else:
+        tset, reason = False, e.get("reason") or "no reason recorded"
+    start, end = ev("time-of-day-start"), ev("time-of-day-check")
+    ms = _clock_minutes(start.get("observed")) if start else None
+    me = _clock_minutes(end.get("observed")) if end else None
+    mr = _clock_minutes(req)
+    gaps = [_clock_gap(a, b) for a, b in ((ms, mr), (me, mr), (ms, me)) if a is not None and b is not None]
+    drift = None
+    if gaps and tset and max(gaps) > CLOCK_HOLD_TOLERANCE_MIN:
+        o_s = start.get("observed") if start and isinstance(start.get("observed"), str) else "not read"
+        o_e = end.get("observed") if end and isinstance(end.get("observed"), str) else "not read"
+        drift = (f"the clock was not held at {req}: {o_s} at the start of the window, {o_e} at the end "
+                 f"({max(gaps)} game minutes off; tolerance {CLOCK_HOLD_TOLERANCE_MIN})")
+    return ({"requested": req, "lighting": lighting_of(req), "set": tset, "reason": reason,
+             "observed_at_start": start.get("observed") if start else None,
+             "observed_at_end": end.get("observed") if end else None,
+             "weather_at_end": end.get("weather") if end else None}, drift)
+
+
+def _lighting(run, shot_rows, timeline, t0, cut=None) -> dict:
+    """The shots summarised by lighting (from each shot's time of day): ids, counts, the times requested, and the
+    steady-state shots' measured time and frames pooled over their windows (streaming shots are listed but not
+    pooled, as in the run's frame_time). Only the conditions the path has, in run order."""
+    seg = {x["id"]: x for x in timeline}
+    out = {}
+    for light in LIGHTINGS:
+        rows = [r for r in shot_rows if (r.get("time_of_day") or {}).get("lighting") == light]
+        if not rows:
+            continue
+        windows = [(t0 + seg[r["measured_segment"]]["start"],
+                    min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))
+                   for r in rows if r["category"] != STREAMING and not _no_focus_row(r) and r["measured_segment"] in seg]
+        out[light] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
+                      "shots_valid": sum(1 for r in rows if r["valid"]),
+                      "times": sorted({r["time_of_day"]["requested"] for r in rows if isinstance(r["time_of_day"].get("requested"), str)}),
+                      "streaming_shots": [r["id"] for r in rows if r["category"] == STREAMING],
+                      "measured_s": round(sum(b - a for a, b in windows), 3),
+                      "frame_time": _pooled_frame_time(run, windows)}
+    return out
 
 
 def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:
@@ -668,11 +871,12 @@ def _categories(run, shot_rows, timeline, t0, cut=None) -> dict:
     (cut where the camera pin failed or was lost: `cut`)."""
     seg = {x["id"]: x for x in timeline}
     out = {}
-    for cat in CATEGORIES:
+    streaming = any(r["category"] == STREAMING for r in shot_rows)
+    for cat in (*CATEGORIES, *((STREAMING,) if streaming else ())):
         rows = [r for r in shot_rows if r["category"] == cat]
         windows = [(t0 + seg[r["measured_segment"]]["start"],
                     min(t0 + seg[r["measured_segment"]]["end"], max(cut, t0 + seg[r["measured_segment"]]["start"]) if cut is not None else math.inf))
-                   for r in rows if r["measured_segment"] in seg]
+                   for r in rows if not _no_focus_row(r) and r["measured_segment"] in seg]
         out[cat] = {"shots": [r["id"] for r in rows], "shots_total": len(rows),
                     "shots_valid": sum(1 for r in rows if r["valid"]),
                     "measured_s": round(sum(b - a for a, b in windows), 3),

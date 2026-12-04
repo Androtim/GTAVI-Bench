@@ -103,6 +103,8 @@ pub struct RunData {
     /// why `presents` is None
     pub presents_reason: Option<String>,
     pub summary_lines: Option<Vec<SummaryLine>>,
+    /// `summary_lines` were built from the stats lines' averages (no `frame times:` lines; defect 31)
+    pub summary_from_stats: bool,
     pub host_lines: Vec<HostLine>,
     pub procmem: Vec<ProcMem>,
     pub gpumem: Vec<(f64, Option<f64>, Option<f64>)>,
@@ -275,8 +277,18 @@ fn video_details(folder: &Path, meta: &Value, v: &mut Value) {
     if folder.join("video-markers.json").is_file() {
         v["markers"] = json!("video-markers.json");
     }
-    let stills: Vec<String> = rec.and_then(|r| r["stills"].as_array()).into_iter().flatten()
+    // the shot stills: the stills worker's stills.json (2026-12-04, independent of the video), or an
+    // older run's recorder stills
+    let sj: Option<Value> = folder.join("stills.json").is_file().then(|| serde_json::from_str(&read_text(&folder.join("stills.json"))).ok()).flatten();
+    let from_json: Vec<String> = sj.as_ref().and_then(|d| d["shots"].as_array()).into_iter().flatten()
         .filter_map(|s| s["file"].as_str()).filter(|f| folder.join(f).is_file()).map(String::from).collect();
+    let stills: Vec<String> = if !from_json.is_empty() { from_json } else {
+        rec.and_then(|r| r["stills"].as_array()).into_iter().flatten()
+            .filter_map(|s| s["file"].as_str()).filter(|f| folder.join(f).is_file()).map(String::from).collect()
+    };
+    if let Some(h) = sj.as_ref().and_then(|d| d["hero"]["file"].as_str()).filter(|f| folder.join(f).is_file()) {
+        v["hero_still"] = json!(h);
+    }
     if !stills.is_empty() {
         v["stills"] = json!(stills);
     }
@@ -447,6 +459,13 @@ fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalCl
             }
         }
     }
+    // Defect 31: no per-second `frame times:` lines (HITMAN-V7, ReVIctory, Leonida): the frame
+    // collector reads the same stats lines readiness reads, as interval averages.
+    if lines.is_empty() && run.host_lines.len() > 1 {
+        let pts: Vec<(f64, f64, f64)> = run.host_lines.iter().map(|h| (h.t, h.fps, h.ms)).collect();
+        lines = crate::stats::summary_from_averages(&pts);
+        run.summary_from_stats = !lines.is_empty();
+    }
     run.summary_lines = Some(lines);
 }
 
@@ -614,4 +633,88 @@ fn load_native(folder: &Path) -> Result<RunData, String> {
     read_camera_hold(&mut run, &folder.join("camera-hold.csv"));
     run.meta = meta;
     Ok(run)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Defect 31 (Run 13, HITMAN-V7): stats lines every ~5 s and no `frame times:` lines gave the
+    /// frame collector nothing (COLLECTOR_DROPPED layer_frame_log, frames n=0) while readiness read
+    /// the same lines.
+    #[test]
+    fn stats_lines_feed_the_frame_collector_when_there_are_no_frame_times_lines() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-d31-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("play-log.log");
+        let line = |ts: &str, fps: &str, ms: &str, making: u32| format!(
+            "{ts}  INFO victory_gpu::host: {fps} fps, {ms} ms/frame (0.3 preparing: copies 0.1 ms 0.1 MB), 2400 draws/frame, dropped 0 without a host pipeline ({making} being made) and 0 indirect; heap buffers 0.0
+");
+        let log = [line("2026-12-04T04:20:00.000000Z", "14.5", "69.2", 0), line("2026-12-04T04:20:05.000000Z", "14.5", "69.2", 0),
+                   line("2026-12-04T04:20:15.111000Z", "0.1", "10111.0", 17), line("2026-12-04T04:20:20.111000Z", "60.0", "16.7", 0)].concat();
+        std::fs::write(&p, log).unwrap();
+        let mut run = RunData::default();
+        parse_play_log(&mut run, &p, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(run.host_lines.len(), 4);
+        assert!(run.summary_from_stats);
+        let l = run.summary_lines.as_deref().unwrap();
+        assert_eq!(l.len(), 3);
+        assert_eq!((l[0].frames, l[0].median_ms, l[0].over_50, l[0].over_100), (73, 69.2, 1, 0));
+        assert_eq!((l[1].frames, l[1].longest_ms, l[1].over_100), (1, 10111.0, 1));
+        assert!((l[1].span_s - 10.111).abs() < 1e-6);
+        assert_eq!(l[2].frames, 300);
+        let mut st = crate::stats::summary_stats(l);
+        crate::stats::mark_averaged(&mut st);
+        assert_eq!(st.method, crate::stats::AVERAGED_METHOD);
+        assert_eq!(st.frames, 374);
+        assert_eq!(st.max_ms, Some(10111.0));
+        assert!(st.hitches.values().all(|h| h.bound == "estimate"));
+    }
+
+    /// Run 14 (ReVIctory): local 'HH:MM:SS.mmm' stamps and its own stats-line format, 116 lines in
+    /// stdout.txt and none collected.
+    #[test]
+    fn revictory_stats_lines_feed_the_frame_collector() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-d31c-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("play-log.log");
+        std::fs::write(&p, "05:38:15.956 INFO  [gpu] 2.7 fps | 363.9ms (prep 193.4ms, gpu 163.7ms, readback 28.6ms) | draws=6423 | pipe=0 making, 142 dropped, 2 indirect_dropped
+05:38:21.295 INFO  [gpu] 1.7 fps | 584.2ms (prep 395.1ms, gpu 56.3ms, readback 26.4ms) | draws=6346 | pipe=0 making, 1695 dropped, 2 indirect_dropped
+05:38:28.557 INFO  [gpu] 0.4 fps | 2758.0ms (prep 2705.7ms, gpu 44.2ms, readback 14.0ms) | draws=0
+05:38:33.601 INFO  [gpu] 0.7 fps | 1434.4ms (prep 1305.7ms, gpu 120.7ms, readback 16.3ms) | draws=0
+").unwrap();
+        let local = framelogs::LocalClock { utc_offset_s: 3600.0, near_s: 1796358536.5349584 };
+        let mut run = RunData::default();
+        parse_play_log(&mut run, &p, Some(&local));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(run.host_lines.len(), 4, "{:?}", run.host_lines);
+        assert!(run.summary_from_stats);
+        let l = run.summary_lines.as_deref().unwrap();
+        assert_eq!(l.len(), 3);
+        assert!((l[0].span_s - 5.339).abs() < 1e-3, "{l:?}");
+        assert_eq!((l[1].frames, l[1].longest_ms), (3, 2758.0));
+        // the draws=0 lines are real (Run 14, flame-tree-crane): the layer drew nothing
+        assert_eq!(run.host_lines[2].draws, 0.0);
+    }
+
+    #[test]
+    fn frame_times_lines_win_over_stats_lines() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-d31b-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("play-log.log");
+        let mut log = String::new();
+        for s in 0..3 {
+            log += &format!("2026-12-04T04:20:0{s}.000000Z  INFO victory_gpu::host: 60.0 fps, 16.7 ms/frame (0.3 preparing), 2400 draws/frame, dropped 0 without a host pipeline (0 being made) and 0 indirect
+");
+            log += &format!("2026-12-04T04:20:0{s}.500000Z  INFO victory_gpu::host: frame times: 60 frames, median 16.6 ms, p95 17.0, p99 18.0, longest 20.0; 0 over 50 ms, 0 over 100 ms
+");
+        }
+        std::fs::write(&p, log).unwrap();
+        let mut run = RunData::default();
+        parse_play_log(&mut run, &p, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!run.summary_from_stats);
+        assert_eq!(run.summary_lines.as_deref().unwrap().len(), 2);
+    }
 }

@@ -324,6 +324,10 @@ pub struct RunProgress {
     /// the very lines the in-game overlay draws ([`bench_core::status::overlay_lines`]).
     #[serde(default)]
     pub lines: Vec<bench_core::status::Line>,
+    /// A warm-up pass in the world: the shader warm-up's share done, 0..1 (the run screen's bar;
+    /// the percentage and time left are in `lines`).
+    #[serde(default)]
+    pub warmup_fraction: Option<f64>,
 }
 
 /// One shot of the scenario (for the run view's shot list).
@@ -371,9 +375,25 @@ pub struct RunResult {
     pub private_commit_peak_gib: Option<f64>,
     pub working_set_peak_gib: Option<f64>,
     pub flags: Vec<String>,
+    /// Loading, apart from the shots: each phase's time and its main figures (report `run.loading`).
+    #[serde(default)]
+    pub loading: Vec<LoadingPhase>,
+    /// The shader cache state at launch ("warm", "stale", "cold"): load times compare only between equal states.
+    #[serde(default)]
+    pub loading_cache: Option<String>,
     /// The run's one file, result image and score (docs/DESIGN.md, "One file per run").
     #[serde(default)]
     pub result: Option<RunFiles>,
+}
+
+/// One loading phase on the results screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadingPhase {
+    pub label: String,
+    /// None: not measured (`detail` says why).
+    pub seconds: Option<f64>,
+    pub detail: String,
 }
 
 /// The files at the top of a run folder, and the score shown on the results screen.
@@ -510,7 +530,7 @@ impl Default for UserConfig {
             overrides: Overrides::new(),
             output_dir: String::new(),
             overlay: true,
-            video: true,
+            video: false,
             advanced: AdvancedSettings::default(),
         }
     }

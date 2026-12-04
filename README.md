@@ -15,6 +15,13 @@ game and your own compatibility layer.
 - Windows 10 or 11, 64-bit.
 - Your own copy of the game and a compatibility layer to test.
 
+Nothing else is needed: frame times, memory, GPU memory and GPU engine use work out of the box.
+Counts of displayed and generated frames (frame generation) are captured by the tool itself when
+you run it as administrator or your account is in the "Performance Log Users" group (add it in
+Computer Management, then sign out and in). Otherwise the run still works and the report says
+those counts were not measured. Your own PresentMon is used instead if installed; `nvidia-smi`
+only adds GPU clocks, temperature and power.
+
 ## Quick start
 
 1. Download `GTAVI-Bench.exe` from the **Releases** page. It is one file. Nothing else is needed.
@@ -30,7 +37,7 @@ game and your own compatibility layer.
    - **Show overlay on the game**: a small panel on the game with the shot, the time left and live
      numbers. It is on by default.
    - **Record a video of the game window**: saves a recording of the game window as `video.mp4` in
-     the run's folder, with a still picture of each shot. It is on by default.
+     the run's folder, with a still picture of each shot. It is off by default: tick it to record.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 
@@ -48,6 +55,27 @@ The benchmark game save is built in. The tool copies it into each run. It never 
    to load. The benchmark itself takes about 4 minutes.
 4. It closes the game, builds the report and prints where it is.
 
+## The PortWatch preset
+
+The **PortWatch** preset follows the PortWatch test criteria: the game draws a **3840x2160**
+output with the upscaler on **Quality** (DLSS Quality on NVIDIA, FSR Quality on AMD, XeSS
+Ultra Quality on Intel; the tool picks the row from your main graphics card), and the evidence is a
+3840x2160 picture of the game in the world with the fps on it.
+
+- **Before the run** the tool checks that the game can draw at 3840x2160. Most layers draw at the
+  size of your Windows desktop. If your desktop is smaller, the run does not start and the message
+  tells you what to do: turn on your driver's supersampling (NVIDIA DSR 2.25x DL on a 1440p screen,
+  4.00x on a 1080p screen; AMD Virtual Super Resolution), set Windows' display resolution to
+  3840x2160, run, then set it back. **GTAVI-Bench never changes your display settings.**
+- **After the run** the run folder holds `portwatch-evidence.png`: the game window at full
+  resolution (not the desktop, not the video), with a stamp in the top-left corner such as
+  `GTAVI-Bench · 33.6 fps average · DLSS Quality · 3840×2160`. The tool checks the saved file is
+  3840x2160; if it is not, the report has the flag `PORTWATCH_OUTPUT_NOT_4K`. Check the file's size
+  in Explorer (Properties, Details) and post it yourself: the tool posts nothing anywhere.
+- Today only the NVIDIA row (DLSS) can be applied by a layer. On AMD or Intel the run is refused
+  with "This layer cannot apply: upscaler=fsr" (or `xess`) until a layer profile maps those
+  upscalers.
+
 ## Where the results go
 
 Each run gets its own folder under `Documents\GTAVI-Bench` (or the folder you chose). **Open
@@ -58,7 +86,7 @@ results folder** in the launcher opens it. A run folder holds:
   a category table (indoor static, indoor moving, outdoor static, outdoor moving, and the whole
   run) with shots, valid shots, measured seconds, frames, median, p95, p99, fps, 1% low and the
   count of 50 ms and 100 ms hitches, then one row per shot.
-- When **Record a video of the game window** was on:
+- When **Record a video of the game window** was ticked:
   - `video.mp4`: the game window, H.264.
   - `video-markers.json`: where each shot starts and ends in the video, so you can jump to it.
   - `stills\<shot-id>.jpg`: one picture per shot.

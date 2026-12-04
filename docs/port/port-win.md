@@ -93,7 +93,7 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 - `close_gracefully(&Launched, timeout) -> CloseResult { close_via, graceful, graceful_s,
   graceful_skipped, stopped, exit_code }`: WM_CLOSE to its own window, wait, then kill.
 - `windows_of(pid)`, `game_window(pid, require_visible)`, `close_target(pid)`, `send_to_back(hwnd)`,
-  `alive(pid)`, `processes()`, `close_apps(names, wait)` (taskkill by image name, then forced),
+  `alive(pid)`, `processes()`,
   `quote_arg`, `command_line`.
 
 ### `audio`
@@ -116,6 +116,22 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   `play_path(&pin, &plan, t0, clock, stop, csv, PlayerOptions)`: the path player (holds written
   once, moves at `write_hz` 500 without suspension, first 60 bytes only; readback rows of
   `PATH_HOLD_HEADER`; returns a summary). See DESIGN.md, "Path player".
+  `play_path_on(&pin, &plan, &TimelineClock, clock, stop, csv, PlayerOptions)` does the same on a
+  shared `TimelineClock` (`hold(tl)`, `release(wall)`, `at(wall)`, `wall(tl)`, `offset()`); the
+  streaming and camera-state gates hold it. With `PlayerOptions::focus`, the player also moves the
+  streaming focus (each segment's first pose, 60 Hz along a move with its velocity).
+- Streaming focus: the map's `focus` section (`signature` of the title's SET_FOCUS_POS_AND_VEL body;
+  `type_rip`, `pos_rip`, `vel_rip` as [disp32 offset, instruction end]; `position_type` 2;
+  `sector_m` [32, 32]). `CameraPin::focus` / `focus_error` after `resolve` (never fails the pin);
+  `set_focus(world)` (restored with the pin, type first), `move_focus(world, vel)`,
+  `focus_state()`, `focus_world(frame)` = `frame_world(frame, position_floats, sector_m)`.
+- Camera state: the map's `state` list (`MapState`: `at` = `MapLocator` with `va` | `signature` +
+  `signature_offset` + `rips` | `frame_offset`, then `deref` hops and `add`; `mode` hold | watch;
+  `value`, `mask`, `flag_when` equals | differs | f32_above, `threshold`, `flag`, `severity`,
+  `wait`, `restore`, `fov`). `CameraPin::state` / `state_errors`; `apply_state()` (holds, restored with the
+  pin), `check_state() -> Vec<StateHit>` (rewrites drifted holds; `onset` when newly raised),
+  `set_fov(Option<f32>) -> Result<usize, String>` (a shot's FOV for the `fov` entries, written at
+  once; None returns to the map's value).
   The plain 4 Hz `camera-hold.csv` loop (no plan) is left to the caller on top of `read_back`;
   `hold_row(raw, reference)` formats one row of `HOLD_HEADER`
   (`t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz`). The frame
@@ -240,5 +256,4 @@ low-draw world frames.
 - Shader-compile log counting: pure parsing, bench-core.
 - `toast` and `overlay.show(true)` were never exercised visibly (desktop rule); only their
   construction, styles and off-screen placement are tested.
-- `quiet_gate` with a non-zero window and `close_apps` are not exercised by tests (they wait or
-  close user programs).
+- `quiet_gate` with a non-zero window is not exercised by tests (it waits).

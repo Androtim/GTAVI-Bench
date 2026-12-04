@@ -380,8 +380,11 @@
     $("run-ends").textContent = measuring && s.endsInS !== null ? `Test ends in ${L.fmt.clock(s.endsInS)}`
       : s.waitLeftS !== null ? `gives up in ${L.fmt.clock(s.waitLeftS)}` : "";
     const bar = $("run-bar").parentElement;
-    bar.classList.toggle("indeterminate", !measuring);
-    $("run-bar").style.width = measuring && s.progress !== null ? `${(s.progress * 100).toFixed(1)}%` : "";
+    // a warm-up pass: the bar is the shader warm-up's progress (its percentage and time left are in the lines)
+    const warm = s.warmupFraction !== null && s.warmupFraction !== undefined;
+    bar.classList.toggle("indeterminate", !measuring && !warm);
+    $("run-bar").style.width = warm ? `${(s.warmupFraction * 100).toFixed(1)}%`
+      : measuring && s.progress !== null ? `${(s.progress * 100).toFixed(1)}%` : "";
     document.querySelectorAll("#run-shots div").forEach((d) => {
       const i = Number(d.dataset.i);
       d.classList.toggle("now", measuring && i === s.shotIndex);
@@ -430,7 +433,7 @@
     specs = (await call("list_settings")).ok || [];
     shots = (await call("shots")).ok || [];
     cfg = (await call("load_config")).ok;
-    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: true, advanced: {} };
+    if (!cfg) cfg = { layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} };
     if (cfg.video === undefined) cfg.video = true;
     cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;

@@ -57,7 +57,7 @@ teleport = "{P}_TELEPORT=<delay s>,<x>,<y>,<z>[,<hold ms>]: moves the player onc
 camera_path_player = ""
 frame_log = "frame-epoch-us"
 frame_log_summary = "stats-line-5s"
-graceful_close = "wm-close"
+graceful_close = "sc-close"     # WM_SYSCOMMAND SC_CLOSE first: every VIctory-family title ends on it (hle lifecycle.rs: VIctory, kilo, Darner, HITMAN-V7, longroad, blackbebec, ReVIctory, mandy), some only on it; WM_CLOSE after a third of close_graceful_s (defect 29)
 effective_settings_readback = ""
 shader_compile_log = ""
 
@@ -161,6 +161,10 @@ status = "unverified"
 title = "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport"
 [variant.notes]
 dlss = "DLSS is a build feature (`--features dlss` with NVIDIA's NGX SDK); a build without it (the diag build) ignores the DLSS switches and runs the title's own upscaling: the report is flagged DLSS_UNAVAILABLE unless NVIDIA's DLSS files are named"
+[variant.capabilities]
+key_file_input = "{P}_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)"
+[variant.launch]
+keys_file_format = "held"       # gameinput.rs held_from_file (Run 15, defect 33): write the key, wait the hold, empty the file
 [variant.launch.runtime]        # NVIDIA's DLSS files; a build without the dlss feature never uses them
 env = "{P}_DLSS_DIR"
 file = "nvngx_dlss.dll"

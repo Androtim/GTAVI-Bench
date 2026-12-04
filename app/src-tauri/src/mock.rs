@@ -77,8 +77,8 @@ struct SettingDef {
 const SETTINGS: [SettingDef; 9] = [
     SettingDef { key: "console_profile", label: "Console profile", help: "console profile the title runs as", choices: &["series-x", "series-s"] },
     SettingDef { key: "output_resolution", label: "Output resolution", help: "presented picture, WIDTHxHEIGHT", choices: &["1920x1080", "2560x1440", "3840x2160"] },
-    SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, or none", choices: &["dlss", "title", "none"] },
-    SettingDef { key: "upscaler_mode", label: "Upscaler mode", help: "upscaler quality mode", choices: &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"] },
+    SettingDef { key: "upscaler", label: "Upscaler", help: "dlss, the title's own path, none, or fsr / xess (a layer must offer them)", choices: &["dlss", "title", "none", "fsr", "xess"] },
+    SettingDef { key: "upscaler_mode", label: "Upscaler mode", help: "upscaler quality mode (ultraquality: XeSS)", choices: &["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"] },
     SettingDef { key: "framegen", label: "Framegen", help: "presented frames per rendered frame", choices: &["off", "2x", "3x", "4x", "5x", "6x"] },
     SettingDef { key: "framegen_type", label: "Framegen type", help: "framegen implementation", choices: &["auto", "dlss", "fsr", "fsr4"] },
     SettingDef { key: "ray_tracing", label: "Ray tracing", help: "the title's ray tracing: off, software BVH builder, or hardware", choices: &["off", "software", "hardware"] },
@@ -94,7 +94,7 @@ struct PresetDef {
     values: [&'static str; 9],
 }
 
-const PRESETS: [PresetDef; 4] = [
+const PRESETS: [PresetDef; 5] = [
     PresetDef { id: "series-x-default", title: "Series X profile, 2560x1440, DLSS quality, no framegen",
         description: "The check settings: Series X profile, 2560x1440 output, DLSS quality, framegen off, uncapped, windowed.",
         default: true, values: ["series-x", "2560x1440", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
@@ -104,6 +104,9 @@ const PRESETS: [PresetDef; 4] = [
     PresetDef { id: "series-x-fg2x", title: "Series X profile, 2560x1440, DLSS quality, DLSS framegen 2x",
         description: "The default settings with DLSS framegen 2x.",
         default: false, values: ["series-x", "2560x1440", "dlss", "quality", "2x", "dlss", "off", "0", "windowed"] },
+    PresetDef { id: "portwatch", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen",
+        description: "The PortWatch criteria: 3840x2160 output, upscaler on Quality, evidence picture of the game window.",
+        default: false, values: ["series-x", "3840x2160", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
     PresetDef { id: "series-s", title: "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no framegen",
         description: "Series S profile: 1920x1080 picture from a 1280x720 scene.",
         default: false, values: ["series-s", "1920x1080", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
@@ -537,7 +540,8 @@ impl RunThread {
                         run_id: self.run_id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled; the game was closed.".into(),
                         run_folder: Some(self.run_folder.clone()), report_path: None, shots: vec![],
                         private_commit_peak_gib: (peak_commit > 0.0).then_some(peak_commit),
-                        working_set_peak_gib: (peak_ws > 0.0).then_some(peak_ws), flags: vec!["CANCELLED".into()], result: None,
+                        working_set_peak_gib: (peak_ws > 0.0).then_some(peak_ws), flags: vec!["CANCELLED".into()],
+                        loading: vec![], loading_cache: None, result: None,
                     });
                     return;
                 }
@@ -587,6 +591,7 @@ impl RunThread {
                                 role: "measure".into(), left_s: 0.0, len_s: 0.0, ..Default::default() }),
                             camera: measuring.then(|| "pinned".to_string()), ..Default::default() })
                     },
+                    warmup_fraction: None,
                 });
                 std::thread::sleep(Duration::from_secs_f64(tick * self.scale));
                 s += tick;
@@ -607,7 +612,12 @@ impl RunThread {
             message: "Mock run: no game was started and no files were written.".into(),
             run_folder: Some(self.run_folder.clone()),
             report_path: Some(Path::new(&self.run_folder).join("report.json").to_string_lossy().into_owned()),
-            shots, private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(), result: None,
+            shots, private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
+            loading: vec![
+                LoadingPhase { label: "Launch to game window".into(), seconds: Some(4.8), detail: "mock".into() },
+                LoadingPhase { label: "Title press to first world frame (the world load)".into(), seconds: Some(35.4), detail: "mock".into() },
+            ],
+            loading_cache: Some("warm".into()), result: None,
         });
     }
 }

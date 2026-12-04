@@ -29,7 +29,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     let home = d.join("home");
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[scout]\nenabled = true\ndirections = 2\ndistances_m = [15]\nlooks = [\"back\"]\nhold_s = 1\nmove_s = 2\n\n[collectors]\nnvidia_smi_path = \"{tool}\"\npresentmon_path = \"{tool}\"\n",
+        "[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[scout]\nenabled = true\ndirections = 2\ndistances_m = [15]\nlooks = [\"back\"]\nhold_s = 1\nmove_s = 2\n\n[collectors]\nnvidia_smi_path = \"{tool}\"\npresentmon_path = \"{tool}\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap), tool = fwd(&fake_game_exe())));
     let svc = RealService::with(home, TestOptions {
         legacy_layout: true,
@@ -68,6 +68,33 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");
+    // the shader warm-up's progress (owner, 2026-12-04): labelled lines with a percentage and the
+    // time left (or "estimating"), the run screen's bar, and the record in both reports' loading
+    {
+        let progress = sink.progress.lock().unwrap();
+        let warm: Vec<&RunProgress> = progress.iter().filter(|p| p.warmup_fraction.is_some()).collect();
+        assert!(!warm.is_empty(), "no warm-up progress");
+        assert!(warm.iter().all(|p| (0.0..=1.0).contains(&p.warmup_fraction.unwrap())));
+        let texts: Vec<String> = warm.iter().flat_map(|p| p.lines.iter().map(|l| l.text.clone())).collect();
+        assert!(texts.iter().any(|t| t.starts_with("Warming shaders: ") && (t.contains(" left") || t.contains("estimating"))), "{texts:?}");
+        assert!(texts.iter().any(|t| t.starts_with("Progress: ")), "{texts:?}");
+        assert!(!texts.iter().any(|t| t.contains("NaN") || t.contains("inf")), "{texts:?}");
+        assert!(progress.iter().filter(|p| p.phase == RunPhase::Measuring && p.lines.first().is_some_and(|l| !l.text.contains("WARM-UP")))
+            .all(|p| p.warmup_fraction.is_none()), "the measured pass shows no warm-up progress");
+    }
+    let wdir = d.join("out").join(runs.iter().find(|n| n.ends_with("-warmup")).unwrap());
+    let wev = std::fs::read_to_string(wdir.join("events.jsonl")).unwrap();
+    assert!(wev.contains("\"event\":\"warmup-drain\""), "{wev}");
+    assert!(wev.contains("\"event\":\"warmup-summary\""), "{wev}");
+    let wrep: Value = serde_json::from_str(&std::fs::read_to_string(wdir.join("report.json")).unwrap()).unwrap();
+    let ww = &wrep["run"]["loading"]["warmup"];
+    assert_eq!(ww["status"], "measured", "{ww}");
+    assert_eq!(ww["pass"], "this run (the warm-up pass)");
+    assert!(ww["duration_s"].as_f64().unwrap() >= ww["route_s"].as_f64().unwrap(), "{ww}");
+    assert_eq!(ww["compiles"]["status"], "measured", "the fake's stats line has the being-made count: {ww}");
+    let mw = &rep["run"]["loading"]["warmup"];
+    assert_eq!(mw["pass"], "the warm-up pass before this run", "{mw}");
+    assert_eq!(mw["duration_s"], ww["duration_s"]);
     assert_eq!(rep["shader_cache"]["before_run"]["state"], "warm", "{}", rep["shader_cache"]);
     // the shot counter counts the path's shots (the scouting survey is not a shot)
     let path_shots = path["shots"].as_array().unwrap();
@@ -107,6 +134,50 @@ fn start_run_end_to_end_against_the_fake_game() {
     }
     assert!(rep["run_summary"].get("framegen").is_some());
     let events = std::fs::read_to_string(report_path.parent().unwrap().join("events.jsonl")).unwrap();
+    // which shot each raw row belongs to: segment/shot/role columns in frames.csv and the sampler
+    // CSVs; a row inside a shot's played window carries that shot
+    let run_dir = report_path.parent().unwrap();
+    let rj: Value = serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    let origin = rj["clock"]["frames_epoch_origin_s"].as_f64().expect("the frame log's clock origin");
+    let windows: Vec<(String, f64, f64)> = path_shots.iter().map(|sh| {
+        let id = sh["id"].as_str().unwrap().to_string();
+        let t = |ev: &str| mk.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|m| m["event"] == ev && m["id"].as_str() == Some(id.as_str())).and_then(|m| m["t"].as_f64()).unwrap();
+        let (a, b) = (t("segment-start"), t("segment-end"));
+        (id, a, b)
+    }).collect();
+    for (file, time_col) in [("procmem.csv", "epoch"), ("host.csv", "epoch"), ("frames.csv", "")] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        let head: Vec<&str> = text.lines().next().unwrap().split(',').collect();
+        assert_eq!(&head[head.len() - 4..], ["segment", "shot", "role", "phase"], "{file}: {head:?}");
+        let mut inside = 0;
+        for l in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+            let c: Vec<&str> = l.split(',').collect();
+            let get = |n: &str| c[head.iter().position(|h| *h == n).unwrap()];
+            let t: f64 = if time_col.is_empty() { origin + get("elapsed_ms").parse::<f64>().unwrap() / 1000.0 } else { get(time_col).parse().unwrap() };
+            // 0.2 s from each played boundary (planned and played times differ by a few ms)
+            if let Some((id, _, _)) = windows.iter().find(|(_, a, b)| t > a + 0.2 && t < b - 0.2) {
+                assert_eq!((get("segment"), get("shot"), get("role")), (id.as_str(), id.as_str(), "measure"), "{file}: {l}");
+                inside += 1;
+            }
+        }
+        assert!(inside > 0, "{file}: no row inside a shot");
+    }
+    // loading: the samplers run from the launch, so the loading phases have their rows and figures
+    let pm = std::fs::read_to_string(run_dir.join("procmem.csv")).unwrap();
+    assert!(pm.lines().skip(1).any(|l| l.ends_with(",first_world_frame_to_ready") || l.ends_with(",press_to_first_world_frame")), "{pm}");
+    let ld = &rep["run"]["loading"];
+    let ph = |id: &str| ld["phases"].as_array().unwrap().iter().find(|p| p["id"] == id).cloned().unwrap();
+    for id in ["launch_to_window", "window_to_title", "press_to_first_world_frame", "first_world_frame_to_ready"] {
+        assert_eq!(ph(id)["status"], "measured", "{id}: {ld}");
+        assert!(ph(id)["s"].as_f64().unwrap() >= 0.0, "{id}: {ld}");
+    }
+    let settle = ph("first_world_frame_to_ready");
+    assert_eq!(settle["stats"]["frame_time"]["status"], "measured", "{settle}");
+    assert_eq!(settle["stats"]["memory"]["private_commit_gib"]["status"], "measured", "{settle}");
+    assert!(ld["totals"].as_array().unwrap().iter().all(|t| t["status"] == "measured"), "{ld}");
+    assert_eq!(ld["title_presses"], 1, "{ld}");
+    assert!(events.contains("\"event\":\"segment-columns\""), "{events}");
     // the overlay is asked for, the fake game's window is hidden: never started, never failed
     let run_json: Value = serde_json::from_str(&std::fs::read_to_string(report_path.parent().unwrap().join("run.json")).unwrap()).unwrap();
     assert_eq!(run_json["overlay_status"]["status"], "not started: the game window is hidden", "{}", run_json["overlay_status"]);

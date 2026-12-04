@@ -62,7 +62,7 @@
     </label>
 
     <label class="check">
-      <input id="video" type="checkbox" checked>
+      <input id="video" type="checkbox">
       <span>Record a video of the game window</span>
     </label>
 
@@ -94,6 +94,7 @@
       </div>
       <div class="bar"><div id="run-bar" class="bar-fill"></div></div>
       <div class="shots" id="run-shots"></div>
+      <div class="muted small" id="run-hands-off">Don't touch the game window or a controller during the run: input that reaches the game makes that shot invalid. Using other windows is fine.</div>
     </div>
 
     <div class="tiles">
@@ -164,7 +165,7 @@
           <label for="adv-sound">When a test ends</label>
           <label class="check"><input id="adv-sound" type="checkbox"><span>Play a sound</span></label>
           <label for="adv-presentmon">PresentMon</label>
-          <div class="row"><input id="adv-presentmon" type="text" spellcheck="false" placeholder="Not used"><button id="browse-presentmon" class="btn">Browse</button></div>
+          <div class="row"><input id="adv-presentmon" type="text" spellcheck="false" placeholder="Optional, not needed: the tool measures displayed frames itself"><button id="browse-presentmon" class="btn">Browse</button></div>
           <label for="adv-channel">Update channel</label>
           <select id="adv-channel"><option value="stable">Stable</option><option value="prerelease">Pre-release</option></select>
           <label for="adv-repo">Update source</label>

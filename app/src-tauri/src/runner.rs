@@ -2,8 +2,7 @@
 //! The launch sequence (port of the Python `run.launch` + `engine.run_once`): one benchmark run,
 //! from preflight to report.
 //!
-//!   preflight  refuse a cold cache without a decision; `[run] allow_launch`; close the apps listed in
-//!              `[run] close_apps` (none by default); gates (RAM
+//!   preflight  refuse a cold cache without a decision; gates (RAM
 //!              and commit headroom, no other layer process, quiet disks and CPU); host state before
 //!              the test; system specs
 //!   start      the layer with the profile's command line, environment and settings file, in the
@@ -13,7 +12,7 @@
 //!              desktop input); world entry and readiness from the per-frame log or the 5 s stats
 //!              line (>= 1000 draws/frame for 15 s, then quiet); Start now / `start.now` fallback
 //!   path       camera pinned through the local camera map (4 Hz hold read-back), then the fixed
-//!              shot timeline (<= 240 s) on the harness clock with markers; collectors throughout
+//!              shot timeline (<= 300 s) on the harness clock with markers; collectors throughout
 //!   close      unmute, close request to the game's own window, wait, then stop that process only
 //!   report     run.json, the report (validated) and its Markdown summary in the run folder
 //!
@@ -23,7 +22,7 @@ use crate::dto::*;
 use crate::real::{vstr, RealService, RunCtl};
 use crate::service::RunSink;
 use bench_core::defs::{self, Loaded};
-use bench_core::{campath, layers, report, runfolder, shadercache, summarize};
+use bench_core::{campath, layers, portwatch, report, runfolder, shadercache, summarize};
 use bench_core::status as st;
 use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
 use indexmap::IndexMap;
@@ -36,7 +35,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const START_NOW: &str = "start.now";
-pub const LAUNCH_OFF: &str = "Launching is off: set [run] allow_launch = true in config.toml (beside the remembered settings) to let Run start the game.";
 const GIB: f64 = (1u64 << 30) as f64;
 /// Seconds allowed past `close_graceful_s` for the steps around the close (camera back, unmute,
 /// the forced stop's own wait).
@@ -118,12 +116,18 @@ pub(crate) struct Ctx {
     fault: Option<String>,
     /// Tests only: the desktop the fake starts on ([`crate::real::TestOptions::desktop`]).
     desktop: Option<String>,
+    /// Tests only: simulated focus and input for the input guard ([`crate::real::TestOptions::input_script`]).
+    input_script: Option<bench_win::inputguard::Script>,
     /// Keep data/ after the HTML is written (`[output] keep_raw`, the checkbox, `--keep-raw`).
     keep_raw: bool,
     /// `<base>-mosaic.jpg` of the stills (`[output] stills_mosaic`, the checkbox, `--stills-mosaic`).
     stills_mosaic: bool,
     /// Tests only: no data/, HTML or image ([`crate::real::TestOptions::legacy_layout`]).
     legacy_layout: bool,
+    /// The PortWatch preset: one full-resolution evidence picture of the game window in the world.
+    portwatch: bool,
+    /// What the pre-run output check found (logged in the run's events).
+    portwatch_note: Option<String>,
     /// The layer's name and identity (report `provenance.layer.identity`, bench_core::layerid).
     layer_identity: Value,
 }
@@ -147,7 +151,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let preset = svc.load_preset(&req.preset_id)?;
     svc.refuse_overrides(&preset, &req.overrides)?;
     let overrides = IndexMap::new();
-    let resolved = layers::resolve(&preset, &overrides);
+    let resolved = layers::resolve_for(&preset, &overrides, svc.vendor_key(&preset));
     let sid = svc.scenario_id();
     let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;
     let path = defs::load_path(scenario.data["path"].as_str().unwrap_or("standard"), &svc.src).map_err(|e| err("io", e.to_string()))?;
@@ -168,14 +172,18 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     if !mapping.unsupported.is_empty() {
         return Err(err("bad-setting", format!("This layer cannot apply: {}.", mapping.unsupported.join(", "))));
     }
+    // PortWatch: the game's output must be able to be 3840x2160 (the tool never changes Windows' display settings)
+    let portwatch_run = portwatch::is_portwatch(&preset);
+    let portwatch_note = if portwatch_run {
+        Some(svc.portwatch_gate(&profile, &resolved).map_err(|why| err("portwatch-output", why))?)
+    } else {
+        None
+    };
     // A verified camera pin is a hard precondition of every run (the owner, 2026-12-04): a layer
     // that cannot pin, or no camera map, is refused before anything is launched.
     let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
     if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
-    }
-    if !cfg["run"]["allow_launch"].as_bool().unwrap_or(false) {
-        return Err(err("launch-off", LAUNCH_OFF));
     }
     let mut slot = svc.current.lock().unwrap();
     if slot.is_some() {
@@ -185,6 +193,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let folder = format!("{}-{}-{}{}", local_stamp(), sid, preset.id, if custom { "-custom" } else { "" });
     let run_id = folder.clone();
     let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
+    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
     *slot = Some(ctl.clone());
     drop(slot);
     let ctx = Ctx {
@@ -193,7 +202,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
-        video: req.video && cfg["video"]["enabled"].as_bool().or_else(|| cfg["recording"]["video"].as_bool()).unwrap_or(true),
+        video: video_wanted(req.video, &cfg),
         video_opt: video_options(&cfg),
         presentmon_path: req.advanced.presentmon_path.clone(),
         ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
@@ -202,10 +211,12 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         pretest_s: svc.opts.pretest_seconds.unwrap_or_else(|| cfg["collectors"]["pretest_seconds"].as_f64().unwrap_or(12.0)),
         fault: svc.opts.fault.clone(),
         desktop: svc.opts.desktop.as_ref().map(|d| d.1.clone()),
+        input_script: svc.opts.input_script.clone(),
         keep_raw: req.advanced.keep_raw || cfg["output"]["keep_raw"].as_bool().unwrap_or(false),
         stills_mosaic: req.advanced.stills_mosaic || cfg["output"]["stills_mosaic"].as_bool().unwrap_or(false),
         legacy_layout: svc.opts.legacy_layout,
-        layer_identity: layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg),
+        portwatch: portwatch_run, portwatch_note,
+        layer_identity,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
@@ -252,20 +263,28 @@ fn layer_identity(exe: &Path, family: &str, labels: &std::collections::BTreeMap<
 
 fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warm_first: bool, cold: bool) -> RunResult {
     let mut warmed = None;
+    let mut warm_prev: Option<Value> = None;
     if warm_first {
-        let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None);
-        if !w.graceful || w.failure.is_some() {
+        let w = run_once(ctx, ctl, sink, delivery, &format!("{folder}-warmup"), true, None, None);
+        // defect 29: an ungraceful exit alone does not skip the measured run when the warm-up wrote
+        // its cache (stamped by run_once); a failure, or no cache written, does
+        if w.failure.is_some() {
             return finish(ctx, ctl, w, "The warm-up pass failed; the measured run was skipped.");
         }
+        if !w.graceful && !w.warm_cache_grew {
+            return finish(ctx, ctl, w, "The warm-up pass did not close gracefully and its shader cache did not grow; the measured run was skipped.");
+        }
         warmed = Some(true);
+        warm_prev = w.warm_summary.clone();
     } else if cold {
         warmed = Some(false);
     }
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
-            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()], result: None };
+            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()],
+            loading: vec![], loading_cache: None, result: None };
     }
-    let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed);
+    let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed, warm_prev);
     finish(ctx, ctl, r, "")
 }
 
@@ -308,7 +327,8 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
     RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
         report_path, shots: o.shots,
-        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags, result,
+        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
+        loading: o.loading, loading_cache: o.loading_cache, result,
     }
 }
 
@@ -449,6 +469,94 @@ struct Outcome {
     flags: Vec<String>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
+    /// A warm-up pass that reached its end without a failure but did not close gracefully, whose
+    /// shader cache grew: it is stamped and the measured run goes on (defect 29)
+    warm_cache_grew: bool,
+    /// the report's loading phases, for the results screen
+    loading: Vec<LoadingPhase>,
+    loading_cache: Option<String>,
+    /// A warm-up pass: its record (duration, route, drain wait, compile totals), carried into the
+    /// measured run's run.json (`warmup_summary`) and so its report's `run.loading.warmup`
+    warm_summary: Option<Value>,
+}
+
+/// The results screen's loading lines from the report's `run.loading`: each phase's time and its
+/// main figures; a phase not measured says why.
+fn loading_phases(ld: &Value) -> Vec<LoadingPhase> {
+    let fx = |v: &Value, nd: usize| v.as_f64().map(|x| format!("{x:.nd$}"));
+    ld["phases"].as_array().into_iter().flatten().map(|p| {
+        if p["status"] != "measured" {
+            return LoadingPhase { label: vstr(&p["label"]), seconds: None, detail: format!("not measured: {}", vstr(&p["reason"])) };
+        }
+        let st = &p["stats"];
+        let mut d: Vec<String> = vec![];
+        let ft = &st["frame_time"];
+        if ft["status"] == "measured" {
+            d.push(format!("{} frames, p95 {} ms, longest {} ms, {} frames of 250 ms or more", vstr(&ft["frames"]), fx(&ft["p95_ms"], 1).unwrap_or_default(),
+                fx(&ft["longest_ms"], 0).unwrap_or_default(), vstr(&ft["ge_250ms"])));
+        } else {
+            d.push("frame times not measured".into());
+        }
+        let c = &st["memory"]["private_commit_gib"];
+        if c["status"] == "measured" {
+            d.push(format!("commit peak {} GiB", fx(&c["peak"], 2).unwrap_or_default()));
+        }
+        let io = &st["disk_read"];
+        if io["status"] == "measured" {
+            d.push(format!("disk read {} MiB/s median, {} MiB in all", fx(&io["mib_per_s_median"], 1).unwrap_or_default(), fx(&io["total_mib"], 0).unwrap_or_default()));
+        }
+        let cp = &st["compiles"];
+        if cp["status"] == "measured" {
+            d.push(format!("pipelines being made: up to {}", vstr(&cp["max_being_made"])));
+        }
+        LoadingPhase { label: vstr(&p["label"]), seconds: p["s"].as_f64(), detail: d.join("; ") }
+    }).chain(warmup_line(&ld["warmup"])).collect()
+}
+
+/// The results screen's shader warm-up line from `run.loading.warmup` (none when no warm-up ran).
+fn warmup_line(w: &Value) -> Option<LoadingPhase> {
+    let label = "Shader warm-up pass (first world frame to the end of its route and compiles)".to_string();
+    if w.is_null() {
+        return None;
+    }
+    if w["status"] != "measured" {
+        return Some(LoadingPhase { label, seconds: None, detail: format!("not measured: {}", vstr(&w["reason"])) });
+    }
+    let mut d = vec![format!("route {}", st::min_s(w["route_s"].as_f64().unwrap_or(0.0)))];
+    match (w["drain_s"].as_f64(), w["drained"].as_bool()) {
+        (Some(x), Some(true)) if x > 0.0 => d.push(format!("then {} waiting for the compiles to finish", st::min_s(x))),
+        (Some(x), Some(false)) => d.push(format!("then {} waiting for the compiles, given up with {} still being made", st::min_s(x), vstr(&w["compiles"]["being_made_at_end"]))),
+        _ => {}
+    }
+    let c = &w["compiles"];
+    if c["status"] == "measured" {
+        d.push(format!("up to {} pipelines being made", vstr(&c["max_being_made"])));
+        if let Some(r) = c["peak_rate_per_s"].as_f64() {
+            d.push(format!("up to {r:.1} made per second"));
+        }
+        if let Some(m) = c["made_total"].as_f64() {
+            d.push(format!("{m:.0} made"));
+        }
+    } else {
+        d.push("compile count not available for this layer".into());
+    }
+    Some(LoadingPhase { label, seconds: w["duration_s"].as_f64(), detail: d.join("; ") })
+}
+
+/// Bytes of every file under the shader cache folder, the tool's stamp left out.
+fn cache_bytes(dir: &Path) -> u64 {
+    fn walk(d: &Path, top: bool) -> u64 {
+        let Ok(rd) = std::fs::read_dir(d) else { return 0 };
+        rd.filter_map(|e| e.ok()).map(|e| {
+            let p = e.path();
+            match e.metadata() {
+                Ok(m) if m.is_dir() => walk(&p, false),
+                Ok(m) if !(top && e.file_name().to_string_lossy() == shadercache::STAMP) => m.len(),
+                _ => 0,
+            }
+        }).sum()
+    }
+    walk(dir, true)
 }
 
 /// events.jsonl / markers.jsonl
@@ -510,6 +618,8 @@ struct Live {
     vram_gib: Option<f64>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
+    /// The input guard's live note: input or focus during a measured shot (shown as a warning).
+    input_note: Option<String>,
 }
 
 /// The user's own PresentMon and nvidia-smi, when installed (never bundled or downloaded), run
@@ -651,31 +761,59 @@ impl ExtTools {
     }
 }
 
+/// How `[collectors] present_etw` is set: `true` (always try), `false` (never) or auto (the default:
+/// try on every run; missing rights are not an error). `"synthetic"` is the end-to-end test seam.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum EtwSetting {
+    On,
+    Off,
+    Auto,
+}
+
+fn etw_setting(v: &Value) -> EtwSetting {
+    match v {
+        Value::Bool(true) => EtwSetting::On,
+        Value::Bool(false) => EtwSetting::Off,
+        Value::String(s) if s.eq_ignore_ascii_case("true") => EtwSetting::On,
+        Value::String(s) if s.eq_ignore_ascii_case("false") => EtwSetting::Off,
+        _ => EtwSetting::Auto,
+    }
+}
+
+/// What to do about missing rights, in the report's words.
+const ETW_HOW_TO: &str = "to measure displayed and generated frames, run GTAVI-Bench as administrator or add this account to the     \"Performance Log Users\" group (then sign out and in), or use your own PresentMon";
+
 /// The tool's own present capture (`[collectors] present_etw`): an ETW real-time session on the
-/// game PID, started only when PresentMon is not measuring. Opt-in (`true`), because Windows lets
-/// only administrators and Performance Log Users start one. `"synthetic"` (a test seam for the
-/// end-to-end tests) feeds made-up events; the report names that source in `present_capture`.
+/// game PID, started only when PresentMon is not measuring. Automatic by default: tried on every run,
+/// and when Windows refuses (only administrators and Performance Log Users may start one) the run
+/// goes on without it and says why (an info flag, never an error, never an elevation prompt).
+/// `"synthetic"` (a test seam for the end-to-end tests) feeds made-up events; the report names that
+/// source in `present_capture`.
 fn native_presents(coll: &Value, presentmon_running: bool, pid: u32) -> (Option<bench_win::etw::PresentCapture>, Value) {
     use bench_win::etw;
     let setting = &coll["present_etw"];
     if setting.as_str() == Some("synthetic") {
         return (Some(etw::PresentCapture::synthetic(pid, 120.0, 10)), json!({"status": "running", "source": "etw-native (synthetic test events)"}));
     }
+    let mode = etw_setting(setting);
     let rights = etw::rights();
     let rights_v = match &rights { Ok(how) => json!({"ok": true, "how": how}), Err(why) => json!({"ok": false, "why": why}) };
     if presentmon_running {
         return (None, json!({"status": "not_needed", "reason": "PresentMon is measuring the presents", "rights": rights_v}));
     }
-    if setting.as_bool() != Some(true) {
-        let why = match &rights {
-            Ok(how) => format!("turned off (opt-in: [collectors] present_etw = true); this session could start it ({how})"),
-            Err(why) => format!("turned off (opt-in: [collectors] present_etw = true); it would not start here: {why}"),
-        };
-        return (None, json!({"status": "disabled", "reason": why, "rights": rights_v}));
+    if mode == EtwSetting::Off {
+        return (None, json!({"status": "disabled", "reason": "turned off in config.toml ([collectors] present_etw = false)", "rights": rights_v}));
+    }
+    if let Err(why) = &rights {
+        // known up front: do not even try (no UAC, no error); the reason says how to enable it
+        return (None, json!({"status": "no_rights", "reason": format!("{why}; {ETW_HOW_TO}"), "rights": rights_v}));
     }
     match etw::PresentCapture::start(pid) {
         Ok(c) => (Some(c), json!({"status": "running", "source": "etw-native", "rights": rights_v})),
-        Err(e) => (None, json!({"status": e.status(), "reason": e.reason(), "rights": rights_v})),
+        Err(e) => {
+            let reason = if e.status() == "no_rights" { format!("{}; {ETW_HOW_TO}", e.reason()) } else { e.reason().to_string() };
+            (None, json!({"status": e.status(), "reason": reason, "rights": rights_v}))
+        }
     }
 }
 
@@ -688,6 +826,12 @@ struct Sampler {
     stop: Arc<AtomicBool>,
     threads: Vec<(&'static str, std::thread::JoinHandle<Value>)>,
     interval: f64,
+}
+
+/// Whether this run records the game window: off unless the launcher's checkbox (or `--video`) asks
+/// for it, or the tool config says `[video] enabled = true` (how an unattended harness turns it on).
+fn video_wanted(requested: bool, cfg: &Value) -> bool {
+    requested || cfg["video"]["enabled"].as_bool().unwrap_or(false)
 }
 
 /// Run `f` every `interval` until `stop` or until `game` exits: ticks stay on the schedule
@@ -916,6 +1060,116 @@ impl Watch {
     }
 }
 
+/// Defect 30 (c, d): the state as each measured shot starts. The newest stats line (draws,
+/// pipelines being made) from its own tail of the play log (Watch is not polled while measuring,
+/// so the report's clock alignment is unchanged), and the picture: not uniform (black, faded) and
+/// not one of the pictures seen before the world (loading art). A shot that starts not ready is
+/// recorded (`shot-check`, ok false) and the report marks it SHOT_NOT_READY; the shot is not
+/// extended or retried (the fixed timeline).
+struct ShotProbe {
+    play: Option<framewatch::Tail>,
+    local: Option<bench_core::framelogs::LocalClock>,
+    /// newest stats line: (UTC epoch, draws, pipelines being made)
+    last: Option<(f64, f64, Option<i64>)>,
+    before: bench_core::picture::BeforeWorld,
+    pcrit: bench_core::picture::PictureCriteria,
+    last_ref: f64,
+    draws_min: f64,
+}
+
+impl ShotProbe {
+    /// A stats line older than this at a shot's start is not judged.
+    const STATS_MAX_AGE_S: f64 = 15.0;
+    /// A recorder picture older than this is not judged.
+    const PICTURE_MAX_AGE_S: f64 = 2.0;
+
+    fn new(play: Option<framewatch::Tail>, local: Option<bench_core::framelogs::LocalClock>, draws_min: f64) -> ShotProbe {
+        ShotProbe { play, local, last: None, before: Default::default(), pcrit: Default::default(), last_ref: 0.0, draws_min }
+    }
+
+    fn thumb(rec: Option<&bench_win::video::Recorder>, t: f64) -> Option<(f64, bench_core::picture::Thumb)> {
+        let (pt, w, h, b) = rec?.latest_frame()?;
+        if t - pt > Self::PICTURE_MAX_AGE_S {
+            return None;
+        }
+        bench_core::picture::Thumb::from_nv12(&b, w as usize, h as usize).map(|th| (pt, th))
+    }
+
+    /// Keep the current picture as one seen before the world (at most once a second).
+    fn before_world(&mut self, rec: Option<&bench_win::video::Recorder>, t: f64) {
+        if t - self.last_ref < 1.0 {
+            return;
+        }
+        self.last_ref = t;
+        if let Some((pt, th)) = Self::thumb(rec, t) {
+            self.before.add(pt, th, &self.pcrit);
+        }
+    }
+
+    /// The `shot-check` event for a measured segment starting at `t`.
+    fn check(&mut self, rec: Option<&bench_win::video::Recorder>, segment: &str, shot: Option<&str>, t: f64) -> Value {
+        if let Some(tail) = self.play.as_mut() {
+            for line in tail.lines() {
+                if !bench_core::framelogs::is_stats_line(&line) {
+                    continue;
+                }
+                if let Some(h) = bench_core::framelogs::parse_stats_line(&line) {
+                    let te = bench_core::framelogs::log_time(&line, self.local.as_ref()).unwrap_or(t);
+                    self.last = Some((te, h.draws, h.making));
+                }
+            }
+        }
+        let mut why: Vec<String> = vec![];
+        let stats = self.last.filter(|l| t - l.0 <= Self::STATS_MAX_AGE_S);
+        if let Some((_, d, mk)) = stats {
+            if d < self.draws_min {
+                why.push(format!("{d:.0} draws a frame in the newest stats line"));
+            }
+            if let Some(n) = mk.filter(|n| *n > 0) {
+                why.push(format!("{n} pipelines being made"));
+            }
+        }
+        let pic = Self::thumb(rec, t).map(|(_, th)| bench_core::picture::judge(&th, &self.before, &self.pcrit));
+        if let Some(w) = pic.as_ref().and_then(|v| v.why.clone()) {
+            why.push(w);
+        }
+        json!({"event": "shot-check", "t": t, "segment": segment, "shot": shot, "ok": why.is_empty(),
+               "why": (!why.is_empty()).then(|| why.join("; ")),
+               "stats": stats.map(|(te, d, mk)| json!({"t": te, "draws": d, "being_made": mk})),
+               "picture": pic.map(|v| v.record()), "before_world_pictures": self.before.thumbs.len()})
+    }
+}
+
+/// The streaming gate's own tails of the per-frame log and the play log (separate from [`Watch`]
+/// for the same reason as [`NowSource`]): draws, frame times and pipelines being made after a
+/// far camera move, fed to a [`bench_core::stream::SettleDetector`].
+struct GateSource {
+    frames: Option<framewatch::FrameTail>,
+    play: Option<framewatch::Tail>,
+}
+
+impl GateSource {
+    /// Read what is new into `det` (rows from before its move are ignored by it).
+    fn poll(&mut self, det: &mut bench_core::stream::SettleDetector) {
+        let host = now();
+        if let Some(ft) = self.frames.as_mut() {
+            let lines = ft.tail.lines();
+            if !lines.is_empty() {
+                for r in ft.feed(&lines, host) {
+                    det.frame(r.seen_at, r.draws, r.frame_ms);
+                }
+            }
+        }
+        if let Some(t) = self.play.as_mut() {
+            for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
+                if let Some(h) = bench_core::framelogs::parse_stats_line(line) {
+                    det.stats_line(host, Some(h.draws), h.making);
+                }
+            }
+        }
+    }
+}
+
 /// The status line's "Now" value, from its own tail of the per-frame log (or of the play log's
 /// average line when there is no per-frame log). Separate from [`Watch`] on purpose: refreshing it
 /// while measuring never consumes Watch's rows or adds clock-alignment samples, so the report
@@ -925,6 +1179,8 @@ struct NowSource {
     play: Option<framewatch::Tail>,
     acc: st::NowFrames,
     last_poll: Option<Instant>,
+    /// Per-frame rows with pipeline totals since the last take: (host epoch, queued, made)
+    pipes: Vec<(f64, Option<f64>, Option<f64>)>,
 }
 
 impl NowSource {
@@ -932,7 +1188,7 @@ impl NowSource {
     const POLL_EVERY: Duration = Duration::from_millis(200);
 
     fn new(frames: Option<framewatch::FrameTail>, play: Option<framewatch::Tail>) -> NowSource {
-        NowSource { frames, play, acc: Default::default(), last_poll: None }
+        NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![] }
     }
 
     /// Read what is new, seen at host time `host_s`.
@@ -940,8 +1196,13 @@ impl NowSource {
         if let Some(ft) = self.frames.as_mut() {
             let lines = ft.tail.lines();
             if !lines.is_empty() {
-                let rows: Vec<(f64, f64)> = ft.feed(&lines, host_s).iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
+                let fed = ft.feed(&lines, host_s);
+                let rows: Vec<(f64, f64)> = fed.iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
                 self.acc.push_frames(&rows, host_s);
+                if let Some(r) = fed.iter().rev().find(|r| r.pipe_queued.is_some() || r.pipe_made.is_some()) {
+                    self.pipes.push((r.seen_at, r.pipe_queued, r.pipe_made));
+                    self.pipes.truncate(64);
+                }
             }
         } else if let Some(t) = self.play.as_mut() {
             for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
@@ -987,6 +1248,63 @@ struct Progress<'a> {
     shot_names: Vec<String>,
     /// The "Now" frame time (set once the logs are known).
     now_src: std::cell::RefCell<Option<NowSource>>,
+    /// A warm-up pass: the shader warm-up's progress and time left (set once the logs are known).
+    warm: std::cell::RefCell<Option<WarmTrack>>,
+}
+
+/// The warm-up pass's progress (owner, 2026-12-04: a progress % and the time left while the tool
+/// warms shaders): its own tail of the play log's stats lines (Watch is not polled while the route
+/// plays) and the per-frame log's `pipe_queued`/`pipe_made` (through [`NowSource`]) feed a
+/// [`bench_core::warmprog::WarmEstimator`]. Started at the first world frame; the route is the
+/// timed part after ready (pin offset and timeline); `draining` after the route while the pass
+/// waits for the pipelines still being made.
+struct WarmTrack {
+    play: Option<framewatch::Tail>,
+    local: Option<bench_core::framelogs::LocalClock>,
+    est: bench_core::warmprog::WarmEstimator,
+    /// (host epoch the route starts: ready, its length in seconds)
+    route: Option<(f64, f64)>,
+    draining: bool,
+    last_poll: Option<Instant>,
+}
+
+impl WarmTrack {
+    const POLL_EVERY: Duration = Duration::from_millis(500);
+
+    fn poll(&mut self) {
+        if self.last_poll.is_some_and(|t| t.elapsed() < Self::POLL_EVERY) {
+            return;
+        }
+        self.last_poll = Some(Instant::now());
+        let Some(tail) = self.play.as_mut() else { return };
+        for line in tail.lines() {
+            if !bench_core::framelogs::is_stats_line(&line) {
+                continue;
+            }
+            if let Some(h) = bench_core::framelogs::parse_stats_line(&line) {
+                let te = bench_core::framelogs::log_time(&line, self.local.as_ref()).unwrap_or_else(now);
+                self.est.stats_line(te, h.making);
+            }
+        }
+    }
+
+    /// The route played so far and its length, at `t`.
+    fn route_at(&self, t: f64) -> (f64, f64) {
+        match self.route {
+            Some((start, len)) => ((t - start).clamp(0.0, len), len),
+            None => (0.0, 0.0),
+        }
+    }
+
+    /// The progress at `t`; `planned_s`: the route's planned length (before ready).
+    fn progress(&self, t: f64, planned_s: f64) -> st::WarmProgress {
+        let (done, len) = self.route_at(t);
+        if self.route.is_none() {
+            // before ready: none of the planned route played yet
+            return self.est.progress(t, 0.0, planned_s.max(0.0), false);
+        }
+        self.est.progress(t, if self.draining { len } else { done }, len, self.draining)
+    }
 }
 
 impl Progress<'_> {
@@ -997,8 +1315,31 @@ impl Progress<'_> {
         s.warmup_pass = self.warmup;
         if let Some(ns) = self.now_src.borrow_mut().as_mut() {
             ns.refresh(&mut s);
+            let pipes = std::mem::take(&mut ns.pipes);
+            if let Some(wt) = self.warm.borrow_mut().as_mut() {
+                for (t, q, m) in pipes {
+                    wt.est.frame_counts(t, q, m);
+                }
+            }
+        }
+        let mut warm_fraction = None;
+        if let Some(wt) = self.warm.borrow_mut().as_mut().filter(|w| w.est.started_s.is_some()) {
+            wt.poll();
+            if matches!(s.stage, st::Stage::Settling | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
+                let w = wt.progress(now(), self.timed_s.get());
+                if let Some(left) = w.left_s.filter(|_| wt.route.is_some()) {
+                    // the warm-up's time left is the pass's: the game closes after it
+                    s.total_left_s = Some(left);
+                    s.total_estimated = true;
+                }
+                warm_fraction = Some(w.fraction);
+                s.warm = Some(w);
+            }
         }
         s.warnings = self.warnings.clone();
+        if let Some(n) = &l.input_note {
+            s.warnings.insert(0, n.clone());
+        }
         if s.total_left_s.is_none() {
             s.total_left_s = st::estimate_total_left(s.stage, s.wait_so_far_s.unwrap_or(0.0), self.typical, self.timed_s.get());
             s.total_estimated = s.total_left_s.is_some();
@@ -1019,7 +1360,8 @@ impl Progress<'_> {
             run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
             progress, ends_in_s: ends_in, wait_left_s: wait_left, elapsed_s: self.t_start.elapsed().as_secs_f64(),
             frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
-            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: self.warnings.clone(), lines: lines.clone(),
+            working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: s.warnings.clone(), lines: lines.clone(),
+            warmup_fraction: warm_fraction,
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
             // follow moves and resizes of the game window (the overlay's own thread only paints)
@@ -1032,14 +1374,19 @@ impl Progress<'_> {
     }
 }
 
-fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>) -> Outcome {
+#[allow(clippy::too_many_arguments)]
+fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc<Delivery>, folder: &str, warmup_pass: bool, warmup_before: Option<bool>,
+            warm_prev: Option<Value>) -> Outcome {
     let prof = &ctx.profile;
     let caps = prof.capabilities().clone();
+    // defect 29: the profile's close request (longroad, ReVIctory and Leonida end only on SC_CLOSE)
+    let close_method = winproc::CloseMethod::from_capability(caps["graceful_close"].as_str().unwrap_or("wm-close"));
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
         warmup: warmup_pass, typical: st::Typical::from_config(&ctx.cfg["overlay"]), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
-        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None) };
+        time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
+        warm: std::cell::RefCell::new(None) };
     {
         // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run
         let tl = defs::plan(&ctx.path.data);
@@ -1058,6 +1405,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
                          "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0,
+                         "ready_compile_quiet_s": 10.0, "ready_max_frame_ms": 1000.0, "ready_settle_s": 30.0,
                          "world_draws_window_s": 1.0, "title_draws_min": 9.0, "title_peak_min": 20.0, "title_peak_median_min": 6.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
                          "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
                          "title_max_presses": 3.0, "title_timeout_s": 240.0});
@@ -1065,7 +1413,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // report) before the watchdog ends the run; run_slack_s: added to the sum of every phase's
     // limit for the whole run's
     let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0,
-                         "post_run_s": 240.0, "run_slack_s": 1800.0});
+                         "post_run_s": 240.0, "run_slack_s": 1800.0,
+                         "warmup_drain_s": 300.0});
     let merged = |base: &Value, over: Option<&Value>| {
         let mut b = base.as_object().cloned().unwrap_or_default();
         for (k, v) in over.and_then(|o| o.as_object()).into_iter().flatten() {
@@ -1122,6 +1471,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // ---- shader cache before the run (a warm-up pass may have changed it)
     let layer_sha = bench_win::clues::sha256_file(&ctx.layer_exe).unwrap_or_default();
     let layer_version = crate::real::layer_version(&ctx.cfg, prof, &ctx.detection, &layer_sha);
+    let cache_bytes_before = if warmup_pass { cache_bytes(&ctx.cache_dir) } else { 0 };
     let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
         &format!("<cache>/{}", ctx.scenario.id));
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
@@ -1194,12 +1544,33 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
     };
 
-    // ---- preflight: the owner's apps, gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None,
-        prep("closing listed programs and checking the computer is quiet"));
-    let close: Vec<String> = ctx.cfg["run"]["close_apps"].as_array().into_iter().flatten().map(vstr).filter(|s| !s.is_empty()).collect();
-    let closed = if close.is_empty() { vec![] } else { winproc::close_apps(&close, Duration::from_secs(5)) };
-    ev.ev(json!({"event": "apps-closed", "names": closed}));
+    // ---- the title's profile settings in the run's save copy (no idle camera, HUD off): the map's
+    // set, else the bench's default; never the owner's data (docs/DESIGN.md, "Profile settings")
+    if !save_info.is_null() && ctx.cfg["camera"]["profile_settings"].as_bool() != Some(false) {
+        let sets: Result<Vec<(String, String)>, String> = match cmap.as_ref().and_then(|m| m.profile_settings.as_ref()) {
+            Some(m) => m.iter().map(|(k, v)| bench_core::profset::value_text(v).map(|t| (k.clone(), t)).map_err(|e| format!("{k}: {e}"))).collect(),
+            None => Ok(bench_core::profset::default_set()),
+        };
+        let res = sets.and_then(|s| if s.is_empty() { Ok(None) } else { bench_core::profset::apply_in_run(&run_dir, &save_dir, &s).map(Some) });
+        match res {
+            Ok(Some(a)) => {
+                let hx = |c: [u32; 3]| c.iter().map(|v| format!("{v:08x}")).collect::<Vec<_>>();
+                ev.ev(json!({"event": "profile-settings", "set": true, "container": rel.apply(&s(&a.container)), "edits": a.edits,
+                             "checksums_before": hx(a.before), "checksums_after": hx(a.after),
+                             "source": if cmap.as_ref().is_some_and(|m| m.profile_settings.is_some()) { "camera map" } else { "default" }}));
+            }
+            Ok(None) => {
+                ev.ev(json!({"event": "profile-settings", "set": false, "reason": "the camera map's set is empty"}));
+            }
+            Err(r) => {
+                ev.ev(json!({"event": "profile-settings", "set": false, "reason": r}));
+            }
+        }
+    }
+
+    // ---- preflight: gates, host state before the test, system specs
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking the computer is quiet".into()), None, None, None, None,
+        prep("checking the computer is quiet"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect())
         .filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| vec![ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
@@ -1328,7 +1699,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             let um = audio::set_process_mute(pid, false);
             ev.ev(json!({"event": "mute", "by": "fatal-error handler", "unmuted_sessions": um.sessions, "error": um.error}));
-            let close = winproc::close_pid_gracefully(pid, grace);
+            let close = winproc::close_pid_gracefully_with(pid, grace, close_method);
             let mut k = serde_json::to_value(&close).unwrap_or(json!({}));
             k["event"] = json!("kill");
             k["by"] = json!("fatal-error handler");
@@ -1354,7 +1725,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let sampler_stop = Arc::new(AtomicBool::new(false));
     let wd = {
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
-            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s");
+            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
+            + if warmup_pass { f(&tmo, "warmup_drain_s") } else { 0.0 }
+            // the gates may hold the timeline up to their timeouts once per shot (streaming and the
+            // camera-state wait run side by side)
+            + if ctx.camera_map.is_some() {
+                let stream = if ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true) {
+                    bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s
+                } else {
+                    0.0
+                };
+                shots.len() as f64 * stream.max(ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0))
+            } else {
+                0.0
+            };
         let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
         let (sstop, mstop, rstop) = (sampler_stop.clone(), mute_stop.clone(), readback_stop.clone());
         Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
@@ -1396,15 +1780,27 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
     let mut recorder: Option<bench_win::video::Recorder> = None;
+    // shot stills (independent of the video): two grabs per measured segment, judged and saved
+    // off this thread; the measured segments they belong to, for the image-check events
+    let mut stills: Option<bench_win::stills::Stills> = None;
+    let mut still_segs: Vec<(String, Option<String>)> = vec![];
+    // PortWatch: the full-resolution picture of the game window, taken in the world (kept in memory
+    // until the report gives the fps to stamp on it)
+    let mut evidence: Option<bench_win::video::FullFrame> = None;
+    let mut evidence_error: Option<String> = None;
+    let mut evidence_shot: Option<String> = None;
     let mut video_status = if ctx.video { "not started" } else { "off" }.to_string();
     let mut video_error: Option<String> = None;
 
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
+    let mut probe = ShotProbe::new(None, None, 1000.0);
+    let mut gate_src: Option<GateSource> = None;
     let mut pin: Option<bench_win::camera::CameraPin> = None;
     let mut title_base: Option<u64> = None;
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
     let mut ext_tools: Option<ExtTools> = None;
+    let mut input_guard: Option<bench_win::inputguard::InputGuard> = None;
     let mut failure: Option<String> = None;
     let (mut t0, mut world_t, mut ready_t): (Option<f64>, Option<f64>, Option<f64>) = (None, None, None);
     let mut ready_info = json!({});
@@ -1416,8 +1812,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut window_visible = false;
     let mut title_presses: Vec<f64> = vec![];
     let mut title_first_frame: Option<f64> = None;
+    // a warm-up pass's record (duration, route, drain wait, compile totals): run.json's warmup_summary
+    let warm_sum: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
 
     let body = (|| -> Result<(), String> {
+        // the collectors from the launch on (loading is measured too: the owner, 2026-12-04), not
+        // from the window or the recorder's start (val9: the recorder started 18 s after launch)
+        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // window
         let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
         let win = loop {
@@ -1462,7 +1863,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             video_error = Some("the game window is hidden: Windows Graphics Capture needs a shown window".into());
             ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
         }
-        sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
+        if win.visible && !warmup_pass {
+            stills = Some(bench_win::stills::Stills::start(win.hwnd, ctx.video_opt.source, &run_dir));
+        }
         // the progress overlay on the game window (never on a hidden window)
         if ctx.overlay && win.visible {
             match bench_win::overlay::Overlay::start() {
@@ -1522,6 +1925,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         frames_file = frames_path.as_ref().map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         *pr.now_src.borrow_mut() = Some(NowSource::new(frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols.clone())),
             if use_play && frames_path.is_none() { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None }));
+        gate_src = Some(GateSource { frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols.clone())),
+            play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None } });
         watch = Some(Watch {
             frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
@@ -1530,6 +1935,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         });
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
+        probe = ShotProbe::new(w.play.clone(), Some(log_local), crit.draws_min);
+        if warmup_pass {
+            let declared = vstr(&caps["shader_compile_log"]) == "stats-line-being-made" && w.play.is_some();
+            *pr.warm.borrow_mut() = Some(WarmTrack { play: w.play.clone(), local: Some(log_local), est: bench_core::warmprog::WarmEstimator::new(declared),
+                route: None, draining: false, last_poll: None });
+        }
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
             Some(f(&tmo, "world_entry_s")), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
 
@@ -1538,7 +1949,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // title_retry_s later (at most title_max_presses). A layer with no draw counts: one press a
         // fixed boot_press_after_s after its first frame.
         let keys = match (&keys_path, caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false)) {
-            (Some(p), true) => keyfile::KeyFile::new(p).ok(),
+            (Some(p), true) => keyfile::KeyFile::with_format(p, keyfile::KeyFormat::from_profile(launch_spec["keys_file_format"].as_str().unwrap_or(""))).ok(),
             _ => None,
         };
         let boot: Vec<String> = nav["boot_press"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
@@ -1638,6 +2049,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
             let hit = loop {
                 w.poll();
+                if w.nav.latest_draws().is_none_or(|d| d < crit.draws_min) || w.nav.latest_making().is_some_and(|n| n > 0) {
+                    probe.before_world(recorder.as_ref(), now()); // defect 30: loading pictures
+                }
                 if manual() {
                     break Some((now(), true));
                 }
@@ -1672,10 +2086,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     let src_name = w.source().map(|s| s.2).unwrap_or("");
                     ready_info["world_source"] = json!(src_name);
                     ev.ev(json!({"event": "first_3d_frame", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
+                    if let Some(w) = pr.warm.borrow_mut().as_mut() {
+                        w.est.start(wt);
+                    }
                     let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "ready_s"));
                     let phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
                     let rt = loop {
                         w.poll();
+                        if w.nav.latest_draws().is_none_or(|d| d < crit.draws_min) || w.nav.latest_making().is_some_and(|n| n > 0) {
+                            probe.before_world(recorder.as_ref(), now());
+                        }
                         if let Some((_, Some(rt), _, _)) = w.source() {
                             break (rt, false);
                         }
@@ -1729,6 +2149,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ready_info["source"] = Value::Null;
             ev.ev(json!({"event": "world-assumed", "t": t, "after_s": t - t_launch}));
             ev.ev(json!({"event": "ready", "t": t, "method": method}));
+        }
+
+        if let Some(w) = pr.warm.borrow_mut().as_mut() {
+            // the warm-up's route: from ready, the pin offset and the timeline
+            w.est.start(world_t.unwrap_or(ready_t.unwrap()));
+            w.route = Some((ready_t.unwrap(), pr.timed_s.get()));
         }
 
         // ---- the path: the fixed timeline
@@ -1788,6 +2214,46 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
         }
+        // ---- the streaming focus (docs/DESIGN.md, "Streaming focus"): the title streams, LODs and
+        // populates the world around a focus position (by default the player). Pointed at the
+        // pinned camera, the world is complete wherever the camera is; restored with the pin.
+        let stream_params = bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]);
+        let focus_wanted = ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true);
+        let mut focus_world: Option<[f32; 3]> = None;
+        if let Some(p) = pin.as_mut() {
+            let first_frame = timeline.first().and_then(|s| poses(&s.pose));
+            let res: Result<[f32; 3], String> = if !focus_wanted {
+                Err("turned off ([camera] stream_focus = false)".into())
+            } else if p.focus.is_none() {
+                Err(p.focus_error.clone().unwrap_or_else(|| "no focus".into()))
+            } else {
+                let frame = first_frame.or_else(|| p.mem.read(p.frame_addr, p.frame_size).ok()).unwrap_or_default();
+                match p.focus_world(&frame) {
+                    Some(w) => p.set_focus(w).map(|_| w).map_err(|e| format!("the focus could not be written: {e}")),
+                    None => Err("the first pose has no frame bytes".into()),
+                }
+            };
+            match res {
+                Ok(w) => {
+                    focus_world = Some(w);
+                    ev.ev(json!({"event": "stream-focus", "set": true, "world": w,
+                                 "type_addr": p.focus.as_ref().map(|f| format!("{:#x}", f.type_addr))}));
+                    *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
+                }
+                Err(reason) => {
+                    ev.ev(json!({"event": "stream-focus", "set": false, "reason": reason}));
+                }
+            }
+            // ---- the rest of the camera's state (docs/DESIGN.md, "Camera state"): held values
+            // written now and kept, watches read every 250 ms with the pin check; restored with the pin
+            if !p.state.is_empty() || !p.state_errors.is_empty() {
+                let unwritten = p.apply_state();
+                ev.ev(json!({"event": "camera-state-setup",
+                             "entries": p.state.iter().map(|e| json!({"name": e.m.name, "mode": e.m.mode, "flag": e.m.flag, "wait": e.m.wait})).collect::<Vec<_>>(),
+                             "not_found": p.state_errors, "not_written": unwritten}));
+                *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
+            }
+        }
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
         // path; restored with the camera (and by CameraPin's Drop on any other exit path).
         let tod_req = bench_core::report::time_of_day_request(&ctx.path.data);
@@ -1814,6 +2280,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         }
         // ---- time of day (and weather): set straight, after the pause, then read back
+        let mut run_tod_set = false;
         if let Some((req, wreq)) = &tod_req {
             let paused = pin.as_ref().map(|p| p.clock_before.is_some()).unwrap_or(false);
             let unmapped = bench_win::camera::clock_unavailable_reason(cmap.as_ref(), prof.has("clock_pin"), pin.is_some())
@@ -1829,6 +2296,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         if e.contains("readback mismatch") { e } else { format!("write failed: {e}") }
                     })),
             };
+            run_tod_set = res.is_ok();
             match &res {
                 Ok(obs) => {
                     *pr.time_of_day.borrow_mut() = Some(format!("{req} held"));
@@ -1858,22 +2326,27 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
         let tz = now();
         t0 = Some(tz);
+        // the path's clock: the streaming gate holds it while the world streams in at a far pose
+        let tlc = Arc::new(bench_win::camera::TimelineClock::new(tz));
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
+        input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz, &timeline, &pr.shot_names, &shots));
         if pin.is_some() {
             // the path player on its own process handle: holds written at their segment's start,
             // moves at write_hz, the readback sampled into camera-hold.csv (4 Hz holds, 10 Hz moves)
-            let m = cmap.clone().unwrap();
-            let base = title_base;
+            // a second handle on the resolved pin (resolving the map again after pinning would miss
+            // signatures that cover patched sites)
+            let handle = pin.as_ref().map(|p| p.player_handle());
             let stop = readback_stop.clone();
             let csv = run_dir.join("camera-hold.csv");
             let plan = cam_plan.clone();
             let opts = bench_win::camera::PlayerOptions { write_hz: ctx.cfg["camera"]["path_write_hz"].as_f64().unwrap_or(500.0).clamp(50.0, 2000.0),
-                ..Default::default() };
+                focus: focus_world.is_some(), ..Default::default() };
+            let tl = tlc.clone();
             readback = std::thread::Builder::new().name("camera-path".into()).spawn(move || {
-                let Ok(rp) = bench_win::camera::CameraPin::resolve(&m, pid, base) else { return json!({"samples": 0, "error": "resolve failed"}) };
+                let Some(Ok(rp)) = handle else { return json!({"samples": 0, "error": "no process handle for the path player"}) };
                 let Ok(f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
                 let mut f = std::io::BufWriter::new(f);
-                bench_win::camera::play_path(&rp, &plan, tz, &now, &stop, &mut f, opts)
+                bench_win::camera::play_path_on(&rp, &plan, &tl, &now, &stop, &mut f, opts)
             }).ok();
             if scout_on {
                 let cands: Vec<Value> = scout_entries.iter().map(|e| {
@@ -1895,16 +2368,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let _ = n_measured;
         let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
         let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
-        if let Some(r) = recorder.as_ref() {
-            // one still per shot, in the middle of its measured segment
-            for sh in &shots {
-                let id = vstr(&sh["id"]);
-                if let Some(seg) = timeline.iter().find(|e| e.measured && e.shot.as_deref() == Some(id.as_str())) {
-                    let title = sh["title"].as_str().map(String::from).unwrap_or_else(|| id.clone());
-                    r.still_at(&id, &title, tz + (seg.start + seg.end) / 2.0);
-                }
-            }
-        }
+        // a shot's own FOV (`fov_deg`) replaces the map's FOV entry for its segments; the others
+        // use the map's (docs/DESIGN.md, "Camera state")
+        let shot_fov = |id: Option<&str>| -> Option<f32> {
+            let id = id?;
+            shots.iter().find(|sh| vstr(&sh["id"]) == id).and_then(|sh| sh["fov_deg"].as_f64()).map(|v| v as f32)
+        };
+        let mut fov_now: Option<f32> = None;
+        // the shot stills come from the stills worker, never from the video (it may be off)
+        let shot_title = |id: &str| shots.iter().find(|s| vstr(&s["id"]) == id).and_then(|s| s["title"].as_str().map(String::from))
+            .unwrap_or_else(|| id.to_string());
         if let Some(p) = pin.as_ref() {
             // the clock, time of day and weather are set by now: the fatal-error handler's copy
             *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
@@ -1917,6 +2390,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             format!("{CAMERA_NOT_PINNED}: the camera pin was lost during segment {}: {why}", seg.id)
         };
         let fault_unpin = ctx.fault.as_deref() == Some(FAULT_UNPIN_MID_RUN);
+        // the camera-state flags raised at the latest check (re-recorded at each segment start, so
+        // a flag raised before a segment and still up counts in it)
+        let state_up: std::cell::RefCell<Vec<bench_win::camera::StateHit>> = Default::default();
+        let state_event = |h: &bench_win::camera::StateHit, seg: Option<&str>| {
+            ev.ev(json!({"event": "camera-state", "name": h.name, "flag": h.flag, "severity": h.severity, "detail": h.detail, "segment": seg}));
+        };
         let pin_check = || -> Option<String> {
             let p = pin.as_ref()?;
             if fault_unpin && now() - tz > 1.0 {
@@ -1925,15 +2404,148 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     let _ = p.mem.write(s.addr, &s.original, true);
                 }
             }
+            if !p.state.is_empty() {
+                let hits = p.check_state();
+                for h in hits.iter().filter(|h| h.onset) {
+                    state_event(h, None);
+                }
+                *state_up.borrow_mut() = hits;
+            }
             p.lost()
         };
-        for seg in &timeline {
-            if let Err(lost) = wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+        // 0.6.0: each segment's time of day: its shot's own `time_of_day` (a transition takes the next
+        // shot's), else the path's run clock. Set at the start of the segment, so a shot's settle is its
+        // pre-roll and its measured window keeps one time.
+        let path_tod = tod_req.as_ref().map(|t| t.0.clone());
+        let shot_tod = |id: &str| shots.iter().find(|s| vstr(&s["id"]) == id).and_then(|s| s["time_of_day"].as_str().map(String::from));
+        let seg_tods: Vec<Option<String>> = timeline.iter().enumerate().map(|(i, e)| {
+            let shot = e.shot.clone().or_else(|| timeline[i + 1..].iter().find_map(|x| x.shot.clone()));
+            shot.as_deref().and_then(shot_tod).or_else(|| path_tod.clone())
+        }).collect();
+        let mut cur_tod = path_tod.clone().filter(|_| run_tod_set);
+        for (si, seg) in timeline.iter().enumerate() {
+            if let Err(lost) = wait_with_progress(tlc.wall(seg.start), &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                 return Err(match lost {
                     Some(why) => pin_lost(seg, why),
                     None if cancelled() => "cancelled".into(),
                     None => format!("the process exited before segment {}", seg.id),
                 });
+            }
+            // ---- the shot's FOV, before the gates (a wider view streams more)
+            let fov_want = shot_fov(seg.shot.as_deref());
+            if let Some(p) = pin.as_ref().filter(|_| fov_want != fov_now) {
+                match p.set_fov(fov_want) {
+                    Ok(n) => {
+                        fov_now = fov_want;
+                        ev.ev(json!({"event": "shot-fov", "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": true, "entries": n}));
+                    }
+                    Err(reason) => {
+                        ev.ev(json!({"event": "shot-fov", "segment": seg.id, "shot": seg.shot, "fov_deg": fov_want, "set": false, "reason": reason}));
+                    }
+                }
+            }
+            // ---- the gates: a far jump of the camera (and so of the focus) holds the timeline at
+            // this segment's first pose until the world has streamed in around it (the seconds it
+            // took are a loading metric); a measured segment also waits while a camera-state watch
+            // with `wait` is raised (the idle camera not yet on, say). docs/DESIGN.md, "Streaming
+            // focus" and "Camera state".
+            let seg_plan = cam_plan.segs.iter().find(|p| p.id == seg.id && p.start == seg.start).map(|p| &p.plan);
+            let seg_world = |at_end: bool| -> Option<[f32; 3]> {
+                let f = match seg_plan? {
+                    campath::SegPlan::Hold(Some(f)) => *f,
+                    campath::SegPlan::Move(m) => m.at(if at_end { seg.end - seg.start } else { 0.0 }),
+                    _ => return None,
+                };
+                pin.as_ref()?.focus_world(&f)
+            };
+            let state_waits = || -> Vec<String> {
+                state_up.borrow().iter().filter(|h| h.wait).map(|h| format!("{} ({}: {})", h.flag, h.name, h.detail)).collect()
+            };
+            let jump = match (focus_world, seg_world(false)) {
+                (Some(fw), Some(w)) if gate_src.is_some() && bench_core::stream::distance(fw, w) >= stream_params.min_move_m => Some((bench_core::stream::distance(fw, w), w)),
+                _ => None,
+            };
+            if seg.measured && pin.as_ref().is_some_and(|p| p.state.iter().any(|e| e.m.wait)) {
+                if let Some(why) = pin_check() {
+                    return Err(pin_lost(seg, why));
+                }
+            }
+            let state_wait = seg.measured && !state_waits().is_empty();
+            if jump.is_some() || state_wait {
+                tlc.hold(seg.start + 0.001);
+                // drop what the logs wrote before the move (rows carry the time they are read)
+                if let Some(gs) = gate_src.as_mut() {
+                    gs.poll(&mut bench_core::stream::SettleDetector::new(stream_params, f64::INFINITY));
+                }
+                let t_move = now();
+                let mut det = bench_core::stream::SettleDetector::new(stream_params, t_move);
+                if let Some((moved, w)) = jump {
+                    ev.ev(json!({"event": "stream-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "world": w}));
+                }
+                if state_wait {
+                    ev.ev(json!({"event": "state-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "waiting_on": state_waits()}));
+                }
+                let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
+                let state_timeout = ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0);
+                let mut stream_verdict: Option<bench_core::stream::Verdict> = None;
+                let mut stream_why = String::new();
+                let mut state_cleared: Option<f64> = (!state_wait).then(now);
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    if !proc.running() || cancelled() {
+                        tlc.release(now());
+                        return Err(if cancelled() { "cancelled".into() } else { format!("the process exited while waiting before segment {}", seg.id) });
+                    }
+                    if let Some(why) = pin_check() {
+                        tlc.release(now());
+                        return Err(pin_lost(seg, why));
+                    }
+                    let t = now();
+                    if jump.is_some() && stream_verdict.is_none() {
+                        if let Some(gs) = gate_src.as_mut() {
+                            gs.poll(&mut det);
+                        }
+                        match det.verdict(t) {
+                            bench_core::stream::Verdict::Waiting(r) => stream_why = r,
+                            v => stream_verdict = Some(v),
+                        }
+                    }
+                    let waits = state_waits();
+                    if state_cleared.is_none() && (waits.is_empty() || t - t_move >= state_timeout) {
+                        state_cleared = Some(t);
+                    }
+                    if (jump.is_none() || stream_verdict.is_some()) && state_cleared.is_some() {
+                        break;
+                    }
+                    let el = tlc.at(t);
+                    let what = match (&jump, stream_verdict.is_none()) {
+                        (Some((moved, _)), true) => format!("streaming the world in, {moved:.0} m away: {stream_why}"),
+                        _ => format!("waiting for {}", waits.join(", ")),
+                    };
+                    pr.send(RunPhase::Measuring, if warmup_pass { "Warm-up pass (not measured)" } else { "Getting the scene ready" },
+                        Some(format!("{} ({what})", seg.id)), shot, Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)),
+                        Some((fixed_end - el).max(0.0)), None,
+                        segment_status(el, fixed_end, seg, shot, &shot_ids, &timeline, &pr.shot_names));
+                }
+                tlc.release(now());
+                if let Some((moved, _)) = jump {
+                    let (settled, at) = match stream_verdict {
+                        Some(bench_core::stream::Verdict::Settled(a)) => (true, a),
+                        Some(bench_core::stream::Verdict::TimedOut(a)) => (false, a),
+                        _ => (false, now()),
+                    };
+                    ev.ev(json!({"event": "stream-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
+                                 "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
+                                 "reason": if settled { Value::Null } else { json!(stream_why) }}));
+                }
+                if state_wait {
+                    let waits = state_waits();
+                    ev.ev(json!({"event": "state-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "cleared": waits.is_empty(),
+                                 "seconds": state_cleared.unwrap_or_else(now) - t_move, "timeout_s": state_timeout, "waiting_on": waits}));
+                }
+            }
+            if let Some(w) = seg_world(true).filter(|_| focus_world.is_some()) {
+                focus_world = Some(w);
             }
             if pin.is_some() {
                 // the path player writes the frame; this records what it does in this segment
@@ -1952,23 +2564,180 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             }
-            ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
-            if let Err(lost) = wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
-                ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
-                return Err(match lost {
-                    Some(why) => pin_lost(seg, why),
-                    None if cancelled() => "cancelled".into(),
-                    None => format!("the process exited during segment {}", seg.id),
-                });
+            if let Some(want) = seg_tods[si].as_ref().filter(|w| cur_tod.as_ref() != Some(*w)) {
+                let res: Result<String, String> = match pin.as_ref() {
+                    None => Err("no map: the camera was not pinned".into()),
+                    Some(_) if !run_tod_set => Err("the run's own time of day was not set, so a shot's cannot be".into()),
+                    Some(p) => bench_win::camera::parse_time_of_day(want).map_err(|e| e.to_string())
+                        .and_then(|(h, m, s)| p.retime(h, m, s).map_err(|e| e.to_string())),
+                };
+                match &res {
+                    Ok(obs) => {
+                        *pr.time_of_day.borrow_mut() = Some(format!("{want} held"));
+                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": true, "observed": obs}));
+                    }
+                    Err(reason) => {
+                        ev.ev(json!({"event": "shot-time-of-day", "segment": seg.id, "shot": seg.shot, "requested": want, "set": false, "reason": reason,
+                                     "observed": pin.as_ref().and_then(|p| p.clock().1)}));
+                    }
+                }
+                // one attempt per change: a failure is recorded, not retried every segment
+                cur_tod = Some(want.clone());
             }
-            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
+            ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
+            if seg.measured {
+                ev.ev(probe.check(recorder.as_ref(), &seg.id, seg.shot.as_deref(), now()));
+            }
+            for h in state_up.borrow().iter() {
+                state_event(h, Some(&seg.id));
+            }
+            if tod_req.is_some() && seg.measured {
+                // the time the shot got at the start of its measured window (CLOCK_NOT_HELD compares it with the end)
+                let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
+                ev.ev(json!({"event": "time-of-day-start", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
+            }
+            // PortWatch: the evidence picture is taken in the middle of the first measured segment
+            let want_evidence = ctx.portwatch && !warmup_pass && window_visible && seg.measured && evidence.is_none() && evidence_error.is_none();
+            // the stops inside the segment: (time, what) with 0 = the PortWatch evidence, 1 = still
+            // 0 (the middle, the shot's still), 2 = still 1 (1.5 s before the end), 9 = the end
+            let mid = tlc.wall((seg.start + seg.end) / 2.0);
+            let mut stops: Vec<(f64, u8)> = vec![];
+            if want_evidence {
+                stops.push((mid, 0));
+            }
+            let take_stills = stills.is_some() && seg.measured && seg.shot.is_some();
+            if take_stills {
+                stops.push((mid, 1));
+                if seg.end - seg.start >= 4.0 {
+                    stops.push((tlc.wall(seg.end - 1.5), 2));
+                }
+                still_segs.push((seg.id.clone(), seg.shot.clone()));
+            }
+            stops.push((tlc.wall(seg.end), 9));
+            for (until, what) in stops.iter().copied() {
+                if what == 1 || what == 2 {
+                    if let (Some(st), Some(shot)) = (stills.as_ref(), seg.shot.as_deref()) {
+                        if wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check).is_ok() {
+                            st.grab(shot, &shot_title(shot), &seg.id, (what - 1) as usize);
+                        }
+                    }
+                    continue;
+                }
+                if let Err(lost) = wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+                    ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false}));
+                    return Err(match lost {
+                        Some(why) => pin_lost(seg, why),
+                        None if cancelled() => "cancelled".into(),
+                        None => format!("the process exited during segment {}", seg.id),
+                    });
+                }
+                if want_evidence && what == 0 {
+                    let (hw, source, limit) = (win.hwnd, ctx.video_opt.source, Duration::from_secs(20));
+                    match bounded("portwatch-capture", limit + Duration::from_secs(10), move || bench_win::video::grab_full_frame(hw, source, limit)) {
+                        Ok(Ok(f)) => {
+                            ev.ev(json!({"event": "portwatch-frame", "width": f.width, "height": f.height, "segment": seg.id, "shot": seg.shot,
+                                         "meets_4k": portwatch::frame_is_4k(f.width, f.height)}));
+                            evidence_shot = seg.shot.clone();
+                            evidence = Some(f);
+                        }
+                        Ok(Err(e)) => {
+                            ev.ev(json!({"event": "portwatch-frame", "error": e.to_string()}));
+                            pr.warnings.push(format!("the PortWatch evidence picture could not be captured: {e}"));
+                            evidence_error = Some(e.to_string());
+                        }
+                        Err(why) => {
+                            ev.ev(json!({"event": "portwatch-frame", "error": why}));
+                            pr.warnings.push(format!("the PortWatch evidence picture could not be captured: {why}"));
+                            evidence_error = Some(why);
+                        }
+                    }
+                }
+            }
+            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
-                ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));
+                ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
+            }
+        }
+        if warmup_pass {
+            // the warm-up's last part (owner, 2026-12-04): the pipelines still being made when the
+            // route ends finish before the close, at most warmup_drain_s; a layer without compile
+            // counts, or an empty queue, closes after the route
+            let cap = f(&tmo, "warmup_drain_s");
+            let t_route_end = now();
+            let q_end = pr.warm.borrow().as_ref().and_then(|w| w.est.queue_at(t_route_end));
+            if let Some(w) = pr.warm.borrow_mut().as_mut() {
+                w.draining = true;
+            }
+            let mut drained = None;
+            if q_end.is_some_and(|q| q > 0.0) && cap > 0.0 {
+                drained = Some(false);
+                loop {
+                    let so_far = now() - t_route_end;
+                    let latest = pr.warm.borrow().as_ref().and_then(|w| w.est.latest_queue());
+                    if latest.is_some_and(|(t, q)| t > t_route_end && q <= 0.0) {
+                        drained = Some(true);
+                        break;
+                    }
+                    if cancelled() {
+                        return Err("cancelled".into());
+                    }
+                    if !proc.running() {
+                        return Err("the process exited while the warm-up waited for the shaders being made".into());
+                    }
+                    if so_far > cap {
+                        break;
+                    }
+                    pr.send(RunPhase::Warmup, "Warming up shaders", Some("waiting for the shaders still being made".into()), None, None, None, Some(cap - so_far),
+                        st::Status { stage: st::Stage::WarmupDrain, wait_so_far_s: Some(so_far), wait_limit_s: Some(cap), ..Default::default() });
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            }
+            let t_end = now();
+            let left_at_end = pr.warm.borrow().as_ref().and_then(|w| w.est.latest_queue()).map(|l| l.1);
+            ev.ev(json!({"event": "warmup-drain", "being_made_at_route_end": q_end, "waited_s": t_end - t_route_end, "drained": drained,
+                         "being_made_at_end": left_at_end, "limit_s": cap}));
+            let summary = pr.warm.borrow().as_ref().map(|w| w.est.summary(t_end, w.route.map(|r| r.1).unwrap_or(0.0), Some(t_end - t_route_end), drained));
+            if let Some(sm) = summary {
+                ev.ev(json!({"event": "warmup-summary", "summary": sm}));
+                *warm_sum.borrow_mut() = Some(sm);
             }
         }
         Ok(())
     })();
+    // picture checks from the shot stills, one image-check event per measured segment that ran,
+    // written before the report is built: letterbox bars (the idle camera), softening, the HUD
+    if let Some(st) = stills.take() {
+        for (seg, shot) in &still_segs {
+            let v = st.verdict(seg, Duration::from_secs(10));
+            if v.samples > 0 {
+                ev.ev(json!({"event": "image-check", "segment": seg, "shot": shot, "hud_visible": v.hud_visible(),
+                             "letterbox": v.idle_camera(), "softened": v.softened(), "samples": v.samples, "detail": v.detail()}));
+            } else {
+                ev.ev(json!({"event": "image-check", "segment": seg, "shot": shot, "hud_visible": null, "letterbox": null,
+                             "softened": null, "samples": 0, "detail": "no still could be taken"}));
+            }
+        }
+        let (all, contact) = st.finish(Duration::from_secs(20));
+        let mut grab: Vec<f64> = all.iter().filter(|s| s.error.is_none()).map(|s| s.grab_ms).collect();
+        grab.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let errors: Vec<String> = all.iter().filter_map(|s| s.error.as_ref().map(|e| format!("{} #{}: {e}", s.shot, s.n))).collect();
+        let hero = defs::path_shots(&ctx.path.data).iter().find(|s| s.get("hero") == Some(&json!(true))).map(|s| vstr(&s["id"]));
+        let shots_rec: Vec<Value> = all.iter().filter(|s| s.n == 0 && s.file.is_some())
+            .map(|s| json!({"shot": s.shot, "segment": s.segment, "file": format!("stills/{}.jpg", bench_win::stills::safe_name(&s.shot)),
+                            "width": s.width, "height": s.height})).collect();
+        // no hero tag on the path: no hero still (the score card picks its own)
+        let hero_rec = hero.as_ref().and_then(|h| shots_rec.iter().find(|r| r["shot"] == json!(h)).cloned());
+        let doc = json!({"schema": "gtavi-bench/stills/1", "note": "shot stills grabbed from the game window (not the video): the middle of each measured segment, and 1.5 s before its end",
+                         "shots": shots_rec, "all": all, "contact_sheet": contact, "hero": hero_rec, "errors": errors,
+                         "grab_ms": {"median": grab.get(grab.len() / 2), "max": grab.last()}});
+        let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
+        ev.ev(json!({"event": "stills", "taken": all.len() - errors.len(), "errors": errors.len(), "contact_sheet": contact,
+                     "hero": doc["hero"]["file"], "grab_ms_median": doc["grab_ms"]["median"], "grab_ms_max": doc["grab_ms"]["max"]}));
+        if !errors.is_empty() {
+            pr.warnings.push(format!("{} shot still(s) could not be taken: {}", errors.len(), errors.join("; ")));
+        }
+    }
     if let Err(e) = body {
         failure = Some(e.clone());
         ev.ev(json!({"event": "failed", "reason": e}));
@@ -1981,12 +2750,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         t0 = Some(tz);
         ev.marker(json!({"event": "t0", "t": tz, "source": "none: the camera pin failed, nothing was measured"}));
     }
+    if let Some(g) = input_guard.take() {
+        // its `stop` event (counts) is written by the guard itself
+        let _ = bounded("input guard", Duration::from_secs(5), move || g.stop());
+    }
     ev.ev(json!({"event": "measure-end", "failure": failure}));
     wd.step("closing the game", f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s);
 
     // run.json from what is known (written now as an interim record, again after the close, and
     // final at the end): the watchdog's report reads the latest one
     let game_sha = game_sha.or_else(|| bench_win::clues::sha256_file(&ctx.game_exe)).unwrap_or_default();
+    let pw_frame: Option<(u32, u32)> = evidence.as_ref().map(|f| (f.width, f.height));
     let make_meta = |video: Value, overlay_status: &str, overlay_error: &Option<String>, external_tools: &Value, present_trace: &Value,
                      failure: &Option<String>, watch: Option<&Watch>| -> Value {
         let mut menu = serde_json::Map::new();
@@ -2022,7 +2796,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 && (c.name != "present_etw" || ext_measured("present_etw"))
                 && (c.name != "video" || video_recorded)
         }).map(|c| c.name).collect();
-        json!({
+        let mut meta = json!({
             "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
             "harness": {"version": crate::real::VERSION},
             "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
@@ -2040,13 +2814,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "video": video,
             "save": save_info, "shader_cache": svc_state,
             "warmup_pass": warmup_pass, "warmup_before": warmup_before,
+            // the warm-up's record: this pass's own, or the pass before this measured run (report run.loading.warmup)
+            "warmup_summary": if warmup_pass { warm_sum.borrow().clone() } else { warm_prev.clone() },
             "collectors_enabled": collectors_enabled,
             "external_tools": external_tools, "present_trace": present_trace,
             "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
                            "title": watch.filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
                                          .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
             "failure": failure,
-        })
+        });
+        if ctx.portwatch {
+            meta["portwatch"] = json!({"required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
+                "frame": pw_frame.map(|(w, h)| json!({"width": w, "height": h})), "error": evidence_error, "evidence_file": portwatch::EVIDENCE_FILE});
+        }
+        meta
     };
     let interim = |mut meta: Value, stage: &str| {
         meta["partial"] = json!(true);
@@ -2133,7 +2914,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
     wd.note("asking the game to close");
     // bounded inside: the close request, `close_graceful_s`, then the process is stopped
-    let close = winproc::close_gracefully(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")));
+    let close = winproc::close_gracefully_with(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")), close_method);
     // the overlay showed the final message until the game closed
     if let Some(o) = pr.overlay.take() {
         wd.note("closing the overlay");
@@ -2236,9 +3017,33 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.commit_peak = l.commit_peak.map(|v| (v * 100.0).round() / 100.0);
         out.ws_peak = l.ws_peak.map(|v| (v * 100.0).round() / 100.0);
     }
-    if close.graceful && failure.is_none() {
+    // defect 29: a warm-up pass that closed ungracefully (its title ignored the close request) but
+    // ran to its end and grew the cache still warmed it: stamped, and the measured run goes on
+    if warmup_pass && !close.graceful && failure.is_none() {
+        let after = cache_bytes(&ctx.cache_dir);
+        out.warm_cache_grew = after > cache_bytes_before;
+        ev.ev(json!({"event": "warmup-cache", "graceful": false, "bytes_before": cache_bytes_before, "bytes_after": after,
+                     "grew": out.warm_cache_grew, "measured_run": if out.warm_cache_grew { "goes on" } else { "skipped" },
+                     "note": "the warm-up did not close gracefully; its cache counts as warmed only when it grew"}));
+    }
+    if (close.graceful && failure.is_none()) || out.warm_cache_grew {
         let st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
         let _ = bench_win::shadercache::write_stamp(&ctx.cache_dir, &st);
+    }
+    // which shot or loading phase each raw row belongs to: segment/shot/role/phase columns in the
+    // per-frame and sampler CSVs (the collectors have stopped; the per-frame file only once the
+    // game has exited)
+    let game_gone = !proc.running();
+    match runfolder::load(&run_dir, false) {
+        Ok(rd) => {
+            let w = report::segment_windows(&rd, &ctx.path.data).unwrap_or_default();
+            let phases = report::load_marks(&rd).phase_windows();
+            let files = bench_core::segcols::annotate_folder(&run_dir, &rd.meta, &w, &phases, game_gone);
+            ev.ev(json!({"event": "segment-columns", "columns": bench_core::segcols::COLUMNS, "segments": w.len(), "loading_phases": phases.len(), "files": files}));
+        }
+        Err(e) => {
+            ev.ev(json!({"event": "segment-columns", "skipped": format!("the run folder did not load: {e}")}));
+        }
     }
     if t0.is_none() {
         if failure.as_deref().is_some_and(|f| f.starts_with("TITLE_NOT_REACHED")) {
@@ -2247,8 +3052,65 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.reason = Some(failure.unwrap_or_else(|| "the path did not start".into()));
         return out;
     }
+    out.warm_summary = warm_sum.borrow().clone();
     write_report(ctx, &run_dir, &mut out, failure, warmup_pass);
+    if ctx.portwatch && !warmup_pass {
+        finish_portwatch(ctx, &run_dir, evidence, evidence_shot.as_deref(), evidence_error.as_deref(), &mut out);
+    }
     out
+}
+
+fn add_flag(out: &mut Outcome, code: &str) {
+    if !out.flags.iter().any(|f| f == code) {
+        out.flags.push(code.into());
+    }
+}
+
+/// PortWatch, after the report: stamp the picture with the tool's own fps reading (the report's
+/// average of the shot it was taken in), save it as `portwatch-evidence.png`, read the saved file's
+/// size back and flag a picture that is not 3840x2160 (`PORTWATCH_OUTPUT_NOT_4K`) or missing
+/// (`PORTWATCH_NO_EVIDENCE`). `portwatch.json` records what was found.
+fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::FullFrame>, shot: Option<&str>, error: Option<&str>, out: &mut Outcome) {
+    let png = run_dir.join(portwatch::EVIDENCE_FILE);
+    let mut rec = json!({"file": portwatch::EVIDENCE_FILE, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
+                         "shot": shot, "frame_error": error});
+    let mut problem: Option<String> = None;
+    match frame {
+        None => problem = Some(error.unwrap_or("no picture was captured").to_string()),
+        Some(mut f) => {
+            let shots: Vec<(String, bool, f64)> = out.shots.iter().map(|s| (s.name.clone(), s.valid, s.fps_mean)).collect();
+            let fps = portwatch::evidence_fps(shot, &shots);
+            let text = portwatch::stamp_text(fps, &ctx.settings, f.width, f.height);
+            rec["stamp"] = json!(text);
+            rec["fps_average"] = json!(fps);
+            rec["frame"] = json!({"width": f.width, "height": f.height});
+            rec["meets_4k"] = json!(portwatch::frame_is_4k(f.width, f.height));
+            if fps.is_none() {
+                problem = Some("the run has no valid fps reading to stamp on the picture".into());
+            }
+            match bench_win::video::stamp_bgra(&mut f.bgra, f.width, f.height, &text)
+                .and_then(|_| bench_win::video::write_png_bgra(&png, &f.bgra, f.width, f.height)) {
+                Err(e) => problem = Some(format!("the picture could not be saved: {e}")),
+                Ok(()) => {
+                    // what the saved file says, not what was meant to be saved
+                    let saved = bench_win::video::png_size(&png);
+                    rec["saved_size"] = json!(saved.map(|(w, h)| json!({"width": w, "height": h})));
+                    if saved != Some((f.width, f.height)) {
+                        let _ = std::fs::remove_file(&png);
+                        problem = Some(format!("the saved file is {saved:?}, not {}x{}", f.width, f.height));
+                    } else if !portwatch::frame_is_4k(f.width, f.height) {
+                        add_flag(out, portwatch::FLAG_NOT_4K);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(p) = &problem {
+        add_flag(out, portwatch::FLAG_NO_EVIDENCE);
+        rec["problem"] = json!(p);
+    }
+    rec["ok"] = json!(problem.is_none() && rec["meets_4k"] == json!(true));
+    let _ = std::fs::write(run_dir.join("portwatch.json"), serde_json::to_string_pretty(&rec).unwrap_or_default());
 }
 
 /// The report from the run folder: report.json and summary.md (and report-problems.txt when it
@@ -2284,6 +3146,8 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             out.flags = rep["validity"]["flags"].as_array().into_iter().flatten().filter_map(|f| f["code"].as_str().map(String::from)).collect();
             out.flags.sort();
             out.flags.dedup();
+            out.loading = loading_phases(&rep["run"]["loading"]);
+            out.loading_cache = rep["run"]["loading"]["shader_cache_at_launch"].as_str().map(String::from);
             out.shots_total = rep["run_summary"]["shots_total"].as_u64().unwrap_or(0);
             out.shots_valid = rep["run_summary"]["shots_valid"].as_u64().unwrap_or(0);
             out.shots = rep["shots"].as_array().into_iter().flatten().map(|s| {
@@ -2313,8 +3177,49 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
         fps: v["fps"].as_u64().or_else(|| cfg["recording"]["fps"].as_u64()).map(|f| f.clamp(1, 30) as u32).unwrap_or(d.fps),
         max_width: v["max_width"].as_u64().map(|w| w.clamp(160, 3840) as u32).unwrap_or(d.max_width),
         cost_high_core_share: v["cost_high_core_share"].as_f64().filter(|f| *f > 0.0).unwrap_or(d.cost_high_core_share),
+        // tests only (a window on a private desktop cannot be captured by Windows Graphics Capture)
+        source: if v["source"].as_str() == Some("window-dc") { bench_win::video::Source::WindowDc } else { d.source },
         ..d
     }
+}
+
+/// The input guard for the timed part (see `bench_win::inputguard`): its events go to
+/// events.jsonl, and input or focus inside a measured shot becomes the live warning. Real input is
+/// never blocked; when the layer leaves physical devices out (`real_input_ignored`, e.g.
+/// `VICTORY_SCRIPTED_INPUT_ONLY=1`), pads are not watched, since the game cannot read them.
+#[allow(clippy::too_many_arguments)]
+fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>, tz: f64, timeline: &[defs::TimelineEntry],
+                     shot_names: &[String], shots: &[Value]) -> bench_win::inputguard::InputGuard {
+    use bench_win::inputguard::{InputGuard, Options, WinProbe};
+    let ignored = ctx.profile.cap("real_input_ignored").filter(|_| ctx.profile.has("real_input_ignored")).map(vstr);
+    let opts = Options { pads: ignored.is_none(), real_input_ignored: ignored, ..Default::default() };
+    let probe: Box<dyn bench_win::inputguard::Probe> = match &ctx.input_script {
+        Some(s) => Box::new(s.probe()),
+        None => Box::new(WinProbe::default()),
+    };
+    // measured windows on the host clock, with the shot's number and name
+    let ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
+    let windows: Vec<(f64, f64, usize, String)> = timeline.iter().filter(|e| e.measured).filter_map(|e| {
+        let i = ids.iter().position(|x| Some(x.as_str()) == e.shot.as_deref())?;
+        Some((tz + e.start, tz + e.end, i + 1, shot_names.get(i).cloned().unwrap_or_default()))
+    }).collect();
+    let (ev, live) = (ev.clone(), live.clone());
+    InputGuard::start(pid, probe, opts, Arc::new(now), move |e| {
+        ev.ev(e.clone());
+        let t = e["t"].as_f64().unwrap_or(0.0);
+        let kind = e["kind"].as_str().unwrap_or("");
+        let Some((_, _, n, name)) = windows.iter().find(|w| w.0 <= t && t < w.1) else { return };
+        let note = match kind {
+            "input" => format!("your input reached the game in shot {n} ({name}): that shot is invalid"),
+            "focus" if e["foreground"] == json!(true) => format!("the game window came to the front in shot {n} ({name}): don't touch it"),
+            _ => return,
+        };
+        let mut l = live.lock().unwrap_or_else(|p| p.into_inner());
+        // an input note is never replaced by a focus note
+        if kind == "input" || !l.input_note.as_deref().is_some_and(|x| x.starts_with("your input")) {
+            l.input_note = Some(note);
+        }
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2395,7 +3300,7 @@ fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path
         match bench_win::camera::locate_title_image(m, pid) {
             Ok(loc) => {
                 let from_log = play_log.and_then(|p| base_from_log(p, regex));
-                ev.ev(json!({"event": "title-image", "base": format!("{:#x}", loc.base), "how": loc.how, "candidates": loc.candidates,
+                ev.ev(json!({"event": "title-image", "base": format!("{:#x}", loc.base), "how": loc.how, "examined": loc.examined, "matches": loc.matches,
                              "log_base": from_log.map(|b| format!("{b:#x}")), "log_agrees": from_log.map(|b| b == loc.base)}));
                 return Ok(loc.base);
             }
@@ -2558,12 +3463,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn video_is_off_by_default_and_the_config_can_turn_it_on() {
+        assert!(!video_wanted(false, &json!({"video": {"enabled": false}})));
+        assert!(!video_wanted(false, &json!({})));
+        assert!(video_wanted(true, &json!({"video": {"enabled": false}})));
+        assert!(video_wanted(false, &json!({"video": {"enabled": true}})));
+    }
+
+    #[test]
+    fn present_etw_setting_defaults_to_auto() {
+        assert_eq!(etw_setting(&json!("auto")), EtwSetting::Auto);
+        assert_eq!(etw_setting(&Value::Null), EtwSetting::Auto);
+        assert_eq!(etw_setting(&json!(true)), EtwSetting::On);
+        assert_eq!(etw_setting(&json!("false")), EtwSetting::Off);
+        assert_eq!(etw_setting(&json!(false)), EtwSetting::Off);
+    }
+
+    #[test]
+    fn present_etw_off_and_presentmon_win_and_auto_never_errors() {
+        let off = json!({"present_etw": false});
+        let (c, info) = native_presents(&off, false, 1);
+        assert!(c.is_none());
+        assert_eq!(info["status"], "disabled");
+        let (c, info) = native_presents(&json!({"present_etw": "auto"}), true, 1);
+        assert!(c.is_none());
+        assert_eq!(info["status"], "not_needed");
+        // auto on an account without rights: refused with the how-to, no capture, no error
+        if etw_rights_missing() {
+            let (c, info) = native_presents(&json!({}), false, 1);
+            assert!(c.is_none());
+            assert_eq!(info["status"], "no_rights");
+            assert!(info["reason"].as_str().unwrap().contains("Performance Log Users"), "{info}");
+        }
+    }
+
+    fn etw_rights_missing() -> bool {
+        bench_win::etw::rights().is_err()
+    }
+
+    #[test]
     fn gate_overrides_from_run_and_gates_sections() {
         let scen = json!({"min_available_physical_gib": 8.0, "disk_quiet_s": 30});
         let g = merged_gates(Some(&scen), &json!({}));
         assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (8.0, 30.0));
         // [run] (older examples) still read
-        let g = merged_gates(Some(&scen), &json!({"run": {"allow_launch": true, "min_available_physical_gib": 11}}));
+        let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}}));
         assert_eq!(g.min_available_physical_gib, 11.0);
         // [gates] wins over [run]
         let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}, "gates": {"min_available_physical_gib": 12.5, "disk_quiet_s": 15}}));

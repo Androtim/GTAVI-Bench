@@ -22,7 +22,8 @@ impl NavCriteria {
     pub fn from_navigation(nav: &Value) -> Self {
         let f = |k: &str| nav[k].as_f64().unwrap_or(0.0);
         let stats = Criteria { draws_min: f("world_draws_min"), stable_s: f("world_stable_s"), quiet_s: f("ready_quiet_s"),
-                               ft_tolerance: f("ready_frame_time_tolerance"), draws_window_s: 0.0 };
+                               ft_tolerance: f("ready_frame_time_tolerance"), draws_window_s: 0.0, compile_quiet_s: f("ready_compile_quiet_s"),
+                               max_frame_ms: f("ready_max_frame_ms"), settle_s: f("ready_settle_s") };
         let frames = Criteria { draws_window_s: f("world_draws_window_s"), ..stats.clone() };
         let title = TitleCriteria {
             draws_min: f("title_draws_min"), peak_min: f("title_peak_min"), peak_median_min: f("title_peak_median_min"),
@@ -56,12 +57,18 @@ pub struct NavDetectors {
     pending_compiles: Vec<(f64, Option<i64>)>,
     /// Fed from the per-frame log's draws, else the stats line's.
     pub title: TitleGate,
+    /// The newest stats line (UTC epoch, draws, frame ms, pipelines being made), kept after ready
+    /// (the detectors stop recording then).
+    pub last_stats: Option<(f64, f64, f64, Option<i64>)>,
+    /// The newest per-frame row with a draw count (host epoch, draws).
+    pub last_frame: Option<(f64, f64)>,
 }
 
 impl NavDetectors {
     pub fn new(c: &NavCriteria, has_frames: bool, has_play: bool) -> Self {
         NavDetectors { has_frames, frames_has_draws: false, frames_origin: None, frames_det: ReadyDetector::new(c.frames.clone()), has_play,
-                       play_det: ReadyDetector::new(c.stats.clone()), pending_compiles: vec![], title: TitleGate::new(c.title.clone()) }
+                       play_det: ReadyDetector::new(c.stats.clone()), pending_compiles: vec![], title: TitleGate::new(c.title.clone()),
+                       last_stats: None, last_frame: None }
     }
 
     /// The per-frame log's origin as currently known; hands it the stats line's pipeline counts.
@@ -77,6 +84,7 @@ impl NavDetectors {
     /// One per-frame log row: `elapsed_s` on the layer clock, `at` its host epoch.
     pub fn frame_row(&mut self, elapsed_s: f64, at: f64, draws: Option<f64>, frame_ms: Option<f64>) {
         if let (true, Some(d)) = (self.frames_has_draws, draws) {
+            self.last_frame = Some((at, d));
             self.frames_det.feed(elapsed_s, d, frame_ms);
             self.title.feed(at, d);
         }
@@ -84,6 +92,7 @@ impl NavDetectors {
 
     /// One stats line at UTC epoch `te`.
     pub fn stats_line(&mut self, te: f64, draws: f64, ms: f64, making: Option<i64>) {
+        self.last_stats = Some((te, draws, ms, making));
         self.play_det.compiling(te, making);
         self.play_det.feed(te, draws, Some(ms));
         if !self.frames_has_draws {
@@ -92,6 +101,17 @@ impl NavDetectors {
         if self.has_frames {
             self.pending_compiles.push((te, making));
         }
+    }
+
+    /// The newest draw count seen by any source (the stats line's, else the per-frame log's), for
+    /// telling the loading phase from the world while waiting.
+    pub fn latest_draws(&self) -> Option<f64> {
+        self.last_stats.map(|s| s.1).or(self.last_frame.map(|f| f.1))
+    }
+
+    /// The newest pipelines-being-made count (stats line).
+    pub fn latest_making(&self) -> Option<i64> {
+        self.last_stats.and_then(|s| s.3)
     }
 
     /// Every source with draw counts.

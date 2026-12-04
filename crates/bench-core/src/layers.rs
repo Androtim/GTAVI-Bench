@@ -189,8 +189,8 @@ pub fn infer_fork(prefix: &str, exe_name: &str, src: &Source) -> Option<Profile>
 pub const SETTINGS: [(&str, Option<&[&str]>, &str); 9] = [
     ("console_profile", Some(&["series-x", "series-s"]), "console profile the title runs as"),
     ("output_resolution", Some(&["1920x1080", "2560x1440", "3840x2160"]), "presented picture, WIDTHxHEIGHT"),
-    ("upscaler", Some(&["dlss", "title", "none"]), "dlss, the title's own path, or none"),
-    ("upscaler_mode", Some(&["dlaa", "quality", "balanced", "performance", "ultraperformance", "native"]), "upscaler quality mode"),
+    ("upscaler", Some(&["dlss", "title", "none", "fsr", "xess"]), "dlss, the title's own path, none, or fsr / xess (a layer must offer them)"),
+    ("upscaler_mode", Some(&["dlaa", "quality", "balanced", "performance", "ultraperformance", "native", "ultraquality"]), "upscaler quality mode (ultraquality: XeSS)"),
     ("framegen", Some(&["off", "2x", "3x", "4x", "5x", "6x"]), "presented frames per rendered frame"),
     ("framegen_type", Some(&["auto", "dlss", "fsr", "fsr4"]), "framegen implementation"),
     ("ray_tracing", Some(&["off", "software", "hardware"]), "the title's ray tracing: off, software BVH builder, or hardware"),
@@ -228,7 +228,18 @@ impl Resolved {
 }
 
 pub fn from_preset(preset: &Value) -> IndexMap<String, Value> {
-    let s = preset.get("settings").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    from_preset_for(preset, None)
+}
+
+/// The preset's settings; with `vendor` ("nvidia", "amd" or "intel") the preset's
+/// `[vendor.<vendor>]` table replaces `upscaler` and `upscaler_mode` (a preset without one is unchanged).
+pub fn from_preset_for(preset: &Value, vendor: Option<&str>) -> IndexMap<String, Value> {
+    let mut s = preset.get("settings").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+    if let Some(t) = vendor.and_then(|v| preset.get("vendor")?.get(v)?.as_object()) {
+        for (k, v) in t {
+            s.insert(k.clone(), v.clone());
+        }
+    }
     let mut m: IndexMap<String, Value> = s.into_iter().collect();
     let w = m.shift_remove("output_width").unwrap_or(Value::Null);
     let h = m.shift_remove("output_height").unwrap_or(Value::Null);
@@ -291,7 +302,12 @@ pub fn parse_override_map(items: &IndexMap<String, Value>) -> std::result::Resul
 
 /// Preset + overrides. Overrides equal to the preset's value are dropped from the record.
 pub fn resolve(preset: &Loaded, overrides: &IndexMap<String, Value>) -> Resolved {
-    let base = from_preset(&preset.data);
+    resolve_for(preset, overrides, None)
+}
+
+/// [`resolve`] for a machine whose primary GPU is from `vendor` (see [`from_preset_for`]).
+pub fn resolve_for(preset: &Loaded, overrides: &IndexMap<String, Value>, vendor: Option<&str>) -> Resolved {
+    let base = from_preset_for(&preset.data, vendor);
     let mut eff = base.clone();
     let mut rec = vec![];
     for (k, v) in overrides {

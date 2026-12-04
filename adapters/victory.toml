@@ -29,6 +29,7 @@ text_markers = { "README.md" = "VICTORY_" }                        # +1 when the
 
 [capability_evidence]           # a capability is enabled only when its string is in the executable
 key_file_input = "{P}_KEYS_FILE"
+real_input_ignored = "{P}_SCRIPTED_INPUT_ONLY"
 
 [save]                          # how the benchmark save reaches the layer (a private copy per run)
 data_env = "{P}_DATA_DIR"       # the layer reads its save folder from this variable
@@ -57,6 +58,7 @@ wanted_when = [{ upscaler = "dlss" }, { framegen = ["2x", "3x", "4x", "5x", "6x"
 "{P}_MOUSE_CAPTURE" = "0"       # never grab the cursor
 "{P}_KEYS_FILE" = "{run}/keys.txt"
 "{P}_LIVE_FILE" = "{run}/live.txt"
+"{P}_SCRIPTED_INPUT_ONLY" = "1"  # physical pads, mouse and keys left out; the key file still works (unknown to builds without it)
 
 [camera]                        # used with a local camera map (config [camera] map; not distributed)
 base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+\.dll'   # the title image's base, from the play log
@@ -66,6 +68,9 @@ settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode",
             "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed"
 live_settings = "{P}_LIVE_FILE: NAME=value lines re-read every 100 ms"
+# the layer leaves real input out (pads, mouse, keys); window-message keys (F1 menu, F2/F3/F7/F8
+# panels, menu mouse wheel) are not gated. Its value goes into the report as the switch used.
+real_input_ignored = "{P}_SCRIPTED_INPUT_ONLY=1"
 camera_pin = ""
 clock_pin = ""
 weather_pin = ""
@@ -74,7 +79,7 @@ teleport = ""
 camera_path_player = ""
 frame_log = ""
 frame_log_summary = "stats-line-5s"           # '<fps> fps, <ms> ms/frame (...), <n> draws/frame' about every 5 s
-graceful_close = "wm-close"                   # close request to the game window; the layer saves its pipeline cache
+graceful_close = "sc-close"     # WM_SYSCOMMAND SC_CLOSE first: every VIctory-family title ends on it (hle lifecycle.rs: VIctory, kilo, Darner, HITMAN-V7, longroad, blackbebec, ReVIctory, mandy), some only on it; WM_CLOSE after a third of close_graceful_s (defect 29)
 effective_settings_readback = "victory-play-log"
 shader_compile_log = "stats-line-being-made"  # the 5 s line's '(<n> being made)': pipelines compiling at that moment
 

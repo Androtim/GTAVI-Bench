@@ -11,7 +11,7 @@ comparisons, the sanitiser, the launcher, layer detection, run planning, the col
 updater and the **launch sequence** are implemented. The launch sequence is tested end to end
 against a fake game (`tests/fakegame.py`, a test-only process that imitates the reference layer's
 logs, window, camera and clock); it has not run against the real game yet (see
-`docs/GAME-RUN-PLAN.md`). Run refuses to start anything until the user sets `[run] allow_launch = true`.
+`docs/GAME-RUN-PLAN.md`). Run and `launch --run` start the game directly: pressing them is the consent. The tool never closes a program it did not start.
 
 ## Pieces
 
@@ -29,13 +29,19 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
                report-from-run ──► report.json (schema/report.schema.json) ──► validate / summarize / compare
 ```
 
+**Which shot or loading phase a raw row belongs to.** After the game has closed and the collectors have stopped, and before the report is built, the runner appends four columns, `segment`, `shot`, `role` and `phase`, to the per-frame CSV (`frames.csv`, or the file run.json's `frame_log` names when its kind is `csv-header`) and to every sampler CSV (`procmem.csv`, `gpumem.csv`, `host.csv`, `gpu.csv`, `gpuengine.csv`, `presents.csv`; `camera-hold.csv` already has a `segment` column and is left as it is). They come from the same segment windows the report cuts (bench-core `report::segment_windows`: the path's planned timeline placed at t0; a row belongs to the segment whose `[start, end)` holds its time: `epoch`/`epoch_s`/`t`, or for frames the frame log's origin plus `elapsed_ms`). `segment` is the segment id, `shot` the shot id (empty for settle and transition segments), `role` the segment's role (`settle`, `measure`, ...), `phase` the loading phase (`launch_to_window`, `window_to_title`, `press_to_first_world_frame`, `first_world_frame_to_ready`, from the same marks as the report's `run.loading`); each is empty outside its windows and on rows without a time. Each row keeps its bytes (the cells are appended), every reader finds its columns by name, a file that already has a `segment` column is not touched again, and the per-frame file is left alone while the game process is still running (the layer may still write it). Other frame logs keep their format (`frame-epoch-us` text, the present trace): their readers expect fixed fields. Event `segment-columns` lists each file with its rows inside segments, or why it was skipped. The planned windows are used as they are: rows after a lost camera pin keep their segment, while the report stops counting there. The report's `source_files` hashes are those of the annotated files.
+
+**Shader warm-up progress.** The owner, 2026-12-04: "when the tool warms shaders i want a progress % (or progress bar) and a time estimate on how much it's remaining". A warm-up pass starts at its first world frame and has two parts: the route (from ready, the pin offset and the timeline: a known length) and the compile queue. After the route the pass waits for the pipelines still being made, at most `[timeouts] warmup_drain_s` (300 s; a layer without compile counts, or an empty queue, closes at once). `bench_core::warmprog::WarmEstimator` reads the queue from the play log's stats line ("(N being made)", its own tail: Watch is not polled while the route plays) or, when a per-frame log has `pipe_queued`/`pipe_made` columns (no layer writes them as of 2026-12-04; kilo-nvidia's frames.csv is `frame,elapsed_ms,frame_ms,draws`), queued minus made. The compile rate is how fast the queue fell (or `made` rose) over the newest 20 s, at least 8 s of samples, smoothed; while the queue grows the last rate is kept. Time left = route left + queue / rate; progress = elapsed / (elapsed + time left), at most 99 % until done. No made-up number: until a rate is known (and the queue is not empty) the time left reads "estimating…", a queue count older than 20 s is not current, and a layer without counts shows the route's progress labelled "compile count not available for this layer". The overlay and the run screen (the same `status::overlay_lines`) show "Warming shaders: 42 % · about 3 min 10 s left", a bar, and the compile line; the run screen's bar follows `RunProgress.warmup_fraction`; TOTAL TIME LEFT takes the warm-up's time left. The pass writes `warmup-drain` and `warmup-summary` events and run.json `warmup_summary` (duration from the first world frame, route, drain wait and whether it drained, compile totals: samples, samples with compiles, most being made, made total where logged, peak rate, being made at the end); the measured run's run.json carries the pass's record, and both reports have it as `run.loading.warmup` (with `pass`), in summary.md's Loading section and on the results screen. Test: `crates/bench-core/tests/warmup.rs` replays Run 12's recorded warm-up stats lines (longroad, 1211 being made at the first world frame, drained in about 150 s).
+
+**Loading (`run.loading`).** The owner, 2026-12-04: "do we measure & save load time? time to get into world?", "perf during the loading of the game is actually pretty important". The collectors (process memory, GPU memory and engines, host and process CPU, process I/O) start right after the launch, before the window wait (until 2026-12-04 they started after the window and the video recorder: val9's started 18 s after launch). The report cuts four loading phases between the run's events: launch to game window (`launch`, `window`), game window to title screen shown (`title_detected`), title press to first world frame (the last tool `key` before `title-passed`, then `first_3d_frame`: the world load) and first world frame to ready (`ready`: the scene settling). Each has its wall-clock seconds and the shots' measurements over its window: frame times from the layer's per-frame log (frames, mean, p95, p99, frames of 100/250/1000 ms or more, the longest), the game PID's private commit, working set and private working set (median and peak), hard faults, process CPU and the busiest core, GPU utilisation (nvidia-smi, else the game PID's busiest engine), dedicated and shared GPU memory, process disk reads (MiB/s median and peak, MiB in all) and pipeline compiles from the stats lines (lines, lines with compiles, most being made at once; a running total is not logged, so `total_made` is not_measured). `totals` gives launch to title, to first world frame, to ready and to t0. Anything missing is `not_measured` with the reason (`s` null), never 0. The block also records the shader cache state at launch, whether a warm-up pass ran first and the title presses; load times compare only between runs with the same cache state, and a cache that was not warm adds the info flag `LOAD_CACHE_NOT_WARM`. summary.md shows a Loading table before the frame times and the results screen a Loading block after the shots. The reference values from the existing events: val9 (our layer, stale cache) window 13.3 s, title 31.3 s, first world frame 64.0 s, ready 83.4 s from launch; Darner (warm) 4.8, 19.4, 54.9, 73.3 s.
+
 | Module | Role |
 |---|---|
 | `gtavi_bench/definitions.py` | load and check presets, camera paths (JSON Schema + semantic checks) and scenarios; build a path's timeline |
 | `gtavi_bench/settings.py` | the abstract settings, their allowed values, preset + per-setting changes resolved into one set |
 | `gtavi_bench/layers.py` | layer profiles (`adapters/*.toml`), detection of a layer folder, settings mapping, capability matrix |
 | `gtavi_bench/adapter.py` | a profile as an adapter: launch command, environment and settings file; effective settings read back |
-| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` checks `allow_launch` and hands over to the engine |
+| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` hands over to the engine |
 | `gtavi_bench/engine.py` | the launch sequence (below): gates, background start, navigation, pin, fixed timeline, close, report |
 | `gtavi_bench/winproc.py` | background start without focus, window lookup, graceful close of the started PID only, user-listed app closing |
 | `gtavi_bench/audio.py` | per-process mute through Windows Core Audio (no external tool) |
@@ -74,10 +80,10 @@ same choices as flags. Fields:
   changed per run: `--set` is refused with a hint to create a custom preset (see "Presets").
 - **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
-- **Record a video of the game window** (on by default; see "Video").
+- **Record a video of the game window** (off by default, tick it to record; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
-  needed, asks for confirmation, then runs (only with `[run] allow_launch = true`); **Check for updates** queries
+  needed, asks for confirmation, then runs; **Check for updates** queries
   the configured release repository.
 
 The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
@@ -120,6 +126,55 @@ possible but dont allow changing base presets".
   ... not like for like"); a report before 1.5.0 has no kind or hash and is compared by preset id,
   version and file as before.
 
+### The PortWatch preset
+
+`presets/portwatch.toml` (version 1.0.0, a locked base preset like the others, listed in "Base
+presets"), `crates/bench-core/src/portwatch.rs`. It encodes the PortWatch test criteria (owner,
+2026-12-04): a **3840x2160 output**, the **upscaler on Quality** (DLSS Quality, FSR Quality, or on
+Intel XeSS **Ultra** Quality), Series X profile, framegen and ray tracing off, no frame cap,
+windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown.
+
+- **Per-vendor upscaler (the settings-model extension).** A preset may have `[vendor.nvidia]`,
+  `[vendor.amd]` and `[vendor.intel]` tables that replace `upscaler` and `upscaler_mode` (nothing
+  else may differ per vendor; `check_preset` refuses other keys and values). The effective
+  settings (`layers::resolve_for`, `from_preset_for`) take the row of the machine's main graphics
+  card: the adapter with the most video memory whose description names NVIDIA, AMD or Intel (the
+  registry's display class, as in `system.gpus`). `[settings]` is the NVIDIA row, used when no
+  vendor is asked for. A preset without vendor tables is unchanged. The settings hash is that of
+  the row in force, so reports of different rows never look equal. New values: `upscaler` `fsr`
+  and `xess`, `upscaler_mode` `ultraquality`. No layer profile maps `fsr` or `xess` yet, so on AMD
+  or Intel the run is refused (`This layer cannot apply: upscaler=fsr ...`) rather than run at
+  another setting. Custom presets made from PortWatch carry the NVIDIA row only and have neither
+  the output check nor the evidence (they are not PortWatch).
+- **Output check before the run** (`RealService::portwatch_gate`, also a blocker in the launch
+  preview; error code `portwatch-output`). It reads the primary display mode
+  (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. Otherwise, when the layer's
+  profile maps `output_resolution` to a channel it applies (the VIctory profile's menu file does),
+  the run goes on with a note and the captured frame decides afterwards. Otherwise the run is
+  refused with the steps for the detected vendor: turn on driver supersampling (NVIDIA DSR 2.25x
+  DL on a 2560x1440 screen or 4.00x on 1920x1080; AMD Virtual Super Resolution; Intel: a 3840x2160
+  display, the driver has no switch the tool can name), set Windows' display resolution to
+  3840x2160, run again, set it back. An unreadable graphics card vendor also refuses the run.
+  **The tool never changes Windows' display settings.**
+- **Evidence picture.** In the middle of the first measured segment the run grabs one frame of the
+  game window's client area at its own size (`video::grab_full_frame`: Windows Graphics Capture
+  of the HWND on a second session beside the recorder's, copied into a staging texture, no scaling;
+  never the desktop). After the report it stamps the picture (`video::stamp_bgra`: dark box, white
+  text, top-left, the font about 1/54 of the height) with `GTAVI-Bench · <fps> fps average ·
+  <upscaler> <mode> · <w>×<h>`, where the fps is the report's average of the shot the picture was
+  taken in (else the mean of the valid shots), and saves `portwatch-evidence.png` (WIC, lossless).
+  The size is read back from the saved file's own PNG header, not assumed. `portwatch.json` in the
+  run folder records the stamp, fps, captured and saved sizes and any problem.
+- **Flags** (warn): `PORTWATCH_OUTPUT_NOT_4K` (the captured frame is not exactly 3840x2160; the
+  report builds it from run.json `portwatch.frame`), `PORTWATCH_NO_EVIDENCE` (no frame could be
+  captured, no fps reading, or the file could not be saved or verified).
+- **Not verified in game.** The tests cover the preset, the vendor rows, the output check, the
+  stamp and the PNG size on synthetic 3840x2160 data and a fake game window; whether a real layer's
+  window is 3840x2160 on a given desktop is what the first PortWatch run shows. Profiles whose
+  adapter maps `output_resolution` (and so pass the check on a smaller desktop, with the frame
+  check after the run): `victory` and `victory-renamed` (menu `{P}_MENU_RES`, 1440 or 4k, Series X
+  only), `leonida`, and two `victory-env` variants; the others cannot set it.
+
 ### Output folder
 
 `--output` / the launcher field; default `<tool>/benchmark-output/`. Each run gets
@@ -128,7 +183,7 @@ summary, the logs, the samples and the video. The report records `run.output` wi
 `root_label` (`benchmark-output` or `custom`) and `run_folder` (the folder name relative to the
 root): never an absolute path. Planning creates no folders.
 
-## The benchmark: one scenario, 16 unique shots, fixed length
+## The benchmark: one scenario, 12 shots, dawn to night, 5 minutes
 
 There is one scenario, `standard` (`scenarios/standard.toml`, `paths/standard.json`), loaded from
 one frozen save, `benchmark-save-v1.0`: the original save (`first`, still bundled as the fallback)
@@ -143,31 +198,36 @@ recomputes the joaat checksums. The renamed save has not been loaded in the game
 house, and every shot is a camera placed by the harness (a pinned pose, or a keyframed move),
 independently of the player.
 
-| # | Shot (id) | Category | Pose (derived from `kitchen`) | Starts at | Why it is in the set |
-|---|---|---|---|---|---|
-| 1 | Bedroom through the hall doorway (`bedroom-doorway`) | indoor static | kitchen yaw -60 | 2 s | a second room of the interior (bed, window, fan) through the hall posts: depth and indoor lighting |
-| 2 | Kitchen corner with the terrarium (`kitchen-terrarium`) | indoor static | kitchen yaw +45 | 16 s | the kitchen's other side: terrarium glass, sink window, counters |
-| 3 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | kitchen, 2 m forward (camera axes) | 30 s | the classic kitchen view, moving: indoor parallax |
-| - | indoor-to-outdoor cut | transition, unmeasured | the first outdoor pose | 42 s | 4 s: the exterior streams in and the exposure adapts (about 2 s washed out after the cut) |
-| 4 | House: back deck with the ladder, bay behind (`house-ladder`) | outdoor static | 15 m, az 270, look back | 46 s | the house close up with the bay and the far bridge behind; first view after the cut |
-| 5 | House: stairs to the deck, from above (`house-stairs`) | outdoor static | 15 m, az 45, look back | 60 s | high angle over stairs, deck and roof, the canal beside |
-| 6 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | 35 m, az 90, look back | 74 s | the whole lot: house on stilts, yard, parked car, canal |
-| 7 | Neighbour's house and the canal wall (`neighbour-canal`) | outdoor static | 35 m, az 45, heading 45 | 88 s | another house and the seawall |
-| 8 | Street of bungalows over a white roof (`bungalow-street`) | outdoor static | 35 m, az 0, heading 0 | 102 s | a residential street: bungalows, parked cars, flame tree |
-| 9 | Road junction with the stop sign (traffic) (`road-junction`) | outdoor static | 15 m, az 315, heading 315 | 116 s | the road next to the house with passing traffic (`dynamic_content: traffic`) |
-| 10 | Side street with parked cars (`side-street`) | outdoor static | 35 m, az 270, heading 270 | 130 s | a second street: white houses, parked and covered cars |
-| 11 | Islands past the dock (`dock-islands`) | outdoor static | 15 m, az 180, heading 180 | 144 s | water close up: dock, pier post, mangrove islands |
-| 12 | Open water and three islands (`three-islands`) | outdoor static | 35 m, az 135, heading 135 | 158 s | open water to the horizon |
-| 13 | House: sliding doors onto the deck (`house-doors`) | outdoor static | 15 m, az 90, look back | 172 s | the house face-on, the street behind |
-| 14 | House, slow orbit round the stilts deck (`house-orbit`) | outdoor moving | 15 m, az 135 to 225, look back | 186 s | a 90 degree orbit: the deck corner, the deck on stilts, the stairs side |
-| 15 | Bay and the bridge, slow pan (`bay-pan`) | outdoor moving | 35 m, az 90, heading 70 to 110 | 200 s | a pan across the water, the islands and the long bridge |
-| 16 | Blue house and flame tree, crane up (traffic) (`flame-tree-crane`) | outdoor moving | 35 m, az 315, rising 8 m, pitch -5 to -15 | 214 s | a rise over the road with traffic (`dynamic_content: traffic`); last, as it streams the most |
+| # | Shot (id) | Category | Lighting | Starts at | Measured | Settle before | What it tests | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Kitchen, slow dolly toward the fridge (`kitchen-dolly`) | indoor moving | day 12:00 | 2 s | 16 s | 2 s | indoor rendering: interior lighting, shadows and parallax in a small room (the one indoor shot). |  |
+| 2 | Swamp, 10 m up looking down (`swamp-aerial`) | outdoor static | dawn 06:15 | 30 s | 16 s | 12 s | dense vegetation and water from above in a low dawn sun: foliage overdraw, alpha-tested leaves. | needs focus |
+| 3 | Swamp shacks from a rooftop, wide (`swamp-village-wide`) | outdoor static | dawn 06:15 | 50 s | 16 s | 4 s | a wide field of view (67 deg) at dawn: more geometry in frame, shacks, jetties and water reflections. | fov 67, needs focus |
+| 4 | House, yard and drive from across the lot (`house-yard-wide`) | outdoor static | day 12:00 | 76 s | 16 s | 10 s | a suburban view at midday at mid distance: the house on stilts, yard, car and canal (the one house exterior). |  |
+| 5 | Junction facing the busy road, slow drift (traffic) (`busy-road-drift`) | outdoor moving | day 12:00 | 96 s | 16 s | 4 s | traffic at street level: a slow drift facing a busy multi-lane road (CPU: vehicle simulation). | traffic |
+| 6 | Busy road from 22 m up, looking down (traffic) (`busy-road-overhead`) | outdoor static | dusk 19:45 | 118 s | 16 s | 6 s | a busy road from above at dusk: traffic, headlights, road surface detail. | traffic |
+| 7 | Fast run down the busy road (streaming test) (`busy-road-streaming`) | streaming | dusk 19:45 | 136 s | 10 s | 2 s | texture and world streaming at dusk: a fast 427 m run along the busy road. | traffic |
+| 8 | Aerial over the long bridge, towards the horizon (`bridge-aerial`) | outdoor static | dusk 19:45 | 157 s | 16 s | 11 s | view distance and LOD at dusk: the far bridge with traffic, the horizon. | needs focus, traffic |
+| 9 | Night flight from the house area to the city centre (streaming test) (`flyover-m1-m10`) | streaming | night 23:00 | 187 s | 41 s | 14 s | streaming at flight speed at night: 5.3 km from the suburbs to the city centre. | needs focus, traffic |
+| 10 | Fast run down the long city road (streaming test) (`city-road-streaming`) | streaming | night 23:00 | 243 s | 11 s | 15 s | streaming between tall buildings at night: a fast 527 m run down a long city road. | needs focus, traffic |
+| 11 | City-centre intersection (traffic and pedestrians) (`city-centre-intersection`) | outdoor static | night 23:00 | 264 s | 16 s | 10 s | the CPU- and draw-call-heavy city centre at night: traffic, pedestrians and lit buildings at street level. | needs focus, traffic |
+| 12 | City centre at night from 150 m, towards the towers (`city-night-aerial`) | outdoor static | night 23:00 | 284 s | 16 s | 4 s | night lighting at distance: lit towers and a freeway interchange to the horizon from 150 m. | needs focus, hero still, traffic |
 
-Each shot measures **12 s** after an unmeasured **2 s** settle at its first pose (the camera has just
-jumped there); the single indoor-to-outdoor cut gets an unmeasured **4 s** transition instead. Total
-**226 s** from the first settle to the end of the last measured window (fixed; the path schema refuses
-more than 240 s), 192 s of it measured. Loading into the world and an optional shader warm-up pass come
-before this timeline and are reported separately (`run.timeline_s`, `shader_cache`).
+Path 0.6.0 (2026-12-04, owner: "the benchmark should last 5 minutes", "having some shots be at day some at
+night some at dawn some at dusk", "the city shots should be at night", "just move the camera far away we care about
+core rendering", and on a 16-shot draft: "you got too many redundant shots in there"). Twelve shots, each testing
+something the others do not (the first sentence of each shot's description says what). Every steady-state shot
+measures **16 s** after a fixed unmeasured settle: 2 s after a short move, longer where the clock changes or the
+camera jumps far (the swamp is 1.5 km from the house, the bridge 2.6 km, the city 5.6 km); the indoor-to-outdoor cut
+is a 12 s transition with the jump to the swamp and the clock to dawn. Three streaming runs (the busy road, 427 m in
+8 s; the night flight, 5.3 km in 38 s; the city road, 527 m in 9 s; each then a short hold) are measured apart from
+the steady state. Lighting runs through the day once and never back: the indoor shot at midday, dawn, day, dusk,
+then the night block last. The tool sets and holds a shot's `time_of_day` from the start of its settle; shots
+without one use the run clock (12:00). Shots far from the spawn need the streaming focus to follow the camera
+(`requires: ["focus"]`). Total **300 s** from the first settle to the end of the last measured window (the path
+schema refuses more than 300 s). Generator: `analysis/gtavi-bench-shots-20261204/make_path.py` in the research
+library. Loading into the world and an optional shader warm-up pass come before this timeline and are reported
+separately (`run.timeline_s`, `shader_cache`).
 
 **Why these shots (path 0.5.0, owner 2026-12-03: "a shot is actually a shot", "make sure they're unique",
 "we've gotta pick the most unique shots", "there's a road nearby next to the house you can film cars
@@ -196,20 +256,112 @@ jump are not measured; static before moving outside, so each move starts from vi
 the crane last, so whatever it streams cannot disturb a later shot.
 
 **Fixed durations.** The harness never extends a shot. Every settle, measured window and
-transition starts at its planned time from path t0. A shot whose scene is not ready (the layer's
-stats line inside the measured window shows under 1,000 draws a frame) is flagged `SHOT_NOT_READY`
-and invalid, not waited for. An unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
+transition starts at its planned time from path t0, shifted only by the gates below (streaming
+and camera state), which hold the timeline before a segment and never lengthen one. A shot whose
+scene is not ready is flagged `SHOT_NOT_READY` and invalid, not waited for or retried: the layer's
+stats line inside the measured window shows under 1,000 draws a frame; or the window holds a frame
+of 2 s or more (a per-frame time, or a stats-line interval average; Run 13, a cold cache); or the
+check as the measured window starts (`shot-check` event: the newest stats line's draws and
+pipelines being made, and the video recorder's picture, which must be neither uniform (black,
+faded) nor one of the pictures seen before the world, such as loading art) failed (defect 30). An
+unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
 (invalid); a moving shot without a path player holds its first keyframe and is flagged
 `CAMERA_PATH_UNAVAILABLE` (invalid). The other shots stay valid.
 
-**Streaming (known limit).** In RAGE titles the streamed area follows the player (the focus), not
-a detached camera. The player stays in the house, so the outdoor shots must be chosen right outside
-it, inside the streaming radius, and every moving shot must stay near the spawn: a path that
-carries the camera away from the player shows whatever was streamed around the player, not what a
-player standing there would see. Derived poses keep their base pose's sector words, so they are
-also meant for short distances (tens of metres) from their base. The only readiness signal the reference layer exposes is draws per
-frame (`SHOT_NOT_READY`); there is no streaming or texture-wait counter. A partly streamed view
-with enough draws is not detected; the recorded video is the check.
+**Streaming focus.** In RAGE titles the world is streamed, given its detail (LOD) and populated
+around a focus, by default the player. A detached camera far from the player shows low-detail
+boxes. The title keeps that focus in a small manager (GTA V: `CFocusEntityMgr`): a type (0 player,
+1 entity, 2 a position), a position and a velocity. Its script native `SET_FOCUS_POS_AND_VEL` stores
+type 2 and the two vectors, and `CLEAR_FOCUS` stores type 0. With a camera map that has a `focus`
+section, the tool does the same with plain data writes and patches no code:
+
+- It finds the setter by its bytes (exactly one match, scanned in 1 MiB chunks and cached per
+  process).
+- It points the focus at the first pose's world position. That is the frame's position plus its
+  sector words (the frame's last 4 bytes, two int16) times 32 m. It restores the original bytes
+  with the pin, type first.
+- The path player moves the focus with every segment, and at 60 Hz along a move, with the move's
+  velocity, because streaming looks ahead along it.
+
+`[camera] stream_focus = false` turns this off. A map without a focus section, or a focus that
+cannot be found or written, raises `STREAM_FOCUS_NOT_SET` (warn): the run goes on, streaming around
+the player.
+
+**The streaming gate.** When a segment's first pose is at least `[stream] min_move_m` (50 m) from
+the focus, the timeline is held at that pose until the world has streamed in. The hold shifts every
+later segment by the time held. The world counts as settled once all of these hold:
+
+- at least `min_s` (3 s) have passed;
+- over the last `window_s` (4 s), the draws per frame stayed within `draws_tol` (±5 %);
+- no frame in that window took `hitch_ms` (100 ms) or longer;
+- the layer reports no pipelines being made.
+
+Per-frame draws from the layer's frame log are used when it has them; otherwise its 5 s stats lines.
+The seconds from the move to settled are a loading metric: each shot's `stream_settle_s`. After
+`timeout_s` (60 s) the shot runs anyway and is flagged `STREAM_NOT_SETTLED` (invalid).
+
+Owner-play evidence (2026-12-04, a 4 km jump to the city):
+
+- map detail appeared after 3-13 s;
+- full traffic after about 23 s;
+- the scene was stable after 25 s.
+
+Derived poses keep their base pose's sector words, so they are meant for short distances (tens of
+metres) from their base. A partly streamed view that passes the gate is not otherwise detected; the
+recorded video is the check.
+
+**Camera state.** The frame block holds more than the 64 bytes the path player writes. At +0x40 to
++0xA8 it holds the FOV, the near and far clips, depth-of-field values and the motion-blur strength.
+The title's other cameras (its idle cinematic camera, for one) also set the letterbox and
+depth of field. The camera map's `state` list locks or watches these. Each entry is found by a fixed
+address, by its bytes (followed through RIP-relative operands and pointer hops), or by an offset
+into the frame. There are two modes:
+
+- **`hold`** writes a value when the camera is pinned and restores the original with the pin. A
+  check that finds other bytes rewrites them and raises the entry's flag (by default
+  `CAMERA_STATE_DRIFT`, invalid, naming the field).
+- **`watch`** is read-only and raises its flag while its condition holds (`equals` or `differs`
+  under a mask, or `f32_above`). Examples are `LETTERBOX_VISIBLE` and an idle-camera state.
+
+Every entry is checked with the pin, every 250 ms. A watch marked `wait` holds the timeline before
+each measured segment until it clears, up to `[camera] state_wait_s` (120 s). The seconds are the
+shot's `state_wait_s`; a flag still raised then counts against the shot. Entries are data, so they
+are found and verified per game build in the local map, like the sites.
+
+**FOV per shot.** One state entry may be marked `fov: true`: it carries the FOV, an f32 in degrees.
+A shot with its own `fov_deg` (a wider view, say) replaces that entry's value for the shot's
+segments, before the gates, so the world streams in for the view actually shown. Every other
+segment uses the map's value. The pin restores the original either way. If a shot asks for an FOV
+and the map has no such entry, or the write fails, the shot is flagged `SHOT_FOV_NOT_SET`
+(invalid).
+
+**Profile settings.** The title keeps its menu options (Display, HUD, radar, camera) in the save
+container `SettingsProfileSettings`. That is JSON text whose keys are joaat hashes, behind three
+checksums. Before launch, the tool edits the run's own save copy (`<run>\data`, never the owner's
+data; any folder outside the run folder is refused). It writes the newest container version,
+keeps its length and recomputes the checksums (`bench_core::profset`, ported from
+`analysis/world-focus-20261204/profset.py`). The set comes from the camera map's
+`profile_settings` (dotted key path -> boolean or number; `0x<hash>` for unnamed keys), so a
+corrected key needs no code change. Without that entry the tool uses its default set:
+
+- `camera.cinematic.CinematicIdleMode = false`: the idle cinematic camera never starts, so it adds
+  no letterbox, depth of field or zoom;
+- `display.0x814396ba = 0`: the candidate master HUD key. It is 2 in the saves, with the HUD shown,
+  and 0 is a guess for off.
+
+The `profile-settings` event lists each key with its old and new value, and the checksums before
+and after. Whether the HUD is really off is judged per shot by `HUD_VISIBLE`. If the edit cannot be
+made, the run goes on and is flagged `PROFILE_SETTINGS_NOT_SET` (warn). `[camera] profile_settings
+= false` turns this off. The letterbox hold and the frame-tail lock stay on as a second line of
+defence.
+
+**Camera motion while pinned (known limit).** Each frame, the title stores the difference between
+its own camera and the pinned frame as a rotation, a delta and a velocity. That velocity feeds the
+renderer's camera velocity and the streaming look-ahead. A map that patches out those stores and
+holds the values at zero ("velfix") removes the bogus motion while a shot holds still. During a
+move, though, the title then sees zero velocity, not the path's. The streaming focus still gets the
+move's velocity (above). Motion blur and any velocity-based look-ahead during moves therefore
+differ from free play.
 
 **Moving shots** are played by the tool's path player (below). A layer with its own frame-synchronous
 player (`camera_path_player`, see `docs/LAYER-WISHLIST.md`) would remove the remaining jitter; when
@@ -289,9 +441,9 @@ at least one valid shot.
 Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-clock stamp to
 `events.jsonl` (markers to `markers.jsonl`).
 
-1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags. Run then refuses unless `[run] allow_launch = true`.
-2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`.
-3. **Close listed apps.** Only the image names in `[run] close_apps` (empty by default): a normal close request, then forced.
+1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
+2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
+3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; any failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
    - available physical memory and commit headroom above the floors;
@@ -343,8 +495,14 @@ The fixed timeline starts only when the game is in the world **and** the scene h
    first to fire wins (first ready, else first in the world), and `run.readiness.source` names it
    (`frame log`, `stats line`, or `manual start.now`; `world_source` the one that found the world).
 2. **Ready (quiet):** then, over the last `ready_quiet_s` (5 s): still in the world; the latest
-   compile reading is 0 ("`(<n> being made)`" in the stats line); and the median frame time
-   within `ready_frame_time_tolerance` (15 %) of the median of the 5 s before.
+   compile reading is 0 ("`(<n> being made)`" in the stats line, in every wording: "draws or
+   dispatches", "without a host pipeline"; ReVIctory's "pipe=<n> making"), and no pipeline was
+   made in the last `ready_compile_quiet_s` (10 s; longroad drew thousands a frame behind its
+   loading screen while it made pipelines in bursts, defect 30); the median frame time within
+   `ready_frame_time_tolerance` (15 %) of the median of the 5 s before; and no frame time (per
+   frame, or a stats line's average) over `ready_max_frame_ms` (1000) in the last `ready_settle_s`
+   (30 s; HITMAN-V7's cold cache gave 7-14 s frames, two ~200 ms lines, ready, then a 10 s frame
+   in the first shot).
 
 | Profile family | Source of the signal |
 |---|---|
@@ -375,6 +533,15 @@ No threshold changed. Run folders from before the rename have a `world` event an
 accept both, and 1.1.0 to 1.4.0 reports keep `launch_to_world_s`, `world_to_ready_s`, `world_to_t0_s`.
 
 A warm-up pass (when chosen) is the same sequence with its report flagged `WARMUP_PASS`; a failed warm-up skips the measured run.
+A warm-up that ran to its end but did not close gracefully skips it only when its shader cache did
+not grow; when it grew, the cache is stamped and the measured run goes on (`warmup-cache` event,
+defect 29).
+
+**Closing.** The profile's `graceful_close` names the close request posted to the game window:
+`sc-close` (WM_SYSCOMMAND SC_CLOSE, every VIctory-family profile: each fork's title ends on it,
+and longroad, blackbebec, ReVIctory and mandy only on it) or `wm-close` (WM_CLOSE). When the
+process has not exited after a third of `close_graceful_s`, the other request is posted (`kill`
+event `method`, `fallback`); after the timeout the process is stopped.
 
 **Fake game.** `tests/test_engine.py` runs the whole sequence against `tests/fakegame.py` at 1/20
 of the real durations (the full 226 s timeline is opt-in with `GTAVI_BENCH_SLOW=1`): reference
@@ -456,7 +623,7 @@ Missing capabilities degrade instead of failing:
 | `camera_pin` | the run is refused (red in the launcher): GTAVI-Bench measures only with a verified camera pin (owner, 2026-12-04) |
 | `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
-| `frame_log` | the 5 s average line only: the plan says so; **reports from 5 s-only runs are not implemented yet (TODO)**; the per-second summary of the reference layer gives `APPROXIMATE_FRAME_TIMES` |
+| `frame_log` | the 5 s average line only: the plan says so; frame statistics come from the stats lines' interval averages (frame source `stats_line_average`, method `approx_stats_line_average`, hitch bounds `estimate`; defect 31) and the per-second summary of the reference layer from its summaries; both give `APPROXIMATE_FRAME_TIMES` |
 | `key_file_input` | used only for the menu confirm press that loads the save; without it, a layer that does not reach the world by itself stops at its menu (world entry times out) |
 | `shader_compile_log` | compiles during the run are `not_measured` |
 | `effective_settings_readback` | settings cannot be checked (`CAPABILITY_MISSING`) |
@@ -475,7 +642,7 @@ Missing capabilities degrade instead of failing:
 | Capability | What the harness needs | VIctory family |
 |---|---|---|
 | Launch | command line, environment, settings file for a preset | `victory.exe play <game> --set NAME=VALUE ...`; the preset becomes a settings-menu file in a per-run `VICTORY_HOME` (the layer applies that file over its command line, so a private home keeps the user's own menu choices out of the run); `VICTORY_CACHE_DIR` and `VICTORY_DATA_DIR` point at the run's cache and save copy |
-| Input without focus | a file the layer polls | `VICTORY_KEYS_FILE`: lines `<key> [<hold s> [<after s>]]`, read every 50 ms, delivered as keyboard keys and as the first pad's buttons |
+| Input without focus | a file the layer polls | `VICTORY_KEYS_FILE`: lines `<key> [<hold s> [<after s>]]`, read every 50 ms, delivered as keyboard keys and as the first pad's buttons; Leonida's `LEONIDA_KEYS_FILE` (diagnostics builds) is a held state instead: the keys named in the file are held while named, so with the profile's `[launch] keys_file_format = "held"` a press writes the key alone, waits its hold (at least 0.2 s) and empties the file (defect 33: Run 15's appended `Enter 0.2` held Enter down for good) |
 | Live settings and markers | change a switch while running | `VICTORY_LIVE_FILE`, read every 100 ms; the layer logs a stretch line at each change |
 | Camera pin | hold the rendered camera at a pose | external: the title's per-frame camera publish is patched out in memory (process suspended for each write) and the pose written into the camera frame; build-specific addresses come from a local map file, not from this repository |
 | Clock pin | pause time of day | external: the title's clock-pause flag, set while pinned |
@@ -557,9 +724,10 @@ harness at launch), `warmup_pass_before`, `this_run_is_warmup`, and `compiles.pe
 
 `crates/bench-win/src/video.rs`. The run records the game's own window, found by its HWND at
 launch, with Windows Graphics Capture (never the desktop; no focus change, no input; the cursor is
-left out and the yellow capture border is turned off where Windows allows it). It is on by default:
-`[video] enabled`, and the launcher's "Record a video of the game window" checkbox (CLI `--no-video`)
-turns it off for a run. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
+left out and the yellow capture border is turned off where Windows allows it). It is off by default:
+the launcher's "Record a video of the game window" checkbox (CLI `--video`) records one run, and
+`[video] enabled = true` in the tool config records every run (how an unattended harness asks for it).
+The per-shot stills and the contact sheet come from the recorder, so they exist only when the video is on. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
 
 - **Capture thread:** at each tick of a fixed clock (`[video] fps`, default 10) it takes the newest
   compositor frame, copies the client area, and the D3D11 video processor scales it (aspect kept,
@@ -625,9 +793,9 @@ at by the user in `config.toml` and never bundled.
 | `process_memory` | implemented | game PID: working set, private working set, private commit, shared commit, page faults, hard faults (system process list), I/O bytes |
 | `gpu_process_memory` | implemented | game PID: dedicated and shared GPU memory (PDH "GPU Process Memory") |
 | `layer_frame_log` | implemented | the profile's per-frame file (readers above) or its summary lines |
-| `nvidia_smi` | implemented, used when installed | GPU utilisation, clocks, temperature, power, memory (the user's own nvidia-smi) |
-| `presentmon` | implemented, used when installed | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
-| `present_etw` | implemented, opt-in | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
+| `nvidia_smi` | implemented, optional, used when installed | clocks, temperature, power (extras; GPU memory and engine use come from PDH); the user's own nvidia-smi |
+| `presentmon` | implemented, optional, used when installed (preferred over `present_etw`) | displayed presents for framegen (the user's own PresentMon; admin or Performance Log Users) |
+| `present_etw` | implemented, automatic (`"auto"` default; `true`/`false` override) | the tool's own present capture when PresentMon does not run (see "Present capture"): every present of the game PID in `presents.csv`, the displayed ones as `present-trace.csv` |
 | `gpu_engine` | implemented | game PID: GPU engine utilisation (PDH "GPU Engine", `Utilization Percentage`) by kind: 3D, compute, copy, video decode, video encode, busiest; `gpuengine.csv`, the first collection only primes the rates |
 | `shader_compiles` | partial | from the layer's log where the profile names a source (above); no standalone collector |
 | `video` | implemented | Windows Graphics Capture of the game window only, Media Foundation H.264 MP4 (see "Video") |
@@ -637,7 +805,7 @@ I/O are reported where the run recorded them.
 
 **Present capture.** Displayed frames (and so generated frames) need a record of every present
 and its fate. The user's own PresentMon is preferred. When it is turned off, not found or not
-started, `[collectors] present_etw = true` makes the tool run its own: an ETW real-time session
+started, the tool runs its own (`[collectors] present_etw`, default `"auto"`: tried on every run; `true` and `false` override): an ETW real-time session
 ("GTAVI-Bench presents", started and stopped by the run) on the providers PresentMon uses
 (Microsoft-Windows-DXGI, Microsoft-Windows-DxgKrnl and Microsoft-Windows-Win32k), filtered by event
 id and then by the game PID, decoded with our own code (`bench_core::presents`, PresentMon's public
@@ -653,8 +821,9 @@ documentation as reference, none of its code).
   starts. It counts as `failed` when it saw no present or no displayed present, when more than 5 %
   of presents stay unknown, or when the session lost events.
 - Rights: Windows lets only administrators and members of Performance Log Users start such a
-  session. The tool never asks for elevation. Without the rights the capture is refused cleanly
-  (`no_rights`, with the reason), and an administrator can add the account to Performance Log
+  session. The tool never asks for elevation. Without the rights the capture is skipped cleanly
+  (`no_rights`, with the reason and how to enable it; in auto mode the run goes on and only the
+  info flag `FG_DISPLAYED_NOT_MEASURED` says so), and an administrator can add the account to Performance Log
   Users (effective at the next sign-in).
 - In run.json: `external_tools.present_etw` holds the status (`measured`, `failed`, `no_rights`,
   `disabled`, `not_needed` when PresentMon ran), the reason, the source, the counts, lost
@@ -700,9 +869,10 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PATH_UNSCOUTED` | invalid | the whole path is unscouted (a `partial` path flags its shots instead) |
 | `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
 | `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot was not played (no pin and no layer player, or the tool's player refused it: a keyframe without bytes, keyframes in different sectors) |
-| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame |
+| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame, a frame of 2 s or more falls in it, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
 | `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
+| `LOAD_CACHE_NOT_WARM` | info | the shader cache was not warm at launch: the run's load times and loading performance compare only with runs that started with the same cache state |
 | `TITLE_GATE_MANUAL` | warn | the title screen was left, but not within `title_retry_s` of one of the tool's presses (a press by hand, or the game moved on by itself) |
 | `TITLE_NOT_REACHED` | run failure | no title screen within `title_timeout_s` of the layer's first frame: no report, the run result carries the flag |
 | `READY_NOT_DETECTED` | warn | the layer gives no ready signal: the timeline started after a fixed wait |
@@ -711,9 +881,20 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
+| `USER_INPUT_DURING_SHOT` | invalid (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
+| `WINDOW_FOCUSED_DURING_SHOT` | warn (shot) | the game window was in front at some point inside a measured segment (keys and mouse could reach the game) |
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
+| `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
+| `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
+| `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE` | invalid (shot) | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
+| `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
+| `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
+| `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
+| `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
+| `CLOCK_NOT_HELD` | warn | a shot's time of day was set but the clock read at the start or end of its window is more than 5 game minutes off the request (or start and end differ by that much); a time that could not be set is recorded in the shot's `time_of_day`, not flagged |
+| `FOCUS_UNAVAILABLE` | invalid | a shot with `requires: ["focus"]` (a far view whose world must stream around the camera) ran without the streaming focus (no `stream-focus` event that set it), so it measured the player's surroundings; its window is left out of the run's, the categories' and the lighting's pooled frames |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
@@ -722,6 +903,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |
 | `VIDEO_MISSING` | warn | no recording, with the recorder's reason (turned off, window hidden, capture or encoder refused) |
 | `VIDEO_COST_HIGH` | warn | the recorder's own CPU was above `[video] cost_high_core_share` of one core (default 0.25), or it dropped over 5 % of its frames |
+| `PORTWATCH_OUTPUT_NOT_4K` | warn | PortWatch: the captured game frame is not 3840x2160 |
+| `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
@@ -734,6 +917,35 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 
 A report is `valid` when no flag is `invalid`. A shot is valid when none of its segments carries an
 invalid flag and no run-wide flag is invalid.
+
+### Input guard
+
+The tool never blocks input and never takes the PC over: blocking input system-wide (`BlockInput`)
+needs elevation and would lock the user's whole PC. Instead:
+
+- **The layer leaves real input out where it can.** The VIctory reference profile sets
+  `VICTORY_SCRIPTED_INPUT_ONLY=1` (kilo-nvidia since 2026-12-02): physical pads, the mouse and
+  physical keys are left out, the key file still works. Window-message keys (the F1 menu, the
+  F2/F3/F7/F8 panels, the mouse wheel in the map and menus) are not gated. The capability
+  `real_input_ignored` is on only when the layer's executable contains the switch's name; builds
+  without it ignore the variable. No other surveyed layer (Darner, longroad, ReVIctory, HITMAN-V7,
+  mandy) has such a switch; every layer reads real keys only while its window is in front, and
+  controllers in the background too.
+- **The input guard watches, read only,** during the timed part (bench-win `inputguard`, 10 polls a
+  second): the foreground window's process, the session's last-input tick (`GetLastInputInfo`) and
+  the XInput controllers (`XInputGetState`). No hook, nothing blocked, nothing sent. The layer's
+  key file is not Windows input, so the tool's own presses never count. Events go to
+  `events.jsonl` (`{"event": "input-guard", "kind": "start" | "focus" | "input" | "stop"}`). Input
+  with the game window in front, or a controller that moved (unless the layer leaves controllers
+  out), inside a measured segment makes the shot invalid (`USER_INPUT_DURING_SHOT`); the window in
+  front flags it (`WINDOW_FOCUSED_DURING_SHOT`). The report's `input_guard` block lists the shots.
+  A controller resting off-centre is its own baseline; only presses and larger stick or trigger
+  movements count. PlayStation and other HID pads are not watched.
+- **The user is told:** the measured-shot line of the overlay reads "(measured: don't touch the
+  game)", the launcher's run view says so, and input or focus inside a shot becomes a live warning
+  naming the shot.
+- An invalidated shot is not measured again: the timeline is fixed and the path player owns the
+  camera. Run again instead.
 
 ## Mechanisms carried over from the earlier in-house automation
 
@@ -775,6 +987,15 @@ Described, not copied; the earlier tooling stays where it is.
   effect on validity, and no `CLOCK_NOT_PINNED` when the path names a time (the earlier
   `TIME_OF_DAY_NOT_SET` warning was removed on the owner's request, 2026-12-04). Everything written is restored on every exit. The Python engine reports these fields but
   does not set the time; the Rust runner does. `paths/standard.json` 0.2.0 asks for 12:00.
+  **0.6.0 paths** (additive): a shot may name its own `time_of_day`; the runner sets it with
+  the clock still paused at the start of the first segment that needs it (the transition or settle
+  before the shot), records `shot-time-of-day` (requested, set, observed or reason) and reads the
+  clock at the start (`time-of-day-start`) and end (`time-of-day-check`) of each measured window.
+  Each shot's `time_of_day` gives requested, lighting (dawn 05:00-07:59, day 08:00-17:59, dusk
+  18:00-20:59, night otherwise), set, reason, observed_at_start, observed_at_end and
+  weather_at_end; `run_summary.lighting` pools the steady-state shots per lighting (frames,
+  `mean_fps`, valid counts). `CLOCK_NOT_HELD` (warn) marks a set time that moved. Every sample's
+  clock stays in `camera-hold.csv` (`clock_hms`).
   Also in 1.4.0: `DLSS_UNAVAILABLE` (warn when the settings ask for DLSS or DLSS framegen,
   else info). The harness gives the layer its own home, which has no NVIDIA runtime; a profile's
   `[launch.runtime]` names the switch (`VICTORY_STREAMLINE_DIR`), the file (`sl.interposer.dll`) and

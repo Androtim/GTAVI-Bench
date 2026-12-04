@@ -17,6 +17,7 @@ pub mod emergency;
 pub mod etw;
 pub mod framewatch;
 pub mod gates;
+pub mod inputguard;
 pub mod imageio;
 pub mod keyfile;
 pub mod layerid;
@@ -26,6 +27,7 @@ pub mod shadercache;
 pub mod sysinfo;
 pub mod toast;
 pub mod updater;
+pub mod stills;
 pub mod video;
 pub mod winproc;
 

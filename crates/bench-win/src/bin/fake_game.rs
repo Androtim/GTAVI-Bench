@@ -33,6 +33,12 @@
 //! frames of a real layer; 0 = none), `visible` (1: show a 640x360 window, honoured only on a
 //! private test desktop, so a run takes its visible-window paths; default hidden). The stats line
 //! keeps the world's level, like the layer's.
+//! `loading_s` (defect 30: after the 0.5 s load, a loading screen this long that draws the world's
+//! 3000 a frame while pipelines are made in bursts, 40 being made on two stats lines in three, like
+//! longroad's; default 0), `stats_wording = host-pipeline` (longroad's / HITMAN-V7's "dropped N
+//! without a host pipeline (K being made)"), `close = sc` (the title ends only on WM_SYSCOMMAND
+//! SC_CLOSE, WM_CLOSE is ignored: longroad, ReVIctory, mandy) or `close = wm` (only on WM_CLOSE);
+//! by default both end it.
 //! A `fake-frame-ms.txt` next to the game exe (read every 100 ms; a number of ms) sets the frame
 //! interval from then on (default 16.667): a test changes the frame rate mid-run with it.
 
@@ -250,6 +256,8 @@ mod play {
     const WORLD_DRAWS: u32 = 3000;
 
     static STOP: AtomicBool = AtomicBool::new(false);
+    /// `close` boot mode: 0 both, 1 SC_CLOSE only, 2 WM_CLOSE only
+    static CLOSE_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
     static LOG: OnceLock<Mutex<std::fs::File>> = OnceLock::new();
 
     /// UTC `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as fakegame.py's `ts()`.
@@ -369,6 +377,8 @@ mod play {
         world_low_every: u64,
         /// Show the window (only on a private test desktop, see `bench_win::desktop`).
         visible: bool,
+        loading_s: f64,
+        host_pipeline_wording: bool,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
         frame_ms_file: Option<PathBuf>,
     }
@@ -385,6 +395,9 @@ mod play {
                 "ignore_presses" => b.ignore_presses = v.parse().unwrap_or(0),
                 "world_low_every" => b.world_low_every = v.parse().unwrap_or(0),
                 "visible" => b.visible = v == "1",
+                "loading_s" => b.loading_s = v.parse().unwrap_or(0.0),
+                "stats_wording" => b.host_pipeline_wording = v == "host-pipeline",
+                "close" => CLOSE_MODE.store(match v { "sc" => 1, "wm" => 2, _ => 0 }, Ordering::SeqCst),
                 _ => {}
             }
         }
@@ -404,6 +417,7 @@ mod play {
         let (mut next_stats, mut next_clock, mut next_keys) = (t_first, t_first, t_first);
         let mut next_frame = t_first;
         let (mut interval_us, mut next_interval) = (16_667u64, t_first);
+        let mut stats_n = 0u64;
         while !STOP.load(Ordering::SeqCst) {
             if let Some(f) = boot.frame_ms_file.as_ref().filter(|_| Instant::now() >= next_interval) {
                 next_interval = Instant::now() + Duration::from_millis(100);
@@ -478,11 +492,20 @@ mod play {
             }
             if now >= next_stats {
                 next_stats = now + Duration::from_secs(1);
-                // pipelines are still being made during the first 2 s in the world (the ready detector waits)
-                let making = if since.is_some_and(|s| s < 2.5) { 2 } else { 0 };
+                // pipelines are still being made during the first 2 s in the world (the ready detector
+                // waits); a loading screen makes them in bursts with a 0 line between (defect 30)
+                stats_n += 1;
+                let loading = since.is_some_and(|s| s >= 0.5 && s < 0.5 + boot.loading_s);
+                let making = if loading {
+                    if stats_n % 3 == 0 { 0 } else { 40 }
+                } else if since.is_some_and(|s| s < 2.5 + boot.loading_s) {
+                    2
+                } else {
+                    0
+                };
+                let dropped = if boot.host_pipeline_wording { "dropped 300 without a host pipeline" } else { "dropped 300 draws or dispatches" };
                 line(&format!(
-                    "victory_gpu::host: 60.0 fps, {frame_ms:.1} ms/frame (cpu 1.0 ms), {level} draws/frame, \
-                     dropped 300 draws or dispatches ({making} being made)"
+                    "victory_gpu::host: 60.0 fps, {frame_ms:.1} ms/frame (cpu 1.0 ms), {level} draws/frame, {dropped} ({making} being made)"
                 ));
             }
         }
@@ -502,7 +525,22 @@ mod play {
     }
 
     unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        let mode = CLOSE_MODE.load(Ordering::SeqCst);
         match msg {
+            WM_CLOSE if mode == 1 => {
+                line("victory::play: WM_CLOSE ignored (this title ends only on SC_CLOSE)");
+                LRESULT(0)
+            }
+            WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_CLOSE as usize && mode == 2 => {
+                line("victory::play: SC_CLOSE ignored (this title ends only on WM_CLOSE)");
+                LRESULT(0)
+            }
+            WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_CLOSE as usize && mode == 1 => {
+                line("victory::play: close requested (SC_CLOSE); saving the pipeline cache");
+                STOP.store(true, Ordering::SeqCst);
+                let _ = DestroyWindow(h);
+                LRESULT(0)
+            }
             WM_CLOSE => {
                 line("victory::play: close requested; saving the pipeline cache");
                 STOP.store(true, Ordering::SeqCst);

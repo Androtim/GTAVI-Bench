@@ -1,0 +1,44 @@
+# The PortWatch preset: the settings a PortWatch test asks for.
+schema = "gtavi-bench/preset/1.0.0"
+id = "portwatch"
+version = "1.0.0"
+title = "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen"
+description = """
+The PortWatch test criteria: the game draws a 3840x2160 output with the upscaler on Quality (DLSS
+Quality on NVIDIA, FSR Quality on AMD, XeSS Ultra Quality on Intel), and the evidence is a 3840x2160
+screenshot taken in the world with the fps shown. Series X console profile, framegen off, ray
+tracing off, no frame-rate cap, windowed. The upscaler follows the computer's main graphics card
+(the [vendor] tables below); [settings] is the NVIDIA row. A PortWatch run needs the Windows desktop
+at 3840x2160 (driver supersampling on a smaller screen) unless the layer itself can set the
+resolution: the run is refused with the steps otherwise, and the tool never changes Windows'
+display settings. The run saves portwatch-evidence.png, the game window at full resolution.
+"""
+check_settings = false
+
+[settings]
+console_profile = "series-x"     # series-x | series-s
+output_width = 3840
+output_height = 2160
+upscaler = "dlss"                # the NVIDIA row; see [vendor] for AMD and Intel
+upscaler_mode = "quality"
+framegen = "off"
+framegen_type = "auto"
+ray_tracing = "off"
+frame_cap_fps = 0                # 0 = uncapped
+window_mode = "windowed"
+
+# Per main-GPU vendor, the settings that differ. A layer that cannot apply a row's value (today no
+# layer offers FSR or XeSS mode choices) refuses the run and says so.
+[vendor.nvidia]
+upscaler = "dlss"
+upscaler_mode = "quality"
+
+[vendor.amd]
+upscaler = "fsr"
+upscaler_mode = "quality"
+
+[vendor.intel]
+upscaler = "xess"
+upscaler_mode = "ultraquality"
+
+# How these settings reach a layer is defined per layer family in adapters/<family>.toml.

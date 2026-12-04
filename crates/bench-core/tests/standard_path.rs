@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The repository's standard path: many unique shots, each a real shot of at least 10 s, a few
-//! moving, indoor and outdoor, one indoor-to-outdoor cut, at most 240 s, and every pose derivable
-//! from the one captured pose (kitchen) that the local camera map holds.
+//! moving, indoor and outdoor, one indoor-to-outdoor cut, a busy road, exactly 5 minutes (300 s; owner 2026-12-04),
+//! every steady-state measured window the same length (12 s or more), one streaming run (the night flight) measured on
+//! its own, lighting from dawn to night without going back (night last), one hero shot, and every pose derivable from
+//! the one captured pose (kitchen) that the local camera map holds.
 
 use bench_core::campath::{self, CameraPlan, Frame};
 use bench_core::defs;
@@ -30,7 +32,7 @@ fn v(fr: &Frame, i: usize) -> [f64; 3] {
 }
 
 #[test]
-fn the_standard_path_is_many_unique_real_shots_within_240_s() {
+fn the_standard_path_is_many_unique_real_shots_in_five_minutes() {
     let d = standard();
     assert_eq!(d["schema"], "gtavi-bench/camera-path/1.3.0");
     assert_eq!(d["status"], "scouted");
@@ -38,38 +40,76 @@ fn the_standard_path_is_many_unique_real_shots_within_240_s() {
     assert_eq!(defs::validate_against(&d, "camera-path.schema.json"), Vec::<String>::new());
 
     let shots = defs::path_shots(&d);
-    assert!((16..=18).contains(&shots.len()), "{} shots", shots.len());
+    assert!((10..=12).contains(&shots.len()), "{} shots (owner: no redundant shots)", shots.len());
     let timeline = defs::plan(&d);
     let total = timeline.iter().map(|e| e.end).fold(0.0f64, f64::max);
     assert_eq!(Some(total), d["fixed_length_s"].as_f64());
-    assert!(total <= 240.0, "{total}");
+    assert_eq!(total, 300.0, "the benchmark lasts 5 minutes");
     let first = timeline.iter().find(|e| e.measured).unwrap().start;
     assert!(first <= 2.0, "the first shot starts at once: {first}");
 
     let mut moving = 0;
     let mut cats = std::collections::BTreeSet::new();
+    let mut measured = std::collections::BTreeSet::new();
+    let mut long_settles = 0;
+    let mut streaming_shots = 0;
     for s in &shots {
         let id = s["id"].as_str().unwrap();
         assert_eq!(s["status"], "scouted", "{id}");
         assert!(s["title"].as_str().map(|t| t.len() > 8).unwrap_or(false), "{id}: a human name");
-        assert_eq!(s["category"].as_str().unwrap(), format!("{}-{}", s["area"].as_str().unwrap(), s["camera"].as_str().unwrap()));
+        let streaming = s["category"] == "streaming";
+        if streaming {
+            assert_eq!(s["camera"], "moving", "{id}: a streaming run moves");
+        } else {
+            assert_eq!(s["category"].as_str().unwrap(), format!("{}-{}", s["area"].as_str().unwrap(), s["camera"].as_str().unwrap()));
+        }
         cats.insert(s["category"].as_str().unwrap().to_string());
         let m = timeline.iter().find(|e| e.shot.as_deref() == Some(id) && e.measured).unwrap();
-        assert!(m.end - m.start >= 10.0, "{id}: measured {} s", m.end - m.start);
+        assert!(m.end - m.start >= 8.0, "{id}: measured {} s", m.end - m.start);
+        if streaming {
+            streaming_shots += 1;
+        } else {
+            measured.insert(((m.end - m.start) * 1000.0).round() as i64);
+        }
         moving += (s["camera"] == "moving") as usize;
-        // settles: short after a jump
+        // settles: 2 s after a short move, longer (at most 20 s) where the clock changes or the camera jumps far
         for e in timeline.iter().filter(|e| e.shot.as_deref() == Some(id) && !e.measured) {
-            assert!((1.5..=2.0).contains(&(e.end - e.start)), "{id}: settle {}", e.end - e.start);
+            let d = e.end - e.start;
+            assert!((1.5..=20.0).contains(&d), "{id}: settle {d}");
+            long_settles += (d > 2.0) as usize;
         }
     }
-    assert!((3..=4).contains(&moving), "{moving} moving shots");
-    assert_eq!(cats.len(), 4, "{cats:?}");
-    assert!(shots.iter().any(|s| s["dynamic_content"] == "traffic"), "a road shot with traffic");
+    assert_eq!(measured.len(), 1, "every steady-state shot measures the same length: {measured:?}");
+    assert_eq!(streaming_shots, 3, "three streaming runs: the busy road, the night flight, the city road");
+    assert!(long_settles <= 10, "{long_settles} long settles");
+    assert!(measured.iter().all(|ms| *ms >= 12_000), "steady-state shots measure 12 s or more: {measured:?}");
+    assert!((3..=6).contains(&moving), "{moving} moving shots");
+    assert_eq!(cats.len(), 4, "{cats:?} (one indoor shot: indoor-moving)");
+    let traffic = shots.iter().filter(|s| s["dynamic_content"] == "traffic").count();
+    assert!(traffic >= 2, "{traffic} traffic shots");
+
+    // lighting (owner 2026-12-04): dawn, day, dusk and night, at least 2 shots each, the city at night; the day runs
+    // once after the indoor shots (no flip back) and the night block is last
+    let rank = |s: &serde_json::Value| match s["time_of_day"].as_str() { Some("06:15") => 0, None => 1, Some("19:45") => 2, Some("23:00") => 3, Some(o) => panic!("{o}") };
+    let outdoor: Vec<i32> = shots.iter().filter(|s| s["area"] == "outdoor").map(rank).collect();
+    assert!(outdoor.windows(2).all(|w| w[0] <= w[1]), "lighting never goes back: {outdoor:?}");
+    for l in 0..4 {
+        assert!(shots.iter().filter(|s| rank(s) == l).count() >= 2, "lighting {l}: 2 shots or more");
+    }
+    assert_eq!(rank(shots.last().unwrap()), 3, "the night block is last");
+    assert!(shots.iter().filter(|s| s["area"] == "indoor").all(|s| s.get("time_of_day").is_none()), "indoor at midday");
+    let heroes: Vec<&str> = shots.iter().filter(|s| s["hero"] == true).map(|s| s["id"].as_str().unwrap()).collect();
+    assert_eq!(heroes, vec!["city-night-aerial"]);
+    let by = |id: &str| shots.iter().find(|s| s["id"] == id).unwrap_or_else(|| panic!("{id}"));
+    assert_eq!(by("swamp-village-wide")["fov_deg"], 67, "a shot with its own FOV");
+    assert_eq!(by("flyover-m1-m10")["requires"], serde_json::json!(["focus"]));
+    assert_eq!(by("flyover-m1-m10")["time_of_day"], "23:00");
+    assert!(shots.iter().any(|s| s["id"].as_str().unwrap().contains("road") && s["dynamic_content"] == "traffic"), "a busy-road shot");
 
     // one indoor-to-outdoor cut, about 4 s, and indoor shots never follow outdoor ones
     let transitions: Vec<_> = timeline.iter().filter(|e| e.role == "transition").collect();
     assert_eq!(transitions.len(), 1);
-    assert!((3.5..=4.5).contains(&(transitions[0].end - transitions[0].start)));
+    assert!((3.5..=15.0).contains(&(transitions[0].end - transitions[0].start)));
     let areas: Vec<&str> = shots.iter().map(|s| s["area"].as_str().unwrap()).collect();
     assert_eq!(areas.windows(2).filter(|w| w[0] != w[1]).count(), 1, "{areas:?}");
     assert_eq!(areas[0], "indoor");

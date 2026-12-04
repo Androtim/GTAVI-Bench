@@ -85,24 +85,40 @@ def test_capability_matrices_are_complete():
 
 def test_standard_is_many_unique_shots():
     p = load_path("standard").data
-    assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 240
+    assert p["fixed_length_s"] <= MAX_FIXED_LENGTH_S == 300
     shots = path_shots(p)
-    assert 16 <= len(shots) <= 18 and len({s["id"] for s in shots}) == len(shots)
-    assert all(s["status"] == "scouted" and s["category"] == f"{s['area']}-{s['camera']}" for s in shots)
-    assert {s["category"] for s in shots} == {"indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"}
-    assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 4
-    assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == ["road-junction", "flame-tree-crane"]
+    # 0.6.0 (owner 2026-12-04): redundant shots cut, a busy road with traffic in, exactly 5 minutes
+    assert 10 <= len(shots) <= 12 and len({s["id"] for s in shots}) == len(shots)   # owner: no redundant shots
+    assert all(s["status"] == "scouted" for s in shots)
+    assert all(s["category"] == (f"{s['area']}-{s['camera']}" if s["category"] != "streaming" else "streaming") for s in shots)
+    assert {s["category"] for s in shots} == {"indoor-moving", "outdoor-static", "outdoor-moving", "streaming"}
+    assert 3 <= sum(s["camera"] == "moving" for s in shots) <= 6
+    assert [s["id"] for s in shots if s.get("dynamic_content") == "traffic"] == [
+        "busy-road-drift", "busy-road-overhead", "busy-road-streaming", "bridge-aerial", "flyover-m1-m10", "city-road-streaming",
+        "city-centre-intersection", "city-night-aerial"]
+    assert [s["id"] for s in shots if s["area"] == "indoor"] == ["kitchen-dolly"]
+    assert all(s["description"].startswith("Tests ") for s in shots)   # what each shot tests, first
+    # lighting (owner 2026-12-04): dawn, day, dusk, night, 2 shots or more each; no flip back; night last; one hero
+    rank = {"06:15": 0, None: 1, "19:45": 2, "23:00": 3}
+    outdoor = [rank[s.get("time_of_day")] for s in shots if s["area"] == "outdoor"]
+    assert outdoor == sorted(outdoor) and outdoor[-1] == 3
+    assert all(sum(rank[s.get("time_of_day")] == r for s in shots) >= 2 for r in range(4))
+    assert [s["id"] for s in shots if s.get("hero")] == ["city-night-aerial"]
+    assert next(s for s in shots if s["id"] == "swamp-village-wide")["fov_deg"] == 67
     t = plan(p)
-    assert t[-1]["end"] == p["fixed_length_s"] == 226.0
-    assert all(x["end"] - x["start"] >= 10.0 for x in t if x["measured"])
+    assert t[-1]["end"] == p["fixed_length_s"] == 300.0
+    assert all(x["end"] - x["start"] >= 8.0 for x in t if x["measured"])
+    streaming = {s["id"] for s in shots if s["category"] == "streaming"}
+    assert len({x["end"] - x["start"] for x in t if x["measured"] and x["shot"] not in streaming}) == 1   # one steady length
     assert [x["role"] for x in t].count("transition") == 1
     cut = next(x for x in t if x["role"] == "transition")
-    assert cut["end"] - cut["start"] == 4.0
-    assert all(x["end"] - x["start"] == 2.0 for x in t if x["role"] == "settle")
+    assert cut["end"] - cut["start"] == 12.0   # the cut, the jump to the swamp and the clock to dawn
+    settles = [x["end"] - x["start"] for x in t if x["role"] == "settle"]
+    assert min(settles) == 2.0 and max(settles) <= 20.0   # longer where the clock changes or the camera jumps far
+    assert min(x["end"] - x["start"] for x in t if x["measured"]) >= 12.0
     assert all(x["shot"] for x in t if x["role"] != "transition")
     areas = [s["area"] for s in shots]
     assert areas[0] == "indoor" and sum(a != b for a, b in zip(areas, areas[1:])) == 1   # one cut only
-    assert p["poses"]["bedroom-doorway"]["derive"] == {"from": "kitchen", "yaw_deg": -60.0}
     assert all(v.get("derive") for k, v in p["poses"].items() if k != "kitchen")      # bytes only for the kitchen
     assert load_scenario("standard").data["path"] == "standard"
 
@@ -112,8 +128,8 @@ def test_shot_rules():
     assert check_shots(p) == []
     longer = dict(p, segments=[dict(p["segments"][0], duration_s=15.0), *p["segments"][1:]])
     assert any("adds up" in x for x in check_shots(longer))
-    over = dict(p, fixed_length_s=300.0)
-    assert any("over 240" in x for x in check_shots(over)) and validate_against(over, "camera-path.schema.json")
+    over = dict(p, fixed_length_s=360.0)
+    assert any("over 300" in x for x in check_shots(over)) and validate_against(over, "camera-path.schema.json")
     two = dict(p, segments=[*p["segments"], dict(p["segments"][1], id="indoor-static-2")], fixed_length_s=280.0)
     assert any("exactly one measure" in x for x in check_shots(two))
     measured_transition = dict(p, segments=[dict(s, measured=True) if s["role"] == "transition" else s for s in p["segments"]])

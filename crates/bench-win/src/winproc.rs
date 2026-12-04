@@ -26,7 +26,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    PostMessageW, SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_CLOSE,
+    PostMessageW, SetWindowPos, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_CLOSE, WM_SYSCOMMAND, SC_CLOSE,
 };
 
 use crate::util::{from_wide, wide, wide_os, OwnedHandle};
@@ -329,10 +329,59 @@ pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
     }
 }
 
+/// How a layer's window is asked to close (profile capability `graceful_close`). Defect 29:
+/// longroad (also ReVIctory and Leonida) ends only on WM_SYSCOMMAND / SC_CLOSE; WM_CLOSE goes to
+/// the title's own window procedure, which ignores it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CloseMethod {
+    #[default]
+    WmClose,
+    ScClose,
+}
+
+impl CloseMethod {
+    /// From the capability value: "sc-close", else WM_CLOSE ("wm-close", the default).
+    pub fn from_capability(v: &str) -> CloseMethod {
+        if v.trim().eq_ignore_ascii_case("sc-close") { CloseMethod::ScClose } else { CloseMethod::WmClose }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            CloseMethod::WmClose => "wm-close",
+            CloseMethod::ScClose => "sc-close",
+        }
+    }
+    fn other(self) -> CloseMethod {
+        match self {
+            CloseMethod::WmClose => CloseMethod::ScClose,
+            CloseMethod::ScClose => CloseMethod::WmClose,
+        }
+    }
+    /// Post the request to `hwnd`.
+    fn post(self, hwnd: HWND) -> bool {
+        unsafe {
+            match self {
+                CloseMethod::WmClose => PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)),
+                CloseMethod::ScClose => PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)),
+            }
+        }
+        .is_ok()
+    }
+}
+
+/// The share of the close timeout given to the profile's method before the other one is posted.
+pub const CLOSE_FALLBACK_SHARE: f64 = 1.0 / 3.0;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CloseResult {
     pub pid: u32,
     pub close_via: Option<String>,
+    /// The close request posted first ("wm-close" or "sc-close")
+    #[serde(default)]
+    pub method: Option<String>,
+    /// The other request, posted when the process had not exited after the first's share of the
+    /// timeout; "<method> after <s> s"
+    #[serde(default)]
+    pub fallback: Option<String>,
     pub graceful: bool,
     pub graceful_s: Option<f64>,
     pub graceful_skipped: Option<String>,
@@ -343,13 +392,24 @@ pub struct CloseResult {
 /// Ask the started process to close (WM_CLOSE to its own window), wait, then stop that process (and
 /// its children, via its Job) if it is still running. Never touches any other process.
 pub fn close_gracefully(p: &Launched, timeout: Duration) -> CloseResult {
-    let mut res = CloseResult { pid: p.pid, ..Default::default() };
+    close_gracefully_with(p, timeout, CloseMethod::WmClose)
+}
+
+/// [`close_gracefully`] with the profile's close request first; when the process has not exited
+/// after [`CLOSE_FALLBACK_SHARE`] of `timeout`, the other request is posted (recorded in
+/// `fallback`) and the rest of the timeout waited.
+pub fn close_gracefully_with(p: &Launched, timeout: Duration, method: CloseMethod) -> CloseResult {
+    let mut res = CloseResult { pid: p.pid, method: Some(method.name().into()), ..Default::default() };
     let (target, why) = if p.running() { close_target(p.pid) } else { (None, "already exited".into()) };
     match target {
-        Some(w) if unsafe { PostMessageW(Some(hwnd_of(&w)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() => {
+        Some(w) if method.post(hwnd_of(&w)) => {
             res.close_via = Some(why);
             let t0 = Instant::now();
-            p.wait(timeout);
+            p.wait(timeout.mul_f64(CLOSE_FALLBACK_SHARE));
+            if p.running() && method.other().post(hwnd_of(&w)) {
+                res.fallback = Some(format!("{} after {:.1} s", method.other().name(), t0.elapsed().as_secs_f64()));
+                p.wait(timeout.saturating_sub(t0.elapsed()));
+            }
             res.graceful = !p.running();
             res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
         }
@@ -369,8 +429,14 @@ pub fn close_gracefully(p: &Launched, timeout: Duration) -> CloseResult {
 /// up to `timeout` for it to exit. Never forces anything (the Job does, when the tool exits). For
 /// the fatal-error handler, which cannot reach the run thread's handles.
 pub fn close_pid_gracefully(pid: u32, timeout: Duration) -> CloseResult {
+    close_pid_gracefully_with(pid, timeout, CloseMethod::WmClose)
+}
+
+/// [`close_pid_gracefully`] with the profile's close request first and the other as a fallback
+/// (as [`close_gracefully_with`]).
+pub fn close_pid_gracefully_with(pid: u32, timeout: Duration, method: CloseMethod) -> CloseResult {
     use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
-    let mut res = CloseResult { pid, ..Default::default() };
+    let mut res = CloseResult { pid, method: Some(method.name().into()), ..Default::default() };
     let h = match unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) } {
         Ok(h) => OwnedHandle(h),
         Err(_) => {
@@ -385,11 +451,16 @@ pub fn close_pid_gracefully(pid: u32, timeout: Duration) -> CloseResult {
         res.stopped = true;
         return res;
     }
+    let ms = |d: Duration| d.as_millis().min(u32::MAX as u128 - 1) as u32;
     match close_target(pid) {
-        (Some(w), why) if unsafe { PostMessageW(Some(hwnd_of(&w)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() => {
+        (Some(w), why) if method.post(hwnd_of(&w)) => {
             res.close_via = Some(why);
             let t0 = Instant::now();
-            res.graceful = exited(timeout.as_millis().min(u32::MAX as u128 - 1) as u32);
+            res.graceful = exited(ms(timeout.mul_f64(CLOSE_FALLBACK_SHARE)));
+            if !res.graceful && method.other().post(hwnd_of(&w)) {
+                res.fallback = Some(format!("{} after {:.1} s", method.other().name(), t0.elapsed().as_secs_f64()));
+                res.graceful = exited(ms(timeout.saturating_sub(t0.elapsed())));
+            }
             res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
         }
         (Some(_), _) => res.graceful_skipped = Some("PostMessageW failed".into()),
@@ -413,29 +484,6 @@ pub fn processes() -> Vec<(u32, String)> {
         }
     }
     out
-}
-
-/// Close the user-listed applications by image name (config; empty by default): a normal close
-/// request first (taskkill without /F), then forced after `wait`. Returns the names that were running.
-pub fn close_apps(names: &[String], wait: Duration) -> Vec<String> {
-    if names.is_empty() {
-        return vec![];
-    }
-    let running = |ns: &[String]| -> Vec<String> {
-        let procs: std::collections::HashSet<String> = processes().into_iter().map(|p| p.1.to_lowercase()).collect();
-        ns.iter().filter(|n| procs.contains(&n.to_lowercase())).cloned().collect()
-    };
-    let found = running(names);
-    for n in &found {
-        let _ = crate::util::run_hidden("taskkill", &["/IM", n, "/T"], Duration::from_secs(15));
-    }
-    if !found.is_empty() {
-        std::thread::sleep(wait);
-        for n in running(&found) {
-            let _ = crate::util::run_hidden("taskkill", &["/F", "/IM", &n, "/T"], Duration::from_secs(15));
-        }
-    }
-    found
 }
 
 #[cfg(test)]

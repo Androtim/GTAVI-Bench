@@ -187,21 +187,3 @@ def processes() -> list[tuple[int, str]]:
     finally:
         kernel32.CloseHandle(snap)
     return out
-
-
-def close_apps(names: list[str], wait_s: float = 5.0) -> list[str]:
-    """Close the user-listed applications by image name (from config; empty by default): a normal close
-    request first, then forced. Returns the names that were running."""
-    if not names or not IS_WINDOWS:
-        return []
-    running = {n.lower() for _, n in processes()}
-    found = [n for n in names if n.lower() in running]
-    for n in found:
-        subprocess.run(["taskkill", "/IM", n, "/T"], capture_output=True, creationflags=CREATE_NO_WINDOW)
-    if found:
-        time.sleep(wait_s)
-        running = {n.lower() for _, n in processes()}
-        for n in found:
-            if n.lower() in running:
-                subprocess.run(["taskkill", "/F", "/IM", n, "/T"], capture_output=True, creationflags=CREATE_NO_WINDOW)
-    return found

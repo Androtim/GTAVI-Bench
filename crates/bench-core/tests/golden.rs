@@ -292,12 +292,19 @@ fn reports_summaries_and_compare_match_python() {
     ov.insert("window_mode".to_string(), json!("borderless"));
     let custom = report_case(&golden("synthetic-run"), Some(ov));
     let custom_preset = report_case_with(&golden("synthetic-run"), &golden("custom-preset-fg-test.toml").to_string_lossy());
-    for (name, r) in [("legacy", &legacy), ("synthetic", &synthetic), ("synthetic-custom", &custom), ("synthetic-custompreset", &custom_preset)] {
+    let cases = [("legacy", &legacy), ("synthetic", &synthetic), ("synthetic-custom", &custom), ("synthetic-custompreset", &custom_preset)];
+    for (name, r) in cases {
         if std::env::var_os("GTAVI_BENCH_BLESS").is_some() {
             // regenerate the summary goldens after a deliberate summary change (review the diff; the
             // report goldens are Python-formatted JSON: patch those by hand to keep their diff small)
             std::fs::write(golden(&format!("summary-{name}.md")), summarize::summarize(r)).unwrap();
         }
+        if let Some(d) = std::env::var_os("GTAVI_BENCH_DUMP") {
+            // write the Rust reports out, to patch the Python-formatted report goldens from
+            std::fs::write(Path::new(&d).join(format!("report-{name}.json")), serde_json::to_string_pretty(r).unwrap()).unwrap();
+        }
+    }
+    for (name, r) in cases {
         let want = load(&format!("report-{name}.json"));
         assert_same(r, &want, &format!("report {name}"));
         assert_eq!(report::validate(r), Vec::<String>::new(), "{name} validates");
@@ -529,4 +536,164 @@ fn dlss_unavailable_flag_from_layer_runtime_event() {
         assert_eq!(f["severity"], sev);
         assert!(f["detail"].as_str().unwrap().contains("sl.interposer.dll"));
     }
+}
+
+/// Streaming focus and camera state (worldfocus, 2026-12-04): a gate before a shot shifts its window
+/// to where the runner actually started it (segment markers' `planned`), the gate seconds are shot
+/// data, an unsettled gate and a camera-state flag inside a measured window invalidate the shot, and
+/// a focus that was not set warns.
+#[test]
+fn streaming_gate_and_camera_state() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let plan = defs::plan(&path.data);
+    let m0 = plan.iter().find(|s| s.measured).unwrap().clone();
+    let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let shot_of = |r: &Value, seg: &str| r["shots"].as_array().unwrap().iter().find(|s| s["measured_segment"] == json!(seg)).unwrap().clone();
+
+    // no gate events: unchanged shot rows (no gate fields)
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(shot_of(&base, &m0.id).get("stream_settle_s").is_none());
+
+    // a settled gate and a state wait before the first measured segment: data, no flag
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").and_then(|m| m["t"].as_f64()).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": true, "world": [1.0, 2.0, 3.0]}));
+    run.events.push(json!({"event": "stream-gate", "phase": "end", "segment": m0.id, "settled": true, "seconds": 23.456, "moved_m": 4000.0}));
+    run.events.push(json!({"event": "state-gate", "phase": "end", "segment": m0.id, "cleared": true, "seconds": 1.5, "waiting_on": []}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let s0 = shot_of(&r, &m0.id);
+    assert_eq!((s0["stream_settle_s"].as_f64(), s0["state_wait_s"].as_f64()), (Some(23.46), Some(1.5)));
+    assert!(!codes(&r).iter().any(|c| c.starts_with("STREAM")), "{:?}", codes(&r));
+
+    // not settled, focus not set, a camera-state drift inside the measured window
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": false, "reason": "the camera map has no focus section"}));
+    run.events.push(json!({"event": "stream-gate", "phase": "end", "segment": m0.id, "settled": false, "seconds": 60.0, "reason": "draws still changing"}));
+    run.events.push(json!({"t": t0 + (m0.start + m0.end) / 2.0, "event": "camera-state", "name": "fov", "flag": "CAMERA_STATE_DRIFT", "severity": "invalid",
+                           "detail": "changed to 0000de41 by the title; rewritten to 0000c842", "segment": null}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    run.events.push(json!({"event": "image-check", "segment": m0.id, "shot": null, "hud_visible": true, "letterbox": true, "softened": false, "detail": "minimap region"}));
+    run.events.push(json!({"event": "profile-settings", "set": false, "reason": "no SettingsProfileSettings container"}));
+    run.events.push(json!({"event": "shot-fov", "segment": m0.id, "shot": null, "fov_deg": 67.0, "set": false, "reason": "the camera map has no FOV entry"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(!c.iter().any(|x| x == "IMAGE_SOFTENED"), "{c:?}");
+    for want in ["STREAM_NOT_SETTLED", "STREAM_FOCUS_NOT_SET", "CAMERA_STATE_DRIFT", "HUD_VISIBLE", "IDLE_CAMERA_ACTIVE", "SHOT_FOV_NOT_SET", "PROFILE_SETTINGS_NOT_SET"] {
+        assert!(c.iter().any(|x| x == want), "{want} missing from {c:?}");
+    }
+    let s0 = shot_of(&r, &m0.id);
+    assert_eq!(s0["valid"], false);
+    assert!(s0["flags"].as_array().unwrap().iter().any(|f| f == "CAMERA_STATE_DRIFT"), "{}", s0["flags"]);
+
+    // a gate shifted the timeline: the measured window follows the segment marker's `planned`
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let shift = 7.0;
+    for m in run.markers.iter_mut().filter(|m| m["event"] == "segment-start" && m["id"] == json!(m0.id)) {
+        m["planned"] = json!(t0 + m0.start + shift);
+    }
+    let shifted = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let seg = |r: &Value| r["segments"].as_array().unwrap().iter().find(|s| s["id"] == json!(m0.id)).unwrap().clone();
+    let (a, b) = (seg(&base), seg(&shifted));
+    assert!((b["start_s"].as_f64().unwrap() - a["start_s"].as_f64().unwrap() - shift).abs() < 1.0, "{} -> {}", a["start_s"], b["start_s"]);
+}
+
+/// 0.6.0: a shot's own time of day: requested, lighting, set and the clock at the start and end of its window;
+/// CLOCK_NOT_HELD when a set time moved more than 5 game minutes; a later shot asking for the run's time while
+/// another is in force records why; run_summary.lighting splits the shots by lighting.
+#[test]
+fn shot_time_of_day_lighting_and_clock_not_held() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let mut path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    path.data["clock"]["time_of_day"] = json!("12:00");
+    let mut shots = defs::path_shots(&path.data);
+    shots[0]["time_of_day"] = json!("23:00");
+    for seg in path.data["segments"].as_array_mut().unwrap() {
+        if seg["measured"] == json!(true) {
+            seg["shot"] = seg["id"].clone();
+        }
+    }
+    path.data["shots"] = json!(shots);
+    let measured: Vec<String> = defs::plan(&path.data).into_iter().filter(|s| s.measured).map(|s| s.id).collect();
+    assert_eq!(measured.len(), 2);
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    for e in [
+        json!({"event": "time-of-day", "requested": "12:00", "set": true, "observed": "12:0:0"}),
+        json!({"event": "shot-time-of-day", "segment": "warmup", "shot": null, "requested": "23:00", "set": true, "observed": "23:0:0"}),
+        json!({"event": "time-of-day-start", "segment": measured[0], "requested": "23:00", "observed": "23:0:0", "weather": null}),
+        json!({"event": "time-of-day-check", "segment": measured[0], "requested": "23:00", "observed": "23:9:0", "weather": null}),
+        json!({"event": "time-of-day-start", "segment": measured[1], "requested": "12:00", "observed": "23:9:0", "weather": null}),
+        json!({"event": "time-of-day-check", "segment": measured[1], "requested": "12:00", "observed": "23:9:0", "weather": null}),
+    ] {
+        run.events.push(e);
+    }
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let (a, b) = (&r["shots"][0], &r["shots"][1]);
+    assert_eq!((&a["time_of_day"]["requested"], &a["time_of_day"]["lighting"], &a["time_of_day"]["set"]), (&json!("23:00"), &json!("night"), &json!(true)));
+    assert_eq!((&a["time_of_day"]["observed_at_start"], &a["time_of_day"]["observed_at_end"]), (&json!("23:0:0"), &json!("23:9:0")));
+    assert!(a["flags"].as_array().unwrap().contains(&json!("CLOCK_NOT_HELD")), "{}", a["flags"]);
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "CLOCK_NOT_HELD").unwrap();
+    assert_eq!((&f["severity"], &f["segments"]), (&json!("warn"), &json!([measured[0]])));
+    assert!(f["detail"].as_str().unwrap().contains("9 game minutes"), "{f}");
+    assert_eq!(b["time_of_day"]["set"], json!(false));
+    assert!(b["time_of_day"]["reason"].as_str().unwrap().contains("23:00"), "{}", b["time_of_day"]);
+    assert!(!b["flags"].as_array().unwrap().contains(&json!("CLOCK_NOT_HELD")));
+    let light = r["run_summary"]["lighting"].as_object().unwrap();
+    assert_eq!(light.keys().collect::<Vec<_>>(), ["day", "night"]);
+    assert_eq!(light["night"]["shots"], json!([a["id"]]));
+    assert_eq!(light["day"]["times"], json!(["12:00"]));
+    assert!(light["night"]["measured_s"].as_f64().unwrap() > 0.0);
+    let l = |t: &str| report::lighting_of(t);
+    assert_eq!([l("06:15"), l("12:00"), l("19:45"), l("23:00"), l("4:59:0"), l("bad")],
+               [json!("dawn"), json!("day"), json!("dusk"), json!("night"), json!("night"), Value::Null]);
+}
+
+/// 0.6.0: a shot with requires ["focus"] in a run without the streaming focus is FOCUS_UNAVAILABLE (invalid) and
+/// left out of the run's and its category's pooled frames; a run that set the focus has no flag.
+#[test]
+fn focus_unavailable_invalidates_and_leaves_the_pools() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let mut path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let mut shots = defs::path_shots(&path.data);
+    for seg in path.data["segments"].as_array_mut().unwrap() {
+        if seg["measured"] == json!(true) {
+            seg["shot"] = seg["id"].clone();
+        }
+    }
+    path.data["shots"] = json!(shots);
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    shots[1]["requires"] = json!(["focus"]);
+    path.data["shots"] = json!(shots);
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let (a, b) = (&r["shots"][0], &r["shots"][1]);
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "FOCUS_UNAVAILABLE").unwrap();
+    assert_eq!((&f["severity"], &f["segments"]), (&json!("invalid"), &json!([b["measured_segment"]])));
+    assert!(f["detail"].as_str().unwrap().contains("no streaming focus"), "{f}");
+    assert_eq!(b["valid"], json!(false));
+    assert!(b["flags"].as_array().unwrap().contains(&json!("FOCUS_UNAVAILABLE")) && !a["flags"].as_array().unwrap().contains(&json!("FOCUS_UNAVAILABLE")));
+    let frames = |r: &Value, p: &str| r.pointer(p).and_then(|v| v.as_u64()).unwrap();
+    assert!(frames(&r, "/run_summary/frame_time/frames") < frames(&base, "/run_summary/frame_time/frames"));
+    let cat = format!("/run_summary/categories/{}/frame_time/frames", b["category"].as_str().unwrap());
+    assert!(frames(&r, &cat) < frames(&base, &cat));
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": true, "world": [0.0, 0.0, 0.0]}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(!r["validity"]["flags"].as_array().unwrap().iter().any(|f| f["code"] == "FOCUS_UNAVAILABLE"));
+    assert_eq!(frames(&r, "/run_summary/frame_time/frames"), frames(&base, "/run_summary/frame_time/frames"));
 }

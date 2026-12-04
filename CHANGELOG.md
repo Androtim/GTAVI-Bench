@@ -4,6 +4,22 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.4.0] - Unreleased
+
+### Changed
+
+- The tool's own present capture (`[collectors] present_etw`) is now automatic: tried on every run,
+  skipped with the reason and how to enable it (run as administrator, or join "Performance Log
+  Users") when Windows refuses. `true` and `false` still override. Nothing extra (PresentMon,
+  `nvidia-smi`) is needed to run; they only add data.
+
+### Removed
+
+- `[run] allow_launch`: Run and `launch --run` start the game directly; pressing them is the
+  consent. An old config that still has the key is ignored (one log line, never honoured, even `false`).
+- `[run] close_apps` and the code behind it: the tool never closes a program it did not start.
+  Old config keys are ignored (one log line). Other heavy programs are only detected, as information.
+
 ## [0.3.0] - Unreleased
 
 First public release. Set the date when the release is published.
@@ -16,18 +32,20 @@ First public release. Set the date when the release is published.
   (settings, camera, frame log, ready signal). The launcher shows the result as a coloured label.
 - Locked base presets and custom presets made from them. A report names the base preset and holds
   a hash of the settings, so results stay comparable.
-- Frame generation settings and counts (rendered, displayed and generated frames), using PresentMon
-  when you have it installed.
+- Frame generation settings and counts (rendered, displayed and generated frames). The tool captures
+  them itself when the account is an administrator or in "Performance Log Users"; your own PresentMon
+  is used instead when installed. Neither is required to run.
 - Time of day: the path sets the time (noon) and holds the game clock for the whole run.
 - The standard benchmark: 16 unique camera shots, indoor and outdoor, still and moving, 226 seconds
   in all, with per-category summaries. A path player moves the camera for the moving shots.
 - A status overlay on the game: shot name, time left, and live numbers.
-- Process memory (private commit, working set), CPU, GPU and disk collectors; `nvidia-smi` and
-  PresentMon are used when installed.
+- Process memory (private commit, working set), CPU, GPU and disk collectors, which need nothing
+  extra; `nvidia-smi` (clocks, temperature, power) and PresentMon are used only when installed.
 - Reports with a versioned JSON schema (1.6.0), a Markdown summary, validation and a two-report
   comparison with noise caveats.
 - The tool's own present capture, for displayed and generated frames without PresentMon
-  (`[collectors] present_etw = true`, off by default): an ETW session on the game's DXGI, DxgKrnl
+  (`[collectors] present_etw`, automatic by default: tried on every run, skipped with the reason when
+  the rights are missing; `true` and `false` override): an ETW session on the game's DXGI, DxgKrnl
   and Win32k present events. Windows allows it only for administrators and members of Performance
   Log Users; the tool never asks for elevation and records why the capture did not run. Report
   schema 1.6.0 adds `present_capture` and per-window `presents` counts (displayed, discarded,
@@ -35,6 +53,12 @@ First public release. Set the date when the release is published.
 - The game process's GPU engine use (3D, compute, copy, video) from Windows performance counters,
   in `gpuengine.csv` and the report's `gpu.process_engines`.
 - Shader cache state checks before a run.
+- The **PortWatch** preset: 3840x2160 output with the upscaler on Quality (DLSS Quality, FSR Quality,
+  XeSS Ultra Quality by the main graphics card). The run is refused with plain steps when the game
+  cannot draw at 3840x2160, and saves `portwatch-evidence.png`, a full-resolution picture of the game
+  window with the fps stamped on it; `PORTWATCH_OUTPUT_NOT_4K` when it is not 3840x2160. Presets may
+  have per-vendor upscaler rows; new values `fsr`, `xess` and `ultraquality`. The tool never changes
+  Windows' display settings.
 - Video recording of the game window (checkbox "Record a video of the game window"): `video.mp4`,
   `video-markers.json`, a still per shot in `stills\` and a contact sheet, `stills\contact.jpg`.
 - `summary.md` has a category table (indoor/outdoor, static/moving) before the per-shot rows.
@@ -42,6 +66,13 @@ First public release. Set the date when the release is published.
   a check, and replaces the old one only then. The old exe can be put back.
 - A release build script that removes build-machine paths from the exe and checks for them, and a
   GitHub Actions workflow that tests, builds and drafts a release on a version tag.
+- Protection from the person at the PC, without taking the PC over (input is never blocked): the
+  VIctory reference profile tells the layer to leave real pads, mouse and keys out
+  (`VICTORY_SCRIPTED_INPUT_ONLY=1`; the key file still works), and an input guard watches, read
+  only, whether the game window comes to the front, whether keys or the mouse reach it, and whether
+  a controller moves. A shot with such input is invalid (`USER_INPUT_DURING_SHOT`); the window in
+  front is flagged (`WINDOW_FOCUSED_DURING_SHOT`). The report gets an `input_guard` block; the
+  overlay and launcher say not to touch the game, and a live warning names a shot that got input.
 
 ### Fixed
 

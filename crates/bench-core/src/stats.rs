@@ -251,6 +251,42 @@ pub fn summary_stats(lines: &[SummaryLine]) -> FrameStats {
     }
 }
 
+/// Defect 31: a layer that logs no per-second `frame times:` lines (HITMAN-V7, ReVIctory, Leonida)
+/// still logs its stats line every few seconds (`<fps> fps, <ms> ms/frame`), the line readiness
+/// reads. Each stats line `(t, fps, ms)` becomes a summary line over the span since the previous
+/// one, with every frame at the interval's mean: percentiles collapse to the mean, the longest
+/// frame is at least the mean, and one frame over 50 / 100 ms is certain only when the mean is
+/// over it. `mark_averaged` labels statistics built from these lines.
+pub fn summary_from_averages(pts: &[(f64, f64, f64)]) -> Vec<SummaryLine> {
+    pts.windows(2)
+        .filter_map(|w| {
+            let ((t0, ..), (t, fps, ms)) = (w[0], w[1]);
+            let span = t - t0;
+            if !(span > 0.0) || !(ms > 0.0) {
+                return None;
+            }
+            let n = if fps > 0.0 { (fps * span).round() } else { (span * 1000.0 / ms).round() };
+            Some(SummaryLine { t_end: t, span_s: span, frames: (n as u64).max(1), median_ms: ms, p95_ms: ms, p99_ms: ms, longest_ms: ms,
+                               over_50: u64::from(ms > 50.0), over_100: u64::from(ms > 100.0) })
+        })
+        .collect()
+}
+
+pub const AVERAGED_METHOD: &str = "approx_stats_line_average";
+
+/// Statistics from `summary_from_averages` lines: every value is an estimate from interval means.
+pub fn mark_averaged(st: &mut FrameStats) {
+    st.method = AVERAGED_METHOD.into();
+    for h in st.hitches.values_mut() {
+        if h.count.is_some() {
+            h.bound = "estimate".into();
+        }
+    }
+    if st.frames > 0 && !st.approximate_fields.iter().any(|f| f == "max_ms") {
+        st.approximate_fields.push("max_ms".into());
+    }
+}
+
 /// median / peak / samples of a sampled series (memory, CPU).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SeriesStat {

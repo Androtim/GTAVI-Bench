@@ -1,10 +1,11 @@
-# The benchmark: one scenario, 16 unique shots (12 s measured each; 3 indoor, 13 outdoor; 4 moving),
-# fixed length (paths/standard.json: 226 s from the start of the first shot to the end of the last). Loading into the world and an optional shader warm-up pass
+# The benchmark: one scenario, 12 shots, each testing something different (16 s measured each, three streaming runs
+# on their own timing; 1 indoor, 11 outdoor; dawn, day, dusk and night), fixed length (paths/standard.json: 300 s, 5 minutes, from the start of the first shot to
+# the end of the last). Loading into the world and an optional shader warm-up pass
 # come before that timeline and are reported separately.
 schema = "gtavi-bench/scenario/1.0.0"
 id = "standard"
 version = "0.3.0"
-title = "Standard: 16 unique shots inside and around the house (static and moving)"
+title = "Standard: 12 shots from the house to the city, dawn to night, 5 minutes"
 area = "mixed"
 status = "ready"             # ready | partial (unscouted shots run their slot and are flagged) | unscouted (refused)
 save = "benchmark-save-v1.0" # frozen save, copied from [saves] root/<name> into every run (bundled: this one, the
@@ -35,6 +36,12 @@ world_draws_window_s = 1.0   # per-frame logs: draws judged by their 1 s median 
 world_stable_s = 15          # ... for this long without a break: the world is up
 ready_quiet_s = 5            # then ready when, over this long: no pipelines being made, frame time stable
 ready_frame_time_tolerance = 0.15   # median frame time within 15 % of the median of the window before
+ready_compile_quiet_s = 10   # ... and no pipeline made for this long (two 5 s stats lines in a row at 0): a cold
+                             # layer draws thousands a frame behind its loading screen while it makes pipelines
+                             # (defect 30, longroad)
+ready_max_frame_ms = 1000    # ... and no frame (or 5 s stats-line average) over 1 s in the last ready_settle_s:
+ready_settle_s = 30          # a cold cache gave 7-14 s frames, two ~200 ms lines, ready, then a 10 s frame in shot 1
+                             # (defect 30, HITMAN-V7)
 no_detection_wait_s = 240    # layers with no frame log or stats line: start the path this long after the window
 
 [timeouts]

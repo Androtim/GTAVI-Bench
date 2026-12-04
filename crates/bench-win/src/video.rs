@@ -317,13 +317,16 @@ struct Shared {
     /// Set by [`Recorder::stop`] when the capture thread does not answer: the encoder finishes the
     /// MP4 with the frames it has instead of waiting for the capture's queue to close.
     finish_now: AtomicBool,
+    /// The newest captured picture (NV12, output size) and its harness time (epoch seconds): the
+    /// runner's picture check (defect 30). An `Arc` swap per captured frame, no copy.
+    latest: Mutex<Option<(f64, Arc<Vec<u8>>)>>,
 }
 
 impl Shared {
     fn new() -> Shared {
         Shared { stills: Mutex::new(vec![]), start_epoch: Mutex::new(None), stage: Mutex::new("starting"), enc_stage: Mutex::new("starting"),
                  size: Mutex::new((0, 0)), ticks: AtomicU64::new(0), written: AtomicU64::new(0), window_closed: AtomicBool::new(false),
-                 finish_now: AtomicBool::new(false) }
+                 finish_now: AtomicBool::new(false), latest: Mutex::new(None) }
     }
     fn set(m: &Mutex<&'static str>, s: &'static str) {
         *m.lock().unwrap_or_else(|e| e.into_inner()) = s;
@@ -459,6 +462,13 @@ impl Recorder {
         if !s.iter().any(|r| r.id == id) {
             s.push(StillReq { id: id.into(), label: label.into(), t, taken: None });
         }
+    }
+
+    /// The newest captured picture: (harness time, width, height, NV12 bytes), once a frame was
+    /// captured. Cheap (an `Arc` clone).
+    pub fn latest_frame(&self) -> Option<(f64, u32, u32, Arc<Vec<u8>>)> {
+        let l = self.shared.latest.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        l.map(|(t, b)| (t, self.out.0, self.out.1, b))
     }
 
     /// The harness time of the video's first frame (once recording).
@@ -880,6 +890,7 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
             Ok(Some(b)) => {
                 captured += 1;
                 current = Arc::new(b);
+                *shared.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some((epoch(), current.clone()));
             }
             Ok(None) => {}
             Err(e) => {
@@ -1117,7 +1128,7 @@ pub(crate) fn write_jpeg(path: &Path, px: &[u8], w: u32, h: u32, bpp: u32) -> Re
 }
 
 /// The contact sheet: every still as a thumbnail (4 across, 320 px wide) with its label under it.
-fn contact_sheet(path: &Path, stills: &[(String, Vec<u8>)], w: u32, h: u32) -> Result<()> {
+pub(crate) fn contact_sheet(path: &Path, stills: &[(String, Vec<u8>)], w: u32, h: u32) -> Result<()> {
     const COLS: usize = 4;
     const TW: usize = 320;
     const LABEL: usize = 22;
@@ -1268,6 +1279,214 @@ pub fn video_markers(markers: &[Value], start_epoch: f64, duration_s: f64, shots
            "markers": list, "shots": per_shot})
 }
 
+// ---------------------------------------------------------------- the full-resolution evidence picture
+
+/// One picture of a window's client area at its own size (no scaling): top-down BGRA.
+pub struct FullFrame {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// One picture of the game window's client area at full resolution (the PortWatch evidence): by
+/// the window's HWND, never the desktop, no focus change. [`Source::Wgc`] is the run's source;
+/// [`Source::WindowDc`] is for tests on a private desktop. Waits at most `timeout` for a fresh
+/// compositor frame. Call it where a stuck capture can be abandoned (the run bounds it).
+pub fn grab_full_frame(hwnd: isize, source: Source, timeout: Duration) -> Result<FullFrame> {
+    let _com = ComGuard::init();
+    let hwnd = HWND(hwnd as *mut _);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return Err("the game window is gone".into());
+        }
+        if IsIconic(hwnd).as_bool() {
+            return Err("the game window is minimized".into());
+        }
+        let mut cr = RECT::default();
+        GetClientRect(hwnd, &mut cr)?;
+        let (cw, ch) = (cr.right.max(1) as u32, cr.bottom.max(1) as u32);
+        if source == Source::WindowDc {
+            return Ok(FullFrame { width: cw, height: ch, bgra: window_dc_bgra(hwnd, cw, ch)? });
+        }
+        let mut device = None;
+        let mut ctx = None;
+        D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION,
+                          Some(&mut device), None, Some(&mut ctx))?;
+        let (device, ctx) = (device.ok_or("no D3D11 device")?, ctx.ok_or("no D3D11 context")?);
+        let grab = WgcGrab::new(hwnd, &device)?;
+        grab.session.StartCapture().map_err(|e| crate::Error(format!("start capture: {}", crate::Error::from(e))))?;
+        let t0 = Instant::now();
+        let mut seen = 0;
+        let out = loop {
+            let mut newest = None;
+            while let Ok(f) = grab.pool.TryGetNextFrame() {
+                newest = Some(f);
+            }
+            if let Some(f) = newest {
+                seen += 1;
+                // the second frame: the first can be older than the call
+                if seen >= 2 || t0.elapsed() > timeout / 2 {
+                    break read_client(&device, &ctx, hwnd, &f);
+                }
+            }
+            if t0.elapsed() > timeout {
+                break Err(crate::Error(format!("no frame from the game window within {} s", timeout.as_secs())));
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        };
+        let _ = grab.session.Close();
+        let _ = grab.pool.Close();
+        out
+    }
+}
+
+/// The client area of a captured frame, read back at full size.
+unsafe fn read_client(device: &ID3D11Device, ctx: &ID3D11DeviceContext,
+                      hwnd: HWND, f: &windows::Graphics::Capture::Direct3D11CaptureFrame) -> Result<FullFrame> {
+    unsafe {
+        let cs = f.ContentSize()?;
+        let tex: ID3D11Texture2D = f.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()?;
+        let (cx, cy, w, h) = client_crop(hwnd).unwrap_or((0, 0, cs.Width, cs.Height));
+        let (cx, cy) = (cx.max(0), cy.max(0));
+        let (w, h) = (w.min(cs.Width - cx).max(1), h.min(cs.Height - cy).max(1));
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        tex.GetDesc(&mut desc);
+        let sd = D3D11_TEXTURE2D_DESC {
+            Width: w as u32, Height: h as u32, MipLevels: 1, ArraySize: 1, Format: desc.Format,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_STAGING, BindFlags: 0,
+            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, MiscFlags: 0,
+        };
+        let mut st = None;
+        device.CreateTexture2D(&sd, None, Some(&mut st))?;
+        let st = st.ok_or("no staging texture")?;
+        let b = D3D11_BOX { left: cx as u32, top: cy as u32, front: 0, right: (cx + w) as u32, bottom: (cy + h) as u32, back: 1 };
+        ctx.CopySubresourceRegion(&st, 0, 0, 0, 0, &tex, 0, Some(&b));
+        let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+        ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+        let (wu, hu) = (w as usize, h as usize);
+        let mut bgra = vec![0u8; wu * hu * 4];
+        for y in 0..hu {
+            let src = std::slice::from_raw_parts((m.pData as *const u8).add(y * m.RowPitch as usize), wu * 4);
+            bgra[y * wu * 4..(y + 1) * wu * 4].copy_from_slice(src);
+        }
+        ctx.Unmap(&st, 0);
+        // an opaque picture (the window's alpha is not meaningful)
+        for px in bgra.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
+        Ok(FullFrame { width: w as u32, height: h as u32, bgra })
+    }
+}
+
+/// Draw `text` in a dark box in the top-left corner of a top-down BGRA picture (GDI text, Segoe UI;
+/// the box is sized to the picture: 1/54 of its height per line).
+pub fn stamp_bgra(px: &mut [u8], w: u32, h: u32, text: &str) -> Result<()> {
+    if px.len() != (w as usize) * (h as usize) * 4 {
+        return Err(format!("stamp: {} bytes for {w}x{h} at 32 bpp", px.len()).into());
+    }
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let fh = ((h as f64) / 54.0).round().clamp(14.0, 64.0) as i32;
+        let face = wide("Segoe UI");
+        let font = CreateFontW(-fh, 0, 0, 0, 600, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, PCWSTR(face.as_ptr()));
+        let oldf = SelectObject(dc, font.into());
+        let mut t: Vec<u16> = text.encode_utf16().collect();
+        let mut rc = RECT::default();
+        DrawTextW(dc, &mut t, &mut rc, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        let pad = fh / 2;
+        let (bw, bh) = ((rc.right - rc.left + 2 * pad).max(1) as usize, (rc.bottom - rc.top + 2 * pad).max(1) as usize);
+        let margin = fh as usize;
+        let cleanup = |dc: HDC, oldf: HGDIOBJ, font: HFONT| {
+            SelectObject(dc, oldf);
+            let _ = DeleteObject(font.into());
+            let _ = DeleteDC(dc);
+        };
+        if bw + margin > w as usize || bh + margin > h as usize {
+            cleanup(dc, oldf, font);
+            return Err(format!("the stamp ({bw}x{bh}) does not fit a {w}x{h} picture").into());
+        }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: bw as i32, biHeight: -(bh as i32),
+                biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let bmp = match CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            Ok(b) => b,
+            Err(e) => {
+                cleanup(dc, oldf, font);
+                return Err(e.into());
+            }
+        };
+        let old = SelectObject(dc, bmp.into());
+        let boxpx = std::slice::from_raw_parts_mut(bits as *mut u8, bw * bh * 4);
+        for c in boxpx.chunks_exact_mut(4) {
+            c.copy_from_slice(&[20, 20, 20, 255]);
+        }
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, windows::Win32::Foundation::COLORREF(0x00FF_FFFF));
+        let mut r2 = RECT { left: pad, top: pad, right: bw as i32 - pad, bottom: bh as i32 - pad };
+        DrawTextW(dc, &mut t, &mut r2, DT_SINGLELINE | DT_NOPREFIX);
+        let _ = GdiFlush();
+        for y in 0..bh {
+            let d = ((margin + y) * w as usize + margin) * 4;
+            for x in 0..bw {
+                px[d + x * 4..d + x * 4 + 3].copy_from_slice(&boxpx[(y * bw + x) * 4..(y * bw + x) * 4 + 3]);
+            }
+        }
+        SelectObject(dc, old);
+        let _ = DeleteObject(bmp.into());
+        cleanup(dc, oldf, font);
+    }
+    Ok(())
+}
+
+/// A PNG (WIC) of a top-down BGRA picture; the alpha is dropped (24 bpp), the size is exactly `w` x `h`.
+pub fn write_png_bgra(path: &Path, px: &[u8], w: u32, h: u32) -> Result<()> {
+    if px.len() != (w as usize) * (h as usize) * 4 {
+        return Err(format!("PNG: {} bytes for {w}x{h} at 32 bpp", px.len()).into());
+    }
+    let packed: Vec<u8> = px.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2]]).collect();
+    let _com = ComGuard::init();
+    unsafe {
+        let f = wic()?;
+        let stream = f.CreateStream()?;
+        let wp = wide(&path.to_string_lossy());
+        stream.InitializeFromFilename(PCWSTR(wp.as_ptr()), 0x4000_0000 /* GENERIC_WRITE */)?;
+        let enc = f.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
+        let mut frame = None;
+        let mut props = None;
+        enc.CreateNewFrame(&mut frame, &mut props)?;
+        let frame = frame.ok_or("no PNG frame")?;
+        frame.Initialize(props.as_ref())?;
+        frame.SetSize(w, h)?;
+        let mut fmt = GUID_WICPixelFormat24bppBGR;
+        frame.SetPixelFormat(&mut fmt)?;
+        if fmt != GUID_WICPixelFormat24bppBGR {
+            return Err("the PNG encoder does not take 24 bpp BGR".into());
+        }
+        frame.WritePixels(h, w * 3, &packed)?;
+        frame.Commit()?;
+        enc.Commit()?;
+    }
+    Ok(())
+}
+
+/// The size a PNG file says it has (its IHDR), or None when the file is not a PNG. Read from the
+/// file's own bytes, so it checks what was saved, not what was meant to be.
+pub fn png_size(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    if head[..8] != [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] || &head[12..16] != b"IHDR" {
+        return None;
+    }
+    Some((u32::from_be_bytes(head[16..20].try_into().ok()?), u32::from_be_bytes(head[20..24].try_into().ok()?)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1305,6 +1524,51 @@ mod tests {
             conv.CopyPixels(std::ptr::null(), w * 3, &mut px).unwrap();
             (w, h, px)
         }
+    }
+
+    #[test]
+    fn a_4k_picture_is_saved_as_a_4k_png_and_stamped_in_the_corner() {
+        let (w, h) = (3840u32, 2160u32);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let p = (y * w as usize + x) * 4;
+                px[p..p + 4].copy_from_slice(&[(x * 255 / 3840) as u8, (y * 255 / 2160) as u8, 128, 255]);
+            }
+        }
+        let original = px.clone();
+        let text = "GTAVI-Bench \u{b7} 33.6 fps average \u{b7} DLSS Quality \u{b7} 3840\u{d7}2160";
+        stamp_bgra(&mut px, w, h, text).unwrap();
+        let at = |v: &[u8], x: usize, y: usize| v[(y * w as usize + x) * 4..(y * w as usize + x) * 4 + 3].to_vec();
+        let margin = 40; // 2160/54
+        // inside the box: the dark background; some text pixels are light
+        assert_eq!(at(&px, margin + 2, margin + 2), vec![20, 20, 20]);
+        let light = (margin..margin + 60).flat_map(|y| (margin..margin + 1400).map(move |x| (x, y))).filter(|&(x, y)| at(&px, x, y).iter().all(|&c| c > 200)).count();
+        assert!(light > 300, "the text is drawn light on the box ({light} light pixels)");
+        // everything away from the box is untouched, including the far corner and the row above it
+        for &(x, y) in &[(0usize, 0usize), (margin - 1, margin - 1), (3839, 2159), (1920, 1080), (3000, 5), (2000, 400)] {
+            assert_eq!(at(&px, x, y), at(&original, x, y), "({x}, {y})");
+        }
+        let dir = std::env::temp_dir().join(format!("bench-win-png-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("e.png");
+        write_png_bgra(&png, &px, w, h).unwrap();
+        assert_eq!(png_size(&png), Some((3840, 2160)));
+        let (rw, rh, bgr) = read_bgr(&png);
+        assert_eq!((rw, rh), (3840, 2160));
+        assert_eq!(&bgr[(1080 * 3840 + 1920) * 3..(1080 * 3840 + 1920) * 3 + 3], &at(&original, 1920, 1080)[..], "lossless");
+        // a file that is not a PNG, and a missing file, have no size
+        std::fs::write(dir.join("x.png"), b"not a png at all, not at all").unwrap();
+        assert_eq!(png_size(&dir.join("x.png")), None);
+        assert_eq!(png_size(&dir.join("missing.png")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stamp_that_does_not_fit_is_an_error_not_a_crash() {
+        let mut px = vec![0u8; 100 * 60 * 4];
+        assert!(stamp_bgra(&mut px, 100, 60, "GTAVI-Bench \u{b7} 33.6 fps average").is_err());
+        assert!(stamp_bgra(&mut px, 100, 61, "x").is_err(), "the size and the buffer must agree");
     }
 
     /// Defect 19: 16 stills shaped like the real ones (1280x704) make a 4x4 sheet whose every tile

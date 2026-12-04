@@ -59,10 +59,13 @@
    ],
    "missed": [],
    "alternatives": [],
-   "notes": [],
+   "notes": [
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
+   ],
    "inferred_prefix": null,
    "capability_evidence": {
     "key_file_input": "found",
+    "real_input_ignored": "missing",
     "frame_log": "found"
    },
    "override": false,
@@ -89,7 +92,8 @@
     "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
-    "settings read back: victory-play-log"
+    "settings read back: victory-play-log",
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ]
   }
  },
@@ -146,10 +150,13 @@
    ],
    "missed": [],
    "alternatives": [],
-   "notes": [],
+   "notes": [
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
+   ],
    "inferred_prefix": null,
    "capability_evidence": {
-    "key_file_input": "found"
+    "key_file_input": "found",
+    "real_input_ignored": "missing"
    },
    "override": false,
    "exe": {
@@ -177,7 +184,8 @@
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
-    "settings read back: victory-play-log"
+    "settings read back: victory-play-log",
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ]
   }
  },
@@ -719,7 +727,7 @@
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
-    "title-screen press: LEONIDA_KEYS_FILE (same line format as the VIctory family)",
+    "title-screen press: LEONIDA_KEYS_FILE (held state: the keys named in it are held while named; diagnostics builds only)",
     "compile count: not measured",
     "settings read back: no",
     "frame_log disabled: the executable does not contain LEONIDA_FRAME_TIMES"
@@ -781,11 +789,13 @@
    ],
    "notes": [
     "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE",
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY",
     "conflicting clues: also looks like victory-env, victory-base, hitman-v7, revictory, victory-xmem"
    ],
    "inferred_prefix": null,
    "capability_evidence": {
-    "key_file_input": "missing"
+    "key_file_input": "missing",
+    "real_input_ignored": "missing"
    },
    "override": false,
    "exe": {
@@ -814,7 +824,8 @@
     "title-screen press: no key file",
     "compile count: stats-line-being-made",
     "settings read back: victory-play-log",
-    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE"
+    "key_file_input disabled: the executable does not contain VICTORY_KEYS_FILE",
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ]
   }
  },
@@ -1259,10 +1270,13 @@
     "exe string VICTORY_LIVE_FILE"
    ],
    "alternatives": [],
-   "notes": [],
+   "notes": [
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
+   ],
    "inferred_prefix": null,
    "capability_evidence": {
     "key_file_input": "found",
+    "real_input_ignored": "missing",
     "frame_log": "found"
    },
    "override": false,
@@ -1291,7 +1305,8 @@
     "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
-    "settings read back: victory-play-log"
+    "settings read back: victory-play-log",
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ]
   }
  },
@@ -1527,10 +1542,13 @@
     "exe string VICTORY_LIVE_FILE"
    ],
    "alternatives": [],
-   "notes": [],
+   "notes": [
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
+   ],
    "inferred_prefix": null,
    "capability_evidence": {
     "key_file_input": "found",
+    "real_input_ignored": "missing",
     "frame_log": "found"
    },
    "override": false,
@@ -1557,7 +1575,8 @@
     "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
     "compile count: stats-line-being-made",
-    "settings read back: victory-play-log"
+    "settings read back: victory-play-log",
+    "real_input_ignored disabled: the executable does not contain VICTORY_SCRIPTED_INPUT_ONLY"
    ]
   }
  },
@@ -1662,7 +1681,8 @@
    ],
    "inferred_prefix": null,
    "capability_evidence": {
-    "key_file_input": "not checked"
+    "key_file_input": "not checked",
+    "real_input_ignored": "not checked"
    },
    "override": false,
    "exe": {
