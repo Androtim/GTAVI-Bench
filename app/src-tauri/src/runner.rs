@@ -232,7 +232,23 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let croot = svc.cache_root(&out_root);
     let cache_dir = crate::real::cache_dir_for(&croot, &sid, &profile);
     let home = croot.join(format!("home-{}", profile.id));
-    let state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+    let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+    // a cache that is not warm is first seeded from the owner's play cache for this layer, when there
+    // is one (docs/DESIGN.md, "Seed from the play cache"): the warm-up decision below sees the result.
+    // The launcher normally did this already (with progress); this covers the CLI.
+    if svc.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return Err(err("busy", "A run is already going."));
+    }
+    let play_seed = match svc.play_offer(&profile, &layer_exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")) {
+        Ok(offer) => {
+            let registry = svc.home.join("cache").join(crate::prewarmrun::REGISTRY);
+            let r = crate::prewarmrun::seed_from_play(&offer, &profile, &layer_exe, &json!(resolved.settings), &cache_dir, &croot, &registry,
+                                                      Some(&game_exe), &mut |_, _| {}, &|| false);
+            state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+            r
+        }
+        Err(why) => json!({"event": "play-seed", "ok": null, "why": why}),
+    };
     let cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
     let cold = cache_word != "warm";
     // "Warm up shaders" / --warmup-only: the warm-up pass alone, whatever the cache state (no
@@ -248,6 +264,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         Some(d) => d,
         None => return Err(err("cache-not-warm", "The shader cache's state is unknown: choose Warm up first or Run anyway.")),
     };
+    warmup_decision["play_seed"] = play_seed;
     // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed for a cold cache and, when its
     // list came from a run that finished the route, no separate warm-up pass (B)
     let prewarm = crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word).map(Arc::new);

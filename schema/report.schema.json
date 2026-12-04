@@ -1758,6 +1758,7 @@
                 "warm",
                 "cold",
                 "stale",
+                "partial",
                 "unknown"
               ]
             },

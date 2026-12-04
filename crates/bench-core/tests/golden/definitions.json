@@ -5568,7 +5568,20 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576
+     "min_bytes": 1048576,
+     "play_cache": {
+      "candidates": [
+       "{env:DARNER_CACHE_DIR}",
+       "{env:DARNER_HOME}/cache",
+       "{localappdata}/GTAVI-owner-layers/darner/home/cache",
+       "{localappdata}/darner/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [
@@ -5949,7 +5962,20 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576
+     "min_bytes": 1048576,
+     "play_cache": {
+      "candidates": [
+       "{env:SIXMOON_CACHE_DIR}",
+       "{env:SIXMOON_HOME}/cache",
+       "{localappdata}/GTAVI-owner-layers/sixmoon/home/cache",
+       "{localappdata}/sixmoon/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [
@@ -6302,7 +6328,20 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576
+     "min_bytes": 1048576,
+     "play_cache": {
+      "candidates": [
+       "{env:LONGROAD_CACHE_DIR}",
+       "{env:LONGROAD_HOME}/cache",
+       "{localappdata}/GTAVI-owner-layers/longroad/home/cache",
+       "{localappdata}/longroad/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [
@@ -6682,7 +6721,20 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576
+     "min_bytes": 1048576,
+     "play_cache": {
+      "candidates": [
+       "{env:BLACKBEBE_CACHE_DIR}",
+       "{env:BLACKBEBE_HOME}/cache",
+       "{localappdata}/GTAVI-owner-layers/blackbebe/home/cache",
+       "{localappdata}/blackbebe/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [],
@@ -7050,7 +7102,19 @@
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
      "warm_marks": "{home}/warmed",
-     "user_warm_marks": "{localappdata}/victory/warmed"
+     "user_warm_marks": "{localappdata}/victory/warmed",
+     "play_cache": {
+      "candidates": [
+       "{env:VICTORY_CACHE_DIR}",
+       "{env:VICTORY_HOME}/cache",
+       "{localappdata}/victory/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [
@@ -7458,7 +7522,19 @@
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
      "warm_marks": "{home}/warmed",
-     "user_warm_marks": "{localappdata}/victory/warmed"
+     "user_warm_marks": "{localappdata}/victory/warmed",
+     "play_cache": {
+      "candidates": [
+       "{env:VICTORY_CACHE_DIR}",
+       "{env:VICTORY_HOME}/cache",
+       "{localappdata}/victory/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [
@@ -7856,7 +7932,19 @@
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
      "warm_marks": "{home}/warmed",
-     "user_warm_marks": "{localappdata}/victory/warmed"
+     "user_warm_marks": "{localappdata}/victory/warmed",
+     "play_cache": {
+      "candidates": [
+       "{env:VICTORY_CACHE_DIR}",
+       "{env:VICTORY_HOME}/cache",
+       "{localappdata}/victory/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
     },
     "upscaling": {
      "vendors": [

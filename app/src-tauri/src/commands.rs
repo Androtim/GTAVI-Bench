@@ -15,6 +15,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub const EVENT_PROGRESS: &str = "run-progress";
 pub const EVENT_FINISHED: &str = "run-finished";
+/// The play-cache copy's progress ([`PlaySeedProgress`]), at most every [`PROGRESS_EVERY`].
+pub const EVENT_PLAY_SEED: &str = "play-seed-progress";
 
 /// Managed state: the service behind every command.
 pub struct AppState {
@@ -240,6 +242,25 @@ pub fn check_activity() -> Option<serde_json::Value> {
     crate::activity::current().map(|(what, s)| serde_json::json!({"what": what, "seconds": s}))
 }
 
+/// Copy the owner's play cache into the Bench cache (docs/DESIGN.md, "Seed from the play cache"),
+/// with `play-seed-progress` events while it copies; returns what was done and the cache check after.
+#[tauri::command]
+pub async fn seed_play_cache<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, layer: String, game: String, preset_id: String,
+                                         overrides: Overrides) -> ServiceResult<PlaySeedResult> {
+    off_main(state.svc.clone(), move |s| {
+        let mut last: Option<Instant> = None;
+        let mut progress = |done: u64, total: u64| {
+            let now = Instant::now();
+            if done >= total || !matches!(last, Some(t) if now.duration_since(t) < PROGRESS_EVERY) {
+                last = Some(now);
+                let _ = app.emit(EVENT_PLAY_SEED, PlaySeedProgress { done_bytes: done, total_bytes: total });
+            }
+        };
+        s.seed_play_cache(&clean_path(&layer), &clean_path(&game), &preset_id, &overrides, &mut progress)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
     off_main(state.svc.clone(), |s| s.shots()).await
@@ -421,6 +442,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         effective_settings,
         check_shader_cache,
         check_activity,
+        seed_play_cache,
         shots,
         start_run,
         cancel_run,

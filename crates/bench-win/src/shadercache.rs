@@ -216,6 +216,195 @@ pub fn copy_seed(from: &Path, to: &Path, files: &[String], shaders: bool, record
     Ok(out)
 }
 
+// ---- seed from the owner's play cache (bench_core::playseed) --------------------------------------
+//
+// The play cache is only ever read: listed, opened read-only with every share flag (a running
+// layer is never blocked), never written, renamed, locked or deleted.
+
+/// Opens a file read-only without blocking anyone: read, write and delete sharing.
+fn open_shared(p: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).share_mode(0x7).open(p)
+}
+
+/// A whole text file of the play cache, read the same way (None: missing or unreadable).
+pub fn read_shared(p: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut s = String::new();
+    open_shared(p).ok()?.read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+fn mtime_s(m: &std::fs::Metadata) -> u64 {
+    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The files a play seed takes from `src`: every file under the `entries` (top-level files or
+/// folders, '/' separated), as (relative path, bytes, modification time in seconds), sorted. Lock
+/// files and the tool's partial copies are left out. Read only.
+pub fn play_files(src: &Path, entries: &[String]) -> Vec<(String, u64, u64)> {
+    let mut out = vec![];
+    for e in entries {
+        let p = src.join(e);
+        let Ok(m) = std::fs::metadata(&p) else { continue };
+        if m.is_file() {
+            if !bench_core::playseed::never_copied(e) {
+                out.push((e.replace('\\', "/"), m.len(), mtime_s(&m)));
+            }
+            continue;
+        }
+        let mut stack = vec![p];
+        while let Some(d) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            for x in rd.flatten() {
+                let xp = x.path();
+                match x.file_type() {
+                    Ok(t) if t.is_dir() => stack.push(xp),
+                    Ok(t) if t.is_file() => {
+                        let Ok(rel) = xp.strip_prefix(src) else { continue };
+                        let rel = rel.to_string_lossy().replace('\\', "/");
+                        if bench_core::playseed::never_copied(&rel) {
+                            continue;
+                        }
+                        let m = x.metadata().ok();
+                        out.push((rel, m.as_ref().map(|m| m.len()).unwrap_or(0), m.as_ref().map(mtime_s).unwrap_or(0)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
+/// One file: `from` opened with [`open_shared`], written to `to`; `step(bytes so far)` as it goes.
+fn copy_shared(from: &Path, to: &Path, buf: &mut [u8], step: &mut dyn FnMut(u64)) -> std::io::Result<u64> {
+    use std::io::{Read, Write};
+    let mut r = open_shared(from)?;
+    let mut w = std::fs::File::create(to)?;
+    let mut n = 0u64;
+    loop {
+        let k = r.read(buf)?;
+        if k == 0 {
+            break;
+        }
+        w.write_all(&buf[..k])?;
+        n += k as u64;
+        step(n);
+    }
+    w.flush()?;
+    Ok(n)
+}
+
+/// A folder beside `target` (same parent): `<name><suffix>`.
+fn beside(target: &Path, suffix: &str) -> std::path::PathBuf {
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "cache".into());
+    target.with_file_name(format!("{name}{suffix}"))
+}
+
+pub const PLAY_PART: &str = ".play-seed-part";
+pub const PLAY_OLD: &str = ".play-seed-old";
+
+/// What a play seed copied.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PlayCopy {
+    pub files: u64,
+    pub bytes: u64,
+    pub seconds: f64,
+    /// files left out (relative path, why): unreadable, or changed while being copied
+    pub skipped: Vec<(String, String)>,
+}
+
+/// Copies `files` (from [`play_files`]) of the play cache `src` into a folder beside `target`,
+/// writes the stamp `stamp_for` builds from what was copied, then puts the folder in place of
+/// `target` (an existing Bench cache there is moved aside and removed: only a Bench cache that is
+/// not warm is ever seeded). A cancelled or failed copy removes its own folder and leaves
+/// `target` as it was, so nothing half-copied ever looks warm. `progress(done, total)` is called
+/// as bytes go by. The source is only read.
+pub fn copy_play_seed(src: &Path, files: &[(String, u64, u64)], target: &Path, stamp_for: &dyn Fn(&PlayCopy) -> serde_json::Value,
+                      progress: &mut dyn FnMut(u64, u64), cancelled: &dyn Fn() -> bool) -> crate::Result<PlayCopy> {
+    let t0 = std::time::Instant::now();
+    let part = beside(target, PLAY_PART);
+    if part.exists() {
+        std::fs::remove_dir_all(&part)?; // a copy that was cut short earlier (the tool's own folder)
+    }
+    std::fs::create_dir_all(&part)?;
+    let total: u64 = files.iter().map(|f| f.1).sum();
+    let mut out = PlayCopy::default();
+    let mut done = 0u64;
+    let mut buf = vec![0u8; 1 << 20];
+    progress(0, total);
+    let fail = |part: &Path, e: crate::Error| -> crate::Result<PlayCopy> {
+        let _ = std::fs::remove_dir_all(part);
+        Err(e)
+    };
+    for (rel, bytes, mtime) in files {
+        if cancelled() {
+            return fail(&part, "cancelled".into());
+        }
+        let from = src.join(rel);
+        let to = part.join(rel);
+        if let Some(d) = to.parent() {
+            if let Err(e) = std::fs::create_dir_all(d) {
+                return fail(&part, e.into());
+            }
+        }
+        let copied = copy_shared(&from, &to, &mut buf, &mut |n| progress((done + n).min(total), total));
+        // a file the layer rewrote while it was read is not trusted: left out
+        let after = std::fs::metadata(&from).ok().map(|m| (m.len(), mtime_s(&m)));
+        match copied {
+            Ok(n) if after == Some((*bytes, *mtime)) && n == *bytes => {
+                out.files += 1;
+                out.bytes += n;
+            }
+            Ok(_) => {
+                let _ = std::fs::remove_file(&to);
+                out.skipped.push((rel.clone(), "changed while it was copied".into()));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&to);
+                out.skipped.push((rel.clone(), format!("not readable: {e}")));
+            }
+        }
+        done += bytes;
+        progress(done.min(total), total);
+    }
+    if out.files == 0 {
+        return fail(&part, "no file of the play cache could be read".into());
+    }
+    if cancelled() {
+        return fail(&part, "cancelled".into());
+    }
+    out.seconds = t0.elapsed().as_secs_f64();
+    if let Err(e) = write_stamp(&part, &stamp_for(&out)) {
+        return fail(&part, e);
+    }
+    // into place: the old Bench cache aside first, back again if the swap fails
+    let old = beside(target, PLAY_OLD);
+    if old.exists() {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    let had_old = target.exists();
+    if had_old {
+        if let Err(e) = std::fs::rename(target, &old) {
+            return fail(&part, format!("the GTAVI-Bench cache {} could not be replaced (in use?): {e}", target.display()).into());
+        }
+    }
+    if let Err(e) = std::fs::rename(&part, target) {
+        if had_old {
+            let _ = std::fs::rename(&old, target);
+        }
+        return fail(&part, e.into());
+    }
+    if had_old {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    out.seconds = t0.elapsed().as_secs_f64();
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +457,89 @@ mod tests {
         let r = copy_seed(&src, &dst, &files, true, &serde_json::json!({})).unwrap();
         assert_eq!(r.files, 1, "files already there are kept, shaders/ copied");
         assert!(dst.join("shaders/ab/x.dxil").is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn tree_state(d: &Path) -> Vec<(String, u64, Option<std::time::SystemTime>, String)> {
+        use sha2::Digest;
+        let mut v = vec![];
+        let mut stack = vec![d.to_path_buf()];
+        while let Some(x) = stack.pop() {
+            for e in std::fs::read_dir(&x).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p.clone());
+                    v.push((p.to_string_lossy().into_owned(), 0, None, String::new()));
+                } else {
+                    let m = std::fs::metadata(&p).unwrap();
+                    v.push((p.to_string_lossy().into_owned(), m.len(), m.modified().ok(), hex::encode(sha2::Sha256::digest(std::fs::read(&p).unwrap()))));
+                }
+            }
+        }
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn play_seed_copies_into_place_and_never_touches_the_play_cache() {
+        let d = std::env::temp_dir().join(format!("bench-win-playseed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (src, root) = (d.join("play"), d.join("bench"));
+        let target = root.join("standard");
+        std::fs::create_dir_all(src.join("pipelines/adapters/hw-10de")).unwrap();
+        std::fs::create_dir_all(src.join("shaders/ab")).unwrap();
+        std::fs::create_dir_all(src.join("cpu-mirrors")).unwrap();
+        std::fs::write(src.join("pipelines/known-pipelines.bin"), [1u8; 100]).unwrap();
+        std::fs::write(src.join("pipelines/early-pipelines.txt"), "k1\nk2\n").unwrap();
+        std::fs::write(src.join("pipelines/adapters/hw-10de/host-pipelines.bin"), [2u8; 3000]).unwrap();
+        std::fs::write(src.join("pipelines/host-pipelines.lock"), b"").unwrap();
+        std::fs::write(src.join("shaders/ab/x.dxil"), [3u8; 50]).unwrap();
+        std::fs::write(src.join("translator.txt"), "id").unwrap();
+        std::fs::write(src.join("cpu-mirrors/big.bin"), [4u8; 5000]).unwrap();
+        // an old Bench cache that is not warm, replaced by the seed
+        std::fs::create_dir_all(target.join("pipelines")).unwrap();
+        std::fs::write(target.join("pipelines/stale.bin"), b"old").unwrap();
+        let before = tree_state(&src);
+        let entries: Vec<String> = ["pipelines", "shaders", "translator.txt", "missing"].iter().map(|s| s.to_string()).collect();
+        let files = play_files(&src, &entries);
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+                   vec!["pipelines/adapters/hw-10de/host-pipelines.bin", "pipelines/early-pipelines.txt", "pipelines/known-pipelines.bin",
+                        "shaders/ab/x.dxil", "translator.txt"], "no lock file, nothing outside the list");
+        let mut seen = vec![];
+        let r = copy_play_seed(&src, &files, &target, &|c| serde_json::json!({"schema": "gtavi-bench/cache-stamp/1", "files": c.files}),
+                               &mut |a, b| seen.push((a, b)), &|| false).unwrap();
+        assert_eq!((r.files, r.bytes), (5, 3158));
+        assert!(r.skipped.is_empty());
+        assert_eq!(seen.last(), Some(&(3158, 3158)));
+        assert!(target.join("pipelines/adapters/hw-10de/host-pipelines.bin").is_file());
+        assert!(target.join("translator.txt").is_file());
+        assert!(!target.join("pipelines/stale.bin").exists(), "the old Bench cache was replaced");
+        assert!(!target.join("cpu-mirrors").exists() && !target.join("pipelines/host-pipelines.lock").exists());
+        assert_eq!(read_stamp(&target).unwrap()["files"], 5);
+        assert!(!beside(&target, PLAY_PART).exists() && !beside(&target, PLAY_OLD).exists());
+        assert_eq!(tree_state(&src), before, "the play cache is byte for byte, time for time as it was");
+        assert_eq!(read_shared(&src.join("pipelines/early-pipelines.txt")).as_deref(), Some("k1\nk2\n"));
+
+        // a cancelled copy leaves the Bench cache as it was and no half copy
+        let r = copy_play_seed(&src, &files, &target, &|_| serde_json::json!({}), &mut |_, _| {}, &|| true);
+        assert!(r.is_err());
+        assert_eq!(read_stamp(&target).unwrap()["files"], 5, "the earlier cache is untouched");
+        assert!(!beside(&target, PLAY_PART).exists());
+        // a file that cannot be read is left out and named
+        let mut gone = files.clone();
+        gone.push(("shaders/zz/missing.dxil".into(), 1, 0));
+        let r = copy_play_seed(&src, &gone, &root.join("other"), &|_| serde_json::json!({}), &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!(r.files, 5);
+        assert_eq!(r.skipped.len(), 1);
+        assert!(r.skipped[0].1.starts_with("not readable"), "{:?}", r.skipped);
+        // a file whose size or time differs from the listing (rewritten meanwhile) is left out
+        let mut changed = files.clone();
+        changed[1].2 += 7;
+        let r = copy_play_seed(&src, &changed, &root.join("third"), &|_| serde_json::json!({}), &mut |_, _| {}, &|| false).unwrap();
+        assert_eq!((r.files, r.skipped.len()), (4, 1));
+        assert_eq!(r.skipped[0].1, "changed while it was copied");
+        assert!(!root.join("third").join(&changed[1].0).exists());
+        assert_eq!(tree_state(&src), before);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

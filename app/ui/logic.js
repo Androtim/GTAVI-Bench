@@ -84,23 +84,70 @@
     return !!cache && (cache.state === "cold" || cache.state === "stale" || cache.state === "partial");
   }
 
+  /** Bytes as whole megabytes (at least 1 MB). */
+  function mb(bytes) {
+    return `${Math.max(1, Math.round((bytes || 0) / 1e6))} MB`;
+  }
+
+  // owner, 2026-12-04: a Bench cache that is not warm is copied from the play cache of the same
+  // layer first (a few seconds instead of a long warm-up); short words only
+  const PLAY_LEAD = { cold: "Shaders not warmed for GTAVI-Bench yet", stale: "Shaders not warmed for this build in GTAVI-Bench",
+    partial: "Shaders partly warmed for GTAVI-Bench", unknown: "Shaders not warmed for GTAVI-Bench yet" };
+  const PLAY_FIRST_TEXT = "Run copies them first.";
+
+  /** The notice's text when the owner's play cache can be copied (cache.play: PlayCacheOffer). */
+  function playOfferText(cache) {
+    const p = cache.play;
+    const other = p.sameBuild === false ? " Another layer build made them, so this one recompiles them." : "";
+    return `${PLAY_LEAD[cache.state] || PLAY_LEAD.cold} — copy them from your play cache (${mb(p.bytes)}, a few seconds)?${other}`;
+  }
+
+  /** The line while the play cache is copied (seeding: {done, total} bytes). */
+  function seedingText(seeding) {
+    const t = seeding.total || 0;
+    const pct = t > 0 ? Math.min(99, Math.floor((seeding.done || 0) / t * 100)) : 0;
+    return { message: `Copying shaders from your play cache… ${pct} %`, detail: t > 0 ? `${mb(seeding.done)} of ${mb(t)}` : "" };
+  }
+
   /** The shader notice, or null. cache: ShaderCacheCheck or null (check not run yet). Amber while
    *  the cache is not warm, with the "Warm up shaders" button (canWarm: the warm-up pass alone,
-   *  nothing measured); green "Shaders warmed up" once a warm-up from the launcher has finished
-   *  and the cache reads warm (warmedUp). */
-  function cacheBanner(lv, gv, cache, warmupChoice, warmedUp) {
+   *  nothing measured) and, when the owner's play cache for this layer can be copied (cache.play),
+   *  the "Copy from play cache" button (canSeed); green "Shaders warmed up" once a warm-up from the
+   *  launcher has finished and the cache reads warm (warmedUp), green "Shaders copied from your
+   *  play cache" while a cache copied from it reads warm (cache.fromPlay). seeding: the copy's
+   *  progress while it runs ({done, total} bytes), else null. */
+  function cacheBanner(lv, gv, cache, warmupChoice, warmedUp, seeding) {
     if (!shouldCheckCache(lv, gv) || !cache) return null;
+    if (seeding) {
+      const t = seedingText(seeding);
+      return { state: "seeding", ok: false, message: t.message, detail: t.detail, forced: true, choice: null, choiceText: t.detail,
+        canWarm: false, canSeed: false, busy: true };
+    }
     if (cache.state === "warm") {
-      return warmedUp ? { state: "warmed", ok: true, message: "Shaders warmed up", detail: cache.message, forced: false, choice: null,
-        choiceText: "The next run measures without compiling shaders first.", canWarm: false } : null;
+      if (warmedUp) return { state: "warmed", ok: true, message: "Shaders warmed up", detail: cache.message, forced: false, choice: null,
+        choiceText: "The next run measures without compiling shaders first.", canWarm: false, canSeed: false };
+      return cache.fromPlay ? { state: "copied", ok: true, message: "Shaders copied from your play cache", detail: cache.message, forced: false,
+        choice: null, choiceText: "The next run measures without compiling shaders first.", canWarm: false, canSeed: false } : null;
     }
     const forced = warmupForced(cache);
+    if (cache.play) {
+      return { state: cache.state, ok: false, message: playOfferText(cache), detail: cache.message, forced,
+        choice: forced ? "warm" : warmupChoice || "ask", choiceText: PLAY_FIRST_TEXT, canWarm: true, canSeed: true };
+    }
     return {
       state: cache.state, ok: false, message: cache.state === "partial" ? cache.message : CACHE_TEXT[cache.state] || cache.message, detail: cache.message, forced,
       choice: forced ? "warm" : warmupChoice || "ask",
       choiceText: forced ? WARM_FIRST_TEXT : CHOICE_TEXT[warmupChoice || "ask"] || "",
-      canWarm: true,
+      canWarm: true, canSeed: false,
     };
+  }
+
+  /** The "Copy from play cache" button: shown with an offer; usable when nothing is running or
+   *  being checked (no game folder needed: only the cache is touched). */
+  function seedButton(st, banner) {
+    if (!banner || !banner.canSeed) return { shown: false, enabled: false };
+    const rs = runState(st);
+    return { shown: true, enabled: !rs.loading && !st.running && !st.seeding };
   }
 
   /** The "Warm up shaders" button: shown with a not-warm notice; usable when Run would be (no
@@ -197,6 +244,7 @@
       return { enabled: false, loading: true, reason: "Checking the compat layer…" };
     }
     if (st.settingsBusy) return { enabled: false, loading: true, reason: "Loading the preset…" };
+    if (st.seeding) return { enabled: false, loading: true, reason: "Copying shaders from your play cache…" };
     if (lv.state === "unsupported") return { enabled: false, loading: false, reason: "Can't run: " + (lv.reasons[0] || lv.label) };
     const pb = presetBlocker(st);
     if (pb) return { enabled: false, loading: false, reason: "Can't run: " + pb.short };
@@ -317,6 +365,8 @@
     const gv = gameView(st.gamePath, st.game, st.gameErr);
     if (shouldCheckCache(lv, gv) && !st.cache) return { action: "missing", items: ["The shader cache is still being checked."] };
     const notWarm = st.cache && st.cache.state !== "warm";
+    // the play cache first (once per click: a failed copy falls through to the warm-up decision)
+    if (notWarm && st.cache.play && !st.seedTried) return { action: "seed" };
     const c = warmupForced(st.cache) ? "warm" : choice || st.warmup || "ask";
     if (notWarm && c === "ask") return { action: "ask", message: CACHE_TEXT[st.cache.state] || st.cache.message };
     return { action: "start", warmup: notWarm ? c : "proceed" };
@@ -408,6 +458,6 @@
   }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine,
+  Object.assign(api, { runState, presetBlocker, warmButton, seedButton, playOfferText, seedingText, mb, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

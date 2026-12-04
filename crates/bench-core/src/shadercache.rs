@@ -115,6 +115,13 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         notes.push("unreadable harness stamp".into());
     }
     let stamp = l.stamp.as_ref().filter(|s| s.as_object().map(|o| !o.is_empty()).unwrap_or(false));
+    // a cache seeded from the owner's play cache (bench_core::playseed) that no run has written over
+    // yet; any stamp's `seeded_from` goes into the evidence so runs stay traceable
+    let play = crate::playseed::only_seeded(stamp).cloned();
+    if let Some(sf) = stamp.and_then(|s| s.get("seeded_from")).filter(|v| !v.is_null()) {
+        ev["seeded_from"] = sf.clone();
+        ev["seeded_only"] = json!(play.is_some());
+    }
     if let Some(st) = stamp {
         if let Some(h) = layer_exe_sha256 {
             ev["build_match"] = json!(if st.get("layer_exe_sha256").and_then(|v| v.as_str()) == Some(h) { "match" } else { "mismatch" });
@@ -149,6 +156,13 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         }
         ev["layer_files"] = lf;
         if compiled.is_empty() {
+            if let Some(p) = play.as_ref().filter(|_| book_present && ev["build_match"] != "mismatch") {
+                // only the pipeline list was copied (another layer build): the layer recompiles from it
+                let w = crate::playseed::partial_block(p);
+                notes.push(partial_note(&w));
+                ev["partial"] = w;
+                return finish("partial", ev, notes);
+            }
             notes.push(if book_present {
                 "pipeline book present but no compiled pipelines (the layer's own sign of a cache made for another version)".into()
             } else {
@@ -170,6 +184,17 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
     } else if ev["settings_match"] == "mismatch" {
         notes.push("warmed with other settings (pipelines for these settings may be missing)".into());
         "stale"
+    } else if let Some(p) = play.as_ref() {
+        if crate::playseed::warm_from_play(p) {
+            ev["from_play"] = json!(true);
+            notes.push("shaders copied from your play cache".into());
+            "warm"
+        } else {
+            let w = crate::playseed::partial_block(p);
+            notes.push(partial_note(&w));
+            ev["partial"] = w;
+            "partial"
+        }
     } else if let Some(w) = stamp.and_then(|s| s.get("warmup")).filter(|w| w["complete"] == false) {
         // the last warm-up did not reach its end (failed, cancelled or killed): the shaders and
         // pipeline lists it made are kept, the next warm-up continues from them
@@ -205,6 +230,9 @@ pub fn partial_percent(w: &Value) -> Option<f64> {
 /// The short notice for a partial cache: "Shaders partly warmed (about 40 %). The last warm-up was
 /// cancelled." The reason is shown only when it is a few words.
 pub fn partial_message(w: &Value) -> String {
+    if w["play"] == true {
+        return crate::playseed::partial_message(w);
+    }
     let how = partial_percent(w).map(|p| format!(" (about {p:.0} %)")).unwrap_or_default();
     let why = w["why"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 30);
     let end = match why {
@@ -331,5 +359,48 @@ mod tests {
         assert_eq!(classify(&l, &spec, None, None, "<cache>")["state"], "warm");
         stamped(&mut l, None);
         assert_eq!(classify(&l, &spec, None, None, "<cache>")["state"], "warm", "a stamp from a finished run without a warm-up block");
+    }
+
+    fn play_seeded(what: &str, covered: bool, coverage: Option<f64>, compiled: bool) -> CacheListing {
+        let e = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
+        let mut entries = vec![e("pipelines/known-pipelines.bin", 2 << 20), e(STAMP, 10)];
+        if compiled {
+            entries.push(e("pipelines/host-pipelines.bin", 2 << 20));
+        }
+        let rec = json!({"kind": "play", "what": what, "route": {"covered": covered, "coverage": coverage}});
+        let st = crate::playseed::stamp("x", &json!({"a": 1}), "victory", "2026-12-04T12:00:00Z", &rec);
+        CacheListing { configured: true, exists: true, entries, stamp: Some(st), warm_marks: Some((0, "mismatch".into())), ..Default::default() }
+    }
+
+    #[test]
+    fn a_play_seeded_cache_is_warm_only_when_copied_whole_and_covering_the_route() {
+        let spec = json!({"kind": "victory-pipelines"});
+        let s = json!({"a": 1});
+        let v = classify(&play_seeded("all", true, Some(0.99), true), &spec, Some(&s), Some("x"), "<cache>");
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["from_play"], true);
+        assert_eq!(v["evidence"]["seeded_from"]["kind"], "play", "the seed is in the evidence (run.json, report)");
+        // the route only partly covered: partial, with how far
+        let v = classify(&play_seeded("all", false, Some(0.6), true), &spec, Some(&s), Some("x"), "<cache>");
+        assert_eq!(v["state"], "partial", "{v}");
+        assert_eq!(partial_message(&v["evidence"]["partial"]), "Shaders copied from your play cache (about 60 % of the route). Run warms the rest first.");
+        // another layer build: only the list was copied, no compiled pipelines
+        let v = classify(&play_seeded("book", false, None, false), &spec, Some(&s), Some("x"), "<cache>");
+        assert_eq!(v["state"], "partial", "{v}");
+        assert!(v["evidence"]["notes"].to_string().contains("another layer build"), "{v}");
+        // the layer executable changed since the seed: stale as any cache of another build
+        let v = classify(&play_seeded("all", true, Some(1.0), true), &spec, Some(&s), Some("y"), "<cache>");
+        assert_eq!(v["state"], "stale", "{v}");
+        let tr = crate::prewarm::apply_translator_rule(&v, "match");
+        assert_eq!(tr["state"], "warm", "same translator, seed covering the route: {tr}");
+        let v = classify(&play_seeded("all", false, Some(0.5), true), &spec, Some(&s), Some("y"), "<cache>");
+        assert_eq!(crate::prewarm::apply_translator_rule(&v, "match")["state"], "partial", "the translator rule never lifts a partial seed to warm");
+        // once a run writes its own stamp the cache is an ordinary Bench cache, its seed still recorded
+        let mut ran = play_seeded("all", false, Some(0.5), true);
+        ran.stamp.as_mut().unwrap()["seeded_only"] = json!(false);
+        let v = classify(&ran, &spec, Some(&s), Some("x"), "<cache>");
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["seeded_only"], false);
+        assert!(v["evidence"].get("from_play").is_none());
     }
 }

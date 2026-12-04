@@ -250,6 +250,49 @@ pub struct ShaderCacheCheck {
     pub state: CacheState,
     pub message: String,
     pub notes: Vec<String>,
+    /// The owner's play cache this Bench cache (not warm) can be seeded from (docs/DESIGN.md,
+    /// "Seed from the play cache"); None: none found, or seeding does not apply.
+    #[serde(default)]
+    pub play: Option<PlayCacheOffer>,
+    /// The cache reads warm because it was copied from the play cache (no run has used it yet).
+    #[serde(default)]
+    pub from_play: bool,
+}
+
+/// A play cache a cold, stale or partial Bench cache can be seeded from (read only).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayCacheOffer {
+    pub source: String,
+    pub files: u64,
+    pub bytes: u64,
+    /// true: same shader translator, everything is copied; false: another layer build, only the
+    /// pipeline list is copied (the layer recompiles from it); None: not known (the list only)
+    pub same_build: Option<bool>,
+    /// "all" or "book"
+    pub what: String,
+}
+
+/// The copy's progress (event `play-seed-progress`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaySeedProgress {
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+}
+
+/// What `seed_play_cache` did, and the cache check after it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaySeedResult {
+    pub ok: bool,
+    pub message: String,
+    pub copied_files: u64,
+    pub copied_bytes: u64,
+    /// files left out (unreadable, or changed while copied)
+    pub skipped: u64,
+    pub seconds: f64,
+    pub cache: ShaderCacheCheck,
 }
 
 // ---------------------------------------------------------------- runs

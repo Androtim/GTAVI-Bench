@@ -20,6 +20,7 @@ pub mod layers;
 pub mod mosaic;
 pub mod nav;
 pub mod picture;
+pub mod playseed;
 pub mod presents;
 pub mod presets;
 pub mod portwatch;
