@@ -80,6 +80,20 @@ def _victory_mark(marks_dir: Path, layer_exe: Path | None) -> str:
     return "match" if (marks_dir / digest).is_file() else "mismatch"
 
 
+def is_compiled_pipeline(name: str, prefix: str) -> bool:
+    """A compiled pipeline file: the prefix itself, its numbered parts, or a per-card name
+    ("host-pipelines-10de-2c05.bin", as ReVIctory writes). Same rule as bench_core::shadercache."""
+    if name.startswith(prefix):
+        return True
+    if not prefix.endswith(".bin"):
+        return False
+    stem = prefix[:-4] + "-"
+    if not name.startswith(stem):
+        return False
+    rest = name[len(stem):]
+    return rest.endswith(".bin") or ".bin." in rest
+
+
 def classify(cache_dir: Path | None, spec: dict | None, layer_exe: Path | None = None, settings: dict | None = None,
              label: str = "<cache>", layer_exe_sha256: str | None = None, marks_dir: Path | None = None) -> dict:
     """The cache's state before a run, with its evidence. `label` replaces the cache root in paths."""
@@ -123,7 +137,7 @@ def classify(cache_dir: Path | None, spec: dict | None, layer_exe: Path | None =
         pipes = cache_dir / spec.get("pipelines_dir", "pipelines")
         book = pipes / spec.get("book", "known-pipelines.bin")
         prefix = spec.get("compiled_prefix", "host-pipelines.bin")
-        compiled = [p for p in pipes.rglob(f"{prefix}*") if p.is_file() and p.stat().st_size > 0] if pipes.is_dir() else []
+        compiled = [p for p in pipes.rglob("*") if is_compiled_pipeline(p.name, prefix) and p.is_file() and p.stat().st_size > 0] if pipes.is_dir() else []
         ev["layer_files"] = {"pipeline_book": book.is_file(), "compiled_pipeline_files": len(compiled),
                              "compiled_pipeline_bytes": sum(p.stat().st_size for p in compiled)}
         if marks_dir is not None:

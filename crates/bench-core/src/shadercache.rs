@@ -77,6 +77,74 @@ fn py_json_str(s: &str) -> String {
     o
 }
 
+/// Is `name` (a file name, no folder) one of the layer's compiled pipeline files for `prefix`
+/// ("host-pipelines.bin")? The prefix itself and its numbered parts ("host-pipelines.bin.1"), and the
+/// per-card names some forks write ("host-pipelines-10de-2c05.bin": ReVIctory keys the file by the
+/// GPU's vendor and device ids). Lock files and the other "*-pipelines-*" lists never count.
+pub fn is_compiled_pipeline(name: &str, prefix: &str) -> bool {
+    if name.starts_with(prefix) {
+        return true;
+    }
+    match prefix.strip_suffix(".bin") {
+        Some(stem) => name.strip_prefix(stem).and_then(|r| r.strip_prefix('-'))
+            .is_some_and(|r| r.ends_with(".bin") || r.contains(".bin.")),
+        None => false,
+    }
+}
+
+/// Which settings differ between the stamp and this run, in words: "upscaler fsr, this run uses
+/// dlss". Empty when the stamp has no settings to compare (an old stamp) or none differs.
+pub fn settings_diff(stamped: Option<&Value>, now: &Value) -> Vec<String> {
+    let (Some(Value::Object(a)), Value::Object(b)) = (stamped, now) else { return vec![] };
+    let word = |v: Option<&Value>| match v {
+        None | Some(Value::Null) => "nothing".to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(o) => o.to_string(),
+    };
+    let mut keys: Vec<&String> = a.keys().chain(b.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    keys.into_iter().filter(|k| a.get(*k) != b.get(*k))
+        .map(|k| format!("{} {}, this run uses {}", k.replace('_', " "), word(a.get(k)), word(b.get(k)))).collect()
+}
+
+fn short_sha(s: &str) -> String {
+    s.chars().take(8).collect()
+}
+
+/// What made a cache stale, one item per cause, for the launcher's notice and the evidence:
+/// "warmed by layer build 824832b6, this run uses 1a2b3c4d", "warmed with upscaler fsr, this run uses
+/// dlss", "the pipeline list is there but no compiled pipelines". Empty for a cache that is not stale.
+pub fn mismatch_detail(state: &Value, stamp: Option<&Value>, settings: Option<&Value>, layer_exe_sha256: Option<&str>) -> Vec<String> {
+    if state["state"] != "stale" {
+        return vec![];
+    }
+    let ev = &state["evidence"];
+    let mut out = vec![];
+    if ev["build_match"] == "mismatch" {
+        let notes = ev["notes"].to_string();
+        if notes.contains("warm mark missing") && stamp.is_none() {
+            out.push("no finished first-start preload is recorded for this layer executable".to_string());
+        } else {
+            let was = stamp.and_then(|s| s["layer_exe_sha256"].as_str()).map(short_sha).unwrap_or_else(|| "unknown".into());
+            out.push(format!("warmed by layer build {was}, this run uses {}", layer_exe_sha256.map(short_sha).unwrap_or_else(|| "unknown".into())));
+        }
+    }
+    if ev["settings_match"] == "mismatch" {
+        let d = settings.map(|s| settings_diff(stamp.and_then(|st| st.get("settings")), s)).unwrap_or_default();
+        if d.is_empty() {
+            out.push(format!("warmed with other settings (settings key {}, this run uses {})",
+                             stamp.and_then(|s| s["settings_key"].as_str()).unwrap_or("none"), settings.map(settings_key).unwrap_or_default()));
+        } else {
+            out.extend(d.into_iter().map(|x| format!("warmed with {x}")));
+        }
+    }
+    if out.is_empty() && ev["layer_files"]["pipeline_book"] == true && ev["layer_files"]["compiled_pipeline_files"] == 0 {
+        out.push("the pipeline list is there but no compiled pipelines".to_string());
+    }
+    out
+}
+
 /// The stamp the harness writes after a run that used the cache.
 pub fn stamp(layer_exe_sha256: &str, settings: &Value, profile_id: &str, when_utc: &str) -> Value {
     json!({"schema": STAMP_SCHEMA, "layer_exe_sha256": layer_exe_sha256, "profile": profile_id,
@@ -142,7 +210,7 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         let prefix = spec.get("compiled_prefix").and_then(|v| v.as_str()).unwrap_or("host-pipelines.bin");
         let book_present = files.iter().any(|e| e.path == book);
         let compiled: Vec<&&CacheEntry> = files.iter().filter(|e| {
-            e.path.starts_with(&format!("{pipes}/")) && e.path.rsplit('/').next().map(|n| n.starts_with(prefix)).unwrap_or(false) && e.bytes > 0
+            e.path.starts_with(&format!("{pipes}/")) && e.path.rsplit('/').next().is_some_and(|n| is_compiled_pipeline(n, prefix)) && e.bytes > 0
         }).collect();
         let mut lf = json!({"pipeline_book": book_present, "compiled_pipeline_files": compiled.len(),
                             "compiled_pipeline_bytes": compiled.iter().map(|e| e.bytes).sum::<u64>()});
@@ -402,5 +470,96 @@ mod tests {
         assert_eq!(v["state"], "warm", "{v}");
         assert_eq!(v["evidence"]["seeded_only"], false);
         assert!(v["evidence"].get("from_play").is_none());
+    }
+
+    /// The owner's ReVIctory cache of 2026-12-04 (run 20261204-142116, Warm up shaders) exactly as its
+    /// stamp and listing were: Run right after it read "stale" because the per-card compiled file
+    /// host-pipelines-10de-2c05.bin did not match the "host-pipelines.bin" prefix.
+    fn revictory_stamp() -> Value {
+        json!({
+          "schema": "gtavi-bench/cache-stamp/1",
+          "layer_exe_sha256": "824832b675082e93e0acd6675f7630732f33b4a9828dcb416f7e88878b4a3001",
+          "profile": "revictory",
+          "settings_key": "9afa9506ce25fbf4",
+          "settings": {"console_profile": "series-x", "output_resolution": "3840x2160", "upscaler": "dlss", "upscaler_mode": "dlaa",
+                       "framegen": "off", "framegen_type": "auto", "ray_tracing": "off", "frame_cap_fps": 0, "window_mode": "windowed"},
+          "written_utc": "2026-12-04T13:31:20.062Z",
+          "warmup": {"complete": true, "percent": 100.0, "made": null, "expected": 840.0, "why": null, "written_utc": "2026-12-04T13:31:20.006Z"},
+          "translator_tokens": ["0000000000000000000000000000000000000000000000000000000000000000",
+                                "81032d87ad4da14fc6ca95ccca9cb3ada5514abff361b548644f2692ae987076",
+                                "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"],
+          "book": {"route_complete": true, "game_exe_sha256": "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993",
+                   "early_lines": 2385, "warmup_pass": true, "run_folder": "20261204-142116-revictory-standard-series-x-4k-dlaa-warmup", "seeded_from": null}
+        })
+    }
+
+    fn revictory_listing() -> CacheListing {
+        let f = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
+        let d = |p: &str| CacheEntry { path: p.into(), dir: true, bytes: 0 };
+        CacheListing { configured: true, exists: true, stamp: Some(revictory_stamp()), warm_marks: None, stamp_unreadable: false, entries: vec![
+            f(STAMP, 1223), d("images"), d("pipelines"),
+            f("pipelines/early-pipelines.txt", 78704), f("pipelines/host-pipelines-10de-2c05.bin", 232780062),
+            f("pipelines/known-pipelines.bin", 50328129), f("pipelines/known-shaders.bin", 198519304),
+            f("pipelines/slow-pipelines-10de-2c05.txt", 30594), f("pipelines/slow-pipelines.txt", 39),
+            f("pipelines/static-samplers.txt", 793), f("pipelines/warm-bad.txt", 0), f("pipelines/warm-done.txt", 440), d("shaders"),
+        ] }
+    }
+
+    #[test]
+    fn a_warmup_only_stamp_then_the_run_check_reads_warm() {
+        // the warm-up-only pass stamps what runner::stamp_cache writes (ctx.settings = the resolved
+        // preset); the Run path classifies with the same resolved settings
+        let settings = revictory_stamp()["settings"].clone();
+        let sha = "824832b675082e93e0acd6675f7630732f33b4a9828dcb416f7e88878b4a3001";
+        assert_eq!(settings_key(&settings), "9afa9506ce25fbf4", "the stamp's key is the key of its own settings");
+        assert_eq!(stamp(sha, &settings, "revictory", "t")["settings_key"], revictory_stamp()["settings_key"]);
+        let spec = json!({"kind": "victory-pipelines", "min_bytes": 1048576});   // adapters/victory-env.toml [shader_cache]
+        let v = classify(&revictory_listing(), &spec, Some(&settings), Some(sha), "<cache>/standard");
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["build_match"], "match");
+        assert_eq!(v["evidence"]["settings_match"], "match");
+        assert_eq!(v["evidence"]["layer_files"]["compiled_pipeline_files"], 1, "{v}");
+        let st = revictory_stamp();
+        assert!(mismatch_detail(&v, Some(&st), Some(&settings), Some(sha)).is_empty());
+    }
+
+    #[test]
+    fn compiled_pipeline_names() {
+        let p = "host-pipelines.bin";
+        for yes in ["host-pipelines.bin", "host-pipelines.bin.1", "host-pipelines-10de-2c05.bin", "host-pipelines-1002-73bf.bin.2"] {
+            assert!(is_compiled_pipeline(yes, p), "{yes}");
+        }
+        for no in ["host-pipelines.lock", "host-pipelines-10de.lock", "slow-pipelines-10de-2c05.txt", "known-pipelines.bin", "host-pipelines-x.txt"] {
+            assert!(!is_compiled_pipeline(no, p), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_stale_cache_names_what_differs() {
+        let spec = json!({"kind": "victory-pipelines"});
+        let sha = "824832b675082e93e0acd6675f7630732f33b4a9828dcb416f7e88878b4a3001";
+        // warmed with FSR, this run uses DLSS
+        let mut l = revictory_listing();
+        let mut st = revictory_stamp();
+        st["settings"]["upscaler"] = json!("fsr");
+        st["settings"]["upscaler_mode"] = json!("quality");
+        st["settings_key"] = json!(settings_key(&st["settings"]));
+        l.stamp = Some(st.clone());
+        let now = revictory_stamp()["settings"].clone();
+        let v = classify(&l, &spec, Some(&now), Some(sha), "<cache>");
+        assert_eq!(v["state"], "stale", "{v}");
+        assert_eq!(mismatch_detail(&v, Some(&st), Some(&now), Some(sha)),
+                   vec!["warmed with upscaler fsr, this run uses dlss", "warmed with upscaler mode quality, this run uses dlaa"]);
+        // another layer build
+        let v = classify(&revictory_listing(), &spec, Some(&now), Some("abcdef0123456789"), "<cache>");
+        assert_eq!(v["state"], "stale");
+        assert_eq!(mismatch_detail(&v, Some(&revictory_stamp()), Some(&now), Some("abcdef0123456789")),
+                   vec!["warmed by layer build 824832b6, this run uses abcdef01"]);
+        // only the pipeline list, no compiled pipelines
+        let mut l = revictory_listing();
+        l.entries.retain(|e| !e.path.contains("host-pipelines"));
+        let v = classify(&l, &spec, Some(&now), Some(sha), "<cache>");
+        assert_eq!(v["state"], "stale");
+        assert_eq!(mismatch_detail(&v, Some(&revictory_stamp()), Some(&now), Some(sha)), vec!["the pipeline list is there but no compiled pipelines"]);
     }
 }

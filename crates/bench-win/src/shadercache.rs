@@ -66,7 +66,7 @@ pub fn victory_pipelines(cache_dir: &Path, pipelines_dir: &str, book: &str, comp
     for d in dirs {
         if let Ok(rd) = std::fs::read_dir(&d) {
             for e in rd.flatten() {
-                if e.file_name().to_string_lossy().starts_with(compiled_prefix) && e.path().is_file() {
+                if bench_core::shadercache::is_compiled_pipeline(&e.file_name().to_string_lossy(), compiled_prefix) && e.path().is_file() {
                     v.compiled_files += 1;
                     v.compiled_bytes += e.metadata().map(|m| m.len()).unwrap_or(0);
                 }

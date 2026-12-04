@@ -496,3 +496,34 @@ test("shot bars: done full with final fps, current partial and live, upcoming em
   assert.deepEqual(L.shotBars(4, null, [], b2, "ok").map((x) => x.label), ["96.2", "70.0", "50.0", "–"]);
   assert.deepEqual(L.shotBars(2, { phase: "warmup", shotIndex: null, shotFps: [] }, [], null, null).map((x) => x.label), ["–", "–"]);
 });
+
+test("a stale cache's notice names what differs", () => {
+  const ok = L.layerView("x", det("supported"), null);
+  const g = L.gameView("F:\g", { ok: true, message: "found" }, null);
+  const m = "Warmed with upscaler fsr, this run uses dlss: the shaders must be rebuilt by this build.";
+  assert.equal(L.cacheBanner(ok, g, { state: "stale", message: m }, "ask").message, m);
+  assert.match(L.cacheBanner(ok, g, { state: "stale", message: "m" }, "ask").message, /different build or with other settings/, "no detail: the general sentence");
+});
+
+test("Run now after a warm-up stays on the run screen and starts once the cache is checked again", () => {
+  const s = base();
+  s.layerPath = "C:\v\revictory.exe"; s.det = det("supported");
+  s.gamePath = "F:\g"; s.game = { ok: true, message: "found" };
+  // the bug (2026-12-04): Run now left the run screen and asked Run while the cache check it had
+  // just restarted was going, so Run answered "still being checked" over a launcher
+  assert.deepEqual(L.runNowPlan(s), { stay: false, reason: "checking" }, "never decided while the cache is being checked");
+  s.cache = { state: "warm", message: "" };
+  assert.deepEqual(L.runNowPlan(s), { stay: true, warmup: "proceed" }, "warm after the warm-up: the run starts from the run screen");
+  s.cache = { state: "stale", message: "" };
+  assert.deepEqual(L.runNowPlan(s), { stay: true, warmup: "warm" }, "still not warm: the warm-up pass first, still on the run screen");
+  s.cache = { state: "unknown", message: "" };
+  assert.deepEqual(L.runNowPlan(s), { stay: false, reason: "ask" }, "a question goes back to the launcher");
+});
+
+test("a progress event brings the run screen back while a run is going", () => {
+  const done = new Set(["old"]);
+  assert.equal(L.progressAttaches(false, done, "new"), true, "launcher shown, run going: the run screen comes back");
+  assert.equal(L.progressAttaches(true, done, "new"), false, "already on the run screen");
+  assert.equal(L.progressAttaches(false, done, "old"), false, "a late event of a finished run never does");
+  assert.equal(L.progressAttaches(false, done, ""), false);
+});
