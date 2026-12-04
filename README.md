@@ -37,9 +37,6 @@ game and your own compatibility layer. It has nothing to do with online play.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 
-Starting the game is off until you allow it once. If **Run** says launching is off, open
-`%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`, and under `[run]` set `allow_launch = true`.
-
 The benchmark save is built in. The tool copies it into each run. It never touches your own saves.
 
 ## What a run does
