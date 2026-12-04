@@ -354,6 +354,17 @@ def gen_detect():
         add("longroad", exe(t / "l/longroad.exe", "LONGROAD_KEYS_FILE", "LONGROAD_DATA_DIR", "longroad-settings.txt"))
         add("leonida", exe(t / "m/leonida.exe", "LEONIDA_KEYS_FILE", "LEONIDA_DATA_DIR", "LEONIDA_TELEPORT"))
         add("name-only", exe(t / "x/victory.exe", "nothing useful"))
+        # no clue at all: the generic, best-supported profile (victory-env), never a fork profile by
+        # its detect priority alone (revictory, victory-xmem: priority 4)
+        add("bare", exe(t / "bare/victory.exe"))
+        # a priority counts with a clue of its own: a ReVIctory tree also has fsr_4k.rs and resolution.rs
+        rt = t / "revtree"
+        for f in ("apps/victory/src/launcher/window.rs", "apps/victory/src/launcher.rs", "apps/victory/src/rpf_scan.rs",
+                  "apps/victory/src/fsr_4k.rs", "crates/victory-loader/src/resolution.rs"):
+            (rt / f).parent.mkdir(parents=True, exist_ok=True)
+            (rt / f).write_text("//", encoding="utf-8")
+        (rt / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+        add("revictory-tree", rt)
         add("zephyr", exe(t / "z/zephyr.exe", "VICTORY_STREAMLINE_LOG", "ZEPHYR_KEYS_FILE", "ZEPHYR_HOME", "ZEPHYR_CACHE_DIR",
                           "ZEPHYR_DATA_DIR", "zephyr-settings.txt"))
         add("conflicting", exe(t / "c/victory.exe", "VICTORY_KEYS_FILE", "VICTORY_HOME", "launcher.txt", "Warm Used",

@@ -679,6 +679,15 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
   `[[map]]` rules are dropped and the run reports it `SETTINGS_UNCONTROLLED` ("the executable
   does not contain ..."), so one profile can cover forks that each added their own switches. With
   no executable (a source tree) the profile is kept as is. Coverage per family: [LAYERS.md](LAYERS.md).
+- `[[map]] requires = "<string>"`: the same check for one rule. The rule counts only when the
+  executable contains the string; a setting left with no rule is uncontrolled, a requested value
+  with no rule is refused ("no mapping rule matched"), and an `[upscaling]` upscaler whose every
+  rule is gone is not offered. With no executable every rule is kept (the first matching one in
+  file order applies).
+- `[detect] priority`: breaks a tie between profiles of the same score only when the profile has a
+  positive clue (file, exe string, README marker) that another tied profile lacks; otherwise the
+  best-supported profile (status), then the profile order, wins. A bare `victory.exe` is the
+  generic `victory-env`, never a fork profile by its priority alone.
 
 **Source tree with its build beside it.** The owner's builds keep the clone as `<layer>/src` and
 the build as `<layer>/target/<profile>/<exe>`. Picking `<layer>/src` (or a folder whose `src/`

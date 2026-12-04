@@ -408,6 +408,39 @@ def score(profile: Profile, folder: Path, exe: Path | None = None, found: set[st
     return total + content, content, exe, ev, missed
 
 
+# support order when nothing tells profiles apart: the generic, best-supported profile first
+STATUS_RANK = {"supported": 4, "partial": 3, "unverified": 2, "stub": 1}
+
+
+def _positive_clues(ev: list[str]) -> set[str]:
+    """The evidence lines that point towards a profile, other than the executable's name."""
+    bad = ("(against)", "(another lineage)", "(required by this profile)")
+    return {e for e in ev if not e.startswith("executable named ") and not e.startswith("exe lacks ")
+            and not e.endswith(bad) and "(against)" not in e}
+
+
+def _rank(scored: list) -> list:
+    """Sort (total, content, priority, profile, exe, ev, missed) entries best first.
+
+    A profile's detect priority counts only when it has a positive clue that the other profiles
+    of the same total lack: with no distinguishing clue the generic, best-supported profile wins
+    (support status, then profile order), never a fork profile by its priority alone."""
+    groups: dict[int, list] = {}
+    for x in scored:
+        groups.setdefault(x[0], []).append(x)
+
+    def key(x):
+        group = groups[x[0]]
+        prio = x[2]
+        if prio and len(group) > 1:
+            mine = _positive_clues(x[5])
+            others = [_positive_clues(y[5]) for y in group if y is not x]
+            if not any(c not in o for c in mine for o in others):
+                prio = 0
+        return (x[0], prio, STATUS_RANK.get(x[3].status, 0))
+    return sorted(scored, key=key, reverse=True)
+
+
 def _all_needles(profiles) -> set[str]:
     out = set()
     for p in profiles:
@@ -415,16 +448,23 @@ def _all_needles(profiles) -> set[str]:
         out |= set(d.get("exe_strings", {}))
         out |= set(p.data.get("capability_evidence", {}).values())
         out |= set(p.data.get("setting_evidence", {}).values())
+        out |= {r["requires"] for r in p.data.get("map", []) if r.get("requires")}
     return out
 
 
 def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profile, dict, list[str]]:
     """Enable a capability only when its evidence string is in the executable (when the profile names one).
     `[setting_evidence]` does the same for a setting: a fork of the lineage whose executable lacks the
-    setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED, never faked)."""
+    setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED, never faked).
+    A `[[map]]` rule with `requires = "<string>"` counts only when the executable contains the
+    string: a fork without that switch does not offer the rule's values (a run asking for them is
+    refused), and a setting left with no rule at all is left to the layer. Status keys:
+    `setting:<key>` and `requires:<string>`."""
     req = p.data.get("capability_evidence", {})
     sreq = p.data.get("setting_evidence", {})
-    if not req and not sreq:
+    rules = p.data.get("map", [])
+    rreq = [r["requires"] for r in rules if r.get("requires")]
+    if not req and not sreq and not rreq:
         return p, {}, []
     status, notes = {}, []
     caps = dict(p.capabilities)
@@ -449,14 +489,52 @@ def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profi
             if key in caps.get("settings", []):
                 dropped.append(key)
                 notes.append(f"{key} left to the layer (SETTINGS_UNCONTROLLED): the executable does not contain {s}")
+    kept = [r for r in rules if r.get("setting") not in dropped]
+    missing_req = []
+    for s in rreq:
+        if found is None:
+            status[f"requires:{s}"] = "not checked"
+        elif s in found:
+            status[f"requires:{s}"] = "found"
+        else:
+            status[f"requires:{s}"] = "missing"
+            if s not in missing_req:
+                missing_req.append(s)
+    if missing_req:
+        before = kept
+        kept = [r for r in kept if r.get("requires") not in missing_req]
+        for s in missing_req:
+            keys = []
+            for r in before:
+                if r.get("requires") == s and r.get("setting") not in keys:
+                    keys.append(r.get("setting"))
+            notes.append(f"{', '.join(keys)}: the values that need {s} are not offered (the executable does not contain it)")
+        for key in list(caps.get("settings", [])):
+            if key not in dropped and any(r.get("setting") == key for r in before) and not any(r.get("setting") == key for r in kept):
+                dropped.append(key)
+                notes.append(f"{key} left to the layer (SETTINGS_UNCONTROLLED): no switch for it in the executable")
     if dropped:
         caps["settings"] = [k for k in caps.get("settings", []) if k not in dropped]
-    if caps == p.capabilities:
+    # an upscaler of the [upscaling] table whose every rule is gone is not offered by this build
+    ups = (p.data.get("upscaling") or {}).get("upscalers") or {}
+    gone = [u for u, modes in ups.items() if modes and len(kept) != len(rules)
+            and any(_sets_upscaler(r, u) for r in rules) and not any(_sets_upscaler(r, u) for r in kept)]
+    if gone:
+        notes.append(f"upscaling: {', '.join(gone)} not offered by this build (no switch for it in the executable)")
+    if caps == p.capabilities and len(kept) == len(rules):
         return p, status, notes
     data = {**p.data, "capabilities": caps}
-    if dropped:
-        data["map"] = [r for r in p.data.get("map", []) if r.get("setting") not in dropped]
+    if len(kept) != len(rules):
+        data["map"] = kept
+    if gone:
+        data["upscaling"] = {**p.data["upscaling"], "upscalers": {k: ([] if k in gone else v) for k, v in ups.items()}}
     return Profile(p.id, p.version, p.status, p.title, data, p.file), status, notes
+
+
+def _sets_upscaler(rule: dict, upscaler: str) -> bool:
+    """A rule of the upscaler setting that applies when that upscaler is asked for."""
+    w = (rule.get("when") or {}).get("upscaler")
+    return rule.get("setting") == "upscaler" and (w == upscaler or (isinstance(w, list) and upscaler in w))
 
 
 def infer_fork(prefix: str, exe_name: str, root: Path = ROOT) -> Profile | None:
@@ -580,7 +658,7 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
                 continue
         if total >= 1 and (pexe is not None or content >= 3):
             scored.append((total, content, p.data.get("detect", {}).get("priority", 0), p, pexe, ev, missed))
-    scored.sort(key=lambda x: (x[0], x[2]), reverse=True)
+    scored = _rank(scored)
 
     if not scored:
         k = kind if kind in ("source", "no-exe", "helper") else ("unrelated" if exe is not None else "no-exe")
