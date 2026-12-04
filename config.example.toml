@@ -15,6 +15,8 @@ exe_sha256 = ""               # refuse any other game build when set
 
 [output]
 root = ""                     # empty: benchmark-output/ next to the tool (git-ignored); one timestamped folder per run
+keep_raw = false              # keep the raw files in <run>/data/ after <run>.html is written and checked (docs/DESIGN.md, "One file per run")
+stills_mosaic = false         # also write <run>-mosaic.jpg of the shots' stills (about 3840 px wide)
 
 [cache]
 root = ""                     # empty: <output>/cache. Shader/pipeline caches and the layer's harness-owned home:
@@ -93,3 +95,6 @@ sample_interval_s = 1.0
 repo = ""                     # "owner/name" of the GitHub repository whose Releases carry this tool; empty: updates off
 channel = "stable"            # stable | prerelease
 check_on_startup = false      # the launcher checks once at start when true; nothing is ever installed without asking
+
+[layer_names]                 # your own name for a layer build, by its exe's sha-256 (the launcher's "Layer name" field)
+# "2899fece...full sha-256..." = "kilo-nvidia landing13"

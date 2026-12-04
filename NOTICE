@@ -1,0 +1,16 @@
+GTAVI-Bench
+Copyright the GTAVI-Bench authors. Licensed under GPL-3.0-or-later (see LICENSE).
+
+This software bundles the following third-party fonts, used to draw the result image
+(crates/bench-core/assets/fonts/, embedded in the program):
+
+- Inter 4.1 (Inter-Regular, Inter-Medium, Inter-SemiBold, InterDisplay-Bold, InterDisplay-Black)
+  Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+  Licensed under the SIL Open Font License, Version 1.1: crates/bench-core/assets/fonts/LICENSE-Inter.txt
+
+- DejaVu Sans (DejaVuSans, DejaVuSans-Bold), the fallback for characters Inter lacks
+  Fonts are (c) Bitstream; DejaVu changes are in the public domain (Bitstream Vera licence)
+  crates/bench-core/assets/fonts/LICENSE-DejaVu.txt
+
+The fonts' SHA-256 hashes are in crates/bench-core/assets/fonts/SHA256SUMS.txt. The fonts are not
+sold by themselves; the OFL lets them be bundled with software under any licence.
