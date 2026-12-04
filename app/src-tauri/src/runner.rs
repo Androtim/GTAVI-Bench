@@ -12,7 +12,7 @@
 //!              desktop input); world entry and readiness from the per-frame log or the 5 s stats
 //!              line (>= 1000 draws/frame for 15 s, then quiet); Start now / `start.now` fallback
 //!   path       camera pinned through the local camera map (4 Hz hold read-back), then the fixed
-//!              shot timeline (<= 240 s) on the harness clock with markers; collectors throughout
+//!              shot timeline (<= 300 s) on the harness clock with markers; collectors throughout
 //!   close      unmute, close request to the game's own window, wait, then stop that process only
 //!   report     run.json, the report (validated) and its Markdown summary in the run folder
 //!
@@ -2442,6 +2442,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 });
             }
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
+            if let (Some(r), true) = (recorder.as_ref(), seg.measured) {
+                // picture checks on the segment's own frames, written before the report is built:
+                // letterbox bars (the idle camera), softening, and the HUD on screen
+                let v = r.image_verdict(tlc.wall(seg.start), tlc.wall(seg.end));
+                if v.samples >= bench_core::imagecheck::IDLE_MIN_SAMPLES {
+                    ev.ev(json!({"event": "image-check", "segment": seg.id, "shot": seg.shot, "hud_visible": v.hud_visible(),
+                                 "letterbox": v.idle_camera(), "softened": v.softened(), "samples": v.samples, "detail": v.detail()}));
+                } else {
+                    ev.ev(json!({"event": "image-check", "segment": seg.id, "shot": seg.shot, "hud_visible": null, "letterbox": null,
+                                 "softened": null, "samples": v.samples, "detail": "too few new frames to judge the picture"}));
+                }
+            }
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));

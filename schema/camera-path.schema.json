@@ -164,7 +164,7 @@
     "fixed_length_s": {
       "type": "number",
       "exclusiveMinimum": 0,
-      "maximum": 240,
+      "maximum": 300,
       "description": "Total length from the start of the first segment to the end of the last; must equal the sum of the durations. Never extended at run time."
     },
     "shots": {
@@ -434,9 +434,10 @@
             "indoor-static",
             "indoor-moving",
             "outdoor-static",
-            "outdoor-moving"
+            "outdoor-moving",
+            "streaming"
           ],
-          "description": "1.3.0: area and camera written out; must match them. The report summarises shots by category."
+          "description": "1.3.0: area and camera written out; must match them. The report summarises shots by category. 0.6.0 paths (additive): `streaming`, a fast camera run (camera moving) measured as a streaming test, reported in its own category and left out of the run's steady-state frame time."
         },
         "status": {
           "enum": [

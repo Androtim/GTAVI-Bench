@@ -2,3 +2,4 @@
 *.mp4 binary
 saves/** -text
 *.sha256 -text
+*.pgm binary
