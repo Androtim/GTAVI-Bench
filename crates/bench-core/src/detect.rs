@@ -162,6 +162,9 @@ fn all_needles(profiles: &[Profile]) -> Vec<String> {
         for v in p.data.get("capability_evidence").and_then(|v| v.as_object()).into_iter().flatten().map(|(_, v)| v) {
             out.insert(py_str(v));
         }
+        for v in p.data.get("setting_evidence").and_then(|v| v.as_object()).into_iter().flatten().map(|(_, v)| v) {
+            out.insert(py_str(v));
+        }
     }
     out.into_iter().collect()
 }
@@ -439,10 +442,17 @@ fn score(p: &Profile, t: &Tree, exe: Option<String>, found: Option<&[String]>, s
     Scored { total: total + content, content, priority: det.get("priority").and_then(|v| v.as_i64()).unwrap_or(0), profile: p.clone(), exe, ev, missed }
 }
 
+/// Enable a capability only when its evidence string is in the executable (when the profile names
+/// one). `[setting_evidence]` does the same for a setting: a fork of the lineage whose executable
+/// lacks the setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED,
+/// never faked). Status keys of settings are `setting:<key>`.
 fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, Map<String, Value>, Vec<String>) {
-    let Some(req) = p.data.get("capability_evidence").and_then(|v| v.as_object()).filter(|o| !o.is_empty()) else {
+    let empty = Map::new();
+    let req = p.data.get("capability_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
+    let sreq = p.data.get("setting_evidence").and_then(|v| v.as_object()).unwrap_or(&empty);
+    if req.is_empty() && sreq.is_empty() {
         return (p.clone(), Map::new(), vec![]);
-    };
+    }
     let (mut status, mut notes) = (Map::new(), vec![]);
     let mut caps = p.capabilities().as_object().cloned().unwrap_or_default();
     let orig = caps.clone();
@@ -460,11 +470,36 @@ fn with_capability_evidence(p: &Profile, found: Option<&[String]>) -> (Profile, 
             }
         }
     }
+    let listed: Vec<String> = strs(caps.get("settings"));
+    let mut dropped: Vec<String> = vec![];
+    for (key, s) in sreq {
+        let s = py_str(s);
+        let skey = format!("setting:{key}");
+        match found {
+            None => { status.insert(skey, json!("not checked")); }
+            Some(f) if f.contains(&s) => { status.insert(skey, json!("found")); }
+            Some(_) => {
+                status.insert(skey, json!("missing"));
+                if listed.contains(key) {
+                    dropped.push(key.clone());
+                    notes.push(format!("{key} left to the layer (SETTINGS_UNCONTROLLED): the executable does not contain {s}"));
+                }
+            }
+        }
+    }
+    if !dropped.is_empty() {
+        caps.insert("settings".into(), json!(listed.iter().filter(|k| !dropped.contains(k)).collect::<Vec<_>>()));
+    }
     if caps == orig {
         return (p.clone(), status, notes);
     }
     let mut q = p.clone();
     q.data["capabilities"] = Value::Object(caps);
+    if !dropped.is_empty() {
+        let rules: Vec<Value> = p.data.get("map").and_then(|v| v.as_array()).into_iter().flatten()
+            .filter(|r| !r.get("setting").map(py_str).is_some_and(|s| dropped.contains(&s))).cloned().collect();
+        q.data["map"] = Value::Array(rules);
+    }
     (q, status, notes)
 }
 
