@@ -641,7 +641,15 @@
     if (src) {
       const img = await call("result_image", { path: src });
       if (lastResult !== r) return;
-      if (img.ok) { $("result-card").src = img.ok; $("result-figure").hidden = false; }
+      if (img.ok) {
+        // decoded off the main thread before it is shown (a 4K card is a large picture)
+        const card = $("result-card");
+        card.decoding = "async";
+        card.src = img.ok;
+        await card.decode().catch(() => {});
+        if (lastResult !== r) return;
+        $("result-figure").hidden = false;
+      }
       else $("result-files").append(el("div", { class: "amber" }, `The result image could not be shown: ${img.err.message || img.err}`));
     }
   }
@@ -740,7 +748,13 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") ["sheet-settings", "sheet-details"].forEach((id) => { $(id).hidden = true; });
     });
-    await T.event.listen("run-progress", (e) => onProgress(e.payload));
+    // at most one progress render per frame: the newest event wins (no backlog of DOM work)
+    let pendingProgress = null;
+    await T.event.listen("run-progress", (e) => {
+      const first = pendingProgress === null;
+      pendingProgress = e.payload;
+      if (first) requestAnimationFrame(() => { const s = pendingProgress; pendingProgress = null; if (s) onProgress(s); });
+    });
     await T.event.listen("run-finished", (e) => onFinished(e.payload));
 
     st.layerPath = cfg.layerPath; st.gamePath = cfg.gamePath;

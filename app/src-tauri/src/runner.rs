@@ -255,13 +255,15 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
     }
+    // the layer's identity hashes its exe: done before the run slot is taken, so Cancel and
+    // "Start test now" (which look the run up in the slot) never wait behind it
+    let custom = resolved.custom();
+    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
+    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &sid, &preset.id, custom);
     let mut slot = svc.current.lock().unwrap();
     if slot.is_some() {
         return Err(err("busy", "A run is already going."));
     }
-    let custom = resolved.custom();
-    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
-    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &sid, &preset.id, custom);
     let run_id = folder.clone();
     let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false), start_now: AtomicBool::new(false) });
     *slot = Some(ctl.clone());

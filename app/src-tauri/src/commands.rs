@@ -10,6 +10,7 @@ use crate::platform;
 use crate::service::{RunSink, Service};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 pub const EVENT_PROGRESS: &str = "run-progress";
@@ -26,17 +27,121 @@ impl AppState {
     }
 }
 
-/// Forwards a run's events to every window.
-pub struct EventSink<R: Runtime> {
-    app: AppHandle<R>,
+/// Forwards a run's events to every window, from its own thread: the runner only hands an event
+/// over (a channel send, never blocked by the window), and progress reaches the page at most
+/// every [`PROGRESS_EVERY`] (a new phase at once). Each emit is a script the window's main thread
+/// runs, so the runner's 4-10 updates a second no longer queue work there (owner, 2026-12-04: "i
+/// cant interact with the window and it doesnt even update").
+pub struct EventSink {
+    tx: std::sync::Mutex<std::sync::mpsc::Sender<SinkMsg>>,
 }
 
-impl<R: Runtime> RunSink for EventSink<R> {
+/// Progress events closer together than this are merged (the newest wins).
+pub const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+
+enum SinkMsg {
+    Progress(Box<RunProgress>),
+    Finished(Box<RunResult>),
+}
+
+impl EventSink {
+    pub fn new<R: Runtime>(app: AppHandle<R>) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<SinkMsg>();
+        let spawned = std::thread::Builder::new().name("run-events".into()).spawn(move || {
+            let mut c = Coalescer::default();
+            loop {
+                let msg = match c.wait_for() {
+                    Some(d) => match rx.recv_timeout(d) {
+                        Ok(m) => Some(m),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
+                    None => match rx.recv() {
+                        Ok(m) => Some(m),
+                        Err(_) => break,
+                    },
+                };
+                match msg {
+                    Some(SinkMsg::Progress(p)) => {
+                        if let Some(p) = c.offer(*p, Instant::now()) {
+                            let _ = app.emit(EVENT_PROGRESS, &p);
+                        }
+                    }
+                    Some(SinkMsg::Finished(r)) => {
+                        // the end replaces any progress still held back
+                        c.pending = None;
+                        let _ = app.emit(EVENT_FINISHED, &*r);
+                    }
+                    None => {}
+                }
+                if let Some(p) = c.due(Instant::now()) {
+                    let _ = app.emit(EVENT_PROGRESS, &p);
+                }
+            }
+        });
+        if let Err(e) = spawned {
+            eprintln!("the run-events thread could not start: {e}");
+        }
+        Self { tx: std::sync::Mutex::new(tx) }
+    }
+
+    fn send(&self, m: SinkMsg) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(m);
+        }
+    }
+}
+
+impl RunSink for EventSink {
     fn progress(&self, p: &RunProgress) {
-        let _ = self.app.emit(EVENT_PROGRESS, p);
+        self.send(SinkMsg::Progress(Box::new(p.clone())));
     }
     fn finished(&self, r: &RunResult) {
-        let _ = self.app.emit(EVENT_FINISHED, r);
+        self.send(SinkMsg::Finished(Box::new(r.clone())));
+    }
+}
+
+/// Merges progress events: the first of a new phase (or run) goes out at once, later ones at most
+/// every [`PROGRESS_EVERY`], the newest held back until then.
+#[derive(Default)]
+pub(crate) struct Coalescer {
+    last_sent: Option<(Instant, RunPhase, String)>,
+    pending: Option<RunProgress>,
+}
+
+impl Coalescer {
+    /// An event arrives: Some = send it now; None = held back (see [`Self::due`]).
+    pub(crate) fn offer(&mut self, p: RunProgress, now: Instant) -> Option<RunProgress> {
+        let fresh = match &self.last_sent {
+            None => true,
+            Some((t, phase, run)) => *phase != p.phase || *run != p.run_id || now.duration_since(*t) >= PROGRESS_EVERY,
+        };
+        if fresh {
+            self.pending = None;
+            self.last_sent = Some((now, p.phase, p.run_id.clone()));
+            Some(p)
+        } else {
+            self.pending = Some(p);
+            None
+        }
+    }
+
+    /// The held-back event once its time has come.
+    pub(crate) fn due(&mut self, now: Instant) -> Option<RunProgress> {
+        let t = self.last_sent.as_ref()?.0;
+        if self.pending.is_some() && now.duration_since(t) >= PROGRESS_EVERY {
+            let p = self.pending.take()?;
+            self.last_sent = Some((now, p.phase, p.run_id.clone()));
+            return Some(p);
+        }
+        None
+    }
+
+    /// How long to wait for the next event: until a held-back one is due, or for ever.
+    fn wait_for(&self) -> Option<Duration> {
+        let (t, ..) = self.last_sent.as_ref()?;
+        self.pending.as_ref()?;
+        Some(PROGRESS_EVERY.saturating_sub(t.elapsed()))
     }
 }
 
@@ -134,7 +239,7 @@ pub async fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
 
 #[tauri::command]
 pub async fn start_run<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, req: RunRequest) -> ServiceResult<RunHandle> {
-    off_main(state.svc.clone(), move |s| s.start_run(req, Arc::new(EventSink { app }))).await
+    off_main(state.svc.clone(), move |s| s.start_run(req, Arc::new(EventSink::new(app)))).await
 }
 
 #[tauri::command]
@@ -326,4 +431,35 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         notify_done,
         ui_ready,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(run: &str, phase: RunPhase, elapsed: f64) -> RunProgress {
+        RunProgress { run_id: run.into(), phase, phase_label: String::new(), detail: None, shot_index: None, shot_count: 4, progress: None,
+            ends_in_s: None, wait_left_s: None, elapsed_s: elapsed, frame_time_ms: None, private_commit_gib: None, working_set_gib: None,
+            warnings: vec![], lines: vec![], warmup_fraction: None }
+    }
+
+    #[test]
+    fn progress_is_merged_to_one_event_per_interval_and_a_new_phase_goes_out_at_once() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut c = Coalescer::default();
+        assert!(c.offer(ev("r", RunPhase::Loading, 0.0), at(0)).is_some(), "the first event goes out");
+        assert!(c.offer(ev("r", RunPhase::Loading, 0.1), at(100)).is_none(), "held back");
+        assert!(c.offer(ev("r", RunPhase::Loading, 0.2), at(200)).is_none(), "held back, replaces the one before");
+        assert!(c.due(at(240)).is_none(), "not yet");
+        assert_eq!(c.due(at(260)).map(|p| p.elapsed_s), Some(0.2), "the newest held-back event, once due");
+        assert!(c.due(at(600)).is_none(), "nothing left");
+        assert!(c.offer(ev("r", RunPhase::Loading, 0.3), at(300)).is_none());
+        assert_eq!(c.offer(ev("r", RunPhase::Measuring, 0.31), at(310)).map(|p| p.phase), Some(RunPhase::Measuring), "a new phase at once");
+        assert!(c.due(at(1000)).is_none(), "the older held-back event was dropped by the newer phase");
+        assert!(c.offer(ev("other", RunPhase::Measuring, 0.0), at(320)).is_some(), "another run at once");
+        assert!(c.wait_for().is_none(), "nothing held back: wait for the next event");
+        assert!(c.offer(ev("other", RunPhase::Measuring, 0.1), at(330)).is_none());
+        assert!(c.wait_for().is_some(), "something held back: wake when it is due");
+    }
 }

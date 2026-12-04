@@ -133,6 +133,8 @@
             gpu: "RTX 5070 Ti 16 GB", bottleneck: { kind: "cpu", text: "CPU-bound: busiest core 94 %, GPU 68 %" },
             paging: { perS: 7.1, high: false, text: "paging 7.1 hard faults/s (game process, 1575 total)" } } } } });
     }
+    // progress is drawn on the next animation frame (app.js merges events per frame)
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     window.__shot = true;
   });
 })();
