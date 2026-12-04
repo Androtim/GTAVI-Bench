@@ -889,10 +889,12 @@ mod tests {
         let done = st::overlay_lines(&st::Status { stage: st::Stage::Done, result: Some("all 16 shots recorded. The game will close now.".into()), ..Default::default() });
         let (m, d) = (render_wide(&measuring, 128, 2560, 1440, wide).unwrap(), render_wide(&done, 128, 2560, 1440, wide).unwrap());
         assert_eq!(m.w, d.w, "the DONE panel changed the width");
-        // without the DONE lines in the sizing, the DONE panel is wider
-        let old: Vec<Line> = sizing.iter().filter(|l| !l.text.starts_with("DONE:")).cloned().collect();
-        let wide_old = logical(render(&old, 128, 2560, 1440).unwrap().text_w, 128).min(MAX_TEXT_LOGICAL);
-        assert!(wide > wide_old, "{wide} vs {wide_old}");
+        // the DONE text is part of the sizing lines, and the sizing is at least as wide as the DONE
+        // panel would be on its own (after the integration, a measuring line can be as wide as the
+        // DONE text, so "without DONE it is narrower" no longer holds; what matters is the width)
+        assert!(sizing.iter().any(|l| l.text.starts_with("DONE:")), "no DONE line in the sizing");
+        let done_alone = logical(render(&done, 128, 2560, 1440).unwrap().text_w, 128).min(MAX_TEXT_LOGICAL);
+        assert!(wide >= done_alone, "{wide} vs {done_alone}");
     }
 
     #[test]
