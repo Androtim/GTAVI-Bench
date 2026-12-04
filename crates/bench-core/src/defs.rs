@@ -444,6 +444,10 @@ pub fn check_shots(d: &Value) -> Vec<String> {
     if uniq.len() != ids.len() {
         out.push("duplicate shot ids".into());
     }
+    // 0.6.0: the hero shot's still is the score card's background; one at most
+    if shots.iter().filter(|s| s.get("hero") == Some(&json!(true))).count() > 1 {
+        out.push("more than one hero shot".into());
+    }
     let poses = d.get("poses").unwrap_or(&empty);
     for shot in shots {
         let sid = s_of(shot, "id").unwrap_or_default();

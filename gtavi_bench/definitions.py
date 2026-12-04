@@ -167,6 +167,9 @@ def check_shots(d: dict) -> list[str]:
     ids = [s["id"] for s in shots]
     if len(set(ids)) != len(ids):
         out.append("duplicate shot ids")
+    # 0.6.0: the hero shot's still is the score card's background; one at most
+    if sum(1 for s in shots if s.get("hero") is True) > 1:
+        out.append("more than one hero shot")
     poses = d.get("poses", {})
     for shot in shots:
         mine = [s for s in segs if s.get("shot") == shot["id"]]

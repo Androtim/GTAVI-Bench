@@ -456,6 +456,25 @@
         },
         "scouting": {
           "type": "string"
+        },
+        "hero": {
+          "type": "boolean",
+          "description": "0.6.0 paths (additive): the run's hero shot. Its still is the score card's background. At most one shot per path."
+        },
+        "time_of_day": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "description": "0.6.0 paths (additive): the game time (HH:MM) the tool sets and holds before this shot's pre-roll. Absent: the path's run clock (12:00). The report records the time each shot actually got (CLOCK_NOT_HELD when it drifted) and splits its statistics by lighting."
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "focus"
+            ]
+          },
+          "uniqueItems": true,
+          "description": "0.6.0 paths (additive): what this shot needs beyond the path's own requirements. `focus`: the world-focus point (streaming follows the camera). A run without it marks the shot FOCUS_UNAVAILABLE (invalid, left out of the pools)."
         }
       }
     }
