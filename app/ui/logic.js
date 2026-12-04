@@ -361,7 +361,14 @@
   // The "Hands off the game" card is for a Run (its own warm-up pass included): a warm-up-only job
   // (the Warm up shaders button) has no shots to flag input on, so it never shows it.
   function handsOffShown(warmOnly) { return !warmOnly; }
+  // The shot card's "Test ends in" line. A warm-up pass (warmupFraction set) is not the test: it shows
+  // the warm-up's own time left, and nothing once that is 0, instead of "Test ends in 0:00".
+  function endsLine(s, measuring) {
+    if (!measuring || s.endsInS === null || s.endsInS === undefined) return "";
+    if (s.warmupFraction !== null && s.warmupFraction !== undefined) return s.endsInS > 0 ? `Warm-up ends in about ${fmt.clock(s.endsInS)}` : "";
+    return `Test ends in ${fmt.clock(s.endsInS)}`;
+  }
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown });
+  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine });
 })(typeof self !== "undefined" ? self : this);
