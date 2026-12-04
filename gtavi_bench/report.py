@@ -511,6 +511,8 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             "memory": m["memory"] if m else memory_block(run, t0, t0)[0],
             "cpu": m["cpu"] if m else cpu_block(run, t0, t0), "gpu": m["gpu"] if m else gpu_block(run, t0, t0),
             "camera_hold": m["camera"] if m else camera_block(run, t0, t0, pinned_needed)})
+        if sh.get("hero") is True:
+            shot_rows[-1]["hero"] = True
         if tod:
             c = tod_check(meas["id"]) if meas else None
             shot_rows[-1]["time_of_day"] = {"observed_at_end": c.get("observed") if c else None,

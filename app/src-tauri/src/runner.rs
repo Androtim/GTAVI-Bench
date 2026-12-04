@@ -1992,8 +1992,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let shots_rec: Vec<Value> = all.iter().filter(|s| s.n == 0 && s.file.is_some())
             .map(|s| json!({"shot": s.shot, "segment": s.segment, "file": format!("stills/{}.jpg", bench_win::stills::safe_name(&s.shot)),
                             "width": s.width, "height": s.height})).collect();
-        let hero_rec = hero.as_ref().and_then(|h| shots_rec.iter().find(|r| r["shot"] == json!(h)).cloned())
-            .or_else(|| shots_rec.last().cloned());
+        // no hero tag on the path: no hero still (the score card picks its own)
+        let hero_rec = hero.as_ref().and_then(|h| shots_rec.iter().find(|r| r["shot"] == json!(h)).cloned());
         let doc = json!({"schema": "gtavi-bench/stills/1", "note": "shot stills grabbed from the game window (not the video): the middle of each measured segment, and 1.5 s before its end",
                          "shots": shots_rec, "all": all, "contact_sheet": contact, "hero": hero_rec, "errors": errors,
                          "grab_ms": {"median": grab.get(grab.len() / 2), "max": grab.last()}});

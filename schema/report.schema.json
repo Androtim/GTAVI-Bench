@@ -1242,6 +1242,10 @@
             "contact_sheet": {
               "type": "string",
               "description": "1.5.0 (additive): stills/contact.jpg, every still with its shot name."
+            },
+            "hero_still": {
+              "type": "string",
+              "description": "Additive (2026-12-04): stills/<shot-id>.jpg of the path's hero shot, from stills.json (the shot stills grabbed from the game window, independent of the video). Absent when the path has no hero shot or its still was not taken."
             }
           }
         }
@@ -2383,6 +2387,10 @@
             "null"
           ],
           "description": "1.5.0 (additive): the path marks this view as varying run to run (traffic: passing vehicles), so its variance between runs is higher. It counts in every total."
+        },
+        "hero": {
+          "type": "boolean",
+          "description": "Additive (path 0.6.0): the path's hero shot; its still is the score card's background. Present (true) on that shot only."
         },
         "status": {
           "enum": [
