@@ -306,6 +306,27 @@ fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
     run.summary_lines.as_deref().unwrap_or(&[]).iter().filter(|l| l.t_end > a && l.t_end - l.span_s < b).map(|l| l.longest_ms).reduce(f64::max)
 }
 
+/// `frame_time_source.label`: where the report's frame times come from, in words.
+pub const FRAMES_LABEL_LAYER: &str = "from the layer's log";
+pub const FRAMES_LABEL_LAYER_AVERAGES: &str = "from the layer's log (its 5 s averages: approximate)";
+pub const FRAMES_LABEL_LAYER_SUMMARY: &str = "from the layer's log (per-second summaries: approximate)";
+pub const FRAMES_LABEL_BENCH: &str = "measured by Bench from present events";
+pub const FRAMES_LABEL_PRESENTMON: &str = "measured by Bench from present events (PresentMon's displayed frames)";
+
+/// Why the tool's own present capture gave no frame times, appended to APPROXIMATE_FRAME_TIMES
+/// (empty when the run recorded nothing about it, as older runs did).
+fn present_capture_note(meta: &Value) -> String {
+    let e = &meta["external_tools"]["present_etw"];
+    let Some(status) = e["status"].as_str() else { return String::new() };
+    if status == "no_rights" {
+        return format!("; {}", crate::presents::NO_CAPTURE_RIGHTS);
+    }
+    match e["reason"].as_str().filter(|r| !r.is_empty()) {
+        Some(r) => format!("; Bench's own present capture gave no frame times ({status}: {r})"),
+        None => format!("; Bench's own present capture gave no frame times ({status})"),
+    }
+}
+
 pub const FRAME_GEN_SOURCE: &str = "present trace (displayed) + layer per-frame log (rendered)";
 
 /// Rendered frames (the layer's per-frame log) against displayed frames (its present trace,
@@ -317,6 +338,10 @@ fn framegen_block(run: &RunData, windows: &[(f64, f64)]) -> Value {
     let rendered: Option<Vec<f64>> = match &run.frames {
         None => {
             reasons.push("no per-frame log, so rendered frames are not counted".into());
+            None
+        }
+        Some(_) if run.frames_by.is_some() => {
+            reasons.push("the layer logs no frames: the frame times are its presents, so rendered frames are not counted separately".into());
             None
         }
         Some(_) if frame_log_is_trace => {
@@ -392,7 +417,7 @@ fn collectors_report(run: &RunData) -> Vec<Value> {
         "host_state" => !run.host_cpu.is_empty() || !run.disk.is_empty() || run.pretest.as_ref().map(truthy).unwrap_or(false),
         "process_memory" => !run.procmem.is_empty(),
         "gpu_process_memory" => !run.gpumem.is_empty(),
-        "layer_frame_log" => run.frames.is_some() || run.summary_lines.as_ref().map(|l| !l.is_empty()).unwrap_or(false),
+        "layer_frame_log" => (run.frames.is_some() && run.frames_by.is_none()) || run.summary_lines.as_ref().map(|l| !l.is_empty()).unwrap_or(false),
         "nvidia_smi" => !run.gpu_telemetry.is_empty(),
         "presentmon" => run.meta.pointer("/external_tools/presentmon/status").and_then(|v| v.as_str()) == Some("measured") && run.presents.is_some(),
         "video" => run.video.get("present").map(truthy).unwrap_or(false),
@@ -779,17 +804,28 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("PATH_UNSCOUTED", "invalid", format!("path {} is {pstatus}: its poses are placeholders", path.id), None);
     }
 
-    let source = if run.frames.is_some() {
+    let no_capture = present_capture_note(meta);
+    let source = if let Some(by) = &run.frames_by {
+        let (clock, label) = if by == crate::runfolder::FRAMES_BY_PRESENTMON {
+            ("the user's PresentMon: call times of the game's displayed presents (QPC), placed on the harness clock", FRAMES_LABEL_PRESENTMON)
+        } else {
+            ("the tool's own ETW capture: call times of the game process's Present calls on its main swap chain (QPC), placed on the harness clock", FRAMES_LABEL_BENCH)
+        };
+        json!({"kind": "present_events", "clock": clock, "boundary_rule": "a frame belongs to the segment containing its present's call time",
+               "exact": true, "by": "bench", "label": label})
+    } else if run.frames.is_some() {
         json!({"kind": "per_frame_csv", "clock": "layer present timestamps, aligned to the harness clock by the run's recorded origin",
-               "boundary_rule": "a frame belongs to the segment containing its present time", "exact": true})
+               "boundary_rule": "a frame belongs to the segment containing its present time", "exact": true, "by": "layer", "label": FRAMES_LABEL_LAYER})
     } else if run.summary_from_stats {
-        flags.add("APPROXIMATE_FRAME_TIMES", "info", "frame times come from the layer's stats lines (one average every few seconds; it logs no per-frame or per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the longest frame and hitch counts are estimates", None);
+        flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from the layer's stats lines (one average every few seconds; it logs no per-frame or per-second times): every frame of an interval counts at the interval's mean, so percentiles, lows, the longest frame and hitch counts are estimates{no_capture}"), None);
         json!({"kind": "stats_line_average", "clock": "layer stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
-               "boundary_rule": "a stats line counts when the interval it averages lies wholly inside the segment", "exact": false})
+               "boundary_rule": "a stats line counts when the interval it averages lies wholly inside the segment", "exact": false,
+               "by": "layer", "label": FRAMES_LABEL_LAYER_AVERAGES})
     } else {
-        flags.add("APPROXIMATE_FRAME_TIMES", "info", "frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds", None);
+        flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds{no_capture}"), None);
         json!({"kind": "per_second_log_summary", "clock": "layer log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
-               "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment", "exact": false})
+               "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment", "exact": false,
+               "by": "layer", "label": FRAMES_LABEL_LAYER_SUMMARY})
     };
 
     // --- segments

@@ -201,6 +201,7 @@ impl Service for MockService {
             default_output_dir: platform::documents_dir().join("GTAVI-Bench").to_string_lossy().into_owned(),
             config_path: self.config_path().to_string_lossy().into_owned(),
             service: "mock".into(),
+            elevated: false,
         }
     }
 
@@ -210,7 +211,7 @@ impl Service for MockService {
         let unsupported = |kind, reason: String, suggestion: Option<String>| LayerDetection {
             path: shown.clone(), kind, exe: None, profile_id: "unknown".into(), profile_title: "Not a known compat layer".into(),
             family: "Unknown".into(), confidence: Confidence::Low, score: 0, profile_status: "unsupported".into(),
-            support: Support { level: SupportLevel::Unsupported, reasons: vec![reason], suggestion }, capabilities: vec![],
+            support: Support { level: SupportLevel::Unsupported, reasons: vec![reason], suggestion, elevate: None }, capabilities: vec![],
             facts: vec![], evidence: vec![],
         };
         if text.trim().is_empty() {
@@ -246,9 +247,9 @@ impl Service for MockService {
             confidence: if partial { Confidence::Medium } else { Confidence::High },
             score: if partial { 6 } else { 9 },
             support: if partial {
-                Support { level: SupportLevel::Partial, reasons: vec!["No frame log: frame times come from PresentMon only.".into()], suggestion: None }
+                Support { level: SupportLevel::Partial, reasons: vec!["No frame log: frame times come from PresentMon only.".into()], suggestion: None, elevate: None }
             } else {
-                Support { level: SupportLevel::Supported, reasons: vec![], suggestion: None }
+                Support { level: SupportLevel::Supported, reasons: vec![], suggestion: None, elevate: None }
             },
             profile_status: if partial { "partial".into() } else { "ready".into() },
             capabilities: victory_caps(partial),

@@ -20,7 +20,10 @@ CAPABILITY_KEYS = ("key_file_input", "live_settings", "camera_pin", "clock_pin",
 # reference: checked against the layer in use; unverified: taken from the layer's documented interface,
 # never run by this project; partial: drivable with gaps; stub: recognised, cannot launch yet;
 # unsupported: recognised, cannot reach gameplay; generic: chosen by hand; fallback: nothing matched.
-STATUSES = ("reference", "unverified", "partial", "stub", "unsupported", "generic", "fallback")
+# supported: the launch and settings interface was validated in game on its family's reference profile
+# and the frame times are per frame (the layer's log, or Bench's present capture); this exact layer was
+# not itself run by Bench (reference is)
+STATUSES = ("reference", "supported", "unverified", "partial", "stub", "unsupported", "generic", "fallback")
 
 
 @dataclass(frozen=True)
@@ -761,9 +764,16 @@ def host_problems(p: Profile, vendors: list[str] | None = None, platform: str | 
     return list(dict.fromkeys(out))
 
 
-def support(d: Detection, vendors: list[str] | None = None, platform: str | None = None) -> dict:
+NO_PRESENT_CAPTURE = ("Bench can't measure frame times for this layer: Windows only lets elevated programs or members of "
+                      "Performance Log Users read present events (frame times will be 5 s averages)")
+
+
+def support(d: Detection, vendors: list[str] | None = None, platform: str | None = None,
+            present_capture: bool = False) -> dict:
     """The launcher's coloured indicator: green OK, amber PARTIAL, red UNSUPPORTED, each with reasons
-    (colour is never the only cue: the word and the reasons come with it)."""
+    (colour is never the only cue: the word and the reasons come with it). `present_capture`: the
+    tool may capture the game's present events on this host (elevated, or Performance Log Users), so
+    a layer without a per-frame log still gets per-frame times, measured by the tool."""
     p = d.profile
     red, amber = [], []
     if d.kind == "missing":
@@ -815,8 +825,10 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
             if sha256(d.exe) not in ver:
                 amber.append("untested build of this layer")
         caps = p.capabilities
-        if caps.get("frame_log") in ("", None) and caps.get("frame_log_summary"):
-            amber.append("5 s stats only: approximate frame times")
+        # no per-frame log: the tool measures frame times from the game's present events when this
+        # account may capture them; only without that are they the layer's approximate 5 s averages
+        if caps.get("frame_log") in ("", None) and not present_capture and caps.get("frame_log_summary"):
+            amber.append(NO_PRESENT_CAPTURE)
         if not caps.get("key_file_input"):
             if (p.data.get("launch") or {}).get("self_title_press"):
                 amber.append("no key file: the layer presses A on the title screen itself (its own automation, unverified in game)")
@@ -850,7 +862,7 @@ def capability_lines(p: Profile) -> list[str]:
     caps = p.capabilities
     rows = [("settings", f"settings controlled: {', '.join(caps.get('settings', [])) or 'none'} "
                          f"(others: SETTINGS_UNCONTROLLED)"),
-            ("frame_log", f"per-frame log: {caps.get('frame_log') or 'no (5 s averages: APPROXIMATE_FRAME_TIMES)'}"),
+            ("frame_log", f"per-frame log: {caps.get('frame_log') or 'no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)'}"),
             ("camera_pin", f"camera pin: {caps.get('camera_pin') or 'no: runs are refused (CAMERA_NOT_PINNED)'}"),
             ("camera_path_player", f"moving shots: {caps.get('camera_path_player') or 'no path player (CAMERA_PATH_UNAVAILABLE)'}"),
             ("clock_pin", f"clock pin: {caps.get('clock_pin') or 'no (CLOCK_NOT_PINNED)'}"),

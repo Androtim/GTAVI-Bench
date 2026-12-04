@@ -49,11 +49,15 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Added
 
+- Frame times measured by Bench for layers that log none per frame: the tool's own present capture (ETW, no download) gives every frame's time (between Present calls on the game's main swap chain, dropped presents included), fed to the same statistics and score as a layer's log. The report's `frame_time_source` says who measured them (`by`: `layer` or `bench`, and a `label`), and so does summary.md. The capture now also runs beside PresentMon for such a layer.
+- Profile status `supported`: the launch and settings interface of a Bench-validated reference, with frame times from the layer's log or Bench's capture. `victory-menu` (10 repositories), `longroad` and `blackbebe` move from partial to supported (12 repositories; not yet run by Bench).
+- "Run with elevated privileges" beside the layer's amber reason, for a layer without a per-frame log on an account that may not read present events: GTAVI-Bench starts again through Windows' UAC prompt with the same layer, preset, settings and folders, and the unelevated window closes. The elevated window's title ends in "(elevated)".
 - Layer coverage map `docs/LAYERS.md`: every public layer family and the six owner-built layers, with status, how each is detected and driven (settings, cache, preload, frame times, title press) and what is missing.
 - Profiles can gate a setting on a switch string in the layer's executable (`[setting_evidence]`): a build without the switch reports the setting as left to the layer (`SETTINGS_UNCONTROLLED`) instead of setting a variable it never reads.
 
 ### Changed
 
+- A layer without a per-frame log is amber only where Bench may not read present events: "Bench can't measure frame times for this layer: Windows only lets elevated programs or members of Performance Log Users read present events (frame times will be 5 s averages)". `APPROXIMATE_FRAME_TIMES` says why the capture gave no frame times.
 - Picking a layer's source folder (`<layer>\src`, or the folder above it) now uses the build kept beside it in `<layer>\target\<profile>\` (Darner, longroad, ReVIctory, VIctory-xmem as the owner builds them): build, high confidence, with the source commit. Only that one executable is read.
 - HITMAN-V7, ReVIctory and VIctory-xmem source trees are recognised by their own files and no longer scored as `victory-base` or `victory-fsr4k`.
 

@@ -255,8 +255,8 @@ note = "play flags, menu file, KEYS_FILE, BENCH_CSV, PRESENT_TRACE read in sourc
 
 [[variant]]                     # F1b: same front-end and menu, no per-frame log
 id = "victory-menu"
-status = "partial"
-title = "VIctory, play front-end without a per-frame log (F1b): 5 s averages only"
+status = "supported"            # the reference's play front-end and menu (validated in game on `victory`); no per-frame log, so Bench measures frame times from present events (2026-12-04); not itself run by Bench yet
+title = "VIctory, play front-end without a per-frame log (F1b): frame times measured by Bench"
 [variant.detect]
 absent_files = ["crates/victory-gpu/src/host/frame_log.rs"]   # -2 when present
 lacks = ["crates/victory-gpu/src/host/frame_log.rs"]          # +1 when a source tree lacks it

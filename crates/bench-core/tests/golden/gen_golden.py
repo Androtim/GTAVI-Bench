@@ -336,7 +336,7 @@ def gen_detect():
         def add(name, p):
             d = layers.detect(p, use_cache=False)
             rec = d.record()
-            sup = layers.support(d, vendors=["nvidia"], platform="windows")
+            sup = layers.support(d, vendors=["nvidia"], platform="windows", present_capture=True)
             if sup["suggestion"]:
                 sup["suggestion"] = Path(sup["suggestion"]).relative_to(t).as_posix()
                 sup["reasons"] = [r.replace(str(d.suggestion), Path(d.suggestion).relative_to(t).as_posix()) for r in sup["reasons"]]

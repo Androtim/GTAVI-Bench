@@ -884,6 +884,11 @@ pub struct Host {
     pub platform: String,
     /// "nvidia" | "amd" | "intel"; empty when unknown
     pub gpu_vendors: Vec<String>,
+    /// The tool can capture the game's present events here (an elevated session or a member of
+    /// Performance Log Users): a layer without a per-frame log still gets per-frame times, measured
+    /// by the tool. false: unknown or refused.
+    #[serde(default)]
+    pub present_capture: bool,
 }
 
 pub fn host_problems(p: &Profile, host: &Host) -> Vec<String> {
@@ -915,6 +920,10 @@ pub struct Support {
     pub suggestion: Option<String>,
     pub details: Vec<String>,
 }
+
+/// The amber reason of a layer without a per-frame log on a host where the tool may not capture
+/// present events.
+pub const NO_PRESENT_CAPTURE: &str = "Bench can't measure frame times for this layer: Windows only lets elevated programs or members of Performance Log Users read present events (frame times will be 5 s averages)";
 
 /// `exe_sha256`: the executable's hash when the profile lists verified builds (None: not hashed).
 pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Option<&str>) -> Support {
@@ -974,9 +983,11 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
         if !ver.is_empty() && d.exe.is_some() && !exe_sha256.map(|h| ver.iter().any(|v| v == h)).unwrap_or(false) {
             amber.push("untested build of this layer".into());
         }
+        // no per-frame log: the tool measures frame times from the game's present events when this
+        // account may capture them; only without that are they the layer's approximate 5 s averages
         let fl = p.cap("frame_log").map(truthy).unwrap_or(false);
-        if !fl && p.cap("frame_log_summary").map(truthy).unwrap_or(false) {
-            amber.push("5 s stats only: approximate frame times".into());
+        if !fl && !host.present_capture && p.cap("frame_log_summary").map(truthy).unwrap_or(false) {
+            amber.push(NO_PRESENT_CAPTURE.into());
         }
         if !p.has("key_file_input") {
             if p.data.pointer("/launch/self_title_press").map(truthy).unwrap_or(false) {
@@ -1050,7 +1061,7 @@ mod release_tests {
     }
 
     fn host() -> Host {
-        Host { platform: "windows".into(), gpu_vendors: vec!["nvidia".into()] }
+        Host { platform: "windows".into(), gpu_vendors: vec!["nvidia".into()], present_capture: true }
     }
 
     fn det(c: &Clues) -> Detection {
@@ -1084,6 +1095,17 @@ mod release_tests {
         let s = support(&d, &host(), "C:/r/f", None);
         assert_eq!(s.level, "unsupported");
         assert!(s.reasons[0].contains("use C:/r/f/victory.exe instead"), "{:?}", s.reasons);
+    }
+
+    #[test]
+    fn a_layer_without_a_frame_log_is_supported_where_bench_can_capture_presents() {
+        let d = det(&clues("C:/r/fire", &[("victory.exe", PLAY, &["VICTORY"])], None));
+        assert_eq!((d.profile.id.as_str(), d.profile.status.as_str()), ("victory-menu", "supported"));
+        let s = support(&d, &host(), "C:/r/fire", None);
+        assert_eq!((s.level.as_str(), s.reasons.len()), ("ok", 0), "{:?}", s.reasons);
+        let no = Host { present_capture: false, ..host() };
+        let s = support(&d, &no, "C:/r/fire", None);
+        assert_eq!((s.level.as_str(), s.reasons.clone()), ("partial", vec![NO_PRESENT_CAPTURE.to_string()]));
     }
 
     #[test]

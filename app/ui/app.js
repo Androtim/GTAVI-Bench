@@ -265,10 +265,28 @@
     if (lv.reasons.length && lv.state !== "supported") {
       box.append(el("ul", { class: "reasons" }, ...lv.reasons.slice(0, 4).map((r) => el("li", {}, r))));
     }
+    if (lv.elevate) {
+      box.append(el("div", { class: "suggest elevate" },
+        el("button", { class: "secondary small", id: "elevate", onclick: relaunchElevated }, "Run with elevated privileges"),
+        el("span", { class: "muted small" }, " " + lv.elevate)));
+      if (elevateMsg) box.append(el("div", { class: "inline-msg" }, elevateMsg));
+    }
     if (lv.suggestion) {
       box.append(el("div", { class: "suggest" },
         el("button", { class: "link", title: lv.suggestion, onclick: () => setField("layerPath", lv.suggestion) }, `Use ${lv.suggestion} instead`)));
     }
+  }
+
+  // Start GTAVI-Bench again elevated (Windows asks; the person answers). The layer, preset and
+  // settings are saved first, so the elevated window opens on the same choices; this one closes
+  // once it runs. Declined: stay, and say what that means for the frame times.
+  let elevateMsg = "";
+  async function relaunchElevated() {
+    clearTimeout(saveTimer);
+    await call("save_config", { cfg: L.configToSave(cfg, keptLayer) });
+    const r = await call("relaunch_elevated");
+    elevateMsg = r.err ? `${r.err.message || r.err}: frame times will be 5 s averages` : (r.ok.started ? "" : r.ok.message);
+    renderLayer(L.layerView(st.layerPath, st.det, st.detErr));
   }
 
   function renderGame(gv) {
@@ -761,7 +779,7 @@
     if (cfg.video === undefined) cfg.video = true;
     cfg.overrides = {};   // presets are not changed per run (base presets are locked; custom ones are edited)
     if (!presets.some((p) => p.id === cfg.presetId)) cfg.presetId = (presets.find((p) => p.default) || presets[0] || { id: "" }).id;
-    document.title = `GTAVI-Bench ${info.version}`;
+    document.title = `GTAVI-Bench ${info.version}${info.elevated ? " (elevated)" : ""}`;
 
     $("layer").value = cfg.layerPath; $("game").value = cfg.gamePath;
     $("output").value = cfg.outputDir || info.defaultOutputDir; $("output").placeholder = info.defaultOutputDir;

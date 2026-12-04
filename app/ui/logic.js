@@ -42,6 +42,9 @@
       status: det.profileStatus, confidence: det.confidence, kind: det.kind,
       reasons: (det.support.reasons || []).filter((r) => r.replace(/\.$/, "").toLowerCase() !== label.toLowerCase()),
       suggestion: det.support.suggestion || null,
+      // "Run with elevated privileges" and its one line: this account may not read present events
+      // and the layer logs no frames (the service decides; null: no button)
+      elevate: level === "unsupported" ? null : det.support.elevate || null,
       capabilities: (det.capabilities || []).map((c) => `${c.name}: ${c.note}`),
       facts: det.facts || [], evidence: det.evidence || [],
     };

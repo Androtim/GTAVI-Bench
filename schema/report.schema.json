@@ -899,8 +899,20 @@
           "enum": [
             "per_frame_csv",
             "per_second_log_summary",
-            "stats_line_average"
+            "stats_line_average",
+            "present_events"
           ]
+        },
+        "by": {
+          "enum": [
+            "layer",
+            "bench"
+          ],
+          "description": "Who measured the frame times: the layer's own log, or GTAVI-Bench from the game's present events (a layer that logs no frames)."
+        },
+        "label": {
+          "type": "string",
+          "description": "The source in words, e.g. 'measured by Bench from present events' or 'from the layer's log'."
         },
         "clock": {
           "type": "string",

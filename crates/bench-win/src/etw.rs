@@ -49,13 +49,17 @@ fn keywords(p: Provider) -> u64 {
 
 // ------------------------------------------------------------------ rights
 
-/// Whether this process may start an ETW session: Ok(how) or Err(why not). A check of the token
-/// only (elevated, or a member of Performance Log Users); nothing is started.
-pub fn rights() -> Result<String, String> {
+/// Why a capture cannot start without the rights, in the words the launcher and the report use.
+pub const NO_RIGHTS: &str = presents::NO_CAPTURE_RIGHTS;
+
+/// Whether this process runs elevated (its token's TokenElevation); false when it cannot be read.
+pub fn elevated() -> bool {
     use windows::Win32::Security::*;
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     let mut tok = HANDLE::default();
-    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) }.map_err(|e| format!("the process token could not be read: {e}"))?;
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) }.is_err() {
+        return false;
+    }
     let mut el = TOKEN_ELEVATION::default();
     let mut got = 0u32;
     let elevated = unsafe { GetTokenInformation(tok, TokenElevation, Some(&mut el as *mut _ as *mut _), std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut got) }.is_ok()
@@ -63,7 +67,14 @@ pub fn rights() -> Result<String, String> {
     unsafe {
         let _ = CloseHandle(tok);
     }
-    if elevated {
+    elevated
+}
+
+/// Whether this process may start an ETW session: Ok(how) or Err(why not). A check of the token
+/// only (elevated, or a member of Performance Log Users); nothing is started.
+pub fn rights() -> Result<String, String> {
+    use windows::Win32::Security::*;
+    if elevated() {
         return Ok("administrator (elevated)".into());
     }
     // S-1-5-32-559: BUILTIN\Performance Log Users
@@ -78,8 +89,8 @@ pub fn rights() -> Result<String, String> {
             return Ok("member of Performance Log Users".into());
         }
     }
-    Err("this session is not elevated and its user is not in the Performance Log Users group (Windows lets only those start an event trace session; \
-         an administrator can add the user to that group, which takes effect at the next sign-in)".into())
+    Err(format!("{NO_RIGHTS} (this session is not elevated and its user is not in the Performance Log Users group (Windows lets only those start an event trace session; \
+         an administrator can add the user to that group, which takes effect at the next sign-in))"))
 }
 
 /// Start and at once stop an empty real-time session: Ok when this process may capture presents.

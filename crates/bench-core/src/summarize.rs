@@ -97,7 +97,12 @@ pub fn summarize(r: &Value) -> String {
     let gr = match ex["graceful"] { Value::Bool(true) => "graceful", Value::Bool(false) => "NOT graceful", _ => if truthy(&ex["graceful"]) { "graceful" } else { "unknown" } };
     out.push(format!("- Launch to first 3D frame {} s; exit {} ({} s)", f(if tl.get("launch_to_first_3d_frame_s").is_some() { &tl["launch_to_first_3d_frame_s"] } else { &tl["launch_to_world_s"] }, 1), gr, f(&ex["graceful_s"], 1)));
     let src = &r["frame_time_source"];
-    out.push(format!("- Frame times: {} ({})", py_str(&src["kind"]), if truthy(&src["exact"]) { "exact" } else { "approximate" }));
+    let exact = if truthy(&src["exact"]) { "exact" } else { "approximate" };
+    match src["label"].as_str() {
+        // 1.6.x: who measured them (the layer's log, or Bench from the game's present events)
+        Some(l) => out.push(format!("- Frame times: {l} ({}, {exact})", py_str(&src["kind"]))),
+        None => out.push(format!("- Frame times: {} ({exact})", py_str(&src["kind"]))),
+    }
     if let Some(fg) = r["run_summary"].get("framegen").or_else(|| r["run_summary"].get("frame_generation")).filter(|v| truthy(v)) {
         if !fg["rendered_frames"].is_null() && !fg["displayed_frames"].is_null() {
             let gen = if fg["generated_frames"].is_null() { "n/a".to_string() } else { py_str(&fg["generated_frames"]) };

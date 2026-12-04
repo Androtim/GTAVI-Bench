@@ -932,6 +932,8 @@ pub struct PresentRow {
     pub state: String,
     pub mode: Mode,
     pub display_latency_ms: Option<f64>,
+    /// the swap chain's address as written (`0x...`); None in files without the column
+    pub swap_chain: Option<String>,
 }
 
 pub fn read_presents_csv(text: &str) -> Vec<PresentRow> {
@@ -941,11 +943,42 @@ pub fn read_presents_csv(text: &str) -> Vec<PresentRow> {
     let col = |n: &str| head.iter().position(|x| *x == n);
     let (Some(ct), Some(cs), Some(cm)) = (col("epoch_s"), col("state"), col("mode")) else { return vec![] };
     let cl = col("display_latency_ms");
+    let csc = col("swap_chain");
     lines.filter_map(|l| {
         let v: Vec<&str> = l.split(',').collect();
         Some(PresentRow { t: v.get(ct)?.trim().parse().ok()?, state: v.get(cs)?.trim().to_string(), mode: Mode::from_label(v.get(cm)?.trim()),
-                          display_latency_ms: cl.and_then(|c| v.get(c)).and_then(|s| s.trim().parse().ok()) })
+                          display_latency_ms: cl.and_then(|c| v.get(c)).and_then(|s| s.trim().parse().ok()),
+                          swap_chain: csc.and_then(|c| v.get(c)).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) })
     }).collect()
+}
+
+/// Why the tool cannot capture present events without the rights (launcher, report, runner).
+pub const NO_CAPTURE_RIGHTS: &str = "Bench can't measure frame times for this layer: Windows only lets elevated programs or members of Performance Log Users read present events";
+
+/// Fewer presents than this on the main swap chain: no frame times from the presents.
+pub const MIN_PRESENT_FRAMES: usize = 2;
+
+/// Frame times measured from the game's own presents (`presents.csv`, the tool's ETW capture),
+/// for a layer that logs none per frame: the time between consecutive Present calls on its main
+/// swap chain (the one with the most presents), whatever became of each present (displayed,
+/// discarded or unknown), like PresentMon's `MsBetweenPresents`. One `(t, ms)` per present after
+/// the first, `t` its call time (epoch seconds), as a layer's per-frame log gives them.
+pub fn frames_from_presents(rows: &[PresentRow]) -> Vec<(f64, f64)> {
+    let mut per_chain: BTreeMap<&str, usize> = BTreeMap::new();
+    for r in rows {
+        *per_chain.entry(r.swap_chain.as_deref().unwrap_or("")).or_default() += 1;
+    }
+    // the most presents; on a tie the first chain in address order (deterministic)
+    let Some(main) = per_chain.iter().fold(None::<(&str, usize)>, |best, (k, n)| match best {
+        Some((_, bn)) if bn >= *n => best,
+        _ => Some((k, *n)),
+    }).map(|(k, _)| k) else { return vec![] };
+    let mut t: Vec<f64> = rows.iter().filter(|r| r.swap_chain.as_deref().unwrap_or("") == main).map(|r| r.t).collect();
+    t.sort_by(|a, b| a.total_cmp(b));
+    if t.len() < MIN_PRESENT_FRAMES {
+        return vec![];
+    }
+    t.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[1], (w[1] - w[0]) * 1000.0)).collect()
 }
 
 /// The displayed presents' call starts (QPC), ascending: the displayed series of `framegen`, like

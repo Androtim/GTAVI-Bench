@@ -496,3 +496,12 @@ test("shot bars: done full with final fps, current partial and live, upcoming em
   assert.deepEqual(L.shotBars(4, null, [], b2, "ok").map((x) => x.label), ["96.2", "70.0", "50.0", "–"]);
   assert.deepEqual(L.shotBars(2, { phase: "warmup", shotIndex: null, shotFps: [] }, [], null, null).map((x) => x.label), ["–", "–"]);
 });
+
+test("the elevation button follows the service's offer, never for an unsupported layer", () => {
+  const withOffer = (level, elevate) => L.layerView("x", { ...det(level), support: { ...det(level).support, elevate } }, null).elevate;
+  assert.equal(withOffer("partial", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");
+  assert.equal(withOffer("supported", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");
+  assert.equal(withOffer("unsupported", "needed to measure frame times for this layer"), null);
+  assert.equal(withOffer("partial", null), null);
+  assert.equal(L.layerView("x", det("partial"), null).elevate, null, "no offer from the service: no button");
+});

@@ -8,7 +8,7 @@
 - Layer profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
 - System specs: not recorded for this run
 - Launch to first 3D frame 97.0 s; exit graceful (1.5 s)
-- Frame times: per_frame_csv (exact)
+- Frame times: from the layer's log (per_frame_csv, exact)
 - Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
 - Validity: **valid**
   - info LOAD_CACHE_NOT_WARM: the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state
