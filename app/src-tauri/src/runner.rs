@@ -1756,6 +1756,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
     let mut recorder: Option<bench_win::video::Recorder> = None;
+    // shot stills (independent of the video): two grabs per measured segment, judged and saved
+    // off this thread; the measured segments they belong to, for the image-check events
+    let mut stills: Option<bench_win::stills::Stills> = None;
+    let mut still_segs: Vec<(String, Option<String>)> = vec![];
     // PortWatch: the full-resolution picture of the game window, taken in the world (kept in memory
     // until the report gives the fps to stamp on it)
     let mut evidence: Option<bench_win::video::FullFrame> = None;
@@ -1834,6 +1838,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             video_status = "not started".into();
             video_error = Some("the game window is hidden: Windows Graphics Capture needs a shown window".into());
             ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
+        }
+        if win.visible && !warmup_pass {
+            stills = Some(bench_win::stills::Stills::start(win.hwnd, ctx.video_opt.source, &run_dir));
         }
         // the progress overlay on the game window (never on a hidden window)
         if ctx.overlay && win.visible {
@@ -2342,11 +2349,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             shots.iter().find(|sh| vstr(&sh["id"]) == id).and_then(|sh| sh["fov_deg"].as_f64()).map(|v| v as f32)
         };
         let mut fov_now: Option<f32> = None;
-        // one still per shot, in the middle of its measured segment: asked for when the segment
-        // starts (the streaming gate may shift the timeline)
-        let still_title = |id: &str| shots.iter().find(|sh| vstr(&sh["id"]) == id)
-            .map(|sh| sh["title"].as_str().map(String::from).unwrap_or_else(|| id.to_string()));
-        let mut stills_asked: std::collections::BTreeSet<String> = Default::default();
+        // the shot stills come from the stills worker, never from the video (it may be off)
+        let shot_title = |id: &str| shots.iter().find(|s| vstr(&s["id"]) == id).and_then(|s| s["title"].as_str().map(String::from))
+            .unwrap_or_else(|| id.to_string());
         if let Some(p) = pin.as_ref() {
             // the clock, time of day and weather are set by now: the fatal-error handler's copy
             *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
@@ -2530,20 +2535,34 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             for h in state_up.borrow().iter() {
                 state_event(h, Some(&seg.id));
             }
-            if let (Some(r), true, Some(id)) = (recorder.as_ref(), seg.measured, seg.shot.as_ref()) {
-                if stills_asked.insert(id.clone()) {
-                    r.still_at(id, &still_title(id).unwrap_or_else(|| id.clone()), tlc.wall((seg.start + seg.end) / 2.0));
-                }
-            }
             // PortWatch: the evidence picture is taken in the middle of the first measured segment
             let want_evidence = ctx.portwatch && !warmup_pass && window_visible && seg.measured && evidence.is_none() && evidence_error.is_none();
-            let mut stops = vec![];
+            // the stops inside the segment: (time, what) with 0 = the PortWatch evidence, 1 = still
+            // 0 (the middle, the shot's still), 2 = still 1 (1.5 s before the end), 9 = the end
+            let mid = tlc.wall((seg.start + seg.end) / 2.0);
+            let mut stops: Vec<(f64, u8)> = vec![];
             if want_evidence {
-                stops.push(tlc.wall((seg.start + seg.end) / 2.0));
+                stops.push((mid, 0));
             }
-            stops.push(tlc.wall(seg.end));
-            for (i, until) in stops.iter().enumerate() {
-                if let Err(lost) = wait_with_progress(*until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+            let take_stills = stills.is_some() && seg.measured && seg.shot.is_some();
+            if take_stills {
+                stops.push((mid, 1));
+                if seg.end - seg.start >= 4.0 {
+                    stops.push((tlc.wall(seg.end - 1.5), 2));
+                }
+                still_segs.push((seg.id.clone(), seg.shot.clone()));
+            }
+            stops.push((tlc.wall(seg.end), 9));
+            for (until, what) in stops.iter().copied() {
+                if what == 1 || what == 2 {
+                    if let (Some(st), Some(shot)) = (stills.as_ref(), seg.shot.as_deref()) {
+                        if wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check).is_ok() {
+                            st.grab(shot, &shot_title(shot), &seg.id, (what - 1) as usize);
+                        }
+                    }
+                    continue;
+                }
+                if let Err(lost) = wait_with_progress(until, &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                     ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false}));
                     return Err(match lost {
                         Some(why) => pin_lost(seg, why),
@@ -2551,7 +2570,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         None => format!("the process exited during segment {}", seg.id),
                     });
                 }
-                if want_evidence && i == 0 {
+                if want_evidence && what == 0 {
                     let (hw, source, limit) = (win.hwnd, ctx.video_opt.source, Duration::from_secs(20));
                     match bounded("portwatch-capture", limit + Duration::from_secs(10), move || bench_win::video::grab_full_frame(hw, source, limit)) {
                         Ok(Ok(f)) => {
@@ -2574,18 +2593,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
-            if let (Some(r), true) = (recorder.as_ref(), seg.measured) {
-                // picture checks on the segment's own frames, written before the report is built:
-                // letterbox bars (the idle camera), softening, and the HUD on screen
-                let v = r.image_verdict(tlc.wall(seg.start), tlc.wall(seg.end));
-                if v.samples >= bench_core::imagecheck::IDLE_MIN_SAMPLES {
-                    ev.ev(json!({"event": "image-check", "segment": seg.id, "shot": seg.shot, "hud_visible": v.hud_visible(),
-                                 "letterbox": v.idle_camera(), "softened": v.softened(), "samples": v.samples, "detail": v.detail()}));
-                } else {
-                    ev.ev(json!({"event": "image-check", "segment": seg.id, "shot": seg.shot, "hud_visible": null, "letterbox": null,
-                                 "softened": null, "samples": v.samples, "detail": "too few new frames to judge the picture"}));
-                }
-            }
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));
@@ -2637,6 +2644,39 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         Ok(())
     })();
+    // picture checks from the shot stills, one image-check event per measured segment that ran,
+    // written before the report is built: letterbox bars (the idle camera), softening, the HUD
+    if let Some(st) = stills.take() {
+        for (seg, shot) in &still_segs {
+            let v = st.verdict(seg, Duration::from_secs(10));
+            if v.samples > 0 {
+                ev.ev(json!({"event": "image-check", "segment": seg, "shot": shot, "hud_visible": v.hud_visible(),
+                             "letterbox": v.idle_camera(), "softened": v.softened(), "samples": v.samples, "detail": v.detail()}));
+            } else {
+                ev.ev(json!({"event": "image-check", "segment": seg, "shot": shot, "hud_visible": null, "letterbox": null,
+                             "softened": null, "samples": 0, "detail": "no still could be taken"}));
+            }
+        }
+        let (all, contact) = st.finish(Duration::from_secs(20));
+        let mut grab: Vec<f64> = all.iter().filter(|s| s.error.is_none()).map(|s| s.grab_ms).collect();
+        grab.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let errors: Vec<String> = all.iter().filter_map(|s| s.error.as_ref().map(|e| format!("{} #{}: {e}", s.shot, s.n))).collect();
+        let hero = defs::path_shots(&ctx.path.data).iter().find(|s| s.get("hero") == Some(&json!(true))).map(|s| vstr(&s["id"]));
+        let shots_rec: Vec<Value> = all.iter().filter(|s| s.n == 0 && s.file.is_some())
+            .map(|s| json!({"shot": s.shot, "segment": s.segment, "file": format!("stills/{}.jpg", bench_win::stills::safe_name(&s.shot)),
+                            "width": s.width, "height": s.height})).collect();
+        let hero_rec = hero.as_ref().and_then(|h| shots_rec.iter().find(|r| r["shot"] == json!(h)).cloned())
+            .or_else(|| shots_rec.last().cloned());
+        let doc = json!({"schema": "gtavi-bench/stills/1", "note": "shot stills grabbed from the game window (not the video): the middle of each measured segment, and 1.5 s before its end",
+                         "shots": shots_rec, "all": all, "contact_sheet": contact, "hero": hero_rec, "errors": errors,
+                         "grab_ms": {"median": grab.get(grab.len() / 2), "max": grab.last()}});
+        let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
+        ev.ev(json!({"event": "stills", "taken": all.len() - errors.len(), "errors": errors.len(), "contact_sheet": contact,
+                     "hero": doc["hero"]["file"], "grab_ms_median": doc["grab_ms"]["median"], "grab_ms_max": doc["grab_ms"]["max"]}));
+        if !errors.is_empty() {
+            pr.warnings.push(format!("{} shot still(s) could not be taken: {}", errors.len(), errors.join("; ")));
+        }
+    }
     if let Err(e) = body {
         failure = Some(e.clone());
         ev.ev(json!({"event": "failed", "reason": e}));

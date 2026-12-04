@@ -26,6 +26,7 @@ pub mod shadercache;
 pub mod sysinfo;
 pub mod toast;
 pub mod updater;
+pub mod stills;
 pub mod video;
 pub mod winproc;
 

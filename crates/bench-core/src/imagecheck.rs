@@ -5,16 +5,17 @@
 //! pinned camera the bars and the softened picture still reach the rendered frame, so a measured
 //! shot can silently show (and cost) something else than its pose.
 //!
-//! The recorder reduces each new captured frame (at most [`SAMPLE_HZ`] a second) to a
-//! [`GRID_W`] x [`GRID_H`] luma grid and writes one row of `image.csv` per sample:
-//! `t,bar_top,bar_bottom,sharpness,hud_map,hud_text`. Bars are the fractions of the height that are
-//! wholly dark from the top and from the bottom (judged on the middle half of each row, clear of the
-//! layer's FPS box and the title's prompts); sharpness is the variance of a 4-neighbour Laplacian over
-//! the rows between them (a depth-of-field picture loses most of it). The HUD is found on the full
-//! picture: `hud_map` scores the minimap's straight panel edges (bottom left), `hud_text` the outlined
-//! white money text (top right). [`judge`] reduces a measured window; the tool writes one
+//! Each shot still (bench-win `stills`: grabs of the game window in the middle of each measured
+//! segment and 1.5 s before its end, independent of the video) is reduced to a [`Sample`]: the
+//! luma picture to a [`GRID_W`] x [`GRID_H`] grid for the bars (the fractions of the height wholly
+//! dark from the top and from the bottom, judged on the middle half of each row, clear of the
+//! layer's FPS box and the title's prompts) and the sharpness (the variance of a 4-neighbour
+//! Laplacian between them; a depth-of-field picture loses most of it); the HUD on the full picture:
+//! `hud_map` scores the minimap's straight panel edges (bottom left), `hud_text` the outlined white
+//! money text (top right). [`judge_stills`] reduces a segment's stills ([`judge`] a sampled stream,
+//! `image.csv` rows `t,bar_top,bar_bottom,sharpness,hud_map,hud_text`); the tool writes one
 //! `image-check` event per measured segment from it: letterbox bars (the idle camera) make the shot
-//! invalid (IDLE_CAMERA_ACTIVE), a sharpness well below the window's own first second is a warning
+//! invalid (IDLE_CAMERA_ACTIVE), a sharpness well below the first still's is a warning
 //! (IMAGE_SOFTENED), and `hud_visible` says whether the HUD was on screen.
 
 use std::fmt::Write as _;
@@ -256,17 +257,20 @@ pub struct Verdict {
     pub hud: usize,
     pub hud_map: Option<f64>,
     pub hud_text: Option<f64>,
+    /// Hits needed for the letterbox and HUD verdicts: [`IDLE_MIN_SAMPLES`] for a sampled stream,
+    /// 1 for a segment's few stills ([`judge_stills`]).
+    pub min_hits: usize,
 }
 
 impl Verdict {
     pub fn idle_camera(&self) -> bool {
-        self.letterboxed >= IDLE_MIN_SAMPLES && self.letterboxed as f64 >= IDLE_MIN_SHARE * self.samples as f64
+        self.letterboxed >= self.min_hits.max(1) && self.letterboxed as f64 >= IDLE_MIN_SHARE * self.samples as f64
     }
     pub fn softened(&self) -> bool {
         matches!((self.sharpness_first, self.sharpness_rest), (Some(f), Some(r)) if f > 0.0 && r < SOFTENED_RATIO * f)
     }
     pub fn hud_visible(&self) -> bool {
-        self.hud >= IDLE_MIN_SAMPLES && self.hud as f64 >= HUD_MIN_SHARE * self.samples as f64
+        self.hud >= self.min_hits.max(1) && self.hud as f64 >= HUD_MIN_SHARE * self.samples as f64
     }
     /// One line for the `image-check` event.
     pub fn detail(&self) -> String {
@@ -293,7 +297,31 @@ pub fn judge(samples: &[Sample], a: f64, b: f64) -> Verdict {
     let mut texts: Vec<f64> = inw.iter().map(|s| s.hud_text).collect();
     Verdict { samples: inw.len(), letterboxed: inw.iter().filter(|s| s.letterboxed()).count(),
               sharpness_first: median(&mut first), sharpness_rest: median(&mut rest),
-              hud: inw.iter().filter(|s| s.hud_visible()).count(), hud_map: median(&mut maps), hud_text: median(&mut texts) }
+              hud: inw.iter().filter(|s| s.hud_visible()).count(), hud_map: median(&mut maps), hud_text: median(&mut texts),
+              min_hits: IDLE_MIN_SAMPLES }
+}
+
+/// A measured segment's few stills, in the order taken (the first, in the segment's middle, is the
+/// reference): one letterboxed still is the idle camera (a black picture never reads as one), the
+/// HUD on at least half of them is a visible HUD, and the later stills' median sharpness below
+/// [`SOFTENED_RATIO`] of the first is a softened picture.
+pub fn judge_stills(stills: &[Sample]) -> Verdict {
+    let mut maps: Vec<f64> = stills.iter().map(|s| s.hud_map).collect();
+    let mut texts: Vec<f64> = stills.iter().map(|s| s.hud_text).collect();
+    let mut rest: Vec<f64> = stills.iter().skip(1).map(|s| s.sharpness).collect();
+    Verdict { samples: stills.len(), letterboxed: stills.iter().filter(|s| s.letterboxed()).count(),
+              sharpness_first: stills.first().map(|s| s.sharpness), sharpness_rest: median(&mut rest),
+              hud: stills.iter().filter(|s| s.hud_visible()).count(), hud_map: median(&mut maps), hud_text: median(&mut texts), min_hits: 1 }
+}
+
+/// The studio-range luma (BT.709, Y 16-235, as the recorder's NV12) of a top-down BGRA picture.
+pub fn bgra_luma(bgra: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![16u8; w * h];
+    for (o, px) in out.iter_mut().zip(bgra.chunks_exact(4)) {
+        let y = 0.0722 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.2126 * px[2] as f32;
+        *o = (16.0 + y * (219.0 / 255.0)).round().clamp(0.0, 255.0) as u8;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -342,6 +370,20 @@ mod tests {
         one[20].bar_bottom = 0.056;
         assert!(!judge(&one, 0.0, 12.0).idle_camera());
         assert_eq!(parse_csv(&to_csv(&idle)).len(), 48);
+    }
+
+    #[test]
+    fn stills_verdict_takes_one_letterboxed_still() {
+        let s = |bar: f64, sh: f64, map: f64| Sample { t: 0.0, bar_top: bar, bar_bottom: bar, sharpness: sh, hud_map: map, hud_text: 0.0 };
+        let v = judge_stills(&[s(0.0, 300.0, 0.5), s(0.0, 290.0, 0.4)]);
+        assert!(!v.idle_camera() && !v.softened() && !v.hud_visible(), "{v:?}");
+        // the idle camera came in between the two stills: bars and depth of field on the second
+        let v = judge_stills(&[s(0.0, 300.0, 0.5), s(0.056, 40.0, 0.4)]);
+        assert!(v.idle_camera() && v.softened(), "{v:?}");
+        // the HUD on either still
+        assert!(judge_stills(&[s(0.0, 300.0, 5.0), s(0.0, 300.0, 0.4)]).hud_visible());
+        // black and white BGRA come out at studio black and white
+        assert_eq!(bgra_luma(&[0, 0, 0, 255, 255, 255, 255, 255], 2, 1), vec![16, 235]);
     }
     /// An 8-bit PGM (P5, one optional comment line) from tests/fixtures/imagecheck: (w, h, comment, pixels).
     fn pgm(name: &str) -> (usize, usize, String, Vec<u8>) {
