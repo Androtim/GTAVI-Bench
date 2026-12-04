@@ -114,6 +114,9 @@ pub fn summarize(r: &Value) -> String {
         out.push(format!("- {line}; Bench elevated: {}; own present capture: {}", match src["bench_elevated"].as_bool() { Some(true) => "yes", Some(false) => "no", None => "not recorded" },
             src["present_capture"].as_str().unwrap_or("not recorded")));
     }
+    if let Some(line) = crate::report::frame_cross_check_line(r) {
+        out.push(format!("- {line}"));
+    }
     if let Some(fg) = r["run_summary"].get("framegen").or_else(|| r["run_summary"].get("frame_generation")).filter(|v| truthy(v)) {
         if !fg["rendered_frames"].is_null() && !fg["displayed_frames"].is_null() {
             let gen = if fg["generated_frames"].is_null() { "n/a".to_string() } else { py_str(&fg["generated_frames"]) };

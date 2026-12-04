@@ -392,7 +392,7 @@
   // the soft offer: the port logs its own frames (the service sends the marker "more-data")
   const ELEVATE_SOFT = "more-data";
   const ELEVATE_SOFT_TITLE = "More data with administrator rights";
-  const ELEVATE_SOFT_TEXT = "Frame times come from the port's own log. Running as administrator adds displayed and dropped frames, display latency and the presentation mode, and counts real frames with frame generation.";
+  const ELEVATE_SOFT_TEXT = "Frame times come from the port's own log. As administrator, Bench times every frame from Windows present events, the same way for every port, and adds displayed and dropped frames, display latency and the presentation mode.";
   function elevateButton(lv, msg, hideSoft) {
     if (!lv || !lv.elevate) return { shown: false, soft: false, title: "", note: "" };
     if (lv.elevate === ELEVATE_SOFT) {

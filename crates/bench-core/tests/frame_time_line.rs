@@ -33,18 +33,24 @@ fn the_line_for_each_of_the_three_cases() {
     // not elevated: the port's log still gives the frame times, but there is no display data
     let mut plain = layer.clone();
     plain["frame_time_source"]["bench_elevated"] = json!(false);
-    assert_eq!(report::frame_time_line(&plain).as_deref(), Some("Frame times: from the port's log; display data not measured (not elevated)"));
+    assert_eq!(report::frame_time_line(&plain), Some(format!("Frame times: from the port's log ({})", report::NOT_ADMIN_NOTE)));
+    // the result image says nothing about elevation when Bench was not elevated (owner, 2026-12-04)
+    assert_eq!(report::frame_time_card_line(&plain).as_deref(), Some("Frame times: from the port's log"));
+    assert_eq!(report::frame_time_card_line(&layer).as_deref(), Some("Frame times: from the port's log"));
     // measured by Bench from present events, elevated
     let mut bench = layer.clone();
     bench["frame_time_source"] = json!({"kind": "present_events", "exact": true, "by": "bench", "bench_elevated": true, "present_capture": "measured"});
-    assert_eq!(report::frame_time_line(&bench).as_deref(), Some("Frame times: measured by Bench (elevated)"));
+    assert_eq!(report::frame_time_line(&bench).as_deref(), Some("Frame times: Windows present events (run as administrator)"));
+    assert_eq!(report::frame_time_card_line(&bench).as_deref(), Some("Frame times: Windows present events (run as administrator)"));
     // 5 s averages only: no frame log, no rights
     let avg = build_with(|m| {
         m["bench_elevated"] = json!(false);
         m["external_tools"] = json!({"presentmon": {"status": "not_found"}, "present_etw": {"status": "no_rights", "reason": "access denied"}});
     }, true);
     assert_eq!(avg["frame_time_source"]["kind"], "stats_line_average");
-    assert_eq!(report::frame_time_line(&avg).as_deref(), Some("Frame times: 5 s averages only; display data not measured (not elevated)"));
+    assert_eq!(report::frame_time_line(&avg), Some(format!("Frame times: 5 s averages only ({})", report::NOT_ADMIN_NOTE)));
+    assert_eq!(report::frame_time_card_line(&avg).as_deref(), Some("Frame times: 5 s averages only"));
+    assert_eq!(avg["frame_time_source"]["fallback_reason"], "Bench was not run as administrator, so Windows gave it no present events");
     // a report from before the field: no line
     assert_eq!(report::frame_time_line(&json!({})), None);
 }
@@ -69,6 +75,8 @@ fn the_report_records_elevation_and_the_capture_state() {
     assert!(old["frame_time_source"].get("bench_elevated").is_none() && old["run"].get("bench_elevated").is_none());
     assert_eq!(report::validate(&old), Vec::<String>::new());
     assert_eq!(report::frame_time_line(&old).as_deref(), Some("Frame times: 5 s averages only"));
+    assert_eq!(report::frame_time_card_line(&old).as_deref(), Some("Frame times: 5 s averages only"));
+    assert!(old["frame_time_source"].get("fallback_reason").is_none(), "nothing recorded about the capture: no reason");
 }
 
 #[test]

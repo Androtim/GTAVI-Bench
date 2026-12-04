@@ -131,7 +131,11 @@ fn delete_raw(data: &Path, names: &[String], keep_video: bool) -> Result<(), Str
 
 /// The per-frame series for the HTML's graph, from the raw folder.
 fn frames_of(raw: &Path, rep: &Value) -> Option<Value> {
-    let run = runfolder::load(raw, false).ok()?;
+    let mut run = runfolder::load(raw, false).ok()?;
+    // the same frame times as the report: its present events when they replaced the port's log
+    if rep.pointer("/frame_time_source/by").and_then(Value::as_str) == Some("bench") {
+        runfolder::use_present_frames(&mut run);
+    }
     let frames = run.frames.as_ref()?;
     let t0 = run.markers.iter().find(|m| m.get("event").and_then(Value::as_str) == Some("t0")).and_then(|m| m.get("t")?.as_f64())?;
     Some(htmlreport::frame_series(rep, frames, t0, 300))

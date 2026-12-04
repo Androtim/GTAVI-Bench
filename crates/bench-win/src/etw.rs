@@ -310,6 +310,26 @@ enum Inner {
     Stopped,
 }
 
+/// (QPC ticks, ticks per second, epoch seconds) read at the same moment: the epoch between two QPC
+/// reads, the QPC their midpoint, retried when a read was preempted (more than 100 us apart).
+pub fn clock_pair() -> (i64, i64, f64) {
+    let mut best: Option<(i64, i64, f64, i64)> = None;
+    for _ in 0..5 {
+        let (q0, freq) = qpc_now();
+        let e = epoch_s();
+        let (q1, _) = qpc_now();
+        let gap = q1 - q0;
+        if best.map(|b| gap < b.3).unwrap_or(true) {
+            best = Some((q0 + gap / 2, freq, e, gap));
+        }
+        if freq > 0 && gap * 10_000 <= freq {
+            break;
+        }
+    }
+    let (q, f, e, _) = best.unwrap();
+    (q, f, e)
+}
+
 /// A running capture of one process's presents.
 pub struct PresentCapture {
     pid: u32,
@@ -362,7 +382,9 @@ impl PresentCapture {
         if !mism.is_empty() {
             return Err(StartError::Failed(format!("this Windows describes the present events differently: {}", mism.join("; "))));
         }
-        let (qpc0, freq) = qpc_now();
+        // the clock pair that places QPC timestamps on the harness clock, read together: reading the
+        // epoch after the session had started put every present late by the start's duration
+        let (qpc0, freq, epoch0) = clock_pair();
         let shared = Arc::new(Shared { tracker: Mutex::new(Some(Tracker::new(pid, freq))) });
         let name = wide(SESSION_NAME);
         let mut props = Props::new(SESSION_NAME);
@@ -429,14 +451,14 @@ impl PresentCapture {
             stop_now(&mut props);
             StartError::Failed(format!("the consumer thread could not start: {e}"))
         })?;
-        Ok(PresentCapture { pid, shared, inner: Inner::Etw { control, trace: tv, props, thread: Some(thread), filtered }, qpc0, freq, epoch0: epoch_s(), source: "etw" })
+        Ok(PresentCapture { pid, shared, inner: Inner::Etw { control, trace: tv, props, thread: Some(thread), filtered }, qpc0, freq, epoch0, source: "etw" })
     }
 
     /// A stand-in fed with synthetic events (end-to-end tests of the run pipeline, where no
     /// session can be opened): `pid` presents at `fps` through a composed flip swap chain, each
     /// `drop_every`-th discarded, on the real clock.
     pub fn synthetic(pid: u32, fps: f64, drop_every: u64) -> PresentCapture {
-        let (qpc0, freq) = qpc_now();
+        let (qpc0, freq, epoch0) = clock_pair();
         let shared = Arc::new(Shared { tracker: Mutex::new(Some(Tracker::new(pid, freq))) });
         let stop = Arc::new(AtomicBool::new(false));
         let (sh, st) = (shared.clone(), stop.clone());
@@ -464,7 +486,7 @@ impl PresentCapture {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }).ok();
-        PresentCapture { pid, shared, inner: Inner::Synthetic { stop, thread }, qpc0, freq, epoch0: epoch_s(), source: "synthetic" }
+        PresentCapture { pid, shared, inner: Inner::Synthetic { stop, thread }, qpc0, freq, epoch0, source: "synthetic" }
     }
 
     pub fn pid(&self) -> u32 {
@@ -610,6 +632,17 @@ mod tests {
             Err(e) => panic!("{e:?}"),
             Ok(_) => panic!("started without rights"),
         }
+    }
+
+    #[test]
+    fn clock_pair_reads_qpc_and_epoch_together() {
+        let (q, f, e) = clock_pair();
+        assert!(f > 0);
+        // a QPC read now, placed on the epoch through the pair, lands on the epoch read now
+        let (q2, _) = qpc_now();
+        let e2 = epoch_s();
+        let placed = e + (q2 - q) as f64 / f as f64;
+        assert!((placed - e2).abs() < 0.02, "placed {placed} vs epoch {e2}");
     }
 
     #[test]

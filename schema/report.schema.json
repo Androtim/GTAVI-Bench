@@ -914,11 +914,57 @@
             "layer",
             "bench"
           ],
-          "description": "Who measured the frame times: the layer's own log, or GTAVI-Bench from the game's present events (a layer that logs no frames)."
+          "description": "Who measured the frame times: the layer's own log, or GTAVI-Bench from the game's present events (its own ETW capture when it was measured and covered the measured segments, for every port; else a layer that logs no frames)."
         },
         "label": {
           "type": "string",
-          "description": "The source in words, e.g. 'measured by Bench from present events' or 'from the layer's log'."
+          "description": "The source in words, e.g. 'Windows present events, measured by Bench' or 'from the port's log'."
+        },
+        "fallback_reason": {
+          "type": "string",
+          "description": "Why the game's present events (Bench's own capture) are not the source: not elevated, capture off or failed, too sparse in a measured segment, or more presents than the port's frames. Absent when they are the source, or when the run recorded nothing about the capture."
+        },
+        "cross_check": {
+          "type": "object",
+          "description": "When the present events replaced the port's per-frame log: the log's median and p95 against theirs per measured segment (present events minus the log), and whether they agree within the thresholds; FRAME_SOURCES_DISAGREE when not.",
+          "required": ["against", "agree", "thresholds", "segments"],
+          "additionalProperties": false,
+          "properties": {
+            "against": {"type": "string"},
+            "agree": {"type": "boolean"},
+            "thresholds": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "median_ms": {"type": "number"},
+                "median_pct": {"type": "number"},
+                "p95_ms": {"type": "number"},
+                "p95_pct": {"type": "number"}
+              }
+            },
+            "max_abs_median_diff_ms": {"type": ["number", "null"]},
+            "max_abs_p95_diff_ms": {"type": ["number", "null"]},
+            "segments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["segment", "agree"],
+                "properties": {
+                  "segment": {"type": "string"},
+                  "present_frames": {"type": "integer"},
+                  "log_frames": {"type": "integer"},
+                  "present_median_ms": {"type": "number"},
+                  "log_median_ms": {"type": "number"},
+                  "median_diff_ms": {"type": "number"},
+                  "present_p95_ms": {"type": "number"},
+                  "log_p95_ms": {"type": "number"},
+                  "p95_diff_ms": {"type": "number"},
+                  "agree": {"type": "boolean"}
+                }
+              }
+            }
+          }
         },
         "bench_elevated": {
           "type": "boolean",
@@ -2574,6 +2620,7 @@
                 "SEGMENT_INCOMPLETE",
                 "SEGMENT_TIMING_DEVIATION",
                 "FRAMES_MISSING",
+                "FRAME_SOURCES_DISAGREE",
                 "SAMPLES_DROPPED",
                 "MEMORY_NOT_SAMPLED",
                 "HOST_LOAD",
