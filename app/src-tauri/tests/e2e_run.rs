@@ -63,7 +63,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     assert_eq!(r.status, RunStatus::Completed, "{r:?}");
     let report_path = PathBuf::from(r.report_path.clone().unwrap());
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap()).unwrap();
-    assert_eq!(rep["schema"], "gtavi-bench/report/1.5.0");
+    assert_eq!(rep["schema"], "gtavi-bench/report/1.6.0");
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     let runs: Vec<String> = std::fs::read_dir(d.join("out")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(runs.iter().filter(|n| n.ends_with("-warmup")).count(), 1, "{runs:?}");

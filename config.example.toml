@@ -72,6 +72,10 @@ nvidia_smi = true             # used when installed (GPU clocks, power, temperat
 nvidia_smi_path = ""          # empty: PATH, then the NVIDIA driver's own folders
 presentmon = true             # used when installed (displayed frames, framegen); false: never
 presentmon_path = ""          # your PresentMon exe or its folder; empty: PATH. Needs admin or Performance Log Users
+gpu_engine = true             # PDH "GPU Engine" utilisation of the game PID (3D, compute, copy, video)
+present_etw = false           # the tool's own present capture (ETW) when PresentMon is not used: displayed
+                              # frames and present modes. Opt-in: Windows lets only administrators and members
+                              # of Performance Log Users start the session; the tool never asks for elevation
 pretest_seconds = 12          # host state sampled before each launch (secondary context)
 sample_interval_s = 1.0
 

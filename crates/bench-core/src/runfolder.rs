@@ -106,6 +106,10 @@ pub struct RunData {
     pub host_lines: Vec<HostLine>,
     pub procmem: Vec<ProcMem>,
     pub gpumem: Vec<(f64, Option<f64>, Option<f64>)>,
+    /// gpuengine.csv: PDH "GPU Engine" utilisation of the game PID by engine kind (epoch + columns)
+    pub gpu_engine: Vec<IndexMap<String, Option<f64>>>,
+    /// presents.csv: one row per present of the game PID (the tool's own ETW capture)
+    pub present_rows: Option<Vec<crate::presents::PresentRow>>,
     pub proc_cpu: Vec<(f64, f64)>,
     pub host_cpu: Vec<(f64, f64)>,
     pub disk: Vec<IndexMap<String, f64>>,
@@ -223,9 +227,10 @@ fn load_present_trace(run: &mut RunData, folder: &Path) {
     run.presents = Some(framelogs::read_present_trace(&read_text(&p), origin, column));
 }
 
-const KEEP: [&str; 21] = ["run.json", "frames.csv", "markers.jsonl", "procmem.csv", "gpumem.csv", "host.csv", "events.jsonl",
+const KEEP: [&str; 23] = ["run.json", "frames.csv", "markers.jsonl", "procmem.csv", "gpumem.csv", "host.csv", "events.jsonl",
     "play-log.log", "pidmem.csv", "mem.csv", "hostcpu.csv", "dsamp.csv", "camera-hold.csv", "gate.json",
-    "victory-settings.txt", "source.json", "system.json", "pretest.json", "gpu.csv", "frame-times.txt", "present-trace.csv"];
+    "victory-settings.txt", "source.json", "system.json", "pretest.json", "gpu.csv", "frame-times.txt", "present-trace.csv",
+    "gpuengine.csv", "presents.csv"];
 
 fn file_list(folder: &Path) -> Vec<Value> {
     KEEP.iter().filter_map(|n| {
@@ -595,6 +600,21 @@ fn load_native(folder: &Path) -> Result<RunData, String> {
             }
         }
         run.gpu_telemetry.push(rec);
+    }
+    for r in simple_csv(&folder.join("gpuengine.csv")) {
+        let Some(t) = r.get("epoch").and_then(|s| fl(s)) else { continue };
+        let mut rec = IndexMap::new();
+        rec.insert("t".to_string(), Some(t));
+        for (k, v) in &r {
+            if k != "epoch" {
+                rec.insert(k.clone(), fl(v));
+            }
+        }
+        run.gpu_engine.push(rec);
+    }
+    let presents = folder.join("presents.csv");
+    if presents.is_file() {
+        run.present_rows = Some(crate::presents::read_presents_csv(&read_text(&presents)));
     }
     read_camera_hold(&mut run, &folder.join("camera-hold.csv"));
     run.meta = meta;

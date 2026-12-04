@@ -91,6 +91,7 @@ impl RealService {
             "run": {"allow_launch": false, "close_apps": DEFAULT_CLOSE_APPS},
             "collectors": {"host_state": true, "process_memory": true, "gpu_process_memory": true, "layer_frame_log": true,
                            "nvidia_smi": true, "nvidia_smi_path": "", "presentmon": true, "presentmon_path": "",
+                           "gpu_engine": true, "present_etw": false,
                            "pretest_seconds": 12, "sample_interval_s": 1.0},
             "update": {"repo": "", "channel": "stable"},
         });

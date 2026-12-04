@@ -454,6 +454,9 @@ struct Live {
 struct ExtTools {
     pm: Option<collectors::PresentMon>,
     pm_info: Value,
+    /// The tool's own present capture (bench_win::etw), used when PresentMon does not run.
+    etw: Option<bench_win::etw::PresentCapture>,
+    etw_info: Value,
     /// (QPC ticks, ticks per second, epoch seconds) when PresentMon started
     qpc: (i64, i64, f64),
     nv_stop: Arc<AtomicBool>,
@@ -485,6 +488,7 @@ impl ExtTools {
                 }
             }
         };
+        let (etw, etw_info) = native_presents(coll, pm.is_some(), pid);
         let nv_stop = Arc::new(AtomicBool::new(false));
         let mut nv = None;
         let nv_info = if !on("nvidia_smi") {
@@ -519,7 +523,7 @@ impl ExtTools {
                 }
             }
         };
-        ExtTools { pm, pm_info, qpc, nv_stop, nv, nv_info }
+        ExtTools { pm, pm_info, etw, etw_info, qpc, nv_stop, nv, nv_info }
     }
 
     /// Stop both and turn PresentMon's CSV into `present-trace.csv`. Returns run.json's
@@ -567,7 +571,45 @@ impl ExtTools {
                 }}),
             };
         }
-        (json!({"presentmon": self.pm_info, "nvidia_smi": self.nv_info}), trace)
+        if let Some(c) = self.etw.take() {
+            let (mut info, t) = c.stop().write(run_dir);
+            if let Some(r) = self.etw_info.get("rights") {
+                info["rights"] = r.clone();
+            }
+            self.etw_info = info;
+            if trace.is_null() {
+                trace = t;
+            }
+        }
+        (json!({"presentmon": self.pm_info, "present_etw": self.etw_info, "nvidia_smi": self.nv_info}), trace)
+    }
+}
+
+/// The tool's own present capture (`[collectors] present_etw`): an ETW real-time session on the
+/// game PID, started only when PresentMon is not measuring. Opt-in (`true`), because Windows lets
+/// only administrators and Performance Log Users start one. `"synthetic"` (a test seam for the
+/// end-to-end tests) feeds made-up events; the report names that source in `present_capture`.
+fn native_presents(coll: &Value, presentmon_running: bool, pid: u32) -> (Option<bench_win::etw::PresentCapture>, Value) {
+    use bench_win::etw;
+    let setting = &coll["present_etw"];
+    if setting.as_str() == Some("synthetic") {
+        return (Some(etw::PresentCapture::synthetic(pid, 120.0, 10)), json!({"status": "running", "source": "etw-native (synthetic test events)"}));
+    }
+    let rights = etw::rights();
+    let rights_v = match &rights { Ok(how) => json!({"ok": true, "how": how}), Err(why) => json!({"ok": false, "why": why}) };
+    if presentmon_running {
+        return (None, json!({"status": "not_needed", "reason": "PresentMon is measuring the presents", "rights": rights_v}));
+    }
+    if setting.as_bool() != Some(true) {
+        let why = match &rights {
+            Ok(how) => format!("turned off (opt-in: [collectors] present_etw = true); this session could start it ({how})"),
+            Err(why) => format!("turned off (opt-in: [collectors] present_etw = true); it would not start here: {why}"),
+        };
+        return (None, json!({"status": "disabled", "reason": why, "rights": rights_v}));
+    }
+    match etw::PresentCapture::start(pid) {
+        Ok(c) => (Some(c), json!({"status": "running", "source": "etw-native", "rights": rights_v})),
+        Err(e) => (None, json!({"status": e.status(), "reason": e.reason(), "rights": rights_v})),
     }
 }
 
@@ -679,6 +721,23 @@ impl Sampler {
                     let _ = f.flush();
                     true
                 })).map(|h| ("gpumem", h)));
+            }
+        }
+        if coll["gpu_engine"].as_bool().unwrap_or(true) {
+            // PDH "GPU Engine" utilisation of the game PID, by engine kind (gpuengine.csv)
+            if let (Ok(g), Some(mut f)) = (collectors::GpuEngineProcess::new(pid), open("gpuengine.csv", collectors::GPUENGINE_HEADER)) {
+                let mut primed = false;
+                threads.extend(ticker("gpuengine", stop.clone(), game.clone(), interval, move || Some(move || {
+                    let s = g.sample();
+                    if !primed {
+                        // a rate counter: the first read has nothing to compare with
+                        primed = true;
+                        return true;
+                    }
+                    let _ = writeln!(f, "{}", s.csv_row());
+                    let _ = f.flush();
+                    true
+                })).map(|h| ("gpuengine", h)));
             }
         }
         if host_on {
@@ -1873,10 +1932,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let has_play = watch.map(|w| w.play.is_some()).unwrap_or(false);
         let video_recorded = video["status"] == "recorded";
         let collectors_enabled: Vec<String> = collectors::registry().into_iter().filter(|c| {
-            let on = coll[&c.name].as_bool().unwrap_or(c.default_on);
+            let on = c.name == "present_etw" || coll[&c.name].as_bool().unwrap_or(c.default_on); // present_etw: listed when it measured
             let ext_measured = |k: &str| external_tools[k]["status"] == "measured";
             c.implementation == "implemented" && on && (c.name != "layer_frame_log" || fl.is_some() || has_play)
                 && (c.name != "nvidia_smi" || ext_measured("nvidia_smi")) && (c.name != "presentmon" || ext_measured("presentmon"))
+                && (c.name != "present_etw" || ext_measured("present_etw"))
                 && (c.name != "video" || video_recorded)
         }).map(|c| c.name).collect();
         json!({
@@ -1934,7 +1994,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 Ok(r) => r,
                 Err(why) => {
                     let e = json!({"status": "failed", "reason": why});
-                    (json!({"presentmon": e, "nvidia_smi": e}), Value::Null)
+                    (json!({"presentmon": e, "present_etw": e, "nvidia_smi": e}), Value::Null)
                 }
             };
             ev.ev(json!({"event": "external-tools", "tools": e}));

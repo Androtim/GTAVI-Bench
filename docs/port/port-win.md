@@ -66,6 +66,24 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 - `nvidia_smi_once(exe) -> Vec<NvSmiRow>`, `parse_nvidia_smi(text)`.
 - `PresentMon::start(exe, pid, csv, args: Option<&[String]>)` / `.stop()`; default args for
   PresentMon 2.x in `PRESENTMON_ARGS` (`{pid}`, `{csv}` substituted). Parsing the CSV is bench-core's.
+- GPU engines per process: `GpuEngineProcess::new(pid)?.sample() -> GpuEngineSample { epoch,
+  engine_3d_pct, compute_pct, copy_pct, video_decode_pct, video_encode_pct, busiest_pct, engines }`
+  (PDH "GPU Engine(pid_<pid>_*)", grouped by `engtype_` by the pure `engine_summary`); `csv_row()`
+  matches `GPUENGINE_HEADER` (`gpuengine.csv`).
+
+### `etw`: the tool's own present capture
+- `rights() -> Result<how, why>` (elevated, or a member of Performance Log Users, from the token;
+  never prompts), `probe()` (starts and stops an empty session, "GTAVI-Bench rights probe").
+- `check_layouts() -> Vec<String>`: bench-core's event layouts against this system's manifests
+  (TDH, no rights needed); a mismatch refuses the capture.
+- `PresentCapture::start(pid) -> Result<PresentCapture, StartError>` (`NoRights` / `Failed`, with
+  `status()` and `reason()`): a real-time session "GTAVI-Bench presents" with the DXGI, DxgKrnl
+  and Win32k providers (event-id filter, unfiltered as fallback), QPC timestamps, ProcessTrace on
+  its own thread feeding bench-core's `Tracker`. A stale session of that name (ours) is stopped
+  first. `PresentCapture::synthetic(pid, fps, drop_every)` feeds made-up events on the real clock
+  (tests). `stop() -> CaptureOutcome`; dropping it also stops the session.
+- `CaptureOutcome::write(run_dir) -> (run.json present_etw record, present_trace)`: writes
+  `presents.csv` and, when measured, `present-trace.csv`.
 
 ### `winproc`: launch and close
 - `launch(&LaunchSpec { exe, args, cwd, env (overlay), env_clear, stdout_path }) -> Launched`:

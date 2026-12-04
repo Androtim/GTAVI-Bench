@@ -46,7 +46,9 @@ pub fn registry() -> Vec<CollectorInfo> {
         c("gpu_process_memory", "implemented", "PDH GPU Process Memory", Some(1.0), None, true),
         c("layer_frame_log", "implemented", "layer per-frame CSV (adapter profile frame_log)", None, None, true),
         c("nvidia_smi", "implemented", "nvidia-smi --query-gpu", Some(1.0), Some("nvidia-smi"), false),
+        c("gpu_engine", "implemented", "PDH GPU Engine utilisation of the game PID", Some(1.0), None, true),
         c("presentmon", "implemented", "PresentMon CSV (runner only; the CSV is read by bench-core)", None, Some("PresentMon"), false),
+        c("present_etw", "implemented", "ETW real-time session: DXGI, DxgKrnl and Win32k present events of the game PID", None, None, false),
         c("shader_compiles", "stub", "layer log pattern", None, None, true),
         c("video", "implemented", "Windows Graphics Capture of the game window, Media Foundation H.264", None, None, true),
     ]
@@ -386,6 +388,90 @@ impl GpuProcessMemory {
     }
 }
 
+// ------------------------------------------------------------------ per-process GPU engine use
+
+/// One per-process GPU engine sample: the busiest engine of each kind, percent (PDH "GPU Engine",
+/// the counters Task Manager's GPU columns read). None: the process had no engine of that kind.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GpuEngineSample {
+    pub epoch: f64,
+    pub engine_3d_pct: Option<f64>,
+    pub compute_pct: Option<f64>,
+    pub copy_pct: Option<f64>,
+    pub video_decode_pct: Option<f64>,
+    pub video_encode_pct: Option<f64>,
+    /// the busiest engine of any kind
+    pub busiest_pct: Option<f64>,
+    /// engine instances that reported the process
+    pub engines: usize,
+}
+
+/// The `gpuengine.csv` header.
+pub const GPUENGINE_HEADER: &str = "epoch,engine_3d_pct,compute_pct,copy_pct,video_decode_pct,video_encode_pct,busiest_pct,engines";
+
+impl GpuEngineSample {
+    pub fn csv_row(&self) -> String {
+        let o = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or_default();
+        format!("{:.3},{},{},{},{},{},{},{}", self.epoch, o(self.engine_3d_pct), o(self.compute_pct), o(self.copy_pct),
+                o(self.video_decode_pct), o(self.video_encode_pct), o(self.busiest_pct), self.engines)
+    }
+}
+
+/// Group "GPU Engine" instances (`pid_<pid>_luid_<hi>_<lo>_phys_<n>_eng_<n>_engtype_<kind>`) by engine
+/// kind: 3D, Compute (Compute_N, Cuda), Copy, VideoDecode, VideoEncode; each kind's value is its
+/// busiest engine (an engine's own value is capped at 100). Instances of other processes are ignored.
+pub fn engine_summary(pid: u32, inst: &BTreeMap<String, f64>) -> GpuEngineSample {
+    let prefix = format!("pid_{pid}_");
+    let mut s = GpuEngineSample { epoch: epoch_s(), ..Default::default() };
+    let up = |slot: &mut Option<f64>, v: f64| *slot = Some(slot.map_or(v, |x: f64| x.max(v)));
+    for (name, v) in inst {
+        if !name.starts_with(&prefix) {
+            continue;
+        }
+        let Some(kind) = name.rsplit_once("_engtype_").map(|x| x.1) else { continue };
+        let v = v.clamp(0.0, 100.0);
+        s.engines += 1;
+        let k = kind.to_ascii_lowercase();
+        if k == "3d" {
+            up(&mut s.engine_3d_pct, v);
+        } else if k.starts_with("compute") || k == "cuda" {
+            up(&mut s.compute_pct, v);
+        } else if k == "copy" {
+            up(&mut s.copy_pct, v);
+        } else if k == "videodecode" {
+            up(&mut s.video_decode_pct, v);
+        } else if k == "videoencode" {
+            up(&mut s.video_encode_pct, v);
+        }
+        up(&mut s.busiest_pct, v);
+    }
+    s
+}
+
+/// PDH "GPU Engine(pid_<pid>_*)\Utilization Percentage" for one process (a rate: the first
+/// reading after opening covers the time since [`GpuEngineProcess::new`]).
+pub struct GpuEngineProcess {
+    pid: u32,
+    pdh: Pdh,
+    path: String,
+}
+
+impl GpuEngineProcess {
+    pub fn new(pid: u32) -> crate::Result<Self> {
+        let path = format!(r"\GPU Engine(pid_{pid}_*)\Utilization Percentage");
+        let pdh = Pdh::new(&[&path])?;
+        if pdh.paths().is_empty() {
+            return Err("the GPU Engine performance counters are not available".into());
+        }
+        Ok(GpuEngineProcess { pid, pdh, path })
+    }
+
+    pub fn sample(&self) -> GpuEngineSample {
+        let r = self.pdh.read();
+        engine_summary(self.pid, &r.get(&self.path).map(|x| x.instances()).unwrap_or_default())
+    }
+}
+
 // ------------------------------------------------------------------ nvidia-smi (optional)
 
 pub const NVSMI_FIELDS: &[&str] = &["utilization.gpu", "clocks.gr", "clocks.mem", "temperature.gpu", "power.draw", "memory.used", "memory.total"];
@@ -585,6 +671,30 @@ mod tests {
         assert_eq!(s.csv_row().split(',').count(), PROCMEM_HEADER.split(',').count());
         let g = GpuProcessMemory::new(std::process::id()).unwrap().sample();
         assert!(g.dedicated_bytes.unwrap_or(0.0) >= 0.0);
+    }
+
+    #[test]
+    fn gpu_engine_instances_grouped_by_kind() {
+        let mut m = BTreeMap::new();
+        for (k, v) in [("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_0_engtype_3D", 61.5),
+                       ("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_1_engtype_Copy", 3.0),
+                       ("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_2_engtype_Copy", 12.0),
+                       ("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_5_engtype_Compute_0", 140.0),
+                       ("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_7_engtype_VideoDecode", 0.0),
+                       ("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_9_engtype_Graphics_1", 1.0),
+                       ("pid_420_luid_0x00000000_0x0000D1A3_phys_0_eng_0_engtype_3D", 99.0),
+                       ("pid_42_luid_0x00000000_0x0000D1A3_phys_0_eng_3", 50.0)] {
+            m.insert(k.to_string(), v);
+        }
+        let s = engine_summary(42, &m);
+        assert_eq!((s.engine_3d_pct, s.copy_pct, s.compute_pct, s.video_decode_pct, s.video_encode_pct), (Some(61.5), Some(12.0), Some(100.0), Some(0.0), None));
+        assert_eq!((s.busiest_pct, s.engines), (Some(100.0), 6));
+        assert_eq!(s.csv_row().split(',').count(), GPUENGINE_HEADER.split(',').count());
+        assert_eq!(engine_summary(7, &m).engines, 0);
+        // the live counters for this test process (it may own no engine: zero instances is fine)
+        let g = GpuEngineProcess::new(std::process::id()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(g.sample().busiest_pct.unwrap_or(0.0) <= 100.0);
     }
 
     #[test]
