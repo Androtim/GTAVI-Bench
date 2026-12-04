@@ -3688,7 +3688,12 @@
       "launcher.txt": -3,
       "Warm Used": -3,
       "VICTORY_FRAMEGEN_SMOOTH_MOTION_CHECK": 3
-     }
+     },
+     "files": [
+      "Play-V7.cmd",
+      "Launcher-V7.cmd",
+      "early-keys.txt"
+     ]
     },
     "capability_evidence": {
      "key_file_input": "VICTORY_KEYS_FILE"
@@ -4031,8 +4036,11 @@
       "VICTORY_OUTPUT": 1
      },
      "files": [
-      "apps/victory/src/launcher/window.rs"
-     ]
+      "apps/victory/src/launcher/window.rs",
+      "apps/victory/src/launcher.rs",
+      "apps/victory/src/rpf_scan.rs"
+     ],
+     "priority": 4
     },
     "capability_evidence": {
      "key_file_input": "VICTORY_KEYS_FILE"
@@ -4388,7 +4396,13 @@
      },
      "exe_strings_required": [
       "unified memory is not there"
-     ]
+     ],
+     "files": [
+      "run.conf.default",
+      "setup.sh",
+      "env.sh"
+     ],
+     "priority": 4
     },
     "capability_evidence": {
      "key_file_input": "VICTORY_KEYS_FILE"
