@@ -723,6 +723,23 @@ fn streaming_gate_and_camera_state() {
     let seg = |r: &Value| r["segments"].as_array().unwrap().iter().find(|s| s["id"] == json!(m0.id)).unwrap().clone();
     let (a, b) = (seg(&base), seg(&shifted));
     assert!((b["start_s"].as_f64().unwrap() - a["start_s"].as_f64().unwrap() - shift).abs() < 1.0, "{} -> {}", a["start_s"], b["start_s"]);
+
+    // a gate that timed out on a segment with no shot (a transition): the warning goes to the next
+    // measured shot, with the move named (coordinator, 2026-12-04)
+    let ti = plan.iter().position(|s| !s.measured && plan.iter().skip_while(|t| t.id != s.id).any(|t| t.measured))
+        .expect("an unmeasured segment before a measured one");
+    let next = plan[ti..].iter().find(|s| s.measured).unwrap().clone();
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "stream-gate", "phase": "end", "segment": plan[ti].id, "shot": null, "settled": false, "seconds": 20.0, "reason": "draws still rising"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "STREAM_NOT_SETTLED").expect("carried to the next shot");
+    assert_eq!(f["severity"], "warn", "{f}");
+    assert!(f["detail"].as_str().unwrap().starts_with("streaming had not settled during the move before this shot"), "{f}");
+    assert_eq!(f["segments"], json!([next.id]), "{f}");
+    let sn = shot_of(&r, &next.id);
+    assert!(sn["flags"].as_array().unwrap().iter().any(|f| f == "STREAM_NOT_SETTLED"), "{}", sn["flags"]);
+    assert_eq!(sn["valid"], shot_of(&base, &next.id)["valid"]);
 }
 
 /// 0.6.0: a shot's own time of day: requested, lighting, set and the clock at the start and end of its window;

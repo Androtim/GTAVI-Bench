@@ -5,7 +5,7 @@
 //! given as text (detection is decided by the path's wording) and persists the user config as JSON.
 //! Path wording the mock understands (for trying the UI):
 //! - layer: `...victory...exe` or a folder -> Supported VIctory; `xmem` -> Partial; a folder with
-//!   `src`/`source` in it -> "Source code, not a build" with a suggestion; anything else -> Unsupported;
+//!   `src`/`source` in it -> "Source code, not a build" (nothing built in it); anything else -> Unsupported;
 //!   `cold`/`stale` in the layer path force that shader-cache state.
 //! - game: a path mentioning `gtavi`, `game` or `game_scarlett_master.exe` is valid.
 
@@ -219,8 +219,8 @@ impl Service for MockService {
         let is_exe = text.ends_with(".exe");
         let folder = if is_exe { path.parent().map(Path::to_path_buf).unwrap_or_default() } else { path.to_path_buf() };
         if !is_exe && (text.contains("\\src") || text.contains("source")) {
-            let built = folder.join("target").join("release").join("victory.exe").to_string_lossy().into_owned();
-            let mut d = unsupported(LayerKind::Source, "Source code, not a build.".into(), Some(built));
+            // the real detection picks a build under target/release itself; this is a tree with none
+            let mut d = unsupported(LayerKind::Source, "This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README.".into(), None);
             d.profile_id = "victory".into();
             d.profile_title = "VIctory (play front-end, F1 settings menu)".into();
             d.family = "VIctory".into();

@@ -15,7 +15,7 @@
   const game = mode === "empty" ? "" : "D:\\Games\\GTAVI";
   const det = (p) => {
     if (p.endsWith("src")) return { path: p, kind: "source", exe: null, profileId: "victory", profileTitle: "VIctory (play front-end, F1 settings menu)", family: "VIctory", confidence: "medium", score: 5, profileStatus: "ready",
-      support: { level: "unsupported", reasons: ["Source code, not a build."], suggestion: p + "\\target\\release\\victory.exe" }, capabilities: [], facts: [], evidence: [] };
+      support: { level: "unsupported", reasons: ["This is source code, not a build: pick the built exe (usually target\\release\\victory.exe) or a release folder. To build it, see the layer's README."], suggestion: null }, capabilities: [], facts: [], evidence: [] };
     const partial = p.includes("xmem");
     return { path: p, kind: "build", exe: p, profileId: partial ? "victory-xmem" : "victory", profileTitle: partial ? "VIctory-xmem (unified-memory build)" : "VIctory (play front-end, F1 settings menu)",
       family: "VIctory", confidence: partial ? "medium" : "high", score: 9, profileStatus: partial ? "partial" : "ready",

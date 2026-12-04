@@ -54,7 +54,9 @@ fn ipc_commands_answer_with_camel_case_json() {
     let src = invoke(&w, "detect_layer", json!({"path": "C:\\layers\\my-layer\\src"})).unwrap();
     assert_eq!(src["kind"], "source");
     assert_eq!(src["support"]["level"], "unsupported");
-    assert!(src["support"]["suggestion"].as_str().unwrap().ends_with("victory.exe"));
+    // nothing built in it: the hint says where a build usually is (a built one would be picked instead)
+    assert!(src["support"]["suggestion"].is_null());
+    assert!(src["support"]["reasons"][0].as_str().unwrap().starts_with("This is source code, not a build: pick the built exe (usually target\\release\\"), "{}", src["support"]);
 
     let game = invoke(&w, "validate_game_folder", json!({"path": "D:\\Games\\GTAVI"})).unwrap();
     assert_eq!(game["ok"], true);

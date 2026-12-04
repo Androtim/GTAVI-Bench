@@ -875,6 +875,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     // a stream-focus event that set it; else why not
     let focus_set = run.event("stream-focus", &[("set", json!(true))]).is_some();
     let focus_why = run.event("stream-focus", &[]).and_then(|e| e["reason"].as_str()).unwrap_or("the run recorded no streaming focus").to_string();
+    // a stream gate that timed out on a segment that is not measured (a transition, no shot): its
+    // warning goes to the next measured shot instead (coordinator, 2026-12-04)
+    let mut carried_stream: Option<String> = None;
     for seg in &timeline {
         let (a, b) = seg_window(run, seg, t0);
         // without a held pin from `cut` on, the segment's data stop there
@@ -883,12 +886,23 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let id = seg.id.as_str();
         let mut sf: Vec<&str> = vec![];
         if let Some(g) = gate_of(id) {
-            if g["settled"] == json!(false) {
+            if g["settled"] == json!(false) && !seg.measured {
+                carried_stream = Some(format!("streaming had not settled during the move before this shot ({:.0} s at {}: {})",
+                    g["seconds"].as_f64().unwrap_or(0.0), id, g["reason"].as_str().unwrap_or("no reason recorded")));
+            } else if g["settled"] == json!(false) {
                 // a warning, not an invalid shot (coordinator for the owner, 2026-12-04): the shot stays in the
                 // score and its card shows a STREAMING badge
                 flags.add("STREAM_NOT_SETTLED", "warn", format!("the world had not finished streaming in after {:.0} s at this pose ({})",
                     g["seconds"].as_f64().unwrap_or(0.0), g["reason"].as_str().unwrap_or("no reason recorded")), Some(id));
                 sf.push("STREAM_NOT_SETTLED");
+            }
+        }
+        if seg.measured {
+            if let Some(why) = carried_stream.take() {
+                if !sf.contains(&"STREAM_NOT_SETTLED") {
+                    flags.add("STREAM_NOT_SETTLED", "warn", why, Some(id));
+                    sf.push("STREAM_NOT_SETTLED");
+                }
             }
         }
         // what the stills checker saw in the shot's pictures (`image-check` events written by the

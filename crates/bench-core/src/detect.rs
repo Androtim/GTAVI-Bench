@@ -232,6 +232,20 @@ fn is_source_tree(t: &Tree) -> bool {
     SOURCE_MARKERS.iter().any(|m| t.exists(m))
 }
 
+/// Any program in target/release (then target/debug) that is not a build helper or a launcher: a
+/// renamed layer built from source (its strings decide the family). Newest first.
+fn built_any(t: &Tree, folder_parts: &[String]) -> Option<String> {
+    for d in ["target/release", "target/debug"] {
+        let mut exes: Vec<&Entry> = t.children(d).into_iter()
+            .filter(|f| !f.dir && f.rel.to_lowercase().ends_with(".exe") && !helper_rel(folder_parts, &f.rel) && !is_launcher_name(&f.rel)).collect();
+        exes.sort_by(|a, b| b.mtime.partial_cmp(&a.mtime).unwrap());
+        if let Some(e) = exes.first() {
+            return Some(e.rel.clone());
+        }
+    }
+    None
+}
+
 fn built_candidates(t: &Tree, names: &[String], folder_parts: &[String]) -> Vec<String> {
     let mut dirs: Vec<String> = vec![];
     for e in t.entries.iter().filter(|e| e.dir) {
@@ -488,10 +502,14 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
         if let Some(e) = top_layer.first() {
             exe = Some(e.rel.clone());
         } else if is_source_tree(&t) {
-            kind = "source".into();
-            if let Some(b) = built_candidates(&t, &all_names, &folder_parts).into_iter().next() {
-                suggestion = Some(b.clone());
+            // a source tree with a built layer under target/release or target/debug (or build/): that build
+            // is the layer; "source code, not a build" only when nothing is built (coordinator, 2026-12-04)
+            let built = built_candidates(&t, &all_names, &folder_parts).into_iter().next().or_else(|| built_any(&t, &folder_parts));
+            if let Some(b) = built {
+                notes.push(format!("source folder: its build {b} is used"));
                 exe = Some(b);
+            } else {
+                kind = "source".into();
             }
         } else if let Some(first) = release.first() {
             // a release folder: the layer in a wrapper folder, bin/, runner/ or target/<profile>/
@@ -708,7 +726,9 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
     let sugg = d.suggestion.as_ref().map(|s| if folder_display.is_empty() { s.clone() } else { format!("{folder_display}/{s}") });
     match d.kind.as_str() {
         "missing" => red.push("the path does not exist".into()),
-        "source" => red.push(format!("This is source code, not a build{}", match &sugg { Some(s) => format!(": use {s} instead"), None => ": build it first (see the layer's README)".into() })),
+        // only when nothing is built under the folder (a built layer there is picked instead)
+        "source" => red.push(format!("This is source code, not a build: pick the built exe (usually target\\release\\{}) or a release folder. To build it, see the layer's README.",
+            strs(p.detect().get("exe_names")).first().cloned().unwrap_or_else(|| "<name>.exe".into()))),
         "helper" => red.push("this executable is a build helper or test binary, not the layer".into()),
         "incomplete" => red.push(d.notes.iter().find(|n| n.starts_with("incomplete build")).cloned().unwrap_or_else(|| "incomplete build".into())),
         "no-exe" => red.push(format!("no layer executable in this folder{}", sugg.as_ref().map(|s| format!(": use {s} instead")).unwrap_or_default())),

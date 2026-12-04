@@ -4,6 +4,30 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.0] - Unreleased
+
+### Changed
+
+- PortWatch is the default preset. Its refusal shows under the preset before Run, and Run is greyed
+  out while it stands. Runs started by scripts should name `--preset`.
+- An invalid shot drops only that shot; the run stays valid with the shots left. HUD in a shot's
+  picture and a stream gate that timed out are warnings with HUD and STREAMING chips on the shot
+  (with INPUT, the user's input reaching the game). The idle camera's flags are information only.
+- A stream gate that timed out during a move between shots (a transition) warns on the next
+  measured shot: "streaming had not settled during the move before this shot".
+- TOTAL TIME LEFT counts down through the waits and names the wait. A gated segment's time of day
+  is set inside the streaming hold.
+- Release folders are detected (the layer's own exe, never the release's launchers); victory-bogdy
+  runs as an env-only VIctory fork. Layer names for releases without git come from the release
+  files, folder and archive names. Result file names carry the layer, not the date.
+- A source folder with a built layer under target\release or target\debug uses that build. "This is
+  source code, not a build" shows only when nothing is built there, and says where to look.
+- The launcher checks the layer and preset off the UI thread, starts with no layer filled in, and
+  greys out Run while checking or for an unsupported layer.
+- Stills keep `<shot>-0.jpg` and `<shot>-1.jpg` only (no `<shot>.jpg` copy).
+- Camera pin: signature scans search the title image first and cache their places per game and
+  layer build.
+
 ## [0.4.0] - Unreleased
 
 ### Changed
