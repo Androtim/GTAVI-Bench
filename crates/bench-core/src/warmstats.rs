@@ -159,8 +159,23 @@ impl WarmStats {
     /// What a warm-up of `layer` on this game build and path is expected to take: this layer's
     /// newest records, else every layer's, else the shipped default.
     pub fn expect(&self, game_build: &str, path_id: &str, layer: &str) -> Expectation {
-        let Some(all) = self.warmups.get(&Self::key(game_build, path_id)).filter(|v| !v.is_empty()) else {
-            return Expectation::default();
+        // This path's records; else, for a path changed in order or version (the same shots in
+        // another order), those of other paths of the same game build: a guess, but a better one
+        // than the shipped default (every length after ready is route-relative, so it carries over).
+        let exact = self.warmups.get(&Self::key(game_build, path_id)).filter(|v| !v.is_empty());
+        let same_build: Vec<WarmRecord>;
+        let all: &Vec<WarmRecord> = match exact {
+            Some(v) => v,
+            None => {
+                let prefix = format!("{}|", if game_build.is_empty() { "unknown" } else { game_build });
+                let mut recs: Vec<&WarmRecord> = self.warmups.iter().filter(|(k, _)| k.starts_with(&prefix)).flat_map(|(_, v)| v.iter()).collect();
+                recs.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+                if recs.is_empty() {
+                    return Expectation::default();
+                }
+                same_build = recs.into_iter().cloned().collect();
+                &same_build
+            }
         };
         let mine: Vec<&WarmRecord> = all.iter().filter(|r| r.layer == layer).collect();
         let (recs, basis): (Vec<&WarmRecord>, Basis) = if mine.is_empty() {
@@ -215,9 +230,11 @@ mod tests {
         s.add("1.0.2.1", "standard", rec("darner", 368.0, 350.0, 303.0));
         let e = s.expect("1.0.2.1", "standard", "darner");
         assert_eq!((e.basis, e.runs, e.settle_s, e.after_extra_s, e.made), (Basis::ThisLayer, 1, 368.0, 47.0, Some(2000.0)));
-        // another game build or path: nothing learned
+        // another game build: nothing learned; another path of the same build: its records are the guess
         assert_eq!(s.expect("1.0.2.2", "standard", "darner").basis, Basis::Default);
-        assert_eq!(s.expect("1.0.2.1", "other", "darner").basis, Basis::Default);
+        let other = s.expect("1.0.2.1", "other", "darner");
+        assert_eq!((other.basis, other.runs, other.made), (Basis::ThisLayer, 1, Some(2000.0)));
+        assert_eq!(s.expect("1.0.2.1", "other", "revictory").basis, Basis::ThisLayer);
         // at most KEEP records; a layer's median is over its newest LAYER_RUNS
         for i in 0..40 {
             s.add("1.0.2.1", "standard", rec("darner", 100.0 + i as f64, 340.0, 303.0));
