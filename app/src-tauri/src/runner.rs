@@ -3153,7 +3153,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             pr.warmup.set(false);
             pr.send(RunPhase::Settling, "Starting the measured pass", Some("back at the route's start; starting the frame-time tools".into()), None, None, None, None,
                 camera_setup_status(now()));
-            ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
+            let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
+            ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
             wd.step("the measured pass, after the warm-up in the same process", measured_cap);
             tlc.release(now());
             let tz_m = tlc.wall(0.0);
