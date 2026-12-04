@@ -4,13 +4,18 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [0.5.23] - Unreleased
+## [0.5.24] - Unreleased
 
 ### Fixed
 
 - Darner's preload window is no longer taken for the game window (Bench 0.5.23 run of 2026-12-04 17:41: the run went to "Waiting for the title screen" 4.8 s after the launch while Darner made pipelines for 50 min, and the overlay sat on the small preload window in the middle of the desktop). Profiles name such windows (`[launch] preload_window_classes`, Darner's `DarnerPreload`); while one is up the run stays in its precompile step and shows the port's "N of M" progress and time left in the launcher. The overlay attaches only to the game's own picture: never a helper or preload window, a hidden, minimised or tiny one.
 - Darner's Warm shaders and run translates the game's shaders only (`darner shaders <game>`, about 2 min, with the launch's switches in its environment) and lets the warm-up route make the pipelines it uses, as for longroad. Its preload of every pipeline in the book (`DARNER_FIRST_START_PRELOAD=1`: 76,631 to make in that run) is opt-in only ("Precompile every shader of the game first", `--full-preload`).
 - A run whose launcher had just seeded the cache from the play cache now records that seed in its `play-seed` event (`seeded_before`) instead of only "already copied from this play cache".
+- A finished Warm shaders and run was marked Failed because the report schema lacked the warm-up readiness methods `warmup-capped` and `warmup-quiet`. Both are accepted now, and a report that fails its schema check no longer fails a completed run: the problems go to `report-problems.txt` and the result's message, and the raw data is kept.
+- PortWatch no longer says "exact" when it was not. Before the launch, missing DLSS files mean the closest upscaler, and a port told 3840x2160 on a smaller desktop runs closest at the desktop's size. After the run, a missing wanted runtime or a captured frame that is not 3840x2160 turns the result into PortWatch (closest), with the Not exact badge.
+- The run's frame-time row is labelled "(excluding streaming shots)" in summary.md, the HTML key numbers (with the count of frames of 1 s or more) and the result image's timing line.
+
+## [0.5.23] - Unreleased
 
 ### Changed
 
