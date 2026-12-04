@@ -25,6 +25,7 @@
   const st = {                          // the latest answers, for logic.js
     layerPath: "", det: null, detErr: null, gamePath: "", game: null, gameErr: null,
     eff: null, effErr: null, cache: null, warmup: "ask",
+    layerId: null,                      // the layer exe's identity (sha-256, automatic name)
   };
   let seq = 0;                          // drops answers to superseded questions
   let runId = null, finished = false;
@@ -49,7 +50,41 @@
       if (my !== seq) return;
       st.det = r.ok || null; st.detErr = r.err || null;
     }
+    st.layerId = null;
+    renderLayerName();
+    if (st.det && st.det.exe) {
+      const id = await call("layer_identity", { exe: st.det.exe, family: st.det.family || null });
+      if (my !== seq) return;
+      st.layerId = id.ok || null;
+      renderLayerName();
+    }
     await checkSettings();
+  }
+
+  // ---------------------------------------------------------------- layer name
+  // The user's own name for this exe, remembered by its sha-256; empty: the automatic name.
+  function renderLayerName() {
+    const row = $("layer-name-row"), id = st.layerId;
+    row.hidden = !(id && id.sha256);
+    if (row.hidden) return;
+    const names = cfg.advanced.layerNames || {};
+    const auto = id.name || "";
+    $("layer-name").placeholder = auto ? `${auto} (automatic)` : "A name for this build";
+    if (document.activeElement !== $("layer-name")) $("layer-name").value = names[id.sha256.toLowerCase()] || "";
+    const src = { user_label: "your name", product_name: "the exe's product name", file_description: "the exe's description",
+      window_title: "the window title", readme: "the README next to it", folder_name: "its folder", exe_file_name: "the exe's name" }[id.name_source];
+    $("layer-name-source").textContent = $("layer-name").value.trim() ? "shown on the result image" : (src ? `automatic, from ${src}` : "");
+  }
+
+  function setLayerName(v) {
+    const id = st.layerId;
+    if (!id || !id.sha256) return;
+    const names = Object.assign({}, cfg.advanced.layerNames || {});
+    const key = id.sha256.toLowerCase();
+    if (v.trim()) names[key] = v.trim(); else delete names[key];
+    cfg.advanced.layerNames = names;
+    save();
+    renderLayerName();
   }
 
   async function checkGame() {
@@ -290,6 +325,8 @@
     $("adv-ready").value = a.readinessTimeoutS;
     $("adv-overlay-hide").checked = !!a.overlayHideDuringMeasurement;
     $("adv-sound").checked = !!a.soundAtEnd;
+    $("adv-keep-raw").checked = !!a.keepRaw;
+    $("adv-mosaic").checked = !!a.stillsMosaic;
     $("adv-presentmon").value = a.presentmonPath || "";
     $("adv-channel").value = a.updateChannel || "stable";
     $("adv-repo").value = a.updateRepo || "";
@@ -354,6 +391,9 @@
     $("setup-actions").hidden = true; $("run-actions").hidden = false;
     $("start-now").hidden = true; $("cancel-run").hidden = false; $("open-results").hidden = true; $("back").hidden = true;
     $("run-result").hidden = true;
+    lastResult = null;
+    $("result-figure").hidden = true; $("result-score").hidden = true; $("result-card").removeAttribute("src");
+    $("image-status").textContent = ""; $("result-files").textContent = "";
     $("run-phase").textContent = "Preparing"; $("run-detail").textContent = ""; $("run-ends").textContent = "";
     $("run-shot").textContent = "Waiting for the world";
     $("run-bar").parentElement.classList.add("indeterminate"); $("run-bar").style.width = "";
@@ -412,6 +452,7 @@
     box.className = `result ${ok ? "ok" : "fail"}`;
     $("result-title").textContent = ok ? "Test complete" : r.status === "cancelled" ? "The test was cancelled" : "The test did not complete";
     $("result-lines").replaceChildren(...L.resultLines(r).map((l) => el("li", {}, l)));
+    showResult(r);
     $("run-phase").textContent = ok ? "Finished" : r.status === "cancelled" ? "Cancelled" : "Stopped";
     $("run-detail").textContent = "";
     $("run-ends").textContent = "";
@@ -424,6 +465,80 @@
     $("open-results").hidden = !r.runFolder; $("back").hidden = false;
     $("open-results").dataset.path = r.runFolder || "";
     call("notify_done", { ok, sound: !!cfg.advanced.soundAtEnd });
+  }
+
+  // ---------------------------------------------------------------- results (the card's look)
+  let lastResult = null;
+  const resultPath = (kind) => {
+    const f = lastResult && lastResult.result;
+    if (!f) return "";
+    return kind === "html" ? f.htmlPath || "" : f.imagePath || f.htmlPath || "";
+  };
+
+  // The score in the card's style, the result image itself (same picture as the PNG beside the
+  // HTML), Copy image / Save image, and what happened to the raw files.
+  async function showResult(r) {
+    lastResult = r;
+    const f = r.result;
+    if (!f) return;
+    const d = f.display;
+    const box = $("result-score");
+    box.replaceChildren();
+    if (d) {
+      box.hidden = false;
+      const pct = d.playablePct;
+      box.append(el("div", { class: "rs-head" },
+        el("div", { class: "rs-pct" }, pct === null || pct === undefined ? "–" : pct.toFixed(1), el("sup", {}, "%")),
+        el("div", { class: "rs-sub" },
+          el("div", { class: "rs-playable" }, d.playable),
+          el("div", { class: "rs-total" }, d.headline, d.qualifier ? el("span", { class: "rs-qual" }, " " + d.qualifier) : null))));
+      box.append(el("div", { class: "rs-parts" }, ...d.parts.map((p) => {
+        const w = p.points === null || p.points === undefined ? null : Math.min(100, p.points / 20);
+        return el("div", { class: "rs-part" },
+          el("div", { class: "rs-part-head" }, el("span", {}, p.label.split(" (")[0]),
+            p.judge ? el("b", { style: `color:${p.judgeColour}` }, p.judge) : null),
+          el("div", { class: "rs-part-val" }, p.points === null || p.points === undefined ? "not measured" : `${Math.round(p.points)} points`),
+          el("div", { class: "rs-bar", title: "0 to 2000 points; the line is the 1000-point reference" },
+            w === null ? null : el("i", { style: `width:${w.toFixed(1)}%;background:${p.judgeColour}` }), el("b")));
+      })));
+      const facts = [];
+      if (d.gameRam) facts.push(el("li", {}, `Game RAM (game process): ${d.gameRam.value} private working set median · ${d.gameRam.detail}`));
+      if (d.gpu || d.bottleneck) facts.push(el("li", {}, [d.gpu, d.bottleneck && d.bottleneck.text].filter(Boolean).join(" · ")));
+      if (d.paging) facts.push(el("li", { class: d.paging.high ? "amber" : "" }, d.paging.text));
+      if (d.pcRam) facts.push(el("li", { class: d.pcRam.low ? "amber" : "" }, d.pcRam.text + (d.pcRam.low ? " · low: explains hitches and paging" : "")));
+      if (facts.length) box.append(el("ul", { class: "rs-facts" }, ...facts));
+    }
+    const files = [];
+    if (f.htmlPath) files.push(`Report: ${f.htmlPath}`);
+    if (f.imagePath) files.push(`Image: ${f.imagePath}`);
+    if (f.mosaicPath) files.push(`Mosaic: ${f.mosaicPath}`);
+    if (f.rawNote) files.push(f.rawNote);
+    for (const p of f.problems || []) files.push(p);
+    $("result-files").replaceChildren(...files.map((t) => el("div", {}, t)));
+    $("open-html").hidden = !f.htmlPath;
+    const src = resultPath("image");
+    if (src) {
+      const img = await call("result_image", { path: src });
+      if (lastResult !== r) return;
+      if (img.ok) { $("result-card").src = img.ok; $("result-figure").hidden = false; }
+      else $("result-files").append(el("div", { class: "amber" }, `The result image could not be shown: ${img.err.message || img.err}`));
+    }
+  }
+
+  async function copyImage() {
+    const p = resultPath("image");
+    if (!p) return;
+    $("image-status").textContent = "Copying…";
+    const r = await call("copy_result_image", { path: p });
+    $("image-status").textContent = r.ok !== undefined ? "Copied: paste it into a chat or a document." : `Not copied: ${r.err.message || r.err}`;
+  }
+
+  async function saveImage() {
+    const p = resultPath("image");
+    if (!p) return;
+    const r = await call("save_result_image", { path: p });
+    if (r.err) $("image-status").textContent = `Not saved: ${r.err.message || r.err}`;
+    else if (r.ok) $("image-status").textContent = `Saved: ${r.ok}`;
   }
 
   // ---------------------------------------------------------------- start
@@ -467,6 +582,12 @@
     bindAdvanced("adv-ready", "readinessTimeoutS", (e) => Math.max(30, parseInt(e.value, 10) || 360));
     bindAdvanced("adv-overlay-hide", "overlayHideDuringMeasurement", (e) => e.checked);
     bindAdvanced("adv-sound", "soundAtEnd", (e) => e.checked);
+    bindAdvanced("adv-keep-raw", "keepRaw", (e) => e.checked);
+    bindAdvanced("adv-mosaic", "stillsMosaic", (e) => e.checked);
+    $("layer-name").addEventListener("change", () => setLayerName($("layer-name").value));
+    $("copy-image").addEventListener("click", copyImage);
+    $("save-image").addEventListener("click", saveImage);
+    $("open-html").addEventListener("click", () => resultPath("html") && call("open_report", { path: resultPath("html") }));
     bindAdvanced("adv-presentmon", "presentmonPath", (e) => e.value.trim());
     bindAdvanced("adv-channel", "updateChannel", (e) => e.value);
     bindAdvanced("adv-repo", "updateRepo", (e) => e.value.trim());

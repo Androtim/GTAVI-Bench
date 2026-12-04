@@ -46,7 +46,10 @@
     list_settings: () => specs.map(([key, label, choices]) => ({ key, label, help: "", kind: choices.length ? "choice" : "integer", choices })),
     shots: () => shots,
     load_config: () => ({ layerPath: layer, gamePath: game, presetId: startPreset, overrides, outputDir: "", overlay: true, video: false,
-      advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable" } }),
+      advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable",
+        keepRaw: false, stillsMosaic: false, layerNames: {} } }),
+    layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
+    result_image: () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760"><rect width="960" height="760" rx="22" fill="#13151d"/><text x="40" y="80" fill="#a4abbd" font-family="sans-serif" font-size="18">result image (preview stand-in)</text></svg>'),
     detect_layer: (a) => det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
     effective_settings: (a) => {
@@ -82,7 +85,18 @@
           { text: "Now: 73 fps, 14 ms per frame (last second)", style: "normal" }, { text: "Camera: pinned   Time of day: 12:00 held", style: "normal" }] } });
       if (mode === "result") listeners["run-finished"]({ payload: { runId: "r1", status: "completed", message: "Report written.", runFolder: "C:\\out\\r1", reportPath: null,
         shots: shots.map((s, i) => ({ name: s.id, valid: true, frameTimeMedianMs: 9.8 + 2.3 * i, frameTimeP95Ms: 13 + 3 * i, frameTimeP99Ms: 16.7 + 4 * i, fpsMean: 90 - 12 * i, flags: [] })),
-        privateCommitPeakGib: 21.0, workingSetPeakGib: 12.5, flags: [] } });
+        privateCommitPeakGib: 21.0, workingSetPeakGib: 12.5, flags: [],
+        result: { htmlPath: "C:\out\r1\r1.html", imagePath: "C:\out\r1\r1.png", mosaicPath: null, rawKept: false,
+          rawNote: "Raw files removed after the HTML was checked (keep them with Settings > Advanced > Raw data).", problems: [],
+          display: { headline: "Score 546", qualifier: "(partial: streaming not measured)", total: 546, provisional: false, partial: true,
+            playable: "Playable: 59.8 % (17.9 fps average)", playablePct: 59.8, keyNumbers: [], about: [], notes: [],
+            parts: [["frame_rate", "Frame rate", 598, "POOR", "#f59e0b"], ["smoothness", "Smoothness (frame-time consistency)", 201, "BAD", "#ef4444"],
+              ["memory", "Memory", 910, "MEH", "#eab308"], ["loading", "Loading", 779, "MEH", "#eab308"], ["streaming", "Streaming", null, null, null]]
+              .map(([id, label, points, judge, judgeColour]) => ({ id, label, points, judge, judgeColour, text: "", weightPct: 0 })),
+            gameRam: { value: "6.6 GiB", label: "", detail: "Working set 16.1 / 16.4 GiB · private commit 24.5 / 25.0 GiB · dedicated VRAM 11.9 / 12.2 GiB (median / peak)" },
+            pcRam: { low: true, text: "PC: 32 GB RAM · 16.6 GiB available at start · 0.5 GiB median available while measuring" },
+            gpu: "RTX 5070 Ti 16 GB", bottleneck: { kind: "cpu", text: "CPU-bound: busiest core 94 %, GPU 68 %" },
+            paging: { perS: 7.1, high: false, text: "paging 7.1 hard faults/s (game process, 1575 total)" } } } } });
     }
     window.__shot = true;
   });

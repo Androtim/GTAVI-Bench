@@ -214,6 +214,26 @@ pub async fn save_result_image<R: Runtime>(window: tauri::Window<R>, path: Strin
     Ok(Some(target.to_string_lossy().into_owned()))
 }
 
+/// "Open the HTML report": the run's .html in the default browser (only an existing .html file).
+#[tauri::command]
+pub fn open_report(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    let is_html = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html"));
+    if !is_html || !p.is_file() {
+        return Err(format!("{} is not a run's HTML report.", p.display()));
+    }
+    std::process::Command::new("explorer.exe").arg(&p).spawn().map(|_| ()).map_err(|e| format!("the report could not be opened: {e}"))
+}
+
+/// The layer exe's identity for the launcher's "Layer name" field: its sha-256 (the key the
+/// user's name is stored under) and the name the tool would use without one, with its source.
+#[tauri::command]
+pub async fn layer_identity(exe: String, family: Option<String>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || bench_win::layerid::identify(Path::new(&exe), family.as_deref(), None))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// The end of a test: flash the taskbar button (never takes focus) and optionally beep.
 #[tauri::command]
 pub fn notify_done<R: Runtime>(app: AppHandle<R>, ok: bool, sound: bool) {
@@ -259,6 +279,8 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         result_image,
         copy_result_image,
         save_result_image,
+        layer_identity,
+        open_report,
         notify_done,
         ui_ready,
     ])
