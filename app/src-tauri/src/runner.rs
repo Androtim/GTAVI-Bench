@@ -1898,6 +1898,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 });
             }
             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
+            if let (Some(r), true) = (recorder.as_ref(), seg.measured) {
+                // picture checks on the segment's own frames, written before the report is built:
+                // letterbox bars (the idle camera), softening, and the HUD on screen
+                let v = r.image_verdict(tz + seg.start, tz + seg.end);
+                if v.samples >= bench_core::imagecheck::IDLE_MIN_SAMPLES {
+                    ev.ev(json!({"event": "image-check", "segment": seg.id, "shot": seg.shot, "hud_visible": v.hud_visible(),
+                                 "letterbox": v.idle_camera(), "softened": v.softened(), "samples": v.samples, "detail": v.detail()}));
+                } else {
+                    ev.ev(json!({"event": "image-check", "segment": seg.id, "shot": seg.shot, "hud_visible": null, "letterbox": null,
+                                 "softened": null, "samples": v.samples, "detail": "too few new frames to judge the picture"}));
+                }
+            }
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));
