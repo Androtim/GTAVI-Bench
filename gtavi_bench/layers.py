@@ -378,13 +378,17 @@ def _all_needles(profiles) -> set[str]:
         d = p.data.get("detect", {})
         out |= set(d.get("exe_strings", {}))
         out |= set(p.data.get("capability_evidence", {}).values())
+        out |= set(p.data.get("setting_evidence", {}).values())
     return out
 
 
 def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profile, dict, list[str]]:
-    """Enable a capability only when its evidence string is in the executable (when the profile names one)."""
+    """Enable a capability only when its evidence string is in the executable (when the profile names one).
+    `[setting_evidence]` does the same for a setting: a fork of the lineage whose executable lacks the
+    setting's switch has neither the setting nor its map rules (SETTINGS_UNCONTROLLED, never faked)."""
     req = p.data.get("capability_evidence", {})
-    if not req:
+    sreq = p.data.get("setting_evidence", {})
+    if not req and not sreq:
         return p, {}, []
     status, notes = {}, []
     caps = dict(p.capabilities)
@@ -398,9 +402,24 @@ def _with_capability_evidence(p: Profile, found: set[str] | None) -> tuple[Profi
             if caps.get(cap):
                 caps[cap] = ""
                 notes.append(f"{cap} disabled: the executable does not contain {s}")
+    dropped = []
+    for key, s in sreq.items():
+        if found is None:
+            status[f"setting:{key}"] = "not checked"
+        elif s in found:
+            status[f"setting:{key}"] = "found"
+        else:
+            status[f"setting:{key}"] = "missing"
+            if key in caps.get("settings", []):
+                dropped.append(key)
+                notes.append(f"{key} left to the layer (SETTINGS_UNCONTROLLED): the executable does not contain {s}")
+    if dropped:
+        caps["settings"] = [k for k in caps.get("settings", []) if k not in dropped]
     if caps == p.capabilities:
         return p, status, notes
     data = {**p.data, "capabilities": caps}
+    if dropped:
+        data["map"] = [r for r in p.data.get("map", []) if r.get("setting") not in dropped]
     return Profile(p.id, p.version, p.status, p.title, data, p.file), status, notes
 
 
