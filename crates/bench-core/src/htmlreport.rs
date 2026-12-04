@@ -86,8 +86,10 @@ pub struct Assets {
 
 /// The run's file name without extension: "GTAVI-Bench <layer> <YYYY-MM-DD HH-MM-SS>".
 pub fn file_base(rep: &Value) -> String {
-    let layer = rep.pointer("/provenance/layer/name").or(rep.pointer("/provenance/layer/profile/id")).and_then(Value::as_str).unwrap_or("layer");
     let clean = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.+".contains(c) { c } else { '-' }).collect::<String>();
+    // the layer's identity (name and release, as in the run folder's name), else its profile name
+    let layer = rep.pointer("/provenance/layer/identity").and_then(|id| crate::layerid::run_slug(id, None))
+        .unwrap_or_else(|| clean(rep.pointer("/provenance/layer/name").or(rep.pointer("/provenance/layer/profile/id")).and_then(Value::as_str).unwrap_or("layer")));
     let id = rep.pointer("/run/run_id").and_then(Value::as_str).unwrap_or("");
     // run ids start with the local time: 20261204-044214
     let when = match (id.get(0..8), id.get(9..15)) {
@@ -95,7 +97,7 @@ pub fn file_base(rep: &Value) -> String {
             format!("{}-{}-{} {}-{}-{}", &d[0..4], &d[4..6], &d[6..8], &t[0..2], &t[2..4], &t[4..6]),
         _ => rep.pointer("/run/started_utc").and_then(Value::as_str).map(|s| s.get(..19).unwrap_or(s).replace(['T', ':'], "-")).unwrap_or_else(|| "run".into()),
     };
-    format!("GTAVI-Bench {} {}", clean(layer), when)
+    format!("GTAVI-Bench {layer} {when}")
 }
 
 /// A per-frame series for the graphs: each measured segment's frames (seconds from its start,
@@ -572,5 +574,9 @@ mod tests {
     fn file_base_from_the_run_id() {
         let rep = json!({"run": {"run_id": "20261204-044214-standard-series-x-default"}, "provenance": {"layer": {"name": "kilo nvidia/x"}}});
         assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-x 2026-12-04 04-42-14");
+        // with the identity: its name and release, and the run id carrying the layer still parses
+        let rep = json!({"run": {"run_id": "20261204-093709-kilo-nvidia-landing13-standard-series-x-default"},
+            "provenance": {"layer": {"name": "victory", "identity": {"name": "kilo-nvidia", "git": {"release": "landing13"}}}}});
+        assert_eq!(file_base(&rep), "GTAVI-Bench kilo-nvidia-landing13 2026-12-04 09-37-09");
     }
 }
