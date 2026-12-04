@@ -184,6 +184,36 @@ pub async fn pick_path<R: Runtime>(window: tauri::Window<R>, kind: PickKind, sta
     picked.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned())
 }
 
+/// The result image of a run (its PNG, or the image in its HTML) as a data URL for the results screen.
+#[tauri::command]
+pub fn result_image(path: String) -> Result<String, String> {
+    let png = crate::resultfile::image_of(Path::new(&path), &format!("GTAVI-Bench {}", crate::real::VERSION))?;
+    Ok(format!("data:image/png;base64,{}", bench_core::htmlreport::b64_encode(&png)))
+}
+
+/// "Copy image": the run's result image on the clipboard (PNG and bitmap). Only on the user's click.
+#[tauri::command]
+pub fn copy_result_image(path: String) -> Result<(), String> {
+    let png = crate::resultfile::image_of(Path::new(&path), &format!("GTAVI-Bench {}", crate::real::VERSION))?;
+    bench_win::clipboard::copy_png(&png).map_err(|e| format!("the image could not be put on the clipboard: {e}"))
+}
+
+/// "Save image…": the native save dialog, then the result image written there. None when cancelled.
+#[tauri::command]
+pub async fn save_result_image<R: Runtime>(window: tauri::Window<R>, path: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let src = PathBuf::from(&path);
+    let png = crate::resultfile::image_of(&src, &format!("GTAVI-Bench {}", crate::real::VERSION))?;
+    let name = src.file_stem().map(|s| format!("{}.png", s.to_string_lossy())).unwrap_or_else(|| "GTAVI-Bench result.png".into());
+    let mut d = window.dialog().file().set_parent(&window).add_filter("PNG image", &["png"]).set_file_name(&name);
+    if let Some(dir) = src.parent().filter(|d| d.is_dir()) {
+        d = d.set_directory(dir);
+    }
+    let Some(target) = d.blocking_save_file().and_then(|f| f.into_path().ok()) else { return Ok(None) };
+    std::fs::write(&target, &png).map_err(|e| format!("{}: {e}", target.display()))?;
+    Ok(Some(target.to_string_lossy().into_owned()))
+}
+
 /// The end of a test: flash the taskbar button (never takes focus) and optionally beep.
 #[tauri::command]
 pub fn notify_done<R: Runtime>(app: AppHandle<R>, ok: bool, sound: bool) {
@@ -226,6 +256,9 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         load_config,
         save_config,
         pick_path,
+        result_image,
+        copy_result_image,
+        save_result_image,
         notify_done,
         ui_ready,
     ])

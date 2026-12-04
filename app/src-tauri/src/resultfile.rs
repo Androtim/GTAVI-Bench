@@ -153,6 +153,16 @@ pub fn backdrop_of(rep: &Value, raw: Option<&Path>, embedded: Option<&[u8]>) -> 
         .or_else(|| embedded.and_then(|b| bench_win::imageio::decode_bytes(b).ok()))
 }
 
+/// The HTML's small JPEG thumbnail of every shot still under `raw`: (shot id, bytes).
+pub fn thumbs_of(rep: &Value, raw: &Path) -> Vec<(String, Vec<u8>)> {
+    rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|rel| {
+            let id = rel.rsplit('/').next()?.trim_end_matches(".jpg").to_string();
+            bench_win::imageio::thumbnail(&still_path(raw, rel), THUMB_W).ok().map(|b| (id, b))
+        }).collect()
+}
+
 /// Each shot's still for the image's per-shot strip: from `raw` (stills/), else the HTML's
 /// embedded thumbnails.
 pub fn shot_images(rep: &Value, raw: Option<&Path>, embedded: &[(String, Vec<u8>)]) -> Vec<(String, bench_core::canvas::Rgb)> {
@@ -272,12 +282,7 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
             None
         }
     };
-    let thumbs: Vec<(String, Vec<u8>)> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten()
-        .filter_map(Value::as_str)
-        .filter_map(|rel| {
-            let id = rel.rsplit('/').next()?.trim_end_matches(".jpg").to_string();
-            bench_win::imageio::thumbnail(&still_path(&raw, rel), THUMB_W).ok().map(|b| (id, b))
-        }).collect();
+    let thumbs = thumbs_of(&rep, &raw);
     let frames = frames_of(&raw, &rep);
 
     // what happens to data/
