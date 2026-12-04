@@ -139,6 +139,8 @@ note = "interface survey 2026-12-03: root project; run --console --execute, VICT
 id = "hitman-v7"
 status = "unverified"
 title = "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages only"
+[variant.detect]
+files = ["Play-V7.cmd", "Launcher-V7.cmd", "early-keys.txt"]   # source tree marks (owner build src/, 2026-12-04): without them a HITMAN-V7 tree scored as victory-base
 [variant.detect.exe_strings]
 "{P}_FRAMEGEN_SMOOTH_MOTION_CHECK" = 3
 [variant.notes]
@@ -263,7 +265,8 @@ id = "revictory"
 status = "unverified"
 title = "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only"
 [variant.detect]
-files = ["apps/victory/src/launcher/window.rs"]
+files = ["apps/victory/src/launcher/window.rs", "apps/victory/src/launcher.rs", "apps/victory/src/rpf_scan.rs"]
+priority = 4                    # above victory-fsr4k (3): a ReVIctory tree also has fsr_4k.rs and resolution.rs
 [variant.detect.exe_strings]
 "launcher.txt" = 3              # its launcher's saved state
 "Warm Used" = 3                 # the launcher's Translate -> Warm Used -> Play flow
@@ -386,6 +389,8 @@ title = "VIctory-xmem (unified-memory build): needs an AMD GPU on Linux with a p
 "{P}_MENU_FILE" = 1
 [variant.detect]
 exe_strings_required = ["unified memory is not there"]   # -3 without it: other env-lineage releases share the rest
+files = ["run.conf.default", "setup.sh", "env.sh"]       # source tree marks (owner build src/, 2026-12-04): its RADV setup and run.conf
+priority = 4                    # above victory-fsr4k (3): an xmem tree also has fsr_4k.rs and resolution.rs
 [variant.requires]
 os = ["linux"]
 gpu_vendor = ["amd"]
