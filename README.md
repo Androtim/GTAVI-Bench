@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/media/darner-run.gif" alt="A full GTAVI-Bench run (16 shots) on the Darner layer, 20x speed" width="560"></p>
+
 # GTAVI-Bench
 
 GTAVI-Bench is an offline benchmark for compatibility layers that run the Xbox Series build of
