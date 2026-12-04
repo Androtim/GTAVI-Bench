@@ -2612,6 +2612,7 @@
                 "TITLE_GATE_MANUAL",
                 "USER_INPUT_DURING_SHOT",
                 "WINDOW_FOCUSED_DURING_SHOT",
+                "WINDOW_MINIMIZED_RESTORED",
                 "STREAM_NOT_SETTLED",
                 "STREAM_FOCUS_NOT_SET",
                 "CAMERA_STATE_DRIFT",

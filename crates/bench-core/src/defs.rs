@@ -40,6 +40,16 @@ fn allowed(k: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+/// The warning for a window mode that asks for exclusive fullscreen (owner, 2026-12-04).
+pub const EXCLUSIVE_FULLSCREEN_WARNING: &str = "pictures and alt-tab are unreliable in exclusive fullscreen: a minimized exclusive-fullscreen game window     cannot be put back without taking focus, so its stills and video stop. No supported port runs exclusive fullscreen; use windowed or borderless";
+
+/// Does this `window_mode` value ask for exclusive fullscreen? Presets allow only windowed and
+/// borderless; this names the refusal, and the run's window guard never restores such a window.
+pub fn exclusive_fullscreen_asked(window_mode: &str) -> bool {
+    let m = window_mode.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+    matches!(m.as_str(), "fullscreen" | "exclusive" | "exclusive_fullscreen" | "fullscreen_exclusive" | "full_screen")
+}
+
 #[derive(Debug)]
 pub struct DefError(pub String);
 impl std::fmt::Display for DefError {
@@ -251,6 +261,9 @@ pub fn check_preset(d: &Value) -> Vec<String> {
                 let mut sorted: Vec<&str> = a.to_vec();
                 sorted.sort();
                 out.push(format!("settings.{k}={} not in [{}]", py_repr(v), sorted.iter().map(|x| format!("'{x}'")).collect::<Vec<_>>().join(", ")));
+                if k == "window_mode" && v.as_str().is_some_and(exclusive_fullscreen_asked) {
+                    out.push(format!("settings.window_mode: {EXCLUSIVE_FULLSCREEN_WARNING}"));
+                }
             }
         }
     }

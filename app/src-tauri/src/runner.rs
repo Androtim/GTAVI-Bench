@@ -2480,6 +2480,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             let um = audio::set_process_mute(pid, false);
             ev.ev(json!({"event": "mute", "by": "fatal-error handler", "unmuted_sessions": um.sessions, "error": um.error}));
+            // the game window's minimize box back (bounded: a window thread that does not answer is left)
+            let given = bench_win::winguard::put_all_back(Duration::from_secs(1));
+            ev.ev(json!({"event": "window-guard-end", "by": "fatal-error handler", "minimize_box_given_back": given}));
             let close = winproc::close_pid_gracefully_with(pid, grace, close_method);
             let mut k = serde_json::to_value(&close).unwrap_or(json!({}));
             k["event"] = json!("kill");
@@ -2575,6 +2578,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
     let mut recorder: Option<bench_win::video::Recorder> = None;
+    // the game window kept from staying minimized (owner, 2026-12-04: pictures even if minimized):
+    // no minimize box for the run, and a minimized window put back behind the others, unactivated
+    let mut win_guard: Option<bench_win::winguard::WindowGuard> = None;
     // shot stills (independent of the video): two grabs per measured segment, judged and saved
     // off this thread; the measured segments they belong to, for the image-check events
     let mut stills: Option<bench_win::stills::Stills> = None;
@@ -2717,6 +2723,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let hwnd = winproc::hwnd_of(&win);
         if win.visible {
             winproc::send_to_back(hwnd);
+            // the real game window only (never the preload window: `game_window_with` above)
+            win_guard = Some(start_window_guard(ctx, win.hwnd, &ev));
         }
         // the game window's video: Windows Graphics Capture of this window only, in the background
         if ctx.video && win.visible {
@@ -4165,6 +4173,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let m = mute_state.lock().unwrap_or_else(|e| e.into_inner());
         ev.ev(json!({"event": "mute", "muted_sessions": m.0, "attempts": m.1, "unmuted_sessions": unmute.sessions, "error": m.2.clone().or(unmute.error.clone())}));
     }
+    if let Some(g) = win_guard.take() {
+        wd.note("giving the game window its minimize box back");
+        // bounded inside (2 s); its own window-guard-end event says what was given back
+        if !g.stop() {
+            ev.ev(json!({"event": "window-guard-end", "error": "the guard did not stop within 2 s (the game window did not answer); left behind"}));
+        }
+    }
     wd.note("asking the game to close");
     // bounded inside: the close request, `close_graceful_s`, then the process is stopped
     let close = winproc::close_gracefully_with(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")), close_method);
@@ -4524,6 +4539,20 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
 /// never blocked; when the port leaves physical devices out (`real_input_ignored`, e.g.
 /// `VICTORY_SCRIPTED_INPUT_ONLY=1`), pads are not watched, since the game cannot read them.
 #[allow(clippy::too_many_arguments)]
+/// The guard on the game window for the run (bench_win::winguard): minimizing blocked, and a
+/// minimized window put back behind the other windows without activation, except in exclusive
+/// fullscreen, where a restore without focus brings nothing back (recorded only).
+fn start_window_guard(ctx: &Ctx, hwnd: isize, ev: &EventLog) -> bench_win::winguard::WindowGuard {
+    use bench_win::winguard::{GuardOptions, WindowGuard};
+    let exclusive = ctx.settings.get("window_mode").and_then(|v| v.as_str()).is_some_and(bench_core::defs::exclusive_fullscreen_asked);
+    let opt = GuardOptions { auto_restore: !exclusive, no_restore_why: exclusive.then(|| bench_core::defs::EXCLUSIVE_FULLSCREEN_WARNING.to_string()),
+                             ..Default::default() };
+    let ev = ev.clone();
+    WindowGuard::start(hwnd, opt, Arc::new(now), move |e| {
+        ev.ev(e);
+    })
+}
+
 fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>) -> bench_win::inputguard::InputGuard {
     use bench_win::inputguard::{InputGuard, Options, WinProbe};
     let ignored = ctx.profile.cap("real_input_ignored").filter(|_| ctx.profile.has("real_input_ignored")).map(vstr);

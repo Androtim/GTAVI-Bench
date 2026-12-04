@@ -30,6 +30,7 @@ pub mod toast;
 pub mod updater;
 pub mod stills;
 pub mod video;
+pub mod winguard;
 pub mod winproc;
 
 pub(crate) mod util;

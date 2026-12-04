@@ -1064,7 +1064,7 @@ launch, with Windows Graphics Capture (never the desktop; no focus change, no in
 left out and the yellow capture border is turned off where Windows allows it). It is off by default:
 the launcher's "Record a video of the game window" checkbox (CLI `--video`) records one run, and
 `[video] enabled = true` in the tool config records every run (how an unattended harness asks for it).
-The per-shot stills and the contact sheet come from the recorder, so they exist only when the video is on. A hidden or minimized window is not recorded (`VIDEO_MISSING` says why).
+The per-shot stills and the contact sheet come from the recorder, so they exist only when the video is on. A hidden window is not recorded (`VIDEO_MISSING` says why); a minimized one is put back by the window guard (below), and a capture that finds it minimized waits up to 1 s for that before it gives up.
 
 - **Capture thread:** at each tick of a fixed clock (`[video] fps`, default 10) it takes the newest
   compositor frame, copies the client area, and the D3D11 video processor scales it (aspect kept,
@@ -1096,6 +1096,53 @@ The per-shot stills and the contact sheet come from the recorder, so they exist 
   conversion, the encoder, the frame count (+-10 %), decoding with Media Foundation's source reader,
   the stills, the contact sheet and the cost accounting. The capture call itself is checked on the
   first real run (its `recorder` event and run.json `video`).
+
+### Window guard: pictures even if the game window gets minimized
+
+`crates/bench-win/src/winguard.rs` (owner, 2026-12-04: "i want pictures even if minimized, it's
+crucial"). Windows stops composing a minimized window, so Windows Graphics Capture gets no new frame
+from it: the stills, the PortWatch evidence picture, the hero and backdrop stills and the video all
+need it drawn. A covered window is still composed and captures fine, so the window only has to stay
+restored, never in front. Once the real game window is identified (never a preload or helper
+window) and sent to the back, the run starts a guard on its own thread:
+
+- **Minimizing is blocked.** `WS_MINIMIZEBOX` is taken out of the window's style (no minimize
+  button, no Minimize in its system menu, the taskbar does not minimize it). It is given back before
+  the game is asked to close, on cancel and error too; a panic gives it back as the guard is dropped,
+  and the fatal-error handler calls `winguard::put_all_back` (bounded to 1 s). Only the box is given
+  back: other style changes the port made meanwhile (its own borderless switch) stay. A port that
+  sets its style again loses the box again at the next check.
+- **A minimized window is put back.** Win+D, Win+M and "minimize all" still minimize it. Every
+  250 ms the guard checks `IsIconic`; a minimized window gets `ShowWindowAsync(SW_SHOWNOACTIVATE)`
+  then `SetWindowPos(HWND_BOTTOM, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS)`:
+  it comes back behind every other window (as at launch), never on top of the owner's work and never
+  with focus. No `SetForegroundWindow`, no input, no move. When every other window is minimized too,
+  the restored game is the one visible window on the desktop: that is the price of the pictures.
+- **Events and flags.** `window-guard` (minimize blocked or not), `window-minimized` (with
+  `will_restore`), `window-restored` (with `minimized_t`, `minimized_s` and `by`: bench, or not
+  bench when the user or the port restored it) and `window-guard-end`. A measured shot that overlaps
+  a minimized span is flagged `WINDOW_MINIMIZED_RESTORED` (warn: its stills and video frames from
+  that time may be stale) or, when the window was never put back, `WINDOW_MINIMIZED` (invalid, on
+  the shot).
+- **Captures wait.** The recorder's start and the full-resolution grabs (PortWatch evidence, the
+  shot stills) wait up to 1 s (`winguard::RESTORE_WAIT`) for a minimized window to be put back,
+  then capture; the error stays only if it is still minimized after that.
+- **No blocking calls on the run thread.** Restoring is asynchronous (posted to the game's window
+  thread). A style change waits for the game's window thread, so it runs on the guard's thread; the
+  run waits at most 2 s for the box to be given back and leaves a guard that does not answer.
+- **Exclusive fullscreen.** Restoring a minimized exclusive-fullscreen window without activating it
+  brings back neither the mode nor the picture and may switch display modes, so such a window would
+  be left minimized and only recorded (`will_restore: false`). No supported port runs exclusive
+  fullscreen: a read-only source survey on 2026-12-04 found no `SetFullscreenState(TRUE)`, no
+  `DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH` and no `VK_EXT_full_screen_exclusive` in any port; their
+  "fullscreen" switches (`VICTORY_FULLSCREEN`, `DARNER_FULLSCREEN`, `LEONIDA_FULLSCREEN`, ...) make a
+  borderless popup window over a windowed flip-model swap chain. Presets allow only `windowed` and
+  `borderless`; a preset or override asking for exclusive fullscreen is refused before the run with
+  "pictures and alt-tab are unreliable in exclusive fullscreen" (`defs::exclusive_fullscreen_asked`).
+- **Tests:** a fake window covers the style arithmetic, the restore decision, restore without
+  activation, a restore that does not take, exclusive fullscreen, the capture's wait, the fatal-error
+  path and the drop path; a real never-shown window on its own message-pumping thread checks the
+  style change and its return. Nothing is shown on the desktop.
 
 ## System specs, host state before the test, collectors
 
@@ -1227,7 +1274,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `USER_INPUT_DURING_SHOT` | warn (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
 | `WINDOW_FOCUSED_DURING_SHOT` | warn (shot) | the game window was in front at some point inside a measured segment (keys and mouse could reach the game) |
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
-| `WINDOW_MINIMIZED` | invalid | presents may be throttled |
+| `WINDOW_MINIMIZED` | invalid | the game window was minimized at launch (run), or minimized during a measured shot and never put back (shot): presents may be throttled |
+| `WINDOW_MINIMIZED_RESTORED` | warn (shot) | the game window was minimized during a measured shot and the window guard put it back behind the other windows without activation (see [Window guard](#window-guard-pictures-even-if-the-game-window-gets-minimized)); its stills and video frames from that time may be stale |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | warn (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` (20 s); the shot counts and its card shows a STREAMING badge |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |

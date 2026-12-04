@@ -272,6 +272,9 @@ pub fn parse_value(key: &str, raw: &Value) -> std::result::Result<Value, String>
             let v = py_str(raw).trim().to_lowercase();
             if a.contains(&v.as_str()) {
                 Ok(json!(v))
+            } else if key == "window_mode" && crate::defs::exclusive_fullscreen_asked(&v) {
+                // owner, 2026-12-04: say why, before the run
+                Err(format!("{key}={} not one of {}: {}", py_repr(raw), a.join(", "), crate::defs::EXCLUSIVE_FULLSCREEN_WARNING))
             } else {
                 Err(format!("{key}={} not one of {}", py_repr(raw), a.join(", ")))
             }

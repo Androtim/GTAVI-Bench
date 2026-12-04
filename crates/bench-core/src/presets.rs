@@ -361,6 +361,12 @@ mod tests {
         assert_ne!(b2["settings_hash"], b2["based_on"]["settings_hash"]);
         ch.insert("window_mode".to_string(), json!("sideways"));
         assert!(store.edit("my-fg", &ch).is_err());
+        // exclusive fullscreen is refused with the reason (owner, 2026-12-04: pictures and alt-tab)
+        ch.insert("window_mode".to_string(), json!("exclusive-fullscreen"));
+        let why = store.edit("my-fg", &ch).unwrap_err();
+        assert!(why.contains("pictures and alt-tab are unreliable in exclusive fullscreen"), "{why}");
+        ch.insert("window_mode".to_string(), json!("borderless"));
+        assert!(defs::exclusive_fullscreen_asked("Fullscreen") && defs::exclusive_fullscreen_asked("exclusive") && !defs::exclusive_fullscreen_asked("borderless"));
         let r = store.rename("my-fg", "fg-test", &src).unwrap();
         assert_eq!(r.id, "fg-test");
         assert_eq!(store.names(), vec!["fg-test".to_string()]);
