@@ -998,6 +998,33 @@ pub fn frames_from_presents(rows: &[PresentRow]) -> Vec<(f64, f64)> {
     t.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[1], (w[1] - w[0]) * 1000.0)).collect()
 }
 
+/// How far before the capture's first present [`fill_capture_start`] takes the port's frames (the
+/// frames that can still reach into the first measured segment; the loading before it stays out).
+pub const FILL_BACK_S: f64 = 1.0;
+
+/// The present events' frames with the time before the capture's first present filled from the
+/// port's own per-frame log `log` (same clock): the capture knows nothing before its first
+/// present, not even how long the frame it ends took. A game stalled when the capture started
+/// (stillstall, 2026-12-04: a 10 s frame under way when Bench's ETW session started, presented
+/// 3.3 s into the first shot) left the shot's start without presents, and the presents were called
+/// too sparse there. The port's frames presented up to the first captured present (within a
+/// quarter of the first present-to-present interval, at most 50 ms, for clock skew; that frame is
+/// the first present's own), back to [`FILL_BACK_S`] before it, go before the presents; the
+/// presents follow unchanged. Returns the frames and how many came from the log.
+pub fn fill_capture_start(presents: Vec<(f64, f64)>, log: &[(f64, f64)]) -> (Vec<(f64, f64)>, usize) {
+    let Some(first) = presents.first() else { return (presents, 0) };
+    let t_first = first.0 - first.1 / 1000.0;
+    let tol = (first.1 / 4000.0).clamp(0.001, 0.05);
+    let prefix: Vec<(f64, f64)> = log.iter().filter(|f| f.0 <= t_first + tol && f.0 >= t_first - FILL_BACK_S).copied().collect();
+    let n = prefix.len();
+    if n == 0 {
+        return (presents, 0);
+    }
+    let mut out = prefix;
+    out.extend(presents);
+    (out, n)
+}
+
 /// The displayed presents' call starts (QPC), ascending: the displayed series of `framegen`, like
 /// PresentMon's `--qpc_time` CPUStartTime rows.
 pub fn displayed_starts(recs: &[PresentRecord]) -> Vec<i64> {

@@ -4,6 +4,14 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Fixed
+
+- A shot whose game stalled at the scheduled still time had no still ("no still" on the result image; owner, 2026-12-04: "why no still for the stalled shot"). A grab waited 4 s for a fresh compositor frame and gave up: during a 9 s stall over the shot's middle and end (`city-centre-intersection`) neither still could be taken. The stills worker now keeps asking until the shot's end plus 2 s and takes the first fresh frame (`late`, with its delay); without one it keeps the window's held picture, the last frame the game presented (`held`). Each still in `stills.json` records `method` (`normal`, `late`, `held`), `delay_s` and `attempts`; a picture taken after the shot's end is saved but not used by the picture check. A gone game window is not retried.
+- Present events were called "too sparse" in a shot whose start a stall covered (run 20261204-202724: "257 presents over 12.6 s against the port's 260 frames over 16.0 s"). The game was stalled when Bench's present capture started, so the capture's first present was the stall's end, 3.3 s into the shot, and the 10 s frame before it was unknown to the presents. The time before the capture's first present (back to 1 s before it) now comes from the port's own log (`presents::fill_capture_start`), so the presents cover the shot like the port's log does and keep the stall in its statistics.
+- A long frame (at least 0.1 s) under way at a segment's start counts from the segment's start, and a frame in progress at a segment's end that presents after it starts the segment no later than its start: the same 10 s stall gave its shot `SEGMENT_INCOMPLETE` (the shot's frames seemed to start 3.3 s in) and the settle before it a `start_s` of 5.279 after its `end_s` of 2.0.
+
 ## [1.0.1] - Unreleased
 
 ### Changed
