@@ -79,18 +79,21 @@
   }
 
   // ---------------------------------------------------------------- layer name
-  // The user's own name for this exe, remembered by its sha-256; empty: the automatic name.
+  // The Layer name field: the detected name ("kilo-nvidia · landing13") is filled in as its real
+  // value; an edit is remembered for this exe's sha-256 and wins from then on; clearing it (or
+  // typing the detected name back) forgets the edit and the detected name fills in again.
   function renderLayerName() {
-    const row = $("layer-name-row"), id = st.layerId;
-    row.hidden = !(id && id.sha256);
-    if (row.hidden) return;
-    const names = cfg.advanced.layerNames || {};
-    const auto = id.name || "";
-    $("layer-name").placeholder = auto ? `${auto} (automatic)` : "A name for this build";
-    if (document.activeElement !== $("layer-name")) $("layer-name").value = names[id.sha256.toLowerCase()] || "";
-    const src = { user_label: "your name", product_name: "the exe's product name", file_description: "the exe's description",
+    const f = L.layerNameField(st.layerId, cfg.advanced.layerNames);
+    const row = $("layer-name-row"), input = $("layer-name");
+    row.hidden = !f.shown;
+    if (!f.shown) return;
+    input.placeholder = "A name for this build";
+    if (document.activeElement !== input) input.value = f.value;
+    const id = st.layerId;
+    const src = { product_name: "the exe's product name", file_description: "the exe's description",
       window_title: "the window title", readme: "the README next to it", folder_name: "its folder", exe_file_name: "the exe's name" }[id.name_source];
-    $("layer-name-source").textContent = $("layer-name").value.trim() ? "shown on the result image" : (src ? `automatic, from ${src}` : "");
+    $("layer-name-source").textContent = f.saved ? "your name, shown on the result image"
+      : src ? `detected from ${src}; type to change it` : "detected; type to change it";
   }
 
   function setLayerName(v) {
@@ -98,7 +101,8 @@
     if (!id || !id.sha256) return;
     const names = Object.assign({}, cfg.advanced.layerNames || {});
     const key = id.sha256.toLowerCase();
-    if (v.trim()) names[key] = v.trim(); else delete names[key];
+    const own = L.layerNameToSave(v, L.detectedLayerName(id));
+    if (own) names[key] = own; else delete names[key];
     cfg.advanced.layerNames = names;
     save();
     renderLayerName();
@@ -715,6 +719,9 @@
     bindAdvanced("adv-keep-raw", "keepRaw", (e) => e.checked);
     bindAdvanced("adv-mosaic", "stillsMosaic", (e) => e.checked);
     $("layer-name").addEventListener("change", () => setLayerName($("layer-name").value));
+    // the whole name is selected on focus, so typing replaces it (after the click's own caret)
+    $("layer-name").addEventListener("focus", () => setTimeout(() => { if (document.activeElement === $("layer-name")) $("layer-name").select(); }, 0));
+    $("layer-name").addEventListener("blur", () => renderLayerName());
     $("copy-image").addEventListener("click", copyImage);
     $("save-image").addEventListener("click", saveImage);
     $("open-html").addEventListener("click", () => resultPath("html") && call("open_report", { path: resultPath("html") }));

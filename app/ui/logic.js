@@ -204,6 +204,34 @@
    *  this layer and desktop), or null. text: the full message with its steps, shown under the
    *  preset; short: its first clause, for the line by Run. Only with a usable layer (the check
    *  depends on it). */
+  /** The detected layer name as the tool would print it: the identity's name and its release (a
+   *  tag, a release from the commit subject, else the product/file version), as on the result card
+   *  (bench_core::layerid::card_lines): "kilo-nvidia · landing13". */
+  function detectedLayerName(id) {
+    if (!id) return "";
+    const name = (id.name || "").trim();
+    const g = id.git || {};
+    const rel = [g.release, id.product_version, id.file_version].map((x) => (x || "").trim()).find((x) => x) || "";
+    if (!name) return rel;
+    return rel && !name.toLowerCase().includes(rel.toLowerCase()) ? `${name} · ${rel}` : name;
+  }
+
+  /** The Layer name field: the user's saved name for this exe's sha-256, else the detected name as
+   *  the real value (autofilled, not saved). */
+  function layerNameField(id, names) {
+    if (!id || !id.sha256) return { shown: false, value: "", detected: "", saved: false };
+    const detected = detectedLayerName(id);
+    const own = ((names || {})[id.sha256.toLowerCase()] || "").trim();
+    return { shown: true, value: own || detected, detected, saved: !!own };
+  }
+
+  /** What to remember for this exe after an edit: the edited name, or null (forget it, so the
+   *  detected name fills in again) when it is empty or the detected name itself. */
+  function layerNameToSave(value, detected) {
+    const v = (value || "").trim();
+    return v && v !== (detected || "").trim() ? v : null;
+  }
+
   function presetBlocker(st) {
     const lv = layerView(st.layerPath, st.det, st.detErr);
     const text = st.eff && st.eff.runBlocker;
@@ -308,5 +336,5 @@
   else root.BenchLogic = api;
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
-  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave });
+  Object.assign(api, { runState, presetBlocker, warmButton, latest, startupConfig, configToSave, detectedLayerName, layerNameField, layerNameToSave });
 })(typeof self !== "undefined" ? self : this);

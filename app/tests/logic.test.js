@@ -255,3 +255,25 @@ test("Warm up shaders button: with a not-warm notice, usable only when Run would
   assert.deepEqual(L.warmButton(s, L.cacheBanner(lv, gv, { state: "warm", message: "" }, "ask", true)), { shown: false, enabled: false });
   assert.deepEqual(L.warmButton(s, null), { shown: false, enabled: false });
 });
+
+test("Layer name: the detected name is the field's value; an edit for this exe wins; clearing brings the detected name back", () => {
+  const sha = "AB" + "0".repeat(62), key = sha.toLowerCase();
+  const id = { name: "kilo-nvidia", name_source: "folder_name", sha256: sha, git: { release: "landing13" } };
+  assert.equal(L.detectedLayerName(id), "kilo-nvidia \u00b7 landing13");
+  assert.equal(L.detectedLayerName({ name: "jaxe-amd", product_version: "v2026.12.03.1" }), "jaxe-amd \u00b7 v2026.12.03.1");
+  assert.equal(L.detectedLayerName({ name: "darner" }), "darner", "no release: the name alone");
+  assert.equal(L.detectedLayerName({ name: "landing13-build", git: { release: "landing13" } }), "landing13-build", "a release already in the name is not repeated");
+  assert.equal(L.detectedLayerName(null), "");
+  // autofilled as the real value, not saved
+  assert.deepEqual(L.layerNameField(id, {}), { shown: true, value: "kilo-nvidia \u00b7 landing13", detected: "kilo-nvidia \u00b7 landing13", saved: false });
+  // the user's name for this sha wins
+  assert.deepEqual(L.layerNameField(id, { [key]: "my build" }), { shown: true, value: "my build", detected: "kilo-nvidia \u00b7 landing13", saved: true });
+  // another layer: its own detected name unless a name is saved for its sha
+  const other = { name: "darner", sha256: "cd" + "0".repeat(62) };
+  assert.equal(L.layerNameField(other, { [key]: "my build" }).value, "darner");
+  assert.equal(L.layerNameField({ name: "x" }, {}).shown, false, "no sha: no field");
+  // saving: an edit is kept; empty or the detected name itself forgets it
+  assert.equal(L.layerNameToSave("  my build ", "kilo-nvidia \u00b7 landing13"), "my build");
+  assert.equal(L.layerNameToSave("", "kilo-nvidia \u00b7 landing13"), null);
+  assert.equal(L.layerNameToSave("kilo-nvidia \u00b7 landing13", "kilo-nvidia \u00b7 landing13"), null);
+});

@@ -55,7 +55,7 @@
     load_config: () => ({ layerPath: layer, gamePath: game, presetId: startPreset, overrides, outputDir: "", overlay: true, video: false,
       advanced: { warmup: "ask", presentmonPath: "", overlayHideDuringMeasurement: false, soundAtEnd: false, updateRepo: "", readinessTimeoutS: 360, updateChannel: "stable",
         keepRaw: false, stillsMosaic: false, layerNames: {} } }),
-    layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
+    layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", git: { release: "landing13" }, sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
     result_image: () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760"><rect width="960" height="760" rx="22" fill="#13151d"/><text x="40" y="80" fill="#a4abbd" font-family="sans-serif" font-size="18">result image (preview stand-in)</text></svg>'),
     detect_layer: (a) => mode === "loading" ? new Promise(() => {}) : det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
