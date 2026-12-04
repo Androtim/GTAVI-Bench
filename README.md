@@ -20,7 +20,8 @@ Counts of displayed and generated frames (frame generation) are captured by the 
 you run it as administrator or your account is in the "Performance Log Users" group (add it in
 Computer Management, then sign out and in). Otherwise the run still works and the report says
 those counts were not measured. Your own PresentMon is used instead if installed; `nvidia-smi`
-only adds GPU clocks, temperature and power.
+only adds GPU clocks, temperature and power. As administrator, Bench also writes a frame-time log
+in PresentMon's format (`frame-time-log.csv`) without PresentMon installed.
 
 ## Quick start
 
@@ -108,6 +109,13 @@ the port (`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`). It
   the clipboard and **Save image…** saves it wherever you like.
 - `<run>-mosaic.jpg`, only when **Stills mosaic** is ticked in Settings > Advanced: all the shots'
   pictures on one sheet.
+- `frame-time-log.csv`: the frame-time log of the measured shots in PresentMon's CSV format, for
+  sites that take a PresentMon, CapFrameX or OCAT log. Bench writes it from its own capture of the
+  game's presents, so PresentMon doesn't need to be installed, but only when Bench runs as
+  administrator (or your account is in "Performance Log Users"); otherwise there is no log and
+  the HTML says so. If your own PresentMon measured the run instead, its CSV is copied here as it
+  wrote it. The HTML links to it ("Frame-time log (PresentMon format)"), and it is never deleted
+  with the raw files. See [below](#the-frame-time-log-presentmon-format) for its columns.
 - `data\`: the raw files, deleted once the HTML has been written and checked. They are kept in
   these cases:
   - **Raw data** is ticked in Settings > Advanced;
@@ -122,6 +130,29 @@ the port (`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`). It
   - the stills and the raw logs.
 
 To get the image again from a run, use `GTAVI-Bench.exe report --from <run>.html --image`.
+
+### The frame-time log (PresentMon format)
+
+`frame-time-log.csv` holds every present of the game's main swap chain (the one the report's frame
+times use) from the first measured shot's start to the last one's end, a few minutes. It is
+written the way PresentMon 2.6.0 writes its "1.x metrics" CSV (`--v1_metrics`, with GPU and input
+tracking off): UTF-8 with a byte-order mark, CRLF line ends, and these columns in this order:
+`Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped,TimeInSeconds,msInPresentAPI,msBetweenPresents,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay`.
+
+- Measured by Bench: the port's exe name and process ID, the swap chain's address, the runtime
+  (`DXGI`, or `Other` for a port that presents without DXGI), the sync interval and present flags
+  of each Present call, `Dropped` (1 for a present that never reached the screen),
+  `TimeInSeconds` (from the file's first present), `msInPresentAPI` (how long the Present call
+  took), `msBetweenPresents` (the frame time), the presentation mode in PresentMon's words (for
+  example `Hardware: Independent Flip`, `Composed: Flip`), `msUntilDisplayed` (from the call to
+  the screen) and `msBetweenDisplayChange` (from the previous displayed present).
+- Derived: `AllowsTearing` is 1 for a hardware flip that went to the screen at once, without
+  waiting for a vertical sync.
+- Not measured, written as PresentMon writes "nothing": `msUntilRenderComplete` and `msFlipDelay`
+  are 0 (Bench does not time GPU work); a dropped present has 0 in `msUntilDisplayed` and
+  `msBetweenDisplayChange`; an unknown sync interval is -1 and an unknown mode is `Other`.
+
+With **Raw data** kept, `data\frame-time-log-full.csv` holds the whole capture in the same format.
 
 ## The score
 

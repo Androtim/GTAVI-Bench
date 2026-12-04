@@ -1497,6 +1497,64 @@ How the folder is finalized:
 or when the run is invalid; the results screen says why. A recorded video stays in
 `data/video.mp4` either way. Our own test runs set `keep_raw = true`.
 
+### Frame-time log
+
+Owner, 2026-12-04: "i want the bench to always write a presentmon format file from its own
+capture, even if presentmon isnt installed" (results sites take a PresentMon, CapFrameX or OCAT
+log of a minute or more and check every frame). While the folder is finalized, after the raw files
+moved into `data/` (`bench_core::pmlog::write_logs`, called by `resultfile::finalize`):
+
+- **Bench's capture measured** (run.json `external_tools.present_etw.status = measured`: Bench
+  elevated, or its user in Performance Log Users): `frame-time-log.csv` at the top of the run
+  folder, beside the HTML, from `data/presents.csv`. Only the main swap chain
+  (`presents::main_swap_chain`, the report's) and only the presents whose call starts between the
+  first measured segment's start and the last one's end (the report's `segments[].start_s/end_s`
+  plus t0 from `markers.jsonl`), the settles between shots included so the log is continuous
+  (about 4 to 5 minutes on the standard path). `data/frame-time-log-full.csv` holds the whole
+  capture (from the camera setup to the close) and goes with `data/`.
+- **Else the user's PresentMon measured**: its `presentmon.csv` is copied unchanged as
+  `frame-time-log.csv` (a genuine PresentMon log in the columns it chose, PresentMon's whole capture).
+  Bench's capture is not started beside PresentMon for this (see Frame-time source).
+- **Else** no file. `recording.frame_time_log` holds `{"file": null, "reason": ...}`, and the
+  HTML's Raw data section shows the reason, for a run that was not elevated "No PresentMon-format
+  log: run Bench as administrator to record one". The result image never mentions it.
+
+With a file, `recording.frame_time_log` records the file, format, source (`bench` or
+`presentmon`), scope, counts of presents, displayed and dropped, the span and the swap chain, and
+the HTML links to it ("Frame-time log (PresentMon format)"). `frame-time-log.csv` is one of
+"ours" for the move into `data/` and is kept by the retention.
+
+The file is what PresentMon 2.6.0 writes with `--v1_metrics --no_track_gpu --no_track_input`
+(its "1.x metrics", the PresentMon 1.7+ layout CapFrameX and most uploaders read). The header,
+the row formats and the mode words were read from that exe's own strings (the owner's copy, 2026-12-04;
+it was not run except for `--help`, which lists no columns): the 1.x-metrics header is built from
+`Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,Dropped`,
+`,TimeInSeconds,msInPresentAPI,msBetweenPresents` and, with display tracking,
+`,AllowsTearing,PresentMode,msUntilRenderComplete,msUntilDisplayed,msBetweenDisplayChange,msFlipDelay`
+(GPU tracking would add `msUntilRenderStart,msGPUActive`, input tracking `msSinceInput`: Bench
+measures neither, so it writes the layout with both off). Rows are `%s,%d,0x%016llX,%hs,%d,%d,%hs`
+then the times; the file is opened `w,ccs=UTF-8`, so it starts with a UTF-8 byte-order mark and has
+CRLF line ends. Bench writes `%.6f` seconds and `%.4f` milliseconds.
+
+| Column | From |
+| --- | --- |
+| Application, ProcessID | run.json `process.name` (the port's exe) and `process.pid` |
+| SwapChainAddress, Runtime, SyncInterval, PresentFlags | the DXGI Present call (`Other` runtime: kernel presents without DXGI); unknown sync interval -1 |
+| Dropped | 0 for a displayed present, else 1 (discarded and unknown ones; PresentMon may write `Error` for an unknown outcome, Bench keeps the column numeric) |
+| TimeInSeconds | the call's start, from the file's first row |
+| msInPresentAPI | the Present call's start to its stop |
+| msBetweenPresents | from the swap chain's previous present (before the window for the first row; the capture's very first present gets no row, as in PresentMon) |
+| AllowsTearing | 1 for a hardware legacy or independent flip shown at once (`display_basis = immediate`), else 0 |
+| PresentMode | the tracker's mode in PresentMon 2.6.0's words: `Hardware: Legacy Flip`, `Hardware: Legacy Copy to front buffer`, `Hardware: Independent Flip`, `Composed: Flip`, `Composed: Copy with GPU GDI` (the GDI kind is not told apart); a composition-atlas present and an unknown mode `Other` (2.6.0 has no other word) |
+| msUntilRenderComplete, msFlipDelay | not measured: 0 |
+| msUntilDisplayed | displayed: the call's start to the screen (`display_latency_ms`); else 0 |
+| msBetweenDisplayChange | displayed: from the previous displayed present's display time; else 0 |
+
+A displayed present without a display time (retired without a confirmed time) has `Dropped` 0,
+`msUntilDisplayed` 0 and `msBetweenDisplayChange` 0, and is not the reference for the next one.
+`framelogs::read_presentmon` reads a 1.x-metrics file's `Dropped` column before `msUntilDisplayed`
+(it holds 0 there for a dropped present), so the log reads back with the same displayed presents.
+
 `gtavi-bench report --from <run.html | run folder> [--image [path]]` reads a run back and
 regenerates the image. It uses the stills in `data/` when they are there, otherwise the HTML's
 embedded backdrop and thumbnails. Tools that load a run folder (`runfolder::load`) read `data/`
@@ -1510,8 +1568,9 @@ doesnt happen anymore"). Thresholds are in `[retention]` of `config.toml`; 0 tur
 
 - **Raw files** (`raw_days`, default 7): a run folder older than this (from the time in its name)
   loses its raw files: frame logs, samplers, logs, the port's own data folder. Its reports and
-  pictures stay: the HTML, the result image, the mosaic, `report.json`, `summary.md`, `run.json`,
-  `events.jsonl` and every still. Only folders under the output folder whose name starts with the
+  pictures stay: the HTML, the result image, the mosaic, the frame-time log
+  (`frame-time-log.csv`), `report.json`, `summary.md`, `run.json`, `events.jsonl` and every
+  still. Only folders under the output folder whose name starts with the
   run time and that hold `run.json` (or `data/.gtavi-bench-raw`) are touched; links and junctions are
   never followed.
 - **Videos** (`video_days`, default 7): the same, for `video.mp4` and its markers, unless the run

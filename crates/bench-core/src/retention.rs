@@ -5,7 +5,8 @@
 //!
 //! - `raw_days` (7): a run older than this loses its raw files (frame logs, samplers, the port's
 //!   own data folder, dumps). Its reports and pictures stay: the HTML, the result image, the
-//!   mosaic, `report.json`, `summary.md`, `run.json`, `events.jsonl` and every still.
+//!   mosaic, the frame-time log (`frame-time-log.csv`, PresentMon format), `report.json`,
+//!   `summary.md`, `run.json`, `events.jsonl` and every still.
 //! - `video_days` (7): a run older than this loses its video, unless the run is pinned (a file
 //!   named `pinned` or `pinned.txt` in the run folder).
 //! - `cache_days` (14): a shader cache folder not used for this long is listed in the launcher's
@@ -88,7 +89,8 @@ pub fn classify(rel: &str) -> FileKind {
     if name == "video.mp4" || name == "video-markers.json" {
         return FileKind::Video;
     }
-    const KEEP_NAMES: [&str; 6] = ["report.json", "summary.md", "run.json", "events.jsonl", "report-problems.txt", ".gtavi-bench-raw"];
+    const KEEP_NAMES: [&str; 7] = ["report.json", "summary.md", "run.json", "events.jsonl", "report-problems.txt", ".gtavi-bench-raw",
+        crate::pmlog::FILE];
     const KEEP_EXT: [&str; 6] = [".html", ".png", ".jpg", ".jpeg", ".webp", ".bmp"];
     if KEEP_NAMES.contains(&name.as_str()) || KEEP_EXT.iter().any(|e| name.ends_with(e)) || is_pin(&name) {
         return FileKind::Keep;
@@ -201,14 +203,16 @@ mod tests {
     fn files_are_classified() {
         for keep in ["report.json", "data/report.json", "data\\summary.md", "run.json", "data/events.jsonl",
                      "GTAVI-Bench 2026-12-04 darner.html", "GTAVI-Bench x.png", "GTAVI-Bench x-mosaic.jpg",
-                     "data/stills/shot01.png", "data/stills/shot01.JPG", "pinned", "PINNED.txt", "data/report-problems.txt"] {
+                     "data/stills/shot01.png", "data/stills/shot01.JPG", "pinned", "PINNED.txt", "data/report-problems.txt",
+                     "frame-time-log.csv", "Frame-Time-Log.csv"] {
             assert_eq!(classify(keep), FileKind::Keep, "{keep}");
         }
         for vid in ["data/video.mp4", "video.mp4", "data/video-markers.json"] {
             assert_eq!(classify(vid), FileKind::Video, "{vid}");
         }
         for raw in ["data/frames.csv", "procmem.csv", "data/layer-data/victory.log", "data/stdout.txt", "host.csv",
-                    "data/layer-data/saves/SGTA50000", "crash.dmp", "data/gpuengine.csv", "data/presents.etl"] {
+                    "data/layer-data/saves/SGTA50000", "crash.dmp", "data/gpuengine.csv", "data/presents.etl",
+                    "data/frame-time-log-full.csv", "data/presents.csv", "data/presentmon.csv"] {
             assert_eq!(classify(raw), FileKind::Raw, "{raw}");
         }
     }

@@ -543,9 +543,9 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         h += &format!("<li><b>{}</b> ({}) {}</li>", esc(fl["code"].as_str().unwrap_or("")), esc(fl["severity"].as_str().unwrap_or("")), esc(fl["detail"].as_str().unwrap_or("")));
     }
     h += "</ul></section>";
-    h += &format!("<section class=card><h2>Raw data</h2><p class=muted>{}</p><p class=dim>The full report is embedded in this file \
+    h += &format!("<section class=card><h2>Raw data</h2><p class=muted>{}</p>{}<p class=dim>The full report is embedded in this file \
         (<code>script#{REPORT_ID}</code>); <code>GTAVI-Bench report --from &lt;this file&gt;</code> reads the run back from it.</p></section>",
-        esc(if assets.raw_note.is_empty() { "not recorded" } else { &assets.raw_note }));
+        esc(if assets.raw_note.is_empty() { "not recorded" } else { &assets.raw_note }), frame_log_html(&rep));
     h += &format!("</main><script type=\"application/json\" id=\"{REPORT_ID}\">{}</script>", script_json(&rep));
     if let Some(fr) = &assets.frames {
         h += &format!("<script type=\"application/json\" id=\"{FRAMES_ID}\">{}</script>", script_json(fr));
@@ -555,6 +555,26 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     }
     h += "</body></html>\n";
     h
+}
+
+/// The frame-time log's line (`recording.frame_time_log`): a link to `frame-time-log.csv`
+/// beside this file, or why there is none (docs/DESIGN.md, "Frame-time log"). Empty for runs from
+/// before it.
+fn frame_log_html(rep: &Value) -> String {
+    let Some(l) = rep.pointer("/recording/frame_time_log").filter(|v| v.is_object()) else { return String::new() };
+    match l.get("file").and_then(Value::as_str) {
+        Some(f) => {
+            let what = if l.get("source").and_then(Value::as_str) == Some("presentmon") {
+                "your PresentMon's own log of this run, copied as it wrote it".to_string()
+            } else {
+                let n = l.get("presents").and_then(Value::as_u64).unwrap_or(0);
+                let span = l.get("span_s").and_then(Value::as_f64).unwrap_or(0.0);
+                format!("{n} presents of the game over {:.1} min of measured shots, from Bench's own present capture", span / 60.0)
+            };
+            format!("<p>{}: <a href=\"{}\">{}</a> ({})</p>", crate::pmlog::LINK_WORDS, esc(f), esc(f), esc(&what))
+        }
+        None => format!("<p>{}</p>", esc(l.get("reason").and_then(Value::as_str).unwrap_or("No PresentMon-format log"))),
+    }
 }
 
 // ---------------------------------------------------------------- reading back
@@ -668,5 +688,19 @@ mod tests {
         let rep = json!({"provenance": {"layer": {"name": "x", "identity": {"name": "###", "exe": "Victory.exe"}}}});
         assert_eq!(file_base(&rep), "GTAVI-Bench victory");
         assert_eq!(file_base(&json!({})), "GTAVI-Bench layer");
+    }
+
+    #[test]
+    fn the_frame_time_log_is_linked_or_explained() {
+        let log = json!({"file": "frame-time-log.csv", "source": "bench", "presents": 27000, "span_s": 270.0});
+        let rep = json!({"recording": {"video": {"path": null, "present": false}, "frame_time_log": log}});
+        let html = render(&rep, &Assets::default());
+        assert!(html.contains("Frame-time log (PresentMon format): <a href=\"frame-time-log.csv\">frame-time-log.csv</a> (27000 presents of the game over 4.5 min"), "{html}");
+        // the raw-data note still reads back first
+        assert_eq!(extract_assets(&render(&rep, &Assets { raw_note: "kept".into(), ..Default::default() })).raw_note, "kept");
+        let no = json!({"recording": {"frame_time_log": {"file": null, "reason": crate::pmlog::NOT_ADMIN_LINE}}});
+        assert!(render(&no, &Assets::default()).contains("<p>No PresentMon-format log: run Bench as administrator to record one</p>"));
+        let old = render(&json!({}), &Assets::default());
+        assert!(!old.contains("Frame-time log (PresentMon format)") && !old.contains("No PresentMon-format log"), "runs from before it: nothing");
     }
 }

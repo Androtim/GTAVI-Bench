@@ -1618,6 +1618,57 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "frame_time_log": {
+          "type": "object",
+          "description": "Additive (2026-12-04): the run's frame-time log in PresentMon's CSV format, written when the run folder is finished. file: frame-time-log.csv beside the HTML (kept by the retention), or null with reason (e.g. Bench not run as administrator). source: bench (Bench's own present capture, the columns PresentMon 2.6.0 writes with --v1_metrics, the measured pass of the main swap chain) or presentmon (the user's PresentMon CSV, copied unchanged). full_capture: data/frame-time-log-full.csv (the whole capture; a raw file).",
+          "required": [
+            "file"
+          ],
+          "properties": {
+            "file": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "bench",
+                "presentmon"
+              ]
+            },
+            "scope": {
+              "type": "string"
+            },
+            "presents": {
+              "type": "integer"
+            },
+            "displayed": {
+              "type": "integer"
+            },
+            "dropped": {
+              "type": "integer"
+            },
+            "span_s": {
+              "type": "number"
+            },
+            "swap_chain": {
+              "type": "string"
+            },
+            "full_capture": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
         "video": {
           "type": "object",
           "required": [

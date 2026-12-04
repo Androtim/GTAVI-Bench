@@ -981,21 +981,27 @@ pub const MIN_PRESENT_FRAMES: usize = 2;
 /// discarded or unknown), like PresentMon's `MsBetweenPresents`. One `(t, ms)` per present after
 /// the first, `t` its call time (epoch seconds), as a port's per-frame log gives them.
 pub fn frames_from_presents(rows: &[PresentRow]) -> Vec<(f64, f64)> {
-    let mut per_chain: BTreeMap<&str, usize> = BTreeMap::new();
-    for r in rows {
-        *per_chain.entry(r.swap_chain.as_deref().unwrap_or("")).or_default() += 1;
-    }
-    // the most presents; on a tie the first chain in address order (deterministic)
-    let Some(main) = per_chain.iter().fold(None::<(&str, usize)>, |best, (k, n)| match best {
-        Some((_, bn)) if bn >= *n => best,
-        _ => Some((k, *n)),
-    }).map(|(k, _)| k) else { return vec![] };
+    let Some(main) = main_swap_chain(rows.iter().map(|r| r.swap_chain.as_deref().unwrap_or(""))) else { return vec![] };
     let mut t: Vec<f64> = rows.iter().filter(|r| r.swap_chain.as_deref().unwrap_or("") == main).map(|r| r.t).collect();
     t.sort_by(|a, b| a.total_cmp(b));
     if t.len() < MIN_PRESENT_FRAMES {
         return vec![];
     }
     t.windows(2).filter(|w| w[1] > w[0]).map(|w| (w[1], (w[1] - w[0]) * 1000.0)).collect()
+}
+
+/// The game's main swap chain among the swap chains of its presents (one entry per present, as
+/// written in `presents.csv`): the one with the most presents; on a tie the first in address order
+/// (deterministic). The report's frame times and the frame-time log both use it.
+pub fn main_swap_chain<'a>(chains: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let mut per_chain: BTreeMap<&str, usize> = BTreeMap::new();
+    for c in chains {
+        *per_chain.entry(c).or_default() += 1;
+    }
+    per_chain.iter().fold(None::<(&str, usize)>, |best, (k, n)| match best {
+        Some((_, bn)) if bn >= *n => best,
+        _ => Some((k, *n)),
+    }).map(|(k, _)| k)
 }
 
 /// How far before the capture's first present [`fill_capture_start`] takes the port's frames (the
