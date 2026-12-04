@@ -1470,6 +1470,22 @@
         }
       }
     },
+    "input_guard": {
+      "type": "object",
+      "description": "1.6.x (additive): the input guard. During the timed part the tool watched, read only (no hook, no blocking, nothing sent), whether the game window was in front, whether the PC's own keyboard or mouse produced input while it was, and whether an XInput controller moved (layers read controllers in the background). Absent for runs made without it. Shots with input are invalid (USER_INPUT_DURING_SHOT); a window in front is flagged WINDOW_FOCUSED_DURING_SHOT.",
+      "additionalProperties": false,
+      "required": ["watched", "real_input_ignored", "shots_with_input", "shots_with_window_in_front"],
+      "properties": {
+        "watched": {"type": "boolean"},
+        "real_input_ignored": {"type": ["string", "null"], "description": "The layer switch that made the layer leave physical devices out (e.g. VICTORY_SCRIPTED_INPUT_ONLY=1), null when the layer has none."},
+        "keyboard_mouse_watched": {"type": "boolean"},
+        "pads_watched": {"type": "boolean", "description": "False when the layer leaves controllers out (it cannot read them)."},
+        "shots_with_input": {"type": "array", "items": {"type": "string"}},
+        "shots_with_window_in_front": {"type": "array", "items": {"type": "string"}},
+        "input_events": {"type": "integer", "minimum": 0},
+        "stopped": {"type": "boolean"}
+      }
+    },
     "present_capture": {
       "type": "object",
       "additionalProperties": false,
@@ -2126,7 +2142,9 @@
             "GPU_TELEMETRY_NOT_MEASURED",
             "DLSS_UNAVAILABLE",
             "TITLE_PRESS_RETRIED",
-            "TITLE_GATE_MANUAL"
+            "TITLE_GATE_MANUAL",
+            "USER_INPUT_DURING_SHOT",
+            "WINDOW_FOCUSED_DURING_SHOT"
           ]
         },
         "severity": {

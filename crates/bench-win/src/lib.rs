@@ -16,6 +16,7 @@ pub mod emergency;
 pub mod etw;
 pub mod framewatch;
 pub mod gates;
+pub mod inputguard;
 pub mod keyfile;
 pub mod overlay;
 pub mod pdh;

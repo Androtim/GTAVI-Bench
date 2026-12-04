@@ -40,6 +40,9 @@ pub struct TestOptions {
     /// starts on it, where its `--visible` window is shown, so the run takes its visible-window
     /// paths (video recorder, overlay) with nothing on the user's screen. None: the tool's own.
     pub desktop: Option<(isize, String)>,
+    /// Simulated focus and input for the input guard (`bench_win::inputguard::Script`), in place of
+    /// the real foreground window, last-input tick and pads. None: the real ones (read only).
+    pub input_script: Option<bench_win::inputguard::Script>,
 }
 
 pub struct RealService {

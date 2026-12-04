@@ -304,7 +304,7 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
                 match g.shot {
                     Some((n, of)) if g.measured => {
                         out.push(Line::new(Style::Normal, format!("Shot {n} of {of}: {}", g.shot_name)));
-                        out.push(Line::new(Style::Normal, format!("This shot: {} left of {} (measured)", clock(g.left_s), clock(g.len_s))));
+                        out.push(Line::new(Style::Normal, format!("This shot: {} left of {} (measured: don't touch the game)", clock(g.left_s), clock(g.len_s))));
                     }
                     _ => {
                         let what = match g.role.as_str() {
@@ -617,7 +617,7 @@ mod tests {
                 left_s: 37.4, len_s: 55.0, moving: false, ..Default::default() }),
             frame_ms: Some(43.0), camera: Some("pinned".into()), time_of_day: Some("12:00 held".into()),
             warnings: vec!["shaders not warm, results flagged".into()], ..Default::default() };
-        assert_eq!(texts(&s), ["GTAVI-Bench  MEASURING", "TOTAL TIME LEFT: 2:05", "Shot 3 of 4: Outdoor, static camera", "This shot: 0:38 left of 0:55 (measured)",
+        assert_eq!(texts(&s), ["GTAVI-Bench  MEASURING", "TOTAL TIME LEFT: 2:05", "Shot 3 of 4: Outdoor, static camera", "This shot: 0:38 left of 0:55 (measured: don't touch the game)",
             "Now: 23 fps, 43 ms per frame", "Camera: pinned   Time of day: 12:00 held", "Warning: shaders not warm, results flagged"]);
         assert_eq!(overlay_lines(&s)[6].style, Style::Warn);
     }
@@ -660,7 +660,7 @@ mod tests {
         let s = Status { stage: Stage::Measuring, total_left_s: Some(150.0),
             segment: Some(Segment { shot: Some((8, of)), shot_name: shot_label(&shots[7]), measured: true, role: "measure".into(), id: "kitchen-pan".into(),
                 left_s: 9.2, len_s: 12.0, moving: true, ..Default::default() }), ..Default::default() };
-        assert_eq!(texts(&s)[2..4], ["Shot 8 of 18: Kitchen, slow pan", "This shot: 0:10 left of 0:12 (measured)"]);
+        assert_eq!(texts(&s)[2..4], ["Shot 8 of 18: Kitchen, slow pan", "This shot: 0:10 left of 0:12 (measured: don't touch the game)"]);
         // between shots: what comes next and when
         let s = Status { segment: Some(Segment { shot: None, measured: false, role: "transition".into(), id: "to-kitchen".into(), left_s: 1.6, len_s: 2.0,
             next_shot: Some((8, of)), next_name: shot_label(&shots[7]), next_in_s: 1.6, ..Default::default() }), ..s };

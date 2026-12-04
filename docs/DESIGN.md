@@ -711,6 +711,8 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
+| `USER_INPUT_DURING_SHOT` | invalid (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
+| `WINDOW_FOCUSED_DURING_SHOT` | warn (shot) | the game window was in front at some point inside a measured segment (keys and mouse could reach the game) |
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
@@ -734,6 +736,35 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 
 A report is `valid` when no flag is `invalid`. A shot is valid when none of its segments carries an
 invalid flag and no run-wide flag is invalid.
+
+### Input guard
+
+The tool never blocks input and never takes the PC over: blocking input system-wide (`BlockInput`)
+needs elevation and would lock the user's whole PC. Instead:
+
+- **The layer leaves real input out where it can.** The VIctory reference profile sets
+  `VICTORY_SCRIPTED_INPUT_ONLY=1` (kilo-nvidia since 2026-12-02): physical pads, the mouse and
+  physical keys are left out, the key file still works. Window-message keys (the F1 menu, the
+  F2/F3/F7/F8 panels, the mouse wheel in the map and menus) are not gated. The capability
+  `real_input_ignored` is on only when the layer's executable contains the switch's name; builds
+  without it ignore the variable. No other surveyed layer (Darner, longroad, ReVIctory, HITMAN-V7,
+  mandy) has such a switch; every layer reads real keys only while its window is in front, and
+  controllers in the background too.
+- **The input guard watches, read only,** during the timed part (bench-win `inputguard`, 10 polls a
+  second): the foreground window's process, the session's last-input tick (`GetLastInputInfo`) and
+  the XInput controllers (`XInputGetState`). No hook, nothing blocked, nothing sent. The layer's
+  key file is not Windows input, so the tool's own presses never count. Events go to
+  `events.jsonl` (`{"event": "input-guard", "kind": "start" | "focus" | "input" | "stop"}`). Input
+  with the game window in front, or a controller that moved (unless the layer leaves controllers
+  out), inside a measured segment makes the shot invalid (`USER_INPUT_DURING_SHOT`); the window in
+  front flags it (`WINDOW_FOCUSED_DURING_SHOT`). The report's `input_guard` block lists the shots.
+  A controller resting off-centre is its own baseline; only presses and larger stick or trigger
+  movements count. PlayStation and other HID pads are not watched.
+- **The user is told:** the measured-shot line of the overlay reads "(measured: don't touch the
+  game)", the launcher's run view says so, and input or focus inside a shot becomes a live warning
+  naming the shot.
+- An invalidated shot is not measured again: the timeline is fixed and the path player owns the
+  camera. Run again instead.
 
 ## Mechanisms carried over from the earlier in-house automation
 
