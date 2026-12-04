@@ -1691,6 +1691,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         Some("fixed-wait") => flags.add("READY_NOT_DETECTED", "warn", "the port gives no ready signal: the timeline started after a fixed wait", None),
         _ => {}
     }
+    if ready_ev.and_then(|e| e.get("source")).and_then(|v| v.as_str()) == Some(crate::nav::WINDOW_TITLE) {
+        flags.add("READY_FROM_WINDOW_TITLE", "warn", "the port's log gave no draw count: world entry and readiness were judged by the draw counts in the game window's title", None);
+    }
     let info = win.and_then(|w| w.get("info")).cloned().unwrap_or(json!({}));
     if info.get("minimized").map(truthy).unwrap_or(false) {
         flags.add("WINDOW_MINIMIZED", "invalid", "the game window was minimised (presents may be throttled)", None);

@@ -2698,6 +2698,7 @@
                 "SHOT_NOT_READY",
                 "MANUAL_START",
                 "READY_NOT_DETECTED",
+                "READY_FROM_WINDOW_TITLE",
                 "PROFILE_FORCED",
                 "OVERLAY_VISIBLE_DURING_MEASUREMENT",
                 "FG_DISPLAYED_NOT_MEASURED",

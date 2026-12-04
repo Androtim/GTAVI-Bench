@@ -16,6 +16,13 @@ pub struct NavCriteria {
     /// The per-frame log: draws judged by a rolling median (single low-draw frames in the world).
     pub frames: Criteria,
     pub title: TitleCriteria,
+    /// Waiting for the world this long without a draw count from the port's per-frame log or
+    /// stats line: the window title's draw counts take over where the title has them
+    /// ([`NavDetectors::world_fallback`]; 0: never).
+    pub fallback_s: f64,
+    /// ... and with no draw count from the title either, the wait ends this long after it began,
+    /// as for a port with no ready signal (`no_detection_wait_s`; 0: never).
+    pub fixed_wait_s: f64,
 }
 
 impl NavCriteria {
@@ -32,12 +39,30 @@ impl NavCriteria {
             retry_s: f("title_retry_s"), max_presses: f("title_max_presses").max(1.0) as u32, timeout_s: f("title_timeout_s"),
             world_draws_min: f("world_draws_min"),
         };
-        NavCriteria { stats, frames, title }
+        NavCriteria { stats, frames, title, fallback_s: f("world_signal_fallback_s"), fixed_wait_s: f("no_detection_wait_s") }
     }
 }
 
 /// One draw-count source's state: (world epoch, ready epoch, source name, detector).
 pub type Source<'a> = (Option<f64>, Option<f64>, &'static str, &'a ReadyDetector);
+
+/// The name of the window-title source in [`NavDetectors::sources`] (and the ready event's).
+pub const WINDOW_TITLE: &str = "window title";
+
+/// What the world wait does when the port's logs give no draw count ([`NavDetectors::world_fallback`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldFallback {
+    /// Keep waiting: a log gave a draw count, or it is too early to tell.
+    Wait,
+    /// No draw count from the logs for `fallback_s`, but the game window's title has them: judge
+    /// the world and readiness by those (with a warning).
+    WindowTitle,
+    /// No draw count from the logs for `fallback_s` and none in the title: say so (a warning),
+    /// keep waiting until `fixed_wait_s`.
+    Missing,
+    /// Still nothing at `fixed_wait_s`: start as a port with no ready signal does (fixed wait).
+    FixedWait,
+}
 
 #[derive(Clone, Debug)]
 pub struct NavDetectors {
@@ -62,13 +87,20 @@ pub struct NavDetectors {
     pub last_stats: Option<(f64, f64, f64, Option<i64>)>,
     /// The newest per-frame row with a draw count (host epoch, draws).
     pub last_frame: Option<(f64, f64)>,
+    /// The game window title's draw counts are the world source (the logs gave none in time).
+    pub title_active: bool,
+    /// Fed with the window title's samples (host epoch) once [`Self::use_window_title`] is called.
+    pub title_det: ReadyDetector,
+    /// Window-title samples (host epoch, draws, frame ms) kept until the fallback is decided.
+    title_samples: Vec<(f64, f64, f64)>,
 }
 
 impl NavDetectors {
     pub fn new(c: &NavCriteria, has_frames: bool, has_play: bool) -> Self {
         NavDetectors { has_frames, frames_has_draws: false, frames_origin: None, frames_det: ReadyDetector::new(c.frames.clone()), has_play,
                        play_det: ReadyDetector::new(c.stats.clone()), pending_compiles: vec![], title: TitleGate::new(c.title.clone()),
-                       last_stats: None, last_frame: None }
+                       last_stats: None, last_frame: None, title_active: false, title_det: ReadyDetector::new(c.stats.clone()),
+                       title_samples: vec![] }
     }
 
     /// The per-frame log's origin as currently known; hands it the stats line's pipeline counts.
@@ -103,10 +135,55 @@ impl NavDetectors {
         }
     }
 
-    /// The newest draw count seen by any source (the stats line's, else the per-frame log's), for
-    /// telling the loading phase from the world while waiting.
+    /// One reading of the game window's title (host epoch `t`): its draws and frame ms
+    /// ([`crate::framelogs::parse_title_stats`]). Kept, and judged only once the title is the
+    /// world source.
+    pub fn window_title(&mut self, t: f64, draws: f64, ms: f64) {
+        if self.title_active {
+            self.title_det.feed(t, draws, Some(ms));
+        }
+        if self.title_samples.len() < 100_000 {
+            self.title_samples.push((t, draws, ms));
+        }
+    }
+
+    /// The window title becomes the world source: its readings so far are judged at once.
+    pub fn use_window_title(&mut self) {
+        if self.title_active {
+            return;
+        }
+        self.title_active = true;
+        for (t, d, ms) in std::mem::take(&mut self.title_samples) {
+            self.title_det.feed(t, d, Some(ms));
+        }
+    }
+
+    /// A draw count came from the port's per-frame log or stats line.
+    pub fn log_draws_seen(&self) -> bool {
+        self.last_stats.is_some() || self.last_frame.is_some()
+    }
+
+    /// The world wait has run `waited_s`: go on as before, or fall back (see [`WorldFallback`]).
+    /// Only when neither log gave a single draw count: a port whose log works is never affected.
+    pub fn world_fallback(&self, c: &NavCriteria, waited_s: f64) -> WorldFallback {
+        if self.log_draws_seen() || c.fallback_s <= 0.0 || waited_s < c.fallback_s {
+            return WorldFallback::Wait;
+        }
+        if self.title_active || !self.title_samples.is_empty() {
+            return WorldFallback::WindowTitle;
+        }
+        if c.fixed_wait_s > 0.0 && waited_s >= c.fixed_wait_s.max(c.fallback_s) {
+            return WorldFallback::FixedWait;
+        }
+        WorldFallback::Missing
+    }
+
+    /// The newest draw count seen by any source (the stats line's, else the per-frame log's, else
+    /// the window title's once it is the source), for telling the loading phase from the world
+    /// while waiting.
     pub fn latest_draws(&self) -> Option<f64> {
         self.last_stats.map(|s| s.1).or(self.last_frame.map(|f| f.1))
+            .or(if self.title_active { self.title_det.obs.last().map(|o| o.1) } else { None })
     }
 
     /// The newest pipelines-being-made count (stats line).
@@ -122,6 +199,9 @@ impl NavDetectors {
         }
         if self.has_play {
             v.push((self.play_det.world_t, self.play_det.ready_t, "stats line", &self.play_det));
+        }
+        if self.title_active {
+            v.push((self.title_det.world_t, self.title_det.ready_t, WINDOW_TITLE, &self.title_det));
         }
         v
     }

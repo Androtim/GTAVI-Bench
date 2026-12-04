@@ -1402,6 +1402,10 @@ struct Watch {
     nav: bench_core::nav::NavDetectors,
     /// how the play log's stamps map to epoch seconds when they are local times
     local: Option<bench_core::framelogs::LocalClock>,
+    /// the game window, whose title some ports end with their draw counts (the fallback world
+    /// signal, read once a second: `NavDetectors::window_title`)
+    hwnd: Option<isize>,
+    title_next: f64,
 }
 
 impl Watch {
@@ -1430,6 +1434,14 @@ impl Watch {
                 let Some(h) = bench_core::framelogs::parse_stats_line(&line) else { continue };
                 let te = bench_core::framelogs::log_time(&line, self.local.as_ref()).unwrap_or(seen_at);
                 self.nav.stats_line(te, h.draws, h.ms, h.making);
+            }
+        }
+        // the window title, once a second, until a log has given a draw count (never read again
+        // after that unless it is already the source)
+        if let Some(h) = self.hwnd.filter(|_| seen_at >= self.title_next && (self.nav.title_active || !self.nav.log_draws_seen())) {
+            self.title_next = seen_at + 1.0;
+            if let Some(t) = winproc::window_text(h).as_deref().and_then(bench_core::framelogs::parse_title_stats) {
+                self.nav.window_title(seen_at, t.draws, t.ms);
             }
         }
     }
@@ -2076,6 +2088,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     let nav_def = json!({"status": "unverified", "boot_press": [], "boot_press_after_s": 3.0, "world_draws_min": 1000.0, "world_stable_s": 15.0,
                          "ready_quiet_s": 5.0, "ready_frame_time_tolerance": 0.15, "no_detection_wait_s": 240.0,
+                         // no draw count from the port's log this long into the world wait: the
+                         // window title's (or, without those, the fixed wait at no_detection_wait_s)
+                         "world_signal_fallback_s": 90.0,
                          "ready_compile_quiet_s": 10.0, "ready_max_frame_ms": 1000.0, "ready_settle_s": 30.0,
                          "world_draws_window_s": 1.0, "title_draws_min": 9.0, "title_peak_min": 20.0, "title_peak_median_min": 6.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
                          "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
@@ -2910,6 +2925,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
             nav: bench_core::nav::NavDetectors::new(&nav_crit, frames_path.is_some(), use_play && play_log.is_some()),
             local: Some(log_local),
+            hwnd: Some(win.hwnd),
+            title_next: 0.0,
         });
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
@@ -3039,6 +3056,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         if detectable {
             ev.ev(json!({"event": "waiting", "note": format!("waiting for the world (create {START_NOW} in the run folder to start now)")}));
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
+            // no draw count from the port's logs: the window title's, else a fixed wait, never a
+            // silent wait to the timeout (bench_core::nav::WorldFallback)
+            let wait_began = now();
+            let mut fallback = bench_core::nav::WorldFallback::Wait;
             let hit = loop {
                 w.poll();
                 if w.nav.latest_draws().is_none_or(|d| d < crit.draws_min) || w.nav.latest_making().is_some_and(|n| n > 0) {
@@ -3049,6 +3070,34 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 if let Some((Some(wt), _, _, _)) = w.source() {
                     break Some((wt, false));
+                }
+                let fb = w.nav.world_fallback(&nav_crit, now() - wait_began);
+                if fb != fallback && fb != bench_core::nav::WorldFallback::Wait {
+                    let waited = ((now() - wait_began) * 10.0).round() / 10.0;
+                    let watched = match (w.frames.is_some(), w.play.is_some()) {
+                        (true, true) => "the per-frame log and the stats line",
+                        (true, false) => "the per-frame log",
+                        _ => "the stats line",
+                    };
+                    match fb {
+                        bench_core::nav::WorldFallback::WindowTitle => {
+                            w.nav.use_window_title();
+                            ev.ev(json!({"event": "world-source-fallback", "source": bench_core::nav::WINDOW_TITLE, "waited_s": waited, "watched": watched,
+                                         "note": "no draw count from the port's log; world entry and readiness are judged by the draw counts in the game window's title"}));
+                            pr.warnings.push(format!("no draw count from the port's log ({watched}) after {waited:.0} s: world entry and readiness came from the game window's title (the port's log format may have changed)"));
+                        }
+                        bench_core::nav::WorldFallback::Missing => {
+                            ev.ev(json!({"event": "world-signal-missing", "waited_s": waited, "watched": watched, "fixed_wait_s": nav_crit.fixed_wait_s,
+                                         "note": "no draw count from the port's log or the game window's title; the timeline starts after the fixed wait unless one appears"}));
+                        }
+                        bench_core::nav::WorldFallback::FixedWait => {
+                            pr.warnings.push(format!("no draw count from the port's log ({watched}) or the game window's title: the timeline started after a fixed wait of {waited:.0} s (the port's log format may have changed)"));
+                            ev.ev(json!({"event": "world-signal-missing", "waited_s": waited, "watched": watched, "fixed_wait_s": nav_crit.fixed_wait_s, "starting": true}));
+                            break None;
+                        }
+                        bench_core::nav::WorldFallback::Wait => {}
+                    }
+                    fallback = fb;
                 }
                 if !proc.running() {
                     return Err("the world was not reached (the process exited)".into());
@@ -3152,7 +3201,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     ready_info["resets"] = json!(det.resets);
                     ev.ev(json!({"event": "ready", "t": rt.0, "method": method, "source": src_name, "checks": det.checks(), "criteria": crit.describe()}));
                 }
-                None => unreachable!(),
+                None => {
+                    // world_fallback: no draw count from anywhere, as a port with no ready signal
+                    let t = now();
+                    world_t = Some(t);
+                    ready_t = Some(t);
+                    ready_info["method"] = json!("fixed-wait");
+                    ready_info["source"] = Value::Null;
+                    ev.ev(json!({"event": "world-assumed", "t": t, "after_s": t - t_launch}));
+                    ev.ev(json!({"event": "ready", "t": t, "method": "fixed-wait"}));
+                }
             }
         } else {
             let wait = f(&nav, "no_detection_wait_s");
@@ -5647,7 +5705,7 @@ mod now_tests {
     fn watch(p: &Path) -> Watch {
         let crit = bench_core::nav::NavCriteria::from_navigation(&json!({}));
         Watch { frames: Some(framewatch::FrameTail::new(p, framewatch::FrameColumns::default())), play: None,
-                nav: bench_core::nav::NavDetectors::new(&crit, true, false), local: None }
+                nav: bench_core::nav::NavDetectors::new(&crit, true, false), local: None, hwnd: None, title_next: 0.0 }
     }
 
     /// What the report reads: the frame log file placed with Watch's clock alignment (run.json

@@ -20,7 +20,9 @@ pub struct StatsLine {
 
 /// The 5 s average line of every VIctory-derived layer: '<fps> fps, <ms> ms/frame (...), <n>
 /// draws/frame' (VIctory, Darner, longroad, HITMAN-V7, Leonida), or ReVIctory's
-/// '<fps> fps | <ms>ms (prep .., gpu .., readback ..) | draws=<n>[ | pipe=<k> making...]'.
+/// '<fps> fps | <ms>ms (prep .., gpu .., readback ..) | draws=<n>[ | pipe=<k> making...]', with
+/// any ' | name=value' fields between the times and the draws (7933009 put ' | focused=<bool>'
+/// there, and the line went unread: its run waited for the world until the timeout).
 /// Terminal colour codes are ignored.
 pub fn parse_stats_line(line: &str) -> Option<StatsLine> {
     static A: OnceLock<regex::Regex> = OnceLock::new();
@@ -39,10 +41,21 @@ pub fn parse_stats_line(line: &str) -> Option<StatsLine> {
         }
         return Some(out);
     }
-    let m = re(&R, r"(?:^|[\s:])([\d.]+) fps \| ([\d.]+)ms \(.*?\) \| draws=([\d.]+)").captures(&line)?;
+    let m = re(&R, r"(?:^|[\s:])([\d.]+) fps \| ([\d.]+)ms \([^)]*\)(?: \| [A-Za-z_]+=[^|]*?)* \| draws=([\d.]+)").captures(&line)?;
     let p = |i: usize| m[i].parse::<f64>().ok();
     let making = re(&RP, r"\| pipe=(\d+) making").captures(&line).and_then(|c| c[1].parse().ok()).or(Some(0));
     Some(StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making })
+}
+
+/// The draw counts a VIctory-family port appends to its game window's title every second:
+/// '... | VIctory <fps> fps <ms> ms/frame <n> draws/frame' (ReVIctory 7933009 host/present.rs; the
+/// whole-number fps and draws as written). The fallback world signal when the port's log gives no
+/// draw count ([`crate::nav::NavDetectors::window_title`]).
+pub fn parse_title_stats(title: &str) -> Option<StatsLine> {
+    static T: OnceLock<regex::Regex> = OnceLock::new();
+    let m = re(&T, r"(?:^|\s)([\d.]+) fps,? ([\d.]+) ms/frame,? ([\d.]+) draws/frame").captures(title)?;
+    let p = |i: usize| m[i].parse::<f64>().ok();
+    Some(StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making: None })
 }
 
 /// A candidate stats line (cheap test before [`parse_stats_line`]).
@@ -363,6 +376,26 @@ mod layer_log_tests {
         let r2 = parse_stats_line("03:20:05.123 INFO  [stats] 60.0 fps | 16.7ms (prep 3.2ms, gpu 15.0ms, readback 0.1ms) | draws=12").unwrap();
         assert_eq!((r2.draws, r2.making), (12.0, Some(0)));
         assert!(parse_stats_line("image mapped base=0x1").is_none());
+        // ReVIctory 7933009 (owner run 2026-12-04 23:54): more times in the brackets, then ' | focused=false'
+        let r3 = "00:01:02.394 INFO  [gpu] 0.2 fps | 5440.4ms (prep 212.4ms, gpu 0.0ms, present 1.3ms, idle 0.0ms, thin 0.0ms, readback 52.8ms) | focused=false | draws=8993 | pipe=1091 making, 4621 dropped, 6578 indirect_dropped";
+        assert!(is_stats_line(r3));
+        let r3 = parse_stats_line(r3).unwrap();
+        assert_eq!((r3.fps, r3.ms, r3.draws, r3.making), (0.2, 5440.4, 8993.0, Some(1091)));
+        let r4 = parse_stats_line("00:06:27.498 INFO  [gpu] 6.0 fps | 165.6ms (prep 147.6ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 69.1ms) | focused=true | draws=7486 | pipe=0 making, 318 dropped, 2 indirect_dropped").unwrap();
+        assert_eq!((r4.draws, r4.making), (7486.0, Some(0)));
+        // its 1 s pacing line is not a 5 s average (no draws)
+        let pacing = "00:00:07.811 INFO  [stats] frame pacing: n=31 p50=33.4ms p95=34.0ms p99=73.7ms max=73.7ms 1%low=13.6fps >25ms=30 >50ms=1";
+        assert!(!is_stats_line(pacing) && parse_stats_line(pacing).is_none());
+    }
+
+    #[test]
+    fn window_title_draw_counts() {
+        let t = parse_title_stats("Americas | Victory 7 fps 149.2 ms/frame 7092 draws/frame").unwrap();
+        assert_eq!((t.fps, t.ms, t.draws, t.making), (7.0, 149.2, 7092.0, None));
+        let t = parse_title_stats("Grand Theft Auto VI | VIctory 60 fps 16.7 ms/frame 12 draws/frame").unwrap();
+        assert_eq!(t.draws, 12.0);
+        assert!(parse_title_stats("Grand Theft Auto VI").is_none());
+        assert!(parse_title_stats("").is_none());
     }
 
     /// Defect 30: longroad's (and HITMAN-V7's, Leonida's) wording of the pipelines being made.
