@@ -451,6 +451,17 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
                 flags.add("LAYER_MEMORY_PRESSURE", "warn", "the layer reported host memory pressure (it limits prefetch)",
                           seg["id"])
                 sflags.append("LAYER_MEMORY_PRESSURE")
+            # picture checks (the tool's image-check event per measured segment): the idle camera's
+            # letterbox makes the shot invalid, a softened picture is a warning
+            ic = next((e for e in run.events if e.get("event") == "image-check" and e.get("segment") == seg["id"]), None)
+            if ic:
+                detail = ic.get("detail") or ""
+                if ic.get("letterbox") is True:
+                    flags.add("IDLE_CAMERA_ACTIVE", "invalid", f"letterbox bars on the picture: the title's idle camera was running ({detail})", seg["id"])
+                    sflags.append("IDLE_CAMERA_ACTIVE")
+                if ic.get("softened") is True:
+                    flags.add("IMAGE_SOFTENED", "warn", f"the picture lost most of its sharpness after the segment's first second ({detail})", seg["id"])
+                    sflags.append("IMAGE_SOFTENED")
         segments.append({
             "id": seg["id"], "kind": seg["kind"], "measured": seg["measured"], "shot": seg.get("shot"),
             "role": seg.get("role") or ("measure" if seg["measured"] else "settle"),

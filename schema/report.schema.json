@@ -2168,7 +2168,9 @@
             "GPU_TELEMETRY_NOT_MEASURED",
             "DLSS_UNAVAILABLE",
             "TITLE_PRESS_RETRIED",
-            "TITLE_GATE_MANUAL"
+            "TITLE_GATE_MANUAL",
+            "IDLE_CAMERA_ACTIVE",
+            "IMAGE_SOFTENED"
           ]
         },
         "severity": {

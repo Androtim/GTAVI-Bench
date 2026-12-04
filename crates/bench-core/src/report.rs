@@ -665,6 +665,19 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 flags.add("LAYER_MEMORY_PRESSURE", "warn", "the layer reported host memory pressure (it limits prefetch)", Some(id));
                 sf.push("LAYER_MEMORY_PRESSURE");
             }
+            // picture checks (the tool's image-check event per measured segment): the idle camera's
+            // letterbox makes the shot invalid, a softened picture is a warning
+            if let Some(e) = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("image-check") && e["segment"] == json!(id)) {
+                let detail = e["detail"].as_str().unwrap_or("");
+                if e["letterbox"] == json!(true) {
+                    flags.add("IDLE_CAMERA_ACTIVE", "invalid", format!("letterbox bars on the picture: the title's idle camera was running ({detail})"), Some(id));
+                    sf.push("IDLE_CAMERA_ACTIVE");
+                }
+                if e["softened"] == json!(true) {
+                    flags.add("IMAGE_SOFTENED", "warn", format!("the picture lost most of its sharpness after the segment's first second ({detail})"), Some(id));
+                    sf.push("IMAGE_SOFTENED");
+                }
+            }
         }
         let mut sfs: Vec<String> = sf.iter().map(|s| s.to_string()).collect();
         sfs.sort();
