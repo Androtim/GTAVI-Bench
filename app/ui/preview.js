@@ -38,12 +38,11 @@
   const customValues = { framegen: "2x", window_mode: "borderless" };
   const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : mode === "portwatch" ? "portwatch" : "series-x-default";
   const portwatchNotExact = { label: "PortWatch (closest)", badge: "Not exact",
-    title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS the tool can set)\noutput 3840x2160 \u2192 2560x1440 (desktop) (the desktop is 2560x1440 and this port draws at the desktop's size)",
+    title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS)\noutput 3840x2160 \u2192 2560x1440 (desktop) (your desktop is 2560x1440)",
     line: "DLSS Quality \u2192 FSR Quality; output 3840x2160 \u2192 2560x1440 (desktop)",
-    warning: "This port can't run PortWatch exactly. Closest settings: DLSS Quality \u2192 FSR Quality; output 3840x2160 \u2192 2560x1440 (desktop).\n"
-      + "- DLSS Quality \u2192 FSR Quality: this port has no DLSS the tool can set\n"
-      + "- output 3840x2160 \u2192 2560x1440 (desktop): the desktop is 2560x1440 and this port draws at the desktop's size\n"
-      + "The run is allowed: its result is marked \"not exact PortWatch\" (PORTWATCH_CLOSEST) and is never ranked as a PortWatch result.",
+    warning: "Not exact PortWatch:\n- DLSS Quality \u2192 FSR Quality (this port has no DLSS)\n- output 3840x2160 \u2192 2560x1440 (desktop) (your desktop is 2560x1440)\nThe run is allowed and marked \"not exact\".",
+    exactHint: "set your desktop to 3840x2160 (NVIDIA DSR 2.25x, then Windows display settings), then run.",
+    steps: "1. In the NVIDIA Control Panel, Manage 3D settings, turn on DSR - Factors (2.25x DL on a 2560x1440 screen), then Apply.\n2. In Windows Settings, System, Display, set the display resolution to 3840x2160.\n3. Click Run.\n4. When it has finished, set Windows' display resolution back.",
     mismatches: [] };
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
     .map(([id, area, camera]) => ({ id, area, camera }));

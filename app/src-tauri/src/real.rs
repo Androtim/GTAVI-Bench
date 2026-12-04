@@ -1495,8 +1495,10 @@ mod portwatch_tests {
         let plan = svc.portwatch_check(&p, &generic(), &r).expect("checked").expect("closest, not refused");
         assert!(!plan.exact());
         let w = plan.warning().unwrap();
-        assert!(w.starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160 \u{2192} 2560x1440 (desktop)"), "{w}");
-        assert!(w.contains("DSR") && w.contains("never ranked as a PortWatch result"), "{w}");
+        assert!(w.starts_with("Not exact PortWatch:\n- output 3840x2160 \u{2192} 2560x1440 (desktop) (your desktop is 2560x1440)"), "{w}");
+        assert!(!w.contains("never ranked") && !w.contains("PORTWATCH_CLOSEST") && !w.contains("2026"), "plain words only: {w}");
+        let hint = plan.desktop_hint.as_deref().unwrap();
+        assert!(hint.contains("DSR") && hint.starts_with("set your desktop to 3840x2160"), "{hint}");
         let ne = crate::dto::NotExact::of(&plan);
         assert_eq!((ne.badge.as_str(), ne.label.as_str()), ("Not exact", "PortWatch (closest)"));
         assert_eq!(ne.line, "output 3840x2160 \u{2192} 2560x1440 (desktop)");
@@ -1553,7 +1555,7 @@ mod portwatch_tests {
         let plan = svc.portwatch_gate(&generic(), &r).unwrap();
         assert!(!plan.exact(), "{plan:?}");
         let w = plan.warning().unwrap();
-        assert!(w.contains("2560x1440 (desktop)") && w.contains("DSR") && w.contains("never changes Windows"), "{w}");
+        assert!(w.contains("2560x1440 (desktop)") && plan.desktop_hint.as_deref().unwrap().contains("DSR") && plan.desktop_steps.as_deref().unwrap().contains("DSR") && !w.contains("never changes Windows"), "{w}");
         // a port whose menu file sets the resolution: its window is held to the desktop's size, so the
         // 3840x2160 output can't be confirmed before the run: the desktop's size, closest (2026-12-04)
         let plan = svc.portwatch_gate(&victory(), &r).unwrap();
@@ -1563,7 +1565,7 @@ mod portwatch_tests {
         let r = amd.resolve(&amd.load_preset("portwatch").unwrap());
         let plan = amd.portwatch_gate(&generic(), &r).unwrap();
         let w = plan.warning().unwrap();
-        assert!(w.contains("1920x1080 (desktop)") && w.contains("Virtual Super Resolution") && !w.contains("DSR"), "{w}");
+        assert!(w.contains("1920x1080 (desktop)") && plan.desktop_hint.as_deref().unwrap().contains("Virtual Super Resolution") && !w.contains("DSR"), "{w}");
         // an unknown card: refused, not guessed
         let none = host(&[("Microsoft Basic Render Driver", 0)], 3840, 2160);
         let r = none.resolve(&none.load_preset("portwatch").unwrap());

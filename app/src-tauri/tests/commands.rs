@@ -72,7 +72,9 @@ fn ipc_commands_answer_with_camel_case_json() {
     let pw = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory-1440p\\victory.exe"})).unwrap();
     assert!(pw["runBlocker"].is_null(), "{pw}");
     assert_eq!(pw["notExact"]["badge"], "Not exact", "{pw}");
-    assert!(pw["notExact"]["warning"].as_str().unwrap().starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160"), "{pw}");
+    assert!(pw["notExact"]["warning"].as_str().unwrap().starts_with("Not exact PortWatch:\n- output 3840x2160"), "{pw}");
+    assert!(pw["notExact"]["exactHint"].as_str().unwrap().starts_with("set your desktop to 3840x2160"), "{pw}");
+    assert!(pw["notExact"]["steps"].as_str().unwrap().contains("DSR"), "{pw}");
     assert!(pw["notExact"]["title"].as_str().unwrap().contains("2560x1440 (desktop)"), "{pw}");
     let no = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\xmem\\victory.exe"})).unwrap();
     assert!(no["runBlocker"].is_string() && no["notExact"].is_null(), "{no}");
