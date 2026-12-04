@@ -416,6 +416,30 @@
     return out;
   }
 
+  /** The run screen's per-shot bars (owner, 2026-12-04): one small bar per shot, as wide as the shot's
+   *  planned length, with its average fps under it. A done shot is full and keeps its final fps for
+   *  the rest of the run, the current one fills as it plays (live fps), upcoming ones are empty with
+   *  "–". `prev` (the bars of the last event) keeps a finished shot's value if an event misses it.
+   *  p: {shotIndex, phase, shotFps[], shotLenS[], shotProgress}; finished: the run ended (ok: all full). */
+  function shotBars(count, p, names, prev, finished) {
+    const fps = (p && p.shotFps) || [];
+    const lens = (p && p.shotLenS) || [];
+    const closing = finished === "ok" || (p && ["closing", "reporting"].includes(p.phase));
+    const measuring = !!p && p.phase === "measuring" && p.shotIndex !== null && p.shotIndex !== undefined;
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const state = closing || (measuring && i < p.shotIndex) ? "done" : measuring && i === p.shotIndex ? "now" : "next";
+      const live = typeof fps[i] === "number" && fps[i] > 0 ? fps[i] : null;
+      const kept = prev && prev[i] ? prev[i].fps : null;
+      const v = live !== null ? live : state === "next" ? null : kept;
+      const fill = state === "done" ? 1 : state === "now" ? Math.max(0, Math.min(1, (p && p.shotProgress) || 0)) : 0;
+      const len = lens[i] > 0 ? lens[i] : 1;
+      const name = (names && names[i]) || `Shot ${i + 1}`;
+      out.push({ state, fill, len, fps: v, label: v === null ? "–" : v.toFixed(1), title: `${name}: ${v === null ? "no average fps yet" : v.toFixed(1) + " fps"} (avg fps)` });
+    }
+    return out;
+  }
+
   /** Result summary lines for the finished run. */
   function resultLines(r) {
     const lines = [];
@@ -463,7 +487,7 @@
   }
 
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, inputShotAt, streamShotAt, shotBadgesAt };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, inputShotAt, streamShotAt, shotBadgesAt, shotBars };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
   // The "Hands off the game" card is for a Run (its own warm-up pass included): a warm-up-only job

@@ -1416,6 +1416,9 @@ struct NowSource {
     last_poll: Option<Instant>,
     /// Per-frame rows with pipeline counts since the last take: (host epoch, queued, made)
     pipes: Vec<(f64, Option<f64>, Option<f64>)>,
+    /// Per-shot average fps (measured shots only) and the shot being measured now.
+    shot_fps: st::ShotFps,
+    cur_shot: Option<usize>,
 }
 
 impl NowSource {
@@ -1425,7 +1428,7 @@ impl NowSource {
     const PIPES_KEPT: usize = 100_000;
 
     fn new(frames: Option<framewatch::FrameTail>, play: Option<framewatch::Tail>) -> NowSource {
-        NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![] }
+        NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![], shot_fps: Default::default(), cur_shot: None }
     }
 
     /// Read what is new, seen at host time `host_s`.
@@ -1436,6 +1439,10 @@ impl NowSource {
                 let fed = ft.feed(&lines, host_s);
                 let rows: Vec<(f64, f64)> = fed.iter().filter_map(|r| r.frame_ms.map(|m| (r.elapsed_ms, m))).collect();
                 self.acc.push_frames(&rows, host_s);
+                if let Some(i) = self.cur_shot {
+                    let ms: Vec<f64> = rows.iter().map(|r| r.1).collect();
+                    self.shot_fps.push(i, &ms);
+                }
                 // every row: a per-frame `pipe_made` (Darner's) is summed by the warm-up's estimator
                 for r in fed.iter().filter(|r| r.pipe_queued.is_some() || r.pipe_made.is_some()) {
                     self.pipes.push((r.seen_at, r.pipe_queued, r.pipe_made));
@@ -1487,6 +1494,8 @@ struct Progress<'a> {
     time_of_day: std::cell::RefCell<Option<String>>,
     /// Human shot names, by shot index (from the path definition).
     shot_names: Vec<String>,
+    /// Each shot's planned measured length (s), by shot index: the run screen's bar widths.
+    shot_lens: Vec<f64>,
     /// The "Now" frame time (set once the logs are known).
     now_src: std::cell::RefCell<Option<NowSource>>,
     /// A warm-up pass: the shader warm-up's progress and time left (set once the logs are known).
@@ -1567,8 +1576,14 @@ impl Progress<'_> {
         if self.warmup {
             s.wait_limit_s = None;
         }
+        let mut shot_fps: Vec<Option<f64>> = vec![];
         if let Some(ns) = self.now_src.borrow_mut().as_mut() {
+            // frames count for a shot only in the measured pass, while a measured segment runs
+            ns.cur_shot = shot.map(|i| i as usize).filter(|_| !self.warmup && s.stage == st::Stage::Measuring && s.segment.as_ref().is_some_and(|g| g.measured));
             ns.refresh(&mut s);
+            if !self.warmup {
+                shot_fps = ns.shot_fps.fps(self.shot_count as usize);
+            }
             let pipes = std::mem::take(&mut ns.pipes);
             if let Some(wt) = self.warm.borrow_mut().as_mut() {
                 for (t, q, m) in pipes {
@@ -1635,6 +1650,8 @@ impl Progress<'_> {
             frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: s.warnings.clone(), lines: lines.clone(),
             warmup_fraction: warm_fraction,
+            shot_fps, shot_len_s: self.shot_lens.clone(),
+            shot_progress: s.segment.as_ref().filter(|g| g.measured && g.len_s > 0.0).map(|g| (1.0 - g.left_s / g.len_s).clamp(0.0, 1.0)),
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
             // follow moves and resizes of the game window (the overlay's own thread only paints)
@@ -1709,6 +1726,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         clock: std::cell::RefCell::new(countdown::TotalClock::new(&ctx.cfg["overlay"], clock_pretest_s(ctx.pretest_s, warmup_pass),
             bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s, &LEARNED.lock().unwrap_or_else(|e| e.into_inner()))),
         time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
+        shot_lens: {
+            let tl = defs::plan(&ctx.path.data);
+            shots.iter().map(|s| tl.iter().filter(|e| e.measured && e.shot.as_deref() == Some(vstr(&s["id"]).as_str())).map(|e| (e.end - e.start).max(0.0)).sum()).collect()
+        },
         warm: std::cell::RefCell::new(None) };
     {
         // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run

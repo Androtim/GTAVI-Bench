@@ -716,9 +716,49 @@ pub fn scout_what(id: &str) -> String {
     }
 }
 
+/// The average frame rate of each measured shot, from the frame rows the run already reads (the run
+/// screen's per-shot bars): frames over measured seconds, i.e. 1000 / the mean frame time.
+#[derive(Debug, Clone, Default)]
+pub struct ShotFps {
+    /// Per shot: (sum of frame times in ms, frames).
+    sums: Vec<(f64, u64)>,
+}
+
+impl ShotFps {
+    /// Add frame times (ms) seen while `shot` (0-based) was being measured.
+    pub fn push(&mut self, shot: usize, frame_ms: &[f64]) {
+        if self.sums.len() <= shot {
+            self.sums.resize(shot + 1, (0.0, 0));
+        }
+        for m in frame_ms.iter().filter(|m| m.is_finite() && **m > 0.0) {
+            self.sums[shot].0 += m;
+            self.sums[shot].1 += 1;
+        }
+    }
+
+    /// One entry per shot: the average fps so far, None for a shot with no frames yet.
+    pub fn fps(&self, shots: usize) -> Vec<Option<f64>> {
+        (0..shots).map(|i| self.sums.get(i).filter(|s| s.1 > 0 && s.0 > 0.0).map(|s| s.1 as f64 * 1000.0 / s.0)).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shot_fps_is_frames_over_measured_seconds_and_a_finished_shot_keeps_its_value() {
+        let mut f = ShotFps::default();
+        assert_eq!(f.fps(2), vec![None, None]);
+        f.push(0, &[10.0, 10.0, 20.0]);   // 3 frames in 40 ms: 75 fps
+        let a = f.fps(2);
+        assert_eq!(a[0], Some(75.0));
+        assert_eq!(a[1], None);
+        f.push(1, &[16.0, 0.0, f64::NAN]);  // bad rows are ignored
+        let b = f.fps(2);
+        assert_eq!(b[0], Some(75.0));       // shot 0 is final once shot 1 runs
+        assert_eq!(b[1], Some(62.5));
+    }
 
     fn texts(s: &Status) -> Vec<String> {
         overlay_lines(s).into_iter().map(|l| l.text).collect()

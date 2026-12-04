@@ -471,7 +471,7 @@ mod tests {
     fn ev(run: &str, phase: RunPhase, elapsed: f64) -> RunProgress {
         RunProgress { run_id: run.into(), phase, phase_label: String::new(), detail: None, shot_index: None, shot_count: 4, progress: None,
             ends_in_s: None, wait_left_s: None, elapsed_s: elapsed, frame_time_ms: None, private_commit_gib: None, working_set_gib: None,
-            warnings: vec![], lines: vec![], warmup_fraction: None }
+            warnings: vec![], lines: vec![], warmup_fraction: None, shot_fps: vec![], shot_len_s: vec![], shot_progress: None }
     }
 
     #[test]
