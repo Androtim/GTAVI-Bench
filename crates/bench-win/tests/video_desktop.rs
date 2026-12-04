@@ -8,6 +8,9 @@
 //! not draw it), so the pictures come from the recorder's test-only window-DC source; everything
 //! after the capture (GPU scale and NV12 conversion, encoder, queue, stills) is the run's code.
 //! The two sizes are recorded one after the other in one test so their cost figures do not mix.
+//! On CI only, a machine without a Media Foundation video processor skips it (`support`).
+
+mod support;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -34,8 +37,9 @@ fn proc_cpu_s() -> f64 {
     t(k) + t(u)
 }
 
-/// Record a `size` fake game window for `secs` on the calling thread's (private) desktop.
-fn record(dir: &Path, startup: &str, size: &str, secs: f64, fps: u32) -> (VideoResult, f64) {
+/// Record a `size` fake game window for `secs` on the calling thread's (private) desktop. `None`:
+/// skipped, the recorder cannot start on this CI machine (no Media Foundation video processor).
+fn record(dir: &Path, startup: &str, size: &str, secs: f64, fps: u32) -> Option<(VideoResult, f64)> {
     let spec = LaunchSpec {
         exe: PathBuf::from(env!("CARGO_BIN_EXE_fake_game")),
         args: vec!["--visible".into(), "--paint".into(), "--size".into(), size.into(), "--exit-after".into(), "60".into()],
@@ -53,7 +57,14 @@ fn record(dir: &Path, startup: &str, size: &str, secs: f64, fps: u32) -> (VideoR
     let win = win.unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let cpu0 = proc_cpu_s();
-    let rec = Recorder::start(win.hwnd, dir, "video.mp4", VideoOptions { fps, source: Source::WindowDc, ..Default::default() }).expect("recorder starts");
+    let rec = match Recorder::start(win.hwnd, dir, "video.mp4", VideoOptions { fps, source: Source::WindowDc, ..Default::default() }) {
+        Ok(r) => r,
+        Err(e) if support::skip_without_mf_on_ci(&e.to_string()) => {
+            let _ = close_gracefully(&p, Duration::from_secs(10));
+            return None;
+        }
+        Err(e) => panic!("recorder starts: {e}"),
+    };
     let t = rec.start_epoch().expect("start time");
     rec.still_at("shot-a", "Shot A (indoor static)", t + 1.0);
     rec.still_at("shot-b", "Shot B (outdoor moving, traffic)", t + secs * 0.6);
@@ -68,7 +79,7 @@ fn record(dir: &Path, startup: &str, size: &str, secs: f64, fps: u32) -> (VideoR
     let cpu = proc_cpu_s() - cpu0;
     let c = close_gracefully(&p, Duration::from_secs(10));
     assert!(c.graceful, "{c:?}");
-    (r, cpu)
+    Some((r, cpu))
 }
 
 /// `GTAVI_BENCH_STRICT_TIMING=1` (a quiet machine) also checks the nominal timing.
@@ -145,15 +156,19 @@ fn records_a_fake_game_window_on_a_private_desktop() {
         for (tag, size, secs) in [("small", "640x360", 6.0), ("large", "1600x940", 8.0)] {
             let dir = root2.join(tag);
             std::fs::create_dir_all(&dir).unwrap();
-            let (r, cpu) = record(&dir, &startup, size, secs, 10);
+            let Some((r, cpu)) = record(&dir, &startup, size, secs, 10) else { return None };
             out.push((dir, r, cpu, secs));
         }
-        out
+        Some(out)
     })
     .join();
     drop(d);
     let runs = match res {
-        Ok(v) => v,
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
         Err(e) => std::panic::resume_unwind(e),
     };
     for (dir, r, cpu, secs) in &runs {
@@ -162,4 +177,15 @@ fn records_a_fake_game_window_on_a_private_desktop() {
     }
     assert_eq!(runs[1].1.width, 1280, "the wide window is scaled to the cap");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The CI skip counts only Media Foundation unavailability, never another recorder failure.
+#[test]
+fn only_media_foundation_unavailability_is_skippable() {
+    use support::mf_unavailable;
+    assert!(mf_unavailable("video capture could not start: video processor (624, 321) -> (624, 320): No such interface supported (0x80004002)"));
+    assert!(mf_unavailable("video encoder could not start: Class not registered (0x80040154)"));
+    assert!(!mf_unavailable("video capture could not start: the game window is minimized and was not put back within 5 s"));
+    assert!(!mf_unavailable("video capture could not start: video processor (640, 360) -> (640, 360): Access is denied. (0x80070005)"));
+    assert!(!mf_unavailable("video capture could not start: start capture: No such interface supported (0x80004002)"));
 }

@@ -11,6 +11,10 @@
 //!   `failed`, the stills are still written;
 //! - the capture thread never answers: the encoder finishes the MP4 without it, which plays;
 //! - closing the capture never returns: the MP4 is complete, the stop returns at once.
+//!
+//! On CI only, a machine without a Media Foundation video processor skips it (`support`).
+
+mod support;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -61,12 +65,20 @@ struct Done {
     stop_wall: Duration,
 }
 
-fn record(root: &Path, startup: &str, c: &Case) -> Done {
+/// `None`: skipped, the recorder cannot start on this CI machine (no Media Foundation video processor).
+fn record(root: &Path, startup: &str, c: &Case) -> Option<Done> {
     let dir = root.join(c.name);
     std::fs::create_dir_all(&dir).unwrap();
     let (p, hwnd) = fake_game(&dir, startup);
     let opt = VideoOptions { fps: 10, source: Source::WindowDc, stop_timeout: c.stop_timeout, fault: c.fault, ..Default::default() };
-    let rec = Recorder::start(hwnd, &dir, "video.mp4", opt).expect("recorder starts");
+    let rec = match Recorder::start(hwnd, &dir, "video.mp4", opt) {
+        Ok(r) => r,
+        Err(e) if support::skip_without_mf_on_ci(&e.to_string()) => {
+            let _ = close_gracefully(&p, Duration::from_secs(10));
+            return None;
+        }
+        Err(e) => panic!("recorder starts: {e}"),
+    };
     let t = rec.start_epoch().expect("start time");
     rec.still_at("shot-a", "Shot A", t + 0.2);
     std::thread::sleep(Duration::from_secs(2));
@@ -85,7 +97,7 @@ fn record(root: &Path, startup: &str, c: &Case) -> Done {
         assert!(cl.stopped, "{cl:?}");
     }
     eprintln!("{}: {} in {:.2} s", c.name, serde_json::to_string(&res).unwrap(), stop_wall.as_secs_f64());
-    Done { dir, res, stop_wall }
+    Some(Done { dir, res, stop_wall })
 }
 
 /// The MP4 plays (it has its index) and holds every frame the recorder wrote.
@@ -117,13 +129,18 @@ fn the_recorder_stop_is_bounded_and_the_mp4_survives_a_stuck_capture() {
     let res = std::thread::spawn(move || {
         assert!(desktop::attach_thread(handle), "SetThreadDesktop");
         assert!(desktop::on_test_desktop(), "the test thread is on the private desktop");
-        cases.iter().map(|c| record(&root2, &startup, c)).collect::<Vec<_>>()
+        // the first case that cannot start (CI without Media Foundation) skips the rest
+        cases.iter().map(|c| record(&root2, &startup, c)).collect::<Option<Vec<_>>>()
     })
     .join();
     // the stuck threads injected above stay blocked; the desktop is released when the process ends
     std::mem::forget(desk);
     let done = match res {
-        Ok(v) => v,
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
         Err(e) => std::panic::resume_unwind(e),
     };
     let [first, finalize, capture, teardown] = &done[..] else { panic!("four cases") };
