@@ -193,6 +193,13 @@
     confidence(c) { return { high: "high confidence", medium: "medium confidence", low: "low confidence" }[c] || ""; },
   };
 
+  /** The shot that result line i describes when the user's input reached the game in it
+   *  (USER_INPUT_DURING_SHOT, a warning: the line gets a small INPUT badge), else null. */
+  function inputShotAt(r, i) {
+    const s = r.shots && r.shots.length && i >= 1 && i <= r.shots.length ? r.shots[i - 1] : null;
+    return s && (s.flags || []).includes("USER_INPUT_DURING_SHOT") ? s : null;
+  }
+
   /** Result summary lines for the finished run. */
   function resultLines(r) {
     const lines = [];
@@ -220,7 +227,7 @@
   }
 
   const api = { LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, inputShotAt };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
 })(typeof self !== "undefined" ? self : this);

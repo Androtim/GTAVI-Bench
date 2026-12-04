@@ -155,7 +155,7 @@ img.cardimg{width:100%;border-radius:18px;display:block}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--grey);font-weight:600;font-size:12px}
 td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;border-radius:6px;display:block}
 .bar{height:8px;background:var(--track);border-radius:4px;position:relative;min-width:140px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--blue))}.bar b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.5)}
-.amber{color:#f5a524}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
+.amber{color:#f5a524}.chip-input{display:inline-block;background:#f5a524;color:#0f1117;border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
 "#;
 
 fn part_rows(sc: &Value) -> String {
@@ -213,7 +213,9 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
             .map(|t| format!("<img class=thumb data-shot=\"{}\" alt=\"{}\" src=\"data:image/jpeg;base64,{}\">", esc(id), esc(id), b64_encode(&t.1))).unwrap_or_default();
         let ft = &s["frame_time"];
         let flags: Vec<String> = score::flag_codes(s);
-        h += &format!("<tr><td>{thumb}</td><td><b>{}</b><br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
+        // the user's input reached the game in this shot: a small amber chip (a warning, owner 2026-12-04)
+        let input = if crate::card::had_input(s) { "<span class=chip-input title=\"Your input reached the game during this shot\">INPUT</span>" } else { "" };
+        h += &format!("<tr><td>{thumb}</td><td><b>{}</b>{input}<br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
             esc(s["title"].as_str().unwrap_or(id)), esc(id), esc(s["category"].as_str().unwrap_or("")),
             if s["valid"] == true { "yes" } else { "<b>no</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),
             n1(f(ft, "/p99_ms")), n1(f(ft, "/low_1pct_fps")), f(ft, "/stutter/count").map(|v| format!("{v:.0}")).unwrap_or_default(),

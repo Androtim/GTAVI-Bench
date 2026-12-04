@@ -458,6 +458,8 @@ struct StripShot {
     valid: bool,
     lighting: Option<&'static str>,
     hero: bool,
+    /// the user's input reached the game during the shot (USER_INPUT_DURING_SHOT, a warning): an INPUT chip
+    input: bool,
 }
 
 const STRIP_W: f32 = 828.0; // the card's inner width
@@ -524,6 +526,7 @@ impl Strip {
             valid: s["valid"] == true,
             lighting: lighting(s),
             hero: is_hero(s),
+            input: had_input(s),
         }).collect();
         if shots.is_empty() {
             return None;
@@ -602,6 +605,12 @@ impl Strip {
                 c.rounded_rect(x + 5.0, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(BLUE).a(0.92)));
                 c.text(&fonts.bold, 7.0, x + 10.0, y + ih - 8.4, "HERO", Paint::Solid(Rgba::hex(WHITE)), 0.6);
             }
+            if sh.input && !self.preview {
+                // the user's input reached the game in this shot: a small amber chip, a warning only
+                let cw = c.measure(&fonts.bold, 7.0, "INPUT", 0.6) + 10.0;
+                c.rounded_rect(x + 5.0, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(AMBER).a(0.92)));
+                c.text(&fonts.bold, 7.0, x + 10.0, y + ih - 8.4, "INPUT", Paint::Solid(Rgba::hex(BG)), 0.6);
+            }
             if !sh.valid && !self.preview {
                 // dimmed, with an "invalid" chip
                 c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.55)));
@@ -611,6 +620,11 @@ impl Strip {
             }
         }
     }
+}
+
+/// The user's input reached the game during this shot (its USER_INPUT_DURING_SHOT flag).
+pub fn had_input(shot: &Value) -> bool {
+    shot["flags"].as_array().into_iter().flatten().any(|f| f == "USER_INPUT_DURING_SHOT")
 }
 
 /// A shot marked as the result image's backdrop: `"hero"` in its `tags` (or `hero: true`).

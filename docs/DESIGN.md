@@ -925,7 +925,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
 | `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
-| `USER_INPUT_DURING_SHOT` | invalid (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
+| `USER_INPUT_DURING_SHOT` | warn (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
 | `WINDOW_FOCUSED_DURING_SHOT` | warn (shot) | the game window was in front at some point inside a measured segment (keys and mouse could reach the game) |
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
@@ -984,7 +984,8 @@ needs elevation and would lock the user's whole PC. Instead:
   key file is not Windows input, so the tool's own presses never count. Events go to
   `events.jsonl` (`{"event": "input-guard", "kind": "start" | "focus" | "input" | "stop"}`). Input
   with the game window in front, or a controller that moved (unless the layer leaves controllers
-  out), inside a measured segment makes the shot invalid (`USER_INPUT_DURING_SHOT`); the window in
+  out), inside a measured segment is flagged on the shot (`USER_INPUT_DURING_SHOT`, warn since
+  2026-12-04 at the owner's request: the shot stays counted and its card shows an INPUT badge); the window in
   front flags it (`WINDOW_FOCUSED_DURING_SHOT`). The report's `input_guard` block lists the shots.
   A controller resting off-centre is its own baseline; only presses and larger stick or trigger
   movements count. PlayStation and other HID pads are not watched.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The input guard's events (bench-win `inputguard`) in the report: input during a measured shot
-//! makes that shot invalid (USER_INPUT_DURING_SHOT), the game window in front flags it
+//! is flagged on that shot (USER_INPUT_DURING_SHOT, warn: the shot stays counted), the game window in front flags it
 //! (WINDOW_FOCUSED_DURING_SHOT), and the report's `input_guard` block lists both. Runs without
 //! the guard's events get neither the flags nor the block (Rust only: no Python counterpart).
 
@@ -69,7 +69,7 @@ fn input_in_a_shot_invalidates_it_and_focus_flags_it() {
     let r = build(&c, &run);
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let u = flag(&r, "USER_INPUT_DURING_SHOT").expect("USER_INPUT_DURING_SHOT");
-    assert_eq!((u["severity"].as_str(), u["segments"].clone()), (Some("invalid"), json!([s2.id])), "{u}");
+    assert_eq!((u["severity"].as_str(), u["segments"].clone()), (Some("warn"), json!([s2.id])), "{u}");
     assert!(u["detail"].as_str().unwrap().contains("pad"), "{u}");
     let w = flag(&r, "WINDOW_FOCUSED_DURING_SHOT").expect("WINDOW_FOCUSED_DURING_SHOT");
     assert_eq!((w["severity"].as_str(), w["segments"].clone()), (Some("warn"), json!([s1.id])), "{w}");
@@ -77,7 +77,7 @@ fn input_in_a_shot_invalidates_it_and_focus_flags_it() {
     let (a, b) = (shot(s1.shot.as_deref().unwrap()), shot(s2.shot.as_deref().unwrap()));
     let was_valid = |id: &str| base["shots"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["valid"] == json!(true);
     assert_eq!(a["valid"], json!(was_valid(s1.shot.as_deref().unwrap())), "a window in front alone does not invalidate: {a}");
-    assert_eq!(b["valid"], false, "{b}");
+    assert_eq!(b["valid"], json!(was_valid(s2.shot.as_deref().unwrap())), "input is a warning, the shot stays counted: {b}");
     assert!(b["flags"].as_array().unwrap().contains(&json!("USER_INPUT_DURING_SHOT")));
     let g = &r["input_guard"];
     assert_eq!(g["shots_with_input"], json!([s2.shot]), "{g}");

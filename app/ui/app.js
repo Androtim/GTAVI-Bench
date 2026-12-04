@@ -452,7 +452,11 @@
     box.hidden = false;
     box.className = `result ${ok ? "ok" : "fail"}`;
     $("result-title").textContent = ok ? "Test complete" : r.status === "cancelled" ? "The test was cancelled" : "The test did not complete";
-    $("result-lines").replaceChildren(...L.resultLines(r).map((l) => el("li", {}, l)));
+    $("result-lines").replaceChildren(...L.resultLines(r).map((l, i) => {
+      const li = el("li", {}, l);
+      if (L.inputShotAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: "Your input reached the game during this shot" }, "input"));
+      return li;
+    }));
     showResult(r);
     $("run-phase").textContent = ok ? "Finished" : r.status === "cancelled" ? "Cancelled" : "Stopped";
     $("run-detail").textContent = "";

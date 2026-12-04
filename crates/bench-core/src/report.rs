@@ -1035,7 +1035,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 let src = g.inputs_in(a, b);
                 if !src.is_empty() {
                     let ignored = g.start["real_input_ignored"].as_str().map(|s| format!(" (the layer was told to ignore real input: {s}; its menu and panel keys still work)")).unwrap_or_default();
-                    flags.add("USER_INPUT_DURING_SHOT", "invalid", format!("input from the PC's own keyboard, mouse or controller during a measured shot ({}){ignored}: the player or menus may have moved", src.join(", ")), Some(id));
+                    // a warning, not an invalid shot (owner, 2026-12-04): the shot card shows an INPUT badge
+                    flags.add("USER_INPUT_DURING_SHOT", "warn", format!("input from the PC's own keyboard, mouse or controller during a measured shot ({}){ignored}: the player or menus may have moved", src.join(", ")), Some(id));
                     sf.push("USER_INPUT_DURING_SHOT");
                     shots_input.push(seg.shot.clone().unwrap_or_else(|| id.to_string()));
                 }

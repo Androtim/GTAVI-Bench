@@ -3300,7 +3300,7 @@ fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>
         let kind = e["kind"].as_str().unwrap_or("");
         let Some((_, _, n, name)) = windows.iter().find(|w| w.0 <= t && t < w.1) else { return };
         let note = match kind {
-            "input" => format!("your input reached the game in shot {n} ({name}): that shot is invalid"),
+            "input" => format!("your input reached the game in shot {n} ({name})"),
             "focus" if e["foreground"] == json!(true) => format!("the game window came to the front in shot {n} ({name}): don't touch it"),
             _ => return,
         };

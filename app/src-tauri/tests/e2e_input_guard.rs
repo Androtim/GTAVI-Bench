@@ -91,15 +91,13 @@ fn input_and_focus_during_shots_are_flagged_and_the_layer_is_told_to_ignore_real
     let flag = |code: &str| rep["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).cloned()
         .unwrap_or_else(|| panic!("{code}: {}", rep["validity"]["flags"]));
     let u = flag("USER_INPUT_DURING_SHOT");
-    assert_eq!((u["severity"].as_str(), u["segments"].clone()), (Some("invalid"), json!([s1.id, s2.id])), "{u}");
+    assert_eq!((u["severity"].as_str(), u["segments"].clone()), (Some("warn"), json!([s1.id, s2.id])), "{u}");
     let w = flag("WINDOW_FOCUSED_DURING_SHOT");
     assert_eq!((w["severity"].as_str(), w["segments"].clone()), (Some("warn"), json!([s1.id])), "{w}");
     for s in rep["shots"].as_array().unwrap() {
         let hit = s["id"] == json!(s1.shot) || s["id"] == json!(s2.shot);
         assert_eq!(s["flags"].as_array().unwrap().contains(&json!("USER_INPUT_DURING_SHOT")), hit, "{}", s["id"]);
-        if hit {
-            assert_eq!(s["valid"], false, "{}", s["id"]);
-        }
+        // input is a warning (owner, 2026-12-04): the shot's validity comes from its other flags
     }
     assert_eq!(rep["input_guard"]["shots_with_input"], json!([s1.shot, s2.shot]), "{}", rep["input_guard"]);
     // the launcher and overlay were told while it ran
