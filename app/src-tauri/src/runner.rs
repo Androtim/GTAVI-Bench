@@ -220,6 +220,25 @@ fn warm_key(path: &Value) -> (String, String) {
     (s("game_build"), s("id"))
 }
 
+/// What this warm-up is expected to take: this layer's earlier warm-ups of this game build and
+/// path, else other layers', else the shipped default (bench_core::warmstats); for a pass with
+/// shortened waits, the world settle within its cap and the route's skipped part (what shortened
+/// passes learned, else what the halved settles alone save). Returns it and the seconds skipped.
+fn warm_expectation(ctx: &Ctx, skip: Option<bench_core::warmskip::SkipCfg>) -> (bench_core::warmstats::Expectation, f64) {
+    let (build, path_id) = warm_key(&ctx.path.data);
+    let mut expect = bench_core::warmstats::WarmStats::load(&ctx.warm_stats).expect(&build, &path_id, &ctx.profile.id);
+    let saved = if skip.is_some() {
+        if let Some(cap) = skip.and_then(|c| c.world_cap()) {
+            expect.settle_s = expect.settle_s.min(cap);
+        }
+        if expect.route_saved_s > 0.0 { expect.route_saved_s } else {
+            skip.map(|c| bench_core::warmskip::settle_saving_s(ctx.path.data["segments"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &c)).unwrap_or(0.0)
+        }
+    } else { 0.0 };
+    expect.route_saved_s = saved;
+    (expect, saved)
+}
+
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
     let layer = PathBuf::from(&req.layer_path);
     if !layer.exists() {
@@ -1509,6 +1528,10 @@ struct Progress<'a> {
     now_src: std::cell::RefCell<Option<NowSource>>,
     /// A warm-up pass: the shader warm-up's progress and time left (set once the logs are known).
     warm: std::cell::RefCell<Option<WarmTrack>>,
+    /// The run's events (set once the run folder exists): TOTAL TIME LEFT's `eta-plan` at each step.
+    ev: std::cell::RefCell<Option<EventLog>>,
+    /// The step the last `eta-plan` was written for.
+    eta_key: std::cell::RefCell<String>,
 }
 
 /// The warm-up pass's progress (owner, 2026-12-04: a progress % and the time left while the tool
@@ -1654,8 +1677,9 @@ impl Progress<'_> {
             let unknown_precompile = s.stage == st::Stage::Launching && s.wait == Some(countdown::WaitKind::Precompile)
                 && s.preload.as_ref().is_some_and(|p| p.indeterminate || (p.starting && p.left_s.is_none()));
             let raw = if unknown_precompile { None } else { match warm_left {
-                // "Warm shaders and run": the measured pass (the route again) follows the warm-up
-                Some(left) if self.wtm && warm_now => Some((left + self.timed_s.get(), true)),
+                // "Warm shaders and run": back to the route's start, then the measured pass (the
+                // route again, with its streaming gates) follows the warm-up
+                Some(left) if self.wtm && warm_now => Some((left + clock.after_warmup_s(self.timed_s.get()), true)),
                 Some(left) => Some((left, true)),
                 None => clock.raw(countdown::At { stage: s.stage, wait: s.wait, so_far_s: s.wait_so_far_s.unwrap_or(0.0), timeline_left_s: s.total_left_s },
                     self.timed_s.get()),
@@ -1668,6 +1692,17 @@ impl Progress<'_> {
                     s.total_estimated = est;
                 }
                 None => s.total_left_s = None,
+            }
+            // each step's estimate and its parts, for auditing the estimate later (event eta-plan)
+            let key = format!("{:?}|{:?}|{}", s.stage, s.wait, warm_now);
+            if *self.eta_key.borrow() != key {
+                *self.eta_key.borrow_mut() = key;
+                if let Some(ev) = self.ev.borrow().as_ref() {
+                    let r1 = |x: f64| (x * 10.0).round() / 10.0;
+                    ev.ev(json!({"event": "eta-plan", "phase": "step", "stage": format!("{:?}", s.stage), "wait": s.wait, "warm": warm_now,
+                                 "raw_s": raw.map(|r| r1(r.0)), "shown_s": s.total_left_s.map(r1), "warm_left_s": warm_left.map(r1),
+                                 "elapsed_s": r1(self.t_start.elapsed().as_secs_f64()), "parts": clock.parts(self.timed_s.get())}));
+                }
             }
         }
         // the launcher's "Test ends in" is the same total
@@ -1806,7 +1841,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let tl = defs::plan(&ctx.path.data);
             shots.iter().map(|s| tl.iter().filter(|e| e.measured && e.shot.as_deref() == Some(vstr(&s["id"]).as_str())).map(|e| (e.end - e.start).max(0.0)).sum()).collect()
         },
-        warm: std::cell::RefCell::new(None) };
+        warm: std::cell::RefCell::new(None), ev: std::cell::RefCell::new(None), eta_key: std::cell::RefCell::new(String::new()) };
     {
         // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run
         let tl = defs::plan(&ctx.path.data);
@@ -1872,6 +1907,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         return out;
     }
     let ev = EventLog { dir: run_dir.clone(), lock: Arc::new(Mutex::new(())) };
+    *pr.ev.borrow_mut() = Some(ev.clone());
     let rel = Relabel::new(&[("run", &run_dir), ("cache", &ctx.cache_dir), ("home", &ctx.home),
         ("layer", ctx.layer_exe.parent().unwrap_or(Path::new(""))), ("game", ctx.game_exe.parent().unwrap_or(Path::new(""))), ("output", &ctx.out_root)]);
     let save_dir = run_dir.join("data");
@@ -2023,6 +2059,39 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         };
         pr.clock.borrow_mut().gates = gates;
     }
+    // ---- TOTAL TIME LEFT from the very start (owner, 2026-12-04, on longroad's "Warm shaders and
+    // run": "it said TOTAL TIME LEFT 8:50 at the very start, which is way off. Now it's at 9:30
+    // after 2:04 of running, and it keeps increasing"): the precompile at its expected length (this
+    // layer's cold translation, else other layers' cold ones scaled, else the shipped pace) and the
+    // warm-up before the measured route (learned), with each part in the event eta-plan
+    {
+        let game_sha = crate::maps::game_exe_sha256(&ctx.game_exe);
+        let pw = ctx.prewarm.as_deref();
+        let cmds = pw.filter(|p| p.spec.mode == bench_core::prewarm::Mode::Commands && p.gate_ok && !cache_warm_now && ctx.spawn_prefix.is_none());
+        let in_launch = pw.filter(|p| p.preload_expected(cache_warm_now));
+        // the translation's prior covers a translation only (a pipeline step's length is its own)
+        let translate_only = match (cmds, in_launch) {
+            (Some(p), _) => p.spec.commands.iter().all(|c| c.name == "shaders"),
+            (None, Some(p)) => p.spec.steps.iter().all(|s| *s == bench_core::prewarm::Phase::Translate),
+            _ => false,
+        };
+        let prior = (cmds.is_some() || in_launch.is_some()).then(|| crate::prewarmrun::precompile_prior(game_sha.as_deref(), &prof.id, &ctx.cache_dir)).flatten();
+        let warm = wtm.then(|| warm_expectation(ctx, skip).0);
+        let timed = pr.timed_s.get();
+        let mut clock = pr.clock.borrow_mut();
+        if cmds.is_some() || in_launch.is_some() {
+            match prior.as_ref().filter(|_| translate_only) {
+                Some(p) => clock.expect_precompile(p.seconds),
+                None => clock.precompile_planned = true,
+            }
+        }
+        clock.warm = warm.map(|e| countdown::WarmPart { settle_s: e.settle_s, after_ready_s: e.after_ready_s(e.route_len_s(timed)), load_s: e.load_s });
+        let total = clock.raw(countdown::At { stage: st::Stage::Preparing, ..Default::default() }, timed).map(|r| (r.0 * 10.0).round() / 10.0);
+        ev.ev(json!({"event": "eta-plan", "phase": "start", "total_s": total, "parts": clock.parts(timed), "precompile_prior": prior,
+                     "precompile_translate_only": translate_only,
+                     "warmup_expected": warm.map(|e| json!({"basis": e.basis, "runs": e.runs, "settle_s": e.settle_s, "after_extra_s": e.after_extra_s,
+                                                            "route_saved_s": e.route_saved_s, "load_s": e.load_s}))}));
+    }
 
     // ---- the title's profile settings in the run's save copy (no idle camera, HUD off): the map's
     // set, else the bench's default; never the owner's data (docs/DESIGN.md, "Profile settings")
@@ -2066,7 +2135,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 exe: ctx.layer_exe.clone(),
                 cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
                 env, env_clear, desktop: ctx.desktop.clone(), vals: cvals,
-                expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id),
+                expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id, crate::prewarmrun::count_shader_files(&ctx.cache_dir)),
             };
             let stop = || ctl.cancel.load(Ordering::SeqCst);
             let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
@@ -2079,6 +2148,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             {
                 let mut clock = pr.clock.borrow_mut();
                 clock.preload_left_s = None;
+                clock.precompile_done();
                 let total: f64 = recs.iter().filter_map(|r| r["seconds"].as_f64()).sum();
                 if total > 0.0 {
                     clock.preload.observe(total);
@@ -2400,7 +2470,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
         let mut pw_tail = pw_expect.map(|p| {
             let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")).with_pipelines(&ctx.cache_dir);
-            t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id);
+            t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id, crate::prewarmrun::count_shader_files(&ctx.cache_dir));
             // the preload's sub-steps (translating, making pipelines, the library): the bar's
             // shares and the step shown (never "0 s left" while a later one runs)
             t.watch.steps = p.spec.steps.clone();
@@ -2457,6 +2527,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             let mut clock = pr.clock.borrow_mut();
             clock.preload_left_s = None;
+            clock.precompile_done();
             if let Some(sec) = t.watch.seconds() {
                 clock.preload.observe(sec);
             }
@@ -2570,19 +2641,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // what this warm-up is expected to take: this layer's earlier warm-ups of this game
             // build and path, else other layers', else the shipped default (bench_core::warmstats)
             let (build, path_id) = warm_key(&ctx.path.data);
-            let expect = bench_core::warmstats::WarmStats::load(&ctx.warm_stats).expect(&build, &path_id, &ctx.profile.id);
             // a pass with shortened waits: the world settle ends within its cap, and the route's
             // skipped part is what shortened passes learned, else what the halved settles alone save
-            let mut expect = expect;
-            let expect_saved = if skip.is_some() {
-                if let Some(cap) = skip.and_then(|c| c.world_cap()) {
-                    expect.settle_s = expect.settle_s.min(cap);
-                }
-                if expect.route_saved_s > 0.0 { expect.route_saved_s } else {
-                    skip.map(|c| bench_core::warmskip::settle_saving_s(ctx.path.data["segments"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &c)).unwrap_or(0.0)
-                }
-            } else { 0.0 };
-            expect.route_saved_s = expect_saved;
+            let (expect, expect_saved) = warm_expectation(ctx, skip);
             let mut est = bench_core::warmprog::WarmEstimator::new(declared).with_expectation(expect);
             // no drain limit: the estimate's own bound (a multiple of the expected length) applies
             est.drain_cap_s = None;
@@ -3536,6 +3597,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if let Some(mut rec) = rec {
                 rec.shortened = skip.is_some();
                 rec.route_saved_s = skipped;
+                // the window to the first world frame: TOTAL TIME LEFT's loading part next time
+                rec.load_s = window_opened_t.get().zip(pr.warm.borrow().as_ref().and_then(|w| w.est.started_s)).map(|(w, s)| (s - w).max(0.0));
                 let (build, path_id) = warm_key(&ctx.path.data);
                 let mut stats = bench_core::warmstats::WarmStats::load(&ctx.warm_stats);
                 stats.add(&build, &path_id, rec.clone());

@@ -549,6 +549,21 @@ passes of the session, never past `[stream] timeout_s`). A wait past its estimat
 4x and follows a higher one at 0.5 s/s. The wait going on is named after the time: "TOTAL TIME LEFT:
 about 3:08 - Settling…" ("Loading area…" at a streaming gate, "Camera setup…" between ready and the
 shots, a new stage SETTING UP THE CAMERA whose pin runs on its own thread so the panel keeps moving).
+Since 2026-12-04 (the owner, on longroad's "Warm shaders and run": "it said TOTAL TIME LEFT 8:50 at the
+very start, which is way off. Now it's at 9:30 after 2:04 of running, and it keeps increasing") the total
+from the very start holds every step: the precompile at its expected length
+(`shadertotals::Store::prior`: this layer's own last cold translation, else the median pace of other
+layers' cold ones, scaled by the shaders the cache lacks, else 150 s per 25,776 shaders; a run that read
+a full cache, recorded `cold: false` or, for older records, counting faster than 1,000 shaders/s, is never
+used, nor is its curve), the PC measurement, the window to the world (learned `load_s` in
+`warmup-stats.json`, else the typical title and world waits), and for "Warm shaders and run" the
+warm-up's settle and route as learned (`warmstats`), one streaming gate back to the route's start, the
+measured route's gates and the route. While the precompile runs, its time left by its own pace is never
+below what is left of its expected length (the translation is not linear: longroad translated 22,000
+shaders in 55 s and the last 3,776 in 90 s), so the total counts down instead of climbing at 0.5 s/s.
+Every estimate's parts are in the events: `eta-plan` with `phase: start` (the total, its parts, the
+precompile prior and the warm-up expectation) and one with `phase: step` at each change of step or wait
+(the raw and shown totals, the warm-up's own time left, the parts).
 Then what is happening ("Waiting for the
 world: 1:12 so far (gives up at 10:00)", "Title screen: pressed A (1 of 3)", "Shot 3 of 18: Kitchen,
 slow pan" from the path's real shots, "This shot: 0:09 left of 0:12 (measured)", "Next: Shot 8 of 18 ...

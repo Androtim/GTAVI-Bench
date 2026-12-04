@@ -64,6 +64,10 @@ pub struct WarmRecord {
     /// early); `route_s` is the planned length less this.
     #[serde(default)]
     pub route_saved_s: f64,
+    /// The game's window to its first world frame (title screen and loading), for TOTAL TIME
+    /// LEFT before the world (None: older records).
+    #[serde(default)]
+    pub load_s: Option<f64>,
 }
 
 /// Where an expectation comes from.
@@ -94,11 +98,13 @@ pub struct Expectation {
     pub basis: Basis,
     /// Records behind it.
     pub runs: usize,
+    /// The game's window to its first world frame (None: no record has it).
+    pub load_s: Option<f64>,
 }
 
 impl Default for Expectation {
     fn default() -> Self {
-        Expectation { settle_s: DEFAULT_SETTLE_S, after_extra_s: DEFAULT_AFTER_EXTRA_S, made: None, route_saved_s: 0.0, basis: Basis::Default, runs: 0 }
+        Expectation { settle_s: DEFAULT_SETTLE_S, after_extra_s: DEFAULT_AFTER_EXTRA_S, made: None, route_saved_s: 0.0, basis: Basis::Default, runs: 0, load_s: None }
     }
 }
 
@@ -209,6 +215,7 @@ impl WarmStats {
             settle_s: median(recs.iter().map(|r| r.settle_s).collect()).unwrap_or(d.settle_s),
             after_extra_s: median(recs.iter().map(|r| (r.after_ready_s - r.route_s).max(0.0)).collect()).unwrap_or(d.after_extra_s),
             made: median(recs.iter().filter_map(|r| r.made).collect()),
+            load_s: median(recs.iter().filter_map(|r| r.load_s).collect()),
             basis,
             runs: recs.len(),
         }
