@@ -954,6 +954,11 @@ disk extents), and the top other processes by name only
 (CPU and private working set). It goes into `host_context.before_test`, labelled secondary and
 "before test", separate from the game process's metrics.
 
+A shader warm-up pass skips both the host-state measurement and the system specs (the memory,
+process and game-build gates still run): it writes no `pretest.json` or `system.json`, the report
+shows them as not measured, and the total-time estimate counts no pretest seconds. Only measured
+passes record them.
+
 **Collectors** are optional plugins with a source and an interval; each one's status is in the
 report's `collectors` list, and an enabled collector that delivered nothing raises
 `COLLECTOR_DROPPED` (warn). Standard library and Windows APIs first; external tools are pointed

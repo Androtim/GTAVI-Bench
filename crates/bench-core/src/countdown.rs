@@ -500,6 +500,20 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_without_a_pc_measurement_counts_none_of_it() {
+        let cfg = serde_json::json!({"typical_title_s": 30, "typical_world_s": 40, "typical_settle_s": 20, "typical_camera_s": 10, "typical_stream_s": 25});
+        let at = At { stage: Stage::Preparing, wait: None, so_far_s: 0.0, timeline_left_s: None };
+        let mut with = TotalClock::new(&cfg, 12.0, 60.0, &Learned::default());
+        let mut without = TotalClock::new(&cfg, 0.0, 60.0, &Learned::default());
+        let a = with.raw(at, 0.0).unwrap().0;
+        let b = without.raw(at, 0.0).unwrap().0;
+        assert_eq!(a - b, 12.0);
+        // skipping the measurement: marking it done changes nothing for a clock that never counted it
+        without.pretest_done();
+        assert_eq!(without.raw(at, 0.0).unwrap().0, b);
+    }
+
+    #[test]
     fn reasons_are_short_plain_words() {
         for k in WaitKind::ALL {
             let r = k.reason();
