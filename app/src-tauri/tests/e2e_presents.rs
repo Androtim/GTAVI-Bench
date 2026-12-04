@@ -85,8 +85,10 @@ fn native_present_capture_fills_displayed_frames_and_presents() {
     let p = &rep["run_summary"]["presents"];
     let (presented, displayed, discarded) = (p["presented"].as_u64().unwrap(), p["displayed"].as_u64().unwrap(), p["discarded"].as_u64().unwrap());
     assert!(presented > 50 && presented == displayed + discarded + p["unknown"].as_u64().unwrap(), "{p}");
-    // every tenth present is discarded (a window cuts the sequence anywhere: allow one either way)
-    assert!(discarded + 1 >= presented / 10 && discarded <= presented / 10 + 1, "{p}");
+    // every tenth present is discarded: the summary adds up the steady windows (one per shot not
+    // streaming), and each window cuts the sequence anywhere, so allow one either way per window
+    let windows = rep["shots"].as_array().unwrap().len() as u64;
+    assert!(discarded + windows >= presented / 10 && discarded <= presented / 10 + windows, "{p}");
     assert_eq!(p["modes"]["Composed: Flip"].as_u64(), Some(presented), "{p}");
     let fg = &rep["run_summary"]["framegen"];
     let shown = fg["displayed_frames"].as_u64().unwrap();
