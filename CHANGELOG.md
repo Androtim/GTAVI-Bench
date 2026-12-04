@@ -4,6 +4,19 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.15] - Unreleased
+
+### Added
+
+- "Warm shaders and run" (launcher button; CLI `--warm-then-run`, `--warmup` kept as its alias): the layer's precompile when it has one, then the warm-up route through every shot (not measured), then the measured pass with normal timings, all in the same game process. Markers, external tools and the input guard start with the measured pass. run.json and the report record it (`warm_then_measure`, info flag `WARM_THEN_MEASURE`, a summary line; memory includes the warm-up's residue).
+- One overall progress bar for Warm shaders and run; the overlay says "(warm-up, not measured)" during the warm-up and "measured, don't touch the game" only in the measured part.
+
+### Changed
+
+- Run never warms shaders by itself (owner, 2026-12-04). A cache that is not warm with nothing chosen is asked about: "Shaders aren't warmed for this layer..." with Warm shaders and run / Run anyway / Cancel (the CLI refuses with `cache-not-warm`). Run anyway measures with no warm-up, copy or precompile and the report flags the cache. The advanced warm-up setting is gone from the launcher, and a stale cache is no longer warmed automatically (its notice still names what differs).
+- Launcher: exactly two run actions, Run and Warm shaders and run; no standalone Warm up shaders.
+- Run screen: shot bars as a grid of 5 per row with equal cells; full shot names wrap.
+
 ## [0.5.14] - Unreleased
 
 ### Added
