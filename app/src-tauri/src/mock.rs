@@ -533,7 +533,7 @@ struct RunThread {
 }
 
 impl RunThread {
-    fn run(mut self) {
+    fn run(self) {
         // (phase, label, detail, simulated seconds)
         let mut plan: Vec<(RunPhase, &str, &str, f64)> = vec![
             (RunPhase::Preflight, "Preparing", "checking memory and other ports", 15.0),

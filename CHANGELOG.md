@@ -4,6 +4,16 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.5.21] - Unreleased
+
+### Fixed
+
+- Warm shaders and run on a stale cache showed "25,771 of about 25,776 ... about 1 s left" for over a minute with the bar at 0 %. The precompile's estimate now includes the port's own time to read the game's shaders (from its last full-cache run). The count starts from the cache files the port can reuse: a cache it can't reuse counts only the files written since the command began. The step reads "reading the game's shaders (N already in the cache)".
+- The step's time left is never stuck at "1 s left": once every estimate is used up it says "finishing" near the total, else "time left unknown" with the time so far.
+- The overall bar and "N % of the test" move while the port reads the shaders.
+- TOTAL TIME LEFT no longer climbs from its first value once the plan is known (it showed 8:49 against a real 13:42).
+- The run screen no longer shows a warning twice (the PortWatch warning appeared both in the amber list and in the details).
+
 ## [0.5.20] - Unreleased
 
 ### Removed
