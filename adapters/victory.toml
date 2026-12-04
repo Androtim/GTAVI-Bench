@@ -39,15 +39,24 @@ layout = "victory-data"         # <data>/<user id>/<title storage>/... (see docs
 supported = true
 argv = ["{layer_exe}", "play", "{game_exe}"]
 set_flag = "--set"              # every [launch.set] and mapped "set" entry becomes: --set NAME=VALUE
-settings_file = "{home}/{p}-settings.txt"    # mapped "menu" entries, rewritten before every run; the port applies them over its command line
+settings_file = "{home}/localappdata/{p}/{p}-settings.txt"    # mapped "menu" entries, rewritten before every run; the port applies them over its command line. In {P}_HOME, which is also %LOCALAPPDATA%\{p}
 settings_file_format = "name=value"
 play_log_stdout = "Log: "      # `play` prints its play log's path first thing on stdout
-[launch.env]                    # `play` keeps these three from the parent environment
-"{P}_HOME" = "{home}"           # the harness's own home (never the user's): keeps the port's warm-up marks between runs
+cwd = "{run}"                   # never the port's folder: its config (./victory.toml, kilo-nvidia victory-core config.rs) is read from the current folder; `play` uses it only for the F1 menu's restart (VICTORY_MENU_CWD)
+scrub_env = ["{P}_"]            # the user's own {P}_* switches stay out (play keeps {P}_CONFIG, _ADAPTER, _LOG ... from its parent); every variable below is set again after the scrub
+make_dirs = ["{home}/localappdata/{p}"]
+[launch.env]                    # `play` keeps these from the parent environment (LOCALAPPDATA is not a {P}_ variable: never cleared)
+# A private LOCALAPPDATA with the home inside it: {P}_HOME and %LOCALAPPDATA%\{p} are the same folder,
+# so forks that ignore {P}_HOME (fxceless-victory, victory-tapin: home always %LOCALAPPDATA%\victory) and
+# the first-start mark of kilo-nvidia and its forks (%LOCALAPPDATA%\victory\advisor-shown, panel.rs) land
+# in the harness's home, never the user's (port folder audit 2026-12-04, fix F1)
+"LOCALAPPDATA" = "{home}/localappdata"
+"{P}_HOME" = "{home}/localappdata/{p}"   # the harness's own home (never the user's): keeps the port's warm-up marks between runs
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
 [launch.runtime]                # NVIDIA's DLSS runtime (Streamline): the port looks in {P}_HOME/nvidia-sdk, and the
                                 # harness's home has none, so the harness finds the user's copy and names it
+                                # ({localappdata} here is the tool's own environment: the user's folder, only read)
 env = "{P}_STREAMLINE_DIR"
 file = "sl.interposer.dll"
 search = ["{parent_env}", "{localappdata}/{p}/nvidia-sdk/Streamline/bin/x64", "{layer}/nvidia-sdk/Streamline/bin/x64", "{layer}"]
@@ -59,6 +68,7 @@ wanted_when = [{ upscaler = "dlss" }, { framegen = ["2x", "3x", "4x", "5x", "6x"
 "{P}_KEYS_FILE" = "{run}/keys.txt"
 "{P}_LIVE_FILE" = "{run}/live.txt"
 "{P}_SCRIPTED_INPUT_ONLY" = "1"  # physical pads, mouse and keys left out; the key file still works (unknown to builds without it)
+"{P}_ADVISOR_FIRST" = "0"       # no 60 s performance explainer on a build's first start, which the private home would make every Bench home's first run (kilo-nvidia and 7 forks, host/panel.rs first_start_of_build: checked before the mark is written; --set because play clears an inherited one)
 
 [camera]                        # used with a local camera map (config [camera] map; not distributed)
 base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+\.dll'   # the title image's base, from the play log
@@ -89,7 +99,8 @@ pipelines_dir = "pipelines"
 book = "known-pipelines.bin"    # the title's pipeline book (what a preload compiles from)
 compiled_prefix = "host-pipelines.bin"   # compiled host pipelines (also under pipelines/adapters/<gpu>/)
 min_bytes = 1048576
-warm_marks = "{home}/warmed"    # one file per port executable whose first-start preload finished (keyed by a BLAKE3 prefix)
+warm_marks = "{home}/localappdata/{p}/warmed"    # one file per port executable whose first-start preload finished (keyed by a BLAKE3 prefix), in {P}_HOME
+old_warm_marks = "{home}/warmed"  # where {P}_HOME was before it moved into the private LOCALAPPDATA (2026-12-04): marks made there still count (read only)
 user_warm_marks = "{localappdata}/{p}/warmed"   # the user's own layer home, read only: a preload finished there counts too
 [shader_cache.play_cache]       # the owner's own play cache for this port, read only: a Bench cache that is not warm is seeded from it (docs/DESIGN.md, "Seed from the play cache")
 # kilo-nvidia b52df86 crates/victory-core/src/config.rs:107-109,192-201: {P}_CACHE_DIR, else {P}_HOME/cache, else %LOCALAPPDATA%\{p}\cache

@@ -16,6 +16,16 @@ exe_names = []
 [launch]
 supported = true
 argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]    # replaced by [layer] generic_args when set
+# The env lineage's isolation (adapters/victory-env.toml), so a run stays out of the user's own
+# folders if this profile is ever allowed to run (today it is refused before launch: no camera pin).
+cwd = "{run}"                   # some ports read a config file from their current folder: never the user's
+scrub_env = ["VICTORY_"]        # the user's own VICTORY_* switches stay out
+make_dirs = ["{home}/localappdata"]
+[launch.env]
+"VICTORY_HOME" = "{home}"
+"VICTORY_CACHE_DIR" = "{cache}"
+"VICTORY_DATA_DIR" = "{save}"   # the run's own save copy
+"LOCALAPPDATA" = "{home}/localappdata"   # the port's other defaults (%LOCALAPPDATA%\<name> logs, menus, caches) land in the tool's home
 
 [capabilities]
 settings = []
