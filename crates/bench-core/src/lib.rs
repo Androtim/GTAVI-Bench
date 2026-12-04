@@ -34,6 +34,7 @@ pub mod runfolder;
 pub mod segcols;
 pub mod score;
 pub mod shadercache;
+pub mod shadertotals;
 pub mod stats;
 pub mod status;
 pub mod stream;

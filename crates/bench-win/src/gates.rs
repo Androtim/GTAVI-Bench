@@ -78,23 +78,78 @@ pub fn memory_gate(g: &Gates) -> Check {
     Check { gate: "memory".into(), ok, checked: ms.is_some(), values: v, note: None }
 }
 
-pub fn process_gate(g: &Gates, image_names: &[String]) -> Check {
+/// A running process the layer-process gate looks at.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Proc {
+    pub pid: u32,
+    pub name: String,
+    pub path: Option<String>,
+    pub start_ft: Option<u64>,
+    /// local clock time of the start ("14:01")
+    pub started: Option<String>,
+    /// started by this program itself (its own precompile child, still exiting)
+    pub ours: bool,
+}
+
+/// How long the gate re-checks before it fails (a process this program started may still be going).
+pub const PROCESS_GATE_RECHECK_S: f64 = 5.0;
+
+/// "victory.exe (PID 1234, C:\\...\\victory.exe, started 14:01)".
+pub fn describe(p: &Proc) -> String {
+    let mut parts = vec![format!("PID {}", p.pid)];
+    parts.push(p.path.clone().unwrap_or_else(|| "path unknown".into()));
+    if let Some(t) = &p.started {
+        parts.push(format!("started {t}"));
+    }
+    format!("{} ({})", p.name, parts.join(", "))
+}
+
+/// The gate from a process list: the layer's images, minus the ones this program started.
+pub fn process_check(g: &Gates, image_names: &[String], procs: &[Proc]) -> Check {
     if !g.no_other_layer_process || image_names.is_empty() {
         return Check { gate: "no_other_layer_process".into(), ok: true, checked: false, ..Default::default() };
     }
     let names: Vec<String> = image_names.iter().map(|n| n.to_lowercase()).collect();
-    let mut running: Vec<String> = crate::winproc::processes().into_iter().map(|p| p.1).filter(|n| names.contains(&n.to_lowercase())).collect();
+    let others: Vec<&Proc> = procs.iter().filter(|p| !p.ours && names.contains(&p.name.to_lowercase())).collect();
+    let mut running: Vec<String> = others.iter().map(|p| p.name.clone()).collect();
     running.sort();
     running.dedup();
+    let details: Vec<String> = others.iter().map(|p| describe(p)).collect();
     let mut v = serde_json::Map::new();
     v.insert("running".into(), serde_json::json!(running));
+    v.insert("processes".into(), serde_json::json!(details));
     Check {
         gate: "no_other_layer_process".into(),
-        ok: running.is_empty(),
+        ok: others.is_empty(),
         checked: true,
         values: v,
-        note: (!running.is_empty()).then(|| "a layer process is already running: the harness never touches it and does not start a second one".into()),
+        note: (!others.is_empty()).then(|| format!("another layer is running: {}. The harness never touches it and does not start a second one", details.join("; "))),
     }
+}
+
+/// [`process_check`] re-run every `step` for up to `recheck`, so a process that is just exiting
+/// does not fail the gate; `list` reads the processes.
+pub fn process_gate_with(g: &Gates, image_names: &[String], list: &mut dyn FnMut() -> Vec<Proc>, recheck: Duration, step: Duration) -> Check {
+    let t0 = Instant::now();
+    loop {
+        let c = process_check(g, image_names, &list());
+        if c.ok || t0.elapsed() >= recheck {
+            return c;
+        }
+        std::thread::sleep(step);
+    }
+}
+
+fn list_processes(image_names: &[String]) -> Vec<Proc> {
+    let names: Vec<String> = image_names.iter().map(|n| n.to_lowercase()).collect();
+    crate::winproc::processes().into_iter().filter(|p| names.contains(&p.1.to_lowercase())).map(|(pid, name)| {
+        let d = crate::winproc::process_details(pid).unwrap_or_default();
+        Proc { pid, name, ours: crate::winproc::started_by_us(pid, d.start_ft), path: d.path, start_ft: d.start_ft, started: d.started }
+    }).collect()
+}
+
+pub fn process_gate(g: &Gates, image_names: &[String]) -> Check {
+    process_gate_with(g, image_names, &mut || list_processes(image_names), Duration::from_secs_f64(PROCESS_GATE_RECHECK_S), Duration::from_millis(500))
 }
 
 /// One second of the quiet wait, for progress lines (the overlay, the launcher, events).
@@ -229,5 +284,45 @@ mod tests {
         assert!(process_gate(&g, &["no-such-layer-xyz.exe".into()]).ok);
         assert!(!quiet_gate(&g, &["C:".into()]).checked);
         assert_eq!(volumes(&[Path::new("C:\\Windows"), Path::new("c:\\")]), vec!["C:".to_string()]);
+    }
+
+    fn proc(pid: u32, name: &str, ours: bool) -> Proc {
+        Proc { pid, name: name.into(), path: Some(format!(r"C:\layers\{name}")), start_ft: Some(1), started: Some("14:01".into()), ours }
+    }
+
+    #[test]
+    fn our_own_children_do_not_block_the_gate() {
+        let g = Gates::default();
+        let names = vec!["victory.exe".to_string()];
+        // the precompile child still exiting: ours, so the gate passes
+        assert!(process_check(&g, &names, &[proc(10, "victory.exe", true), proc(11, "explorer.exe", false)]).ok);
+        // a foreign victory.exe still blocks, whatever the case of the name
+        let c = process_check(&g, &names, &[proc(10, "victory.exe", true), proc(20, "Victory.EXE", false)]);
+        assert!(!c.ok);
+        assert_eq!(c.values["running"], serde_json::json!(["Victory.EXE"]));
+    }
+
+    #[test]
+    fn the_failure_names_the_process() {
+        let g = Gates::default();
+        let c = process_check(&g, &["victory.exe".to_string()], &[proc(1234, "victory.exe", false)]);
+        let note = c.note.unwrap();
+        assert!(note.contains(r"another layer is running: victory.exe (PID 1234, C:\layers\victory.exe, started 14:01)"), "{note}");
+    }
+
+    #[test]
+    fn the_gate_rechecks_before_failing() {
+        let g = Gates::default();
+        let names = vec!["victory.exe".to_string()];
+        let mut calls = 0;
+        // blocked twice, then gone: passes
+        let c = process_gate_with(&g, &names, &mut || { calls += 1; if calls < 3 { vec![proc(5, "victory.exe", false)] } else { vec![] } },
+                                  Duration::from_secs(2), Duration::from_millis(5));
+        assert!(c.ok);
+        assert_eq!(calls, 3);
+        // blocked throughout: fails after the recheck, and says who
+        let c = process_gate_with(&g, &names, &mut || vec![proc(5, "victory.exe", false)], Duration::from_millis(30), Duration::from_millis(5));
+        assert!(!c.ok);
+        assert!(c.note.unwrap().contains("PID 5"));
     }
 }

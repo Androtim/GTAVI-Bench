@@ -1616,11 +1616,15 @@ impl Progress<'_> {
         }
         {
             let mut clock = self.clock.borrow_mut();
-            let raw = match warm_left {
+            // a precompile whose layer gives no total: no time left is invented (the owner, 2026-12-04)
+            let unknown_precompile = s.stage == st::Stage::Launching && s.wait == Some(countdown::WaitKind::Precompile)
+                && s.preload.as_ref().is_some_and(|p| p.indeterminate);
+            let raw = if unknown_precompile { None } else { match warm_left {
                 Some(left) => Some((left, true)),
                 None => clock.raw(countdown::At { stage: s.stage, wait: s.wait, so_far_s: s.wait_so_far_s.unwrap_or(0.0), timeline_left_s: s.total_left_s },
                     self.timed_s.get()),
-            };
+            } };
+            s.total_unknown = unknown_precompile;
             match raw {
                 Some((v, est)) => {
                     let (shown, est) = clock.show(v, est, now());
@@ -1985,6 +1989,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 exe: ctx.layer_exe.clone(),
                 cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
                 env, env_clear, desktop: ctx.desktop.clone(), vals: cvals,
+                expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id),
             };
             let stop = || ctl.cancel.load(Ordering::SeqCst);
             let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
@@ -2002,6 +2007,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     clock.preload.observe(total);
                 }
             }
+            crate::prewarmrun::remember_totals(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
+                &recs.iter().filter(|r| r["outcome"] == "ok").map(|r| &r["watch"]).collect::<Vec<_>>());
             pw_rec.borrow_mut()["commands"] = json!(recs);
             if ctl.cancel.load(Ordering::SeqCst) {
                 out.reason = Some("cancelled".into());
@@ -2306,7 +2313,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // the layer's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
         // wait goes on while it does (no limit: it ends when the preload is done), with its own reason
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
-        let mut pw_tail = pw_expect.map(|_| crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")));
+        let mut pw_tail = pw_expect.map(|_| {
+            let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt"));
+            t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id);
+            t
+        });
         let mut pw_tick = Instant::now();
         let mut pw_shown = false;
         let win = loop {
@@ -2361,7 +2372,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 clock.preload.observe(sec);
             }
             drop(clock);
-            pw_rec.borrow_mut()["preload"] = t.watch.record();
+            let rec = t.watch.record();
+            crate::prewarmrun::remember_totals(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id, &[&rec]);
+            pw_rec.borrow_mut()["preload"] = rec;
         }
         ev.ev(json!({"event": "window", "after_s": ((now() - t_launch) * 1000.0).round() / 1000.0, "info": win}));
         let hwnd = winproc::hwnd_of(&win);

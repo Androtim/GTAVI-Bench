@@ -365,6 +365,7 @@ const WEIGHTS: [(Phase, f64); 3] = [(Phase::Translate, 0.45), (Phase::Warm, 0.45
 struct Patterns {
     translate: Regex,
     translate_done: Regex,
+    translate_count: Regex,
     warm_plan: Regex,
     warm: Regex,
     warm_done: Regex,
@@ -378,6 +379,8 @@ fn patterns() -> &'static Patterns {
     P.get_or_init(|| Patterns {
         translate: Regex::new(r"(\d+) shaders in the cache, file (\d+) of (\d+) \((\d+(?:\.\d+)?) %").unwrap(),
         translate_done: Regex::new(r"(\d+) shaders in the cache, (\d+) do not translate, (\d+(?:\.\d+)?) s").unwrap(),
+        // a layer that counts without a total ("12000 shaders in the cache, 31 s", every 1000 shaders)
+        translate_count: Regex::new(r"(\d+) shaders in the cache, (\d+(?:\.\d+)?) s\b").unwrap(),
         warm_plan: Regex::new(r"(\d+) pipelines known, (\d+) to warm").unwrap(),
         warm: Regex::new(r"(\d+) of (\d+), (\d+(?:\.\d+)?) s").unwrap(),
         warm_done: Regex::new(r"(\d+) made in (\d+(?:\.\d+)?) s").unwrap(),
@@ -396,6 +399,23 @@ pub struct PreloadWatch {
     /// per phase: fraction done (0..1)
     pub done: [f64; 3],
     pub shaders: Option<u64>,
+    /// A translate line gave a percentage: the translation's total is known.
+    #[serde(default)]
+    pub translate_pct_seen: bool,
+    /// What this game build is known to hold (its total) and how this layer ran before; set by the
+    /// caller before the lines are fed.
+    #[serde(default)]
+    pub expect: Option<crate::shadertotals::Expect>,
+    /// When the command started on the caller's clock (the layer prints nothing while it walks the
+    /// game folder: its first count comes late); `started_s` is the first line otherwise.
+    #[serde(default)]
+    pub origin_s: Option<f64>,
+    /// (layer seconds, shaders counted) as printed, for the next run's ETA.
+    #[serde(default)]
+    pub curve: Vec<(f64, u64)>,
+    /// When the latest count line came (caller's clock).
+    #[serde(default)]
+    pub last_count_s: Option<f64>,
     pub shaders_untranslated: Option<u64>,
     pub translate_s: Option<f64>,
     pub pipelines_to_warm: Option<u64>,
@@ -420,7 +440,7 @@ impl PreloadWatch {
         let num = |c: &regex::Captures, i: usize| c.get(i).and_then(|m| m.as_str().parse::<f64>().ok());
         let mut ev = None;
         let start_words = l.contains("Preloading shaders") || l.contains("preloading shaders") || l.contains("has no pipelines made for this version");
-        if self.started_s.is_none() && (start_words || p.translate.is_match(l)) {
+        if self.started_s.is_none() && (start_words || p.translate.is_match(l) || p.translate_count.is_match(l)) {
             self.started_s = Some(now_s);
             self.phase = Some(Phase::Translate);
             ev = Some(json!({"event": "preload-start", "line": l}));
@@ -443,12 +463,27 @@ impl PreloadWatch {
         if let Some(c) = p.translate.captures(l) {
             self.done[0] = (num(&c, 4).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0);
             self.shaders = num(&c, 1).map(|x| x as u64);
+            self.translate_pct_seen = true;
         } else if let Some(c) = p.translate_done.captures(l) {
             self.done[0] = 1.0;
             self.shaders = num(&c, 1).map(|x| x as u64);
             self.shaders_untranslated = num(&c, 2).map(|x| x as u64);
             self.translate_s = num(&c, 3);
+            if let (Some(n), Some(t)) = (self.shaders, self.translate_s) {
+                self.curve.push((t, n));
+            }
             ev = ev.or(Some(json!({"event": "preload-phase", "phase": "translate-done", "shaders": self.shaders, "seconds": self.translate_s})));
+        } else if let Some(c) = p.translate_count.captures(l) {
+            // a count with no total: the count only, no fraction
+            self.shaders = num(&c, 1).map(|x| x as u64);
+            self.last_count_s = Some(now_s);
+            if let (Some(n), Some(t)) = (self.shaders, num(&c, 2)) {
+                self.curve.push((t, n));
+            }
+            // a known total gives a share, never 100 % before the final line
+            if let Some(t) = self.expect.as_ref().map(|e| e.total).filter(|t| *t > 0) {
+                self.done[0] = (self.shaders.unwrap_or(0) as f64 / t as f64).clamp(0.0, 0.99);
+            }
         } else if l.contains("Pipeline warm-up") {
             ev = ev.or(set_phase(self, Phase::Warm));
         } else if let Some(c) = p.warm_plan.captures(l) {
@@ -509,14 +544,70 @@ impl PreloadWatch {
         Some(self.ended_s? - self.started_s?)
     }
 
+    /// The preload gives no total (so no percentage and no time left can be told): it is still
+    /// translating (or has shown nothing yet) and never printed a percentage. A layer such as
+    /// hitman-v7's `shaders <game folder>` prints only "N shaders in the cache, S s".
+    pub fn indeterminate(&self) -> bool {
+        self.expect.is_none() && !self.translate_pct_seen && matches!(self.phase, None | Some(Phase::Translate))
+    }
+
+    /// Counting against a known total: the count is the share of the whole precompile (a layer
+    /// that gives a total of its own, a percentage, is read as before).
+    pub fn counting_to_total(&self) -> Option<u64> {
+        if self.translate_pct_seen || !matches!(self.phase, None | Some(Phase::Translate)) {
+            return None;
+        }
+        self.expect.as_ref().map(|e| e.total).filter(|t| *t > 0)
+    }
+
+    /// The total the translation reached (translated + untranslated), once its final line is in.
+    pub fn translate_total(&self) -> Option<u64> {
+        self.translate_s?;
+        Some(self.shaders? + self.shaders_untranslated.unwrap_or(0))
+    }
+
+    /// Seconds left while counting against a known total, and whether it is only a rough estimate
+    /// (no earlier curve of this layer: the rate so far, which is not linear).
+    pub fn count_eta(&self, now_s: f64) -> Option<(f64, bool)> {
+        let total = self.counting_to_total()?;
+        if self.translate_s.is_some() {
+            return Some((0.0, false));
+        }
+        let origin = self.origin_s.or(self.started_s)?;
+        let el = (now_s - origin).max(0.0);
+        let n = self.shaders.unwrap_or(0);
+        let (tl, curve) = (self.last_count_s.map(|t| (t - origin).max(0.0)), self.expect.as_ref().map(|e| e.curve.as_slice()).unwrap_or(&[]));
+        if curve.len() >= 2 {
+            let d = curve.last()?.0;
+            // the earlier run's pace over what has been counted, kept within reason
+            let scale = match (self.shaders, tl, crate::shadertotals::curve_time(curve, n)) {
+                (Some(n), Some(tl), Some(tp)) if n > 0 && tp > 5.0 => (tl / tp).clamp(0.5, 2.0),
+                _ => 1.0,
+            };
+            return Some(((d * scale - el).max(1.0), false));
+        }
+        let tl = tl.filter(|t| *t >= 5.0 && n > 0)?;
+        let rate = n as f64 / tl;
+        Some((((total.saturating_sub(n)) as f64 / rate - (el - tl)).max(1.0), true))
+    }
+
     /// Fraction of the whole preload done (weighted phases).
     pub fn fraction(&self) -> f64 {
+        if self.counting_to_total().is_some() {
+            return self.done[0].clamp(0.0, 1.0);
+        }
         WEIGHTS.iter().enumerate().map(|(i, (_, w))| w * self.done[i]).sum::<f64>().clamp(0.0, 1.0)
     }
 
     /// Seconds left from the pace so far, once there is enough to go by.
     pub fn left_s(&self, now_s: f64) -> Option<f64> {
+        if self.counting_to_total().is_some() {
+            return self.count_eta(now_s).map(|e| e.0);
+        }
         let el = now_s - self.started_s?;
+        if self.indeterminate() {
+            return None;
+        }
         let f = self.fraction();
         (self.active() && f >= 0.03 && el >= 10.0).then(|| el * (1.0 - f) / f)
     }
@@ -524,6 +615,10 @@ impl PreloadWatch {
     /// The step shown under the bar.
     pub fn step(&self) -> String {
         match self.phase {
+            Some(Phase::Translate) | None if self.counting_to_total().is_some() => match self.shaders {
+                Some(n) => format!("{} of about {} shaders", crate::status::thousands(n), crate::status::thousands(self.counting_to_total().unwrap_or(0))),
+                None => "Reading the game's shaders".into(),
+            },
             Some(Phase::Translate) => match self.shaders {
                 Some(n) => format!("Translating the title's shaders ({n} so far)"),
                 None => "Translating the title's shaders".into(),
@@ -542,7 +637,7 @@ impl PreloadWatch {
         json!({"started": self.started_s.is_some(), "outcome": self.outcome, "seconds": self.seconds(),
                "translate_s": self.translate_s, "shaders": self.shaders, "shaders_untranslated": self.shaders_untranslated,
                "pipelines_to_warm": self.pipelines_to_warm, "pipelines_made": self.pipelines_made, "warm_s": self.warm_s,
-               "library_s": self.library_s})
+               "library_s": self.library_s, "translate_total": self.translate_total(), "curve": self.curve})
     }
 }
 
@@ -725,5 +820,94 @@ mod tests {
         c.feed("100 shaders in the cache, file 1 of 4 (25 %, 20 % of bytes), 5 s", 0.0);
         assert!(c.active());
         assert_eq!(c.end("exited", 30.0, "")["seconds"], 30.0);
+    }
+
+    #[test]
+    fn a_count_without_a_total_is_indeterminate() {
+        // the exact hitman-v7 `shaders <game folder>` lines
+        let mut w = PreloadWatch::default();
+        assert!(w.indeterminate());
+        assert!(w.feed("12000 shaders in the cache, 31 s", 31.0).is_some_and(|e| e["event"] == "preload-start"));
+        assert!(w.active());
+        assert_eq!(w.shaders, Some(12000));
+        assert!(w.indeterminate());
+        assert_eq!(w.fraction(), 0.0);
+        assert_eq!(w.left_s(200.0), None);
+        w.feed("13000 shaders in the cache, 33.5 s", 33.5);
+        assert_eq!(w.shaders, Some(13000));
+        assert!(w.indeterminate());
+        let e = w.feed("40000 shaders in the cache, 25 do not translate, 120.4 s", 120.4).unwrap();
+        assert_eq!(e["phase"], "translate-done");
+        assert_eq!((w.shaders, w.shaders_untranslated), (Some(40000), Some(25)));
+        assert!(w.indeterminate(), "no total was ever given");
+        assert_eq!(w.left_s(200.0), None);
+        // a percentage anywhere makes it determinate
+        let mut p = PreloadWatch::default();
+        p.feed("100 shaders in the cache, file 1 of 4 (25 %, 20 % of bytes), 5 s", 5.0);
+        assert!(!p.indeterminate());
+    }
+
+    fn hitman_lines() -> Vec<(f64, &'static str)> {
+        // the real run: 77 s walking the game folder, then the counts, 174 s in all
+        vec![(77.0, "1000 shaders in the cache, 77 s"), (79.0, "2000 shaders in the cache, 79 s"), (114.0, "22000 shaders in the cache, 114 s"),
+             (171.0, "24000 shaders in the cache, 171 s"), (172.0, "25000 shaders in the cache, 172 s"),
+             (174.0, "25769 shaders in the cache, 216 do not translate, 174 s")]
+    }
+
+    #[test]
+    fn a_known_total_gives_a_percent_and_a_rough_eta_without_a_curve() {
+        let mut w = PreloadWatch::default();
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, curve: vec![], seconds: None });
+        w.origin_s = Some(0.0);
+        assert!(!w.indeterminate());
+        assert!(w.counting_to_total().is_some());
+        // before the first count: 0 %, nothing to estimate from
+        assert_eq!(w.fraction(), 0.0);
+        assert_eq!(w.left_s(40.0), None);
+        let l = hitman_lines();
+        w.feed(l[0].1, l[0].0);
+        w.feed(l[1].1, l[1].0);
+        assert!((w.fraction() - 2000.0 / 25985.0).abs() < 1e-9);
+        let (left, rough) = w.count_eta(79.0).unwrap();
+        assert!(rough && left > 1.0);
+        assert!(w.step().contains("2,000 of about 25,985 shaders"), "{}", w.step());
+        w.feed(l[3].1, l[3].0);
+        w.feed(l[4].1, l[4].0);
+        // 25,000 of 25,985 is under 100 %, and the last line before the final one never reads 100 %
+        assert!(w.fraction() < 0.99 + 1e-9 && w.fraction() > 0.96);
+        // the final line: done, the total learned is translated + untranslated
+        let e = w.feed(l[5].1, l[5].0).unwrap();
+        assert_eq!(e["phase"], "translate-done");
+        assert_eq!(w.fraction(), 1.0);
+        assert_eq!(w.translate_total(), Some(25985));
+        assert_eq!(w.left_s(175.0), Some(0.0));
+        assert_eq!(w.curve.len(), 5);
+        assert_eq!(w.record()["translate_total"], 25985);
+    }
+
+    #[test]
+    fn an_earlier_curve_gives_the_eta() {
+        let prev: Vec<(f64, u64)> = hitman_lines().iter().map(|(_, l)| {
+            let n: u64 = l.split(' ').next().unwrap().parse().unwrap();
+            (l.rsplit(' ').nth(1).unwrap().parse::<f64>().unwrap(), n)
+        }).collect();
+        let mut w = PreloadWatch::default();
+        w.expect = Some(crate::shadertotals::Expect { total: 25985, curve: prev, seconds: Some(174.0) });
+        w.origin_s = Some(0.0);
+        // from the start the earlier run's length is the ETA
+        let (left, rough) = w.count_eta(30.0).unwrap();
+        assert!(!rough);
+        assert!((left - 144.0).abs() < 1e-9, "{left}");
+        // at the pace of the earlier run
+        w.feed("2000 shaders in the cache, 79 s", 79.0);
+        let (left, rough) = w.count_eta(100.0).unwrap();
+        assert!(!rough && (left - 74.0).abs() < 1e-9, "{left}");
+        // a run twice as slow doubles the rest (kept within 2x)
+        let mut s = PreloadWatch::default();
+        s.expect = w.expect.clone();
+        s.origin_s = Some(0.0);
+        s.feed("2000 shaders in the cache, 158 s", 158.0);
+        let (left, _) = s.count_eta(158.0).unwrap();
+        assert!((left - (348.0 - 158.0)).abs() < 1e-9, "{left}");
     }
 }

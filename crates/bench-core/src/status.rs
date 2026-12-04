@@ -136,6 +136,9 @@ pub struct Status {
     pub total_left_s: Option<f64>,
     /// `total_left_s` is an estimate (it holds waits of unknown length): shown with "about".
     pub total_estimated: bool,
+    /// No total can be told (a precompile whose layer gives no total): the line says so.
+    #[serde(default)]
+    pub total_unknown: bool,
     /// The wait going on now (the settle, a streaming gate, ...): its reason is shown after TOTAL
     /// TIME LEFT, "TOTAL TIME LEFT: about 3:08 - Settling…" (the owner, 2026-12-04).
     #[serde(default)]
@@ -226,13 +229,46 @@ pub struct PreloadProgress {
     /// What it does now ("Compiling 6000 pipelines").
     pub step: String,
     pub elapsed_s: f64,
+    /// The layer prints a count but no total: no percentage, bar or time left is shown.
+    #[serde(default)]
+    pub indeterminate: bool,
+    /// Shaders counted so far (the layer's own count), where it gives one.
+    #[serde(default)]
+    pub count: Option<u64>,
+    /// `left_s` is a rough estimate (no earlier run of this layer to go by).
+    #[serde(default)]
+    pub eta_rough: bool,
+}
+
+/// 12000 -> "12,000".
+pub fn thousands(n: u64) -> String {
+    let d = n.to_string();
+    let mut out = String::new();
+    for (i, c) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The preload's lines: "Precompiling shaders before the game starts: 42 % · about 3 min left",
 /// a bar, and the step with the time so far.
 pub fn preload_lines(p: &PreloadProgress) -> Vec<Line> {
+    if p.indeterminate {
+        // a count with no total (owner, 2026-12-04): never a percentage, a bar or a time left
+        let head = match p.count {
+            Some(n) => format!("Precompiling shaders: {} so far \u{b7} {} elapsed (this layer doesn't say how many in total)", thousands(n), clock(p.elapsed_s)),
+            None => format!("Precompiling shaders: started, waiting for the layer's first count \u{b7} {} elapsed", clock(p.elapsed_s)),
+        };
+        return vec![Line::new(Style::Big, head), Line::new(Style::Normal, "The game window opens after it.".to_string())];
+    }
+    // never 100 % before the layer's own final line
     let pct = (p.fraction.clamp(0.0, 1.0) * 100.0).floor();
+    let pct = if p.fraction < 1.0 { pct.min(99.0) } else { pct };
     let left = match p.left_s {
+        Some(l) if p.eta_rough => format!("about {} left (rough estimate)", min_s(l)),
         Some(l) => format!("about {} left", min_s(l)),
         None => "time left: estimating\u{2026}".into(),
     };
@@ -466,7 +502,9 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         (Stage::Done, r) => out.push(Line::new(Style::Big, format!("DONE: {}", r.as_deref().unwrap_or("the test is finished. The game will close now.")))),
         (Stage::Failed, r) => out.push(Line::new(Style::Big, format!("FAILED: {}", r.as_deref().unwrap_or("the test stopped.")))),
         _ => {
-            if let Some(t) = s.total_left_s {
+            if s.total_unknown {
+                out.push(Line::new(Style::Big, "TOTAL TIME LEFT: unknown (the precompile has no known length)".to_string()));
+            } else if let Some(t) = s.total_left_s {
                 let about = if s.total_estimated { "about " } else { "" };
                 // the wait going on: why the time may hold (countdown::WaitKind)
                 let why = s.wait.map(|w| format!(" - {}", w.reason())).unwrap_or_default();
@@ -813,7 +851,7 @@ mod tests {
 
     #[test]
     fn the_preload_has_its_own_lines() {
-        let p = PreloadProgress { fraction: 0.42, left_s: Some(190.0), step: "Compiling 6000 pipelines".into(), elapsed_s: 125.0 };
+        let p = PreloadProgress { fraction: 0.42, left_s: Some(190.0), step: "Compiling 6000 pipelines".into(), elapsed_s: 125.0, ..Default::default() };
         let s = Status { stage: Stage::Launching, preload: Some(p), total_left_s: Some(600.0), total_estimated: true,
                          wait: Some(crate::countdown::WaitKind::Precompile), ..Default::default() };
         assert_eq!(stage_title(&s), "PRECOMPILING SHADERS");
@@ -825,6 +863,32 @@ mod tests {
         let t = texts(&Status { stage: Stage::Launching, preload: Some(PreloadProgress::default()), ..Default::default() });
         assert!(t.iter().any(|l| l.ends_with("time left: estimating\u{2026}")), "{t:?}");
         assert_eq!(stage_title(&Status { stage: Stage::Launching, ..Default::default() }), "LOADING");
+    }
+
+    #[test]
+    fn a_precompile_without_a_total_shows_a_count_and_no_percent() {
+        let p = PreloadProgress { count: Some(12000), elapsed_s: 190.0, indeterminate: true, ..Default::default() };
+        let s = Status { stage: Stage::Launching, preload: Some(p), total_unknown: true, wait: Some(crate::countdown::WaitKind::Precompile), ..Default::default() };
+        let t = texts(&s);
+        assert!(t.contains(&"Precompiling shaders: 12,000 so far \u{b7} 3:10 elapsed (this layer doesn't say how many in total)".to_string()), "{t:?}");
+        assert!(t.contains(&"TOTAL TIME LEFT: unknown (the precompile has no known length)".to_string()), "{t:?}");
+        assert!(!t.iter().any(|l| l.contains('%') || l.contains("left:") || l.contains("estimating") || l.contains("about")), "{t:?}");
+        let p = PreloadProgress { elapsed_s: 5.0, indeterminate: true, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), total_unknown: true, ..Default::default() });
+        assert!(t.contains(&"Precompiling shaders: started, waiting for the layer's first count \u{b7} 0:05 elapsed".to_string()), "{t:?}");
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1234567), "1,234,567");
+    }
+
+    #[test]
+    fn a_known_total_shows_a_percent_capped_at_99_and_a_rough_eta() {
+        let p = PreloadProgress { fraction: 0.9999, left_s: Some(90.0), eta_rough: true, step: "25,000 of about 25,985 shaders".into(), elapsed_s: 172.0, ..Default::default() };
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), ..Default::default() });
+        assert!(t.contains(&"Precompiling shaders before the game starts: 99 % \u{b7} about 1 min 30 s left (rough estimate)".to_string()), "{t:?}");
+        let p = PreloadProgress { fraction: 1.0, left_s: Some(0.0), step: "x".into(), ..Default::default() };
+        let t = texts(&Status { stage: Stage::Launching, preload: Some(p), ..Default::default() });
+        assert!(t[1..].iter().any(|l| l.contains("100 %")), "{t:?}");
     }
 
     #[test]
