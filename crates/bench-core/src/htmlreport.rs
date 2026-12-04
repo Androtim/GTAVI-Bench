@@ -170,7 +170,7 @@ img.cardimg{width:100%;border-radius:18px;display:block}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--grey);font-weight:600;font-size:12px}
 td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;border-radius:6px;display:block}
 .bar{height:8px;background:var(--track);border-radius:4px;position:relative;min-width:140px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--blue))}.bar b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.5)}
-.amber{color:#f5a524}.chip-input{display:inline-block;background:#f5a524;color:#0f1117;border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
+.amber{color:#f5a524}.chip-invalid{background:rgba(239,68,68,.55)!important;border-color:rgba(239,68,68,.95)!important}.chip-input{display:inline-block;background:rgba(245,165,36,.55);border:1px solid rgba(245,165,36,.95);color:#fff;text-shadow:0 1px 1px rgba(15,17,23,.8);border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
 "#;
 
 fn part_rows(sc: &Value) -> String {
@@ -231,9 +231,7 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
         // warnings with a small amber chip (owner 2026-12-04): INPUT (your input reached the game), HUD (the HUD showed),
         // STREAMING (the world had not finished streaming in)
         let input: String = crate::card::shot_chips(s).iter().map(|c| format!("<span class=chip-input title=\"{}\">{c}</span>",
-            match *c { "HUD" => "The HUD showed in this shot's picture",
-                       "STREAMING" => "The world had not finished streaming in when this shot began",
-                       _ => "Your input reached the game during this shot" })).collect();
+            crate::card::chip_meaning(c))).collect();
         h += &format!("<tr><td>{thumb}</td><td><b>{}</b>{input}<br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
             esc(s["title"].as_str().unwrap_or(id)), esc(id), esc(s["category"].as_str().unwrap_or("")),
             if s["valid"] == true { "yes" } else { "<b>no</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),
@@ -241,7 +239,13 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
             f(ft, "/hitches/ge_100ms/count").map(|v| format!("{v:.0}")).unwrap_or_default(),
             f(ft, "/hitches/ge_250ms/count").map(|v| format!("{v:.0}")).unwrap_or_default(), esc(&flags.join(", ")));
     }
-    h + "</table>"
+    h += "</table>";
+    // the legend: only the badges shown above, each in plain words
+    for (label, meaning) in crate::card::legend_of(rep) {
+        let cls = if label == "invalid" { "chip-input chip-invalid" } else { "chip-input" };
+        h += &format!("<p class=dim><span class=\"{cls}\" style=\"margin:0 8px 0 0\">{label}</span>{}</p>", esc(meaning));
+    }
+    h
 }
 
 /// Per-shot frame times: median bar, p95 and p99 marks (from the report).

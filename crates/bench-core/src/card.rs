@@ -95,7 +95,10 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let (bar_y, bh) = (306.0, 18.0);
     let strip_y = bar_y + bh + 44.0;
     let parts_y = if strip.is_some() { strip_y + strip_h + 14.0 } else { strip_y };
-    let foot_y = parts_y + 62.0 + 30.0;
+    // the badge legend (only the badges visible on this card) sits between the score parts and the footer
+    let legend = strip.as_ref().map(|t| t.legend()).unwrap_or_default();
+    let legend_h = if legend.is_empty() { 0.0 } else { LEGEND_HEAD + legend.len() as f32 * LEGEND_ROW + 6.0 };
+    let foot_y = parts_y + 62.0 + 30.0 + legend_h;
     let (cx, cy, cw) = (32.0, TOP_BAND, 896.0);
     let ch = foot_y + 20.0;
     let hh = (cy + ch + 30.0).max(H as f32);
@@ -425,6 +428,18 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         }
     }
 
+    // the badge legend: each visible badge as drawn on the shots, with a plain-words meaning
+    if !legend.is_empty() {
+        let ly = cy + parts_y + 62.0 + 16.0;
+        c.text(md, 7.5, lx, ly + 6.0, "WHAT THE BADGES ON THE SHOTS MEAN", solid(DIM), 0.7);
+        let col_w = legend.iter().map(|(l, _)| c.measure(b, 7.0, l, 0.6) + 10.0).fold(0.0f32, f32::max);
+        for (i, (label, meaning)) in legend.iter().enumerate() {
+            let ry = ly + LEGEND_HEAD - 4.0 + i as f32 * LEGEND_ROW;
+            chip_draw(&mut c, &fonts, lx, ry, label, chip_colour(label));
+            let (ms, mt) = c.fit(r, 9.0, 7.0, meaning, 0.0, rx - lx - col_w - 10.0);
+            c.text(r, ms, lx + col_w + 10.0, ry + 8.6, &mt, solid(GREY), 0.0);
+        }
+    }
     // footer: settings bold-ish, the rest grey
     let mut first = bits.clone();
     match rep.pointer("/run/settings/resolved/framegen").and_then(Value::as_str) {
@@ -452,6 +467,45 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
 /// The card's fill: the dark slate with a faint diagonal violet tint (top-left to bottom-right).
 fn card_paint(x: f32, y: f32, w: f32, h: f32, alpha: f32) -> Paint {
     Paint::Linear { x0: x, y0: y, x1: x + w, y1: y + h, c0: Rgba::hex(CARD_TL).a(alpha), c1: Rgba::hex(CARD_BR).a(alpha) }
+}
+
+/// Badge opacity over the shot's picture (owner, 2026-12-04: half transparent): the fill lets the
+/// picture show through; the text stays opaque with a thin outline and a soft shadow for legibility.
+pub const CHIP_ALPHA: f32 = 0.55;
+const LEGEND_HEAD: f32 = 16.0;
+const LEGEND_ROW: f32 = 15.0;
+
+/// Draws one badge (12 units high) at (x, y); returns its width.
+fn chip_draw(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32, label: &str, colour: u32) -> f32 {
+    let sp = if label == "invalid" { 0.3 } else { 0.6 };
+    let cw = c.measure(&fonts.bold, 7.0, label, sp) + 10.0;
+    c.rounded_rect(x, y, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(BG).a(0.3)));
+    c.rounded_rect(x, y, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(colour).a(CHIP_ALPHA)));
+    c.rounded_border(x, y, cw, 12.0, 6.0, 0.8, Rgba::hex(colour).a(0.95));
+    c.text(&fonts.bold, 7.0, x + 5.0 + 0.5, y + 8.9, label, Paint::Solid(Rgba::hex(BG).a(0.8)), sp);
+    c.text(&fonts.bold, 7.0, x + 5.0, y + 8.4, label, Paint::Solid(Rgba::hex(WHITE)), sp);
+    cw
+}
+
+fn chip_colour(label: &str) -> u32 {
+    if label == "invalid" { RED } else { AMBER }
+}
+
+/// The plain-words meaning of a badge (from the flag table in DESIGN.md).
+pub fn chip_meaning(label: &str) -> &'static str {
+    match label {
+        "STALL" => "a frame of 2 s or more inside the measured window; counted in the shot's numbers",
+        "HUD" => "the game's HUD was visible in the shot's picture",
+        "STREAMING" => "the world was still loading when the shot started",
+        "INPUT" => "keyboard, mouse or controller input reached the game during the shot",
+        "invalid" => "the shot was dropped from the score",
+        _ => "",
+    }
+}
+
+/// The badge legend of a report: the badges visible on its shots (see `Strip::legend`).
+pub fn legend_of(rep: &Value) -> Vec<(&'static str, &'static str)> {
+    Strip::of(rep).map(|t| t.legend()).unwrap_or_default()
 }
 
 /// The per-shot strip's layout: one tile per shot, in run order, in one to three rows.
@@ -549,6 +603,17 @@ impl Strip {
         Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some() })
     }
 
+    /// The legend: only the badges that appear on this card (deduplicated, in a fixed order:
+    /// INPUT, HUD, STREAMING, STALL, invalid), each with its meaning. Empty when none is shown.
+    fn legend(&self) -> Vec<(&'static str, &'static str)> {
+        if self.preview {
+            return vec![];
+        }
+        ["INPUT", "HUD", "STREAMING", "STALL", "invalid"].into_iter()
+            .filter(|k| self.shots.iter().any(|s| if *k == "invalid" { !s.valid } else { s.chips.contains(k) }))
+            .map(|k| (k, chip_meaning(k))).collect()
+    }
+
     fn tile_w(&self) -> f32 {
         (STRIP_W - (self.cols as f32 - 1.0) * STRIP_GAP) / self.cols as f32
     }
@@ -621,18 +686,14 @@ impl Strip {
                 // warnings only (the shot stays in the score): small amber chips, left to right
                 let mut cx = x + 5.0;
                 for chip in &sh.chips {
-                    let cw = c.measure(&fonts.bold, 7.0, chip, 0.6) + 10.0;
-                    c.rounded_rect(cx, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(AMBER).a(0.92)));
-                    c.text(&fonts.bold, 7.0, cx + 5.0, y + ih - 8.4, chip, Paint::Solid(Rgba::hex(BG)), 0.6);
+                    let cw = chip_draw(c, fonts, cx, y + ih - 17.0, chip, AMBER);
                     cx += cw + 4.0;
                 }
             }
             if !sh.valid && !self.preview {
                 // dimmed, with an "invalid" chip
                 c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.55)));
-                let cw = c.measure(&fonts.bold, 7.0, "invalid", 0.3) + 10.0;
-                c.rounded_rect(x + 5.0, y + 5.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(RED).a(0.9)));
-                c.text(&fonts.bold, 7.0, x + 10.0, y + 13.6, "invalid", Paint::Solid(Rgba::hex(WHITE)), 0.3);
+                chip_draw(c, fonts, x + 5.0, y + 5.0, "invalid", RED);
             }
         }
     }
@@ -790,6 +851,39 @@ mod tests {
         assert_eq!(fps_colour(19.9), RED);
         assert_eq!(fps_colour(25.0), AMBER);
         assert_eq!(fps_colour(30.0), TEAL);
+    }
+
+    fn shot(id: &str, valid: bool, flags: &[&str]) -> Value {
+        json!({"id": id, "valid": valid, "flags": flags, "frame_time": {"mean_fps": 60.0}})
+    }
+
+    #[test]
+    fn legend_lists_exactly_the_visible_badges_once_in_stable_order() {
+        let rep = json!({"shots": [
+            shot("a", true, &["LONG_STALL", "HUD_VISIBLE"]),
+            shot("b", false, &["HUD_VISIBLE", "USER_INPUT_DURING_SHOT"]),
+            shot("c", true, &["STREAM_NOT_SETTLED", "IDLE_CAMERA_ACTIVE"]),
+        ]});
+        let kinds: Vec<&str> = legend_of(&rep).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(kinds, ["INPUT", "HUD", "STREAMING", "STALL", "invalid"]);
+        assert!(legend_of(&rep).iter().all(|(_, m)| !m.is_empty()));
+        let only_hud = json!({"shots": [shot("a", true, &["HUD_VISIBLE"]), shot("b", true, &["HUD_VISIBLE"])]});
+        assert_eq!(legend_of(&only_hud).into_iter().map(|(k, _)| k).collect::<Vec<_>>(), ["HUD"]);
+    }
+
+    #[test]
+    fn legend_is_absent_without_badges_and_the_card_grows_with_it() {
+        let clean = json!({"shots": [shot("a", true, &[]), shot("b", true, &["IDLE_CAMERA_ACTIVE"])]});
+        assert!(legend_of(&clean).is_empty());
+        let busy = json!({"shots": [shot("a", true, &["HUD_VISIBLE", "LONG_STALL"]), shot("b", true, &[])]});
+        let (_, h0, _) = crate::canvas::decode_png_rgba(&render(&clean, None, &[], "t").unwrap()).unwrap();
+        let (_, h1, _) = crate::canvas::decode_png_rgba(&render(&busy, None, &[], "t").unwrap()).unwrap();
+        assert!(h1 >= h0);
+    }
+
+    #[test]
+    fn badges_are_half_transparent() {
+        assert!(CHIP_ALPHA > 0.4 && CHIP_ALPHA < 0.7 && CHIP_ALPHA < 1.0);
     }
 
     #[test]

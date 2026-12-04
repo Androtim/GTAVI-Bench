@@ -1258,6 +1258,8 @@ The still shows sharp at the top and in the margins. Behind the card it is blurr
 opaque slate (0.9) with a faint violet tint (#1b1530 to #10131c), a 10 % violet glow in one corner
 and a violet-to-teal hairline border. Without stills the card uses the dark design.
 
+**Badges and legend.** The badges on the shot thumbnails (INPUT, HUD, STREAMING, STALL in amber; invalid in red) are half transparent (fill at 55 % opacity over a faint dark underlay, a thin outline in the badge colour, opaque white text with a soft shadow), so the picture shows through; the HTML report and the app's result list use the same style. A legend under the score parts lists only the badges that actually appear on the card, once each, in the order INPUT, HUD, STREAMING, STALL, invalid, each drawn like on the shots with a one-line meaning from the flag table (STALL: a frame of 2 s or more inside the measured window, counted in the shot's numbers; HUD: the game's HUD was visible in the shot's picture; STREAMING: the world was still loading when the shot started; INPUT: keyboard, mouse or controller input reached the game during the shot; invalid: the shot was dropped from the score). No badge, no legend; the card grows to fit. The HTML report repeats the legend under the shot table.
+
 **Header.**
 
 - The playable % in large type (teal-to-blue gradient).
