@@ -104,6 +104,8 @@ pub(crate) struct Ctx {
     home: PathBuf,
     cfg: Value,
     camera_map: Option<PathBuf>,
+    /// The camera pin's signature-scan cache (`<tool home>\cache\camera-scan`, bench-win `SigCache`).
+    scan_cache: PathBuf,
     saves_root: Option<PathBuf>,
     overlay: bool,
     overlay_hide: bool,
@@ -244,6 +246,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         detection: det.record(),
         profile, layer_exe, game_exe, scenario, path, preset, overrides, settings: resolved.settings.clone(),
         out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
+        scan_cache: svc.home.join("cache").join("camera-scan"),
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
         video: video_wanted(req.video, &cfg),
@@ -2330,32 +2333,51 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // ---- the camera pin, a hard precondition: established and verified by reading it
             // back before t0, or nothing is measured (the run stops, CAMERA_NOT_PINNED)
             let first = timeline.first().map(|s| s.pose.clone()).unwrap_or_default();
+            // the signature scans' places from earlier runs of the same game and layer builds
+            let mut scan = bench_win::camera::Scan::default();
+            let mut had_cache = false;
+            let (game_exe, scan_dir, t_scan) = (ctx.game_exe.clone(), ctx.scan_cache.clone(), now());
             // on a scoped thread: this one keeps the status (and TOTAL TIME LEFT) moving meanwhile
             let pinned = pumped(&pr, cam_phase, cam_label, &|| camera_setup_status(t_cam),
                 || -> Result<(bench_win::camera::CameraPin, Vec<(String, bench_win::camera::SiteState)>, f32), String> {
                 let m = cmap.as_ref().ok_or("no camera map")?;
+                if game_sha.is_none() {
+                    game_sha = bench_win::clues::sha256_file(&game_exe);
+                }
+                if let Some(key) = bench_win::camera::SigCache::key(game_sha.as_deref().unwrap_or(""), &layer_sha) {
+                    scan.cache = Some(bench_win::camera::SigCache::load(&scan_dir, &key));
+                    had_cache = true;
+                }
                 let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
                 // the title image, found in the process by the map's own bytes (any layer); the
                 // layer's log line is a cross-check
                 let base = image_base(m, pid, play_log.as_deref(), &regex, &ev)?;
                 title_base = Some(base);
-                let mut p = bench_win::camera::CameraPin::resolve(m, pid, Some(base)).map_err(|e| format!("the camera map does not match the game: {e}"))?;
+                let resolved = bench_win::camera::CameraPin::resolve_with(m, pid, Some(base), &mut scan);
+                if let Some(c) = scan.cache.as_mut() {
+                    let _ = c.save(&scan_dir);
+                }
+                let mut p = resolved.map_err(|e| format!("the camera map does not match the game: {e}"))?;
                 let pose = poses(&first);
                 let states = p.pin(pose.as_deref()).map_err(|e| format!("the pin was refused: {e}"))?;
                 let dev = p.verify(pose.as_deref(), PIN_SETTLE).map_err(|e| format!("the pin did not hold when read back: {e}"))?;
                 Ok((p, states, dev))
             });
+            // how long the pin took and whether the scan cache placed the signatures
+            let scan_json = json!({"cache": scan.report.cache_word(had_cache), "pin_s": now() - t_scan,
+                                   "from_cache": scan.report.from_cache, "stale": scan.report.stale, "scanned": scan.report.scanned,
+                                   "whole_process": scan.report.whole_process, "scan_s": scan.report.scan_s});
             match pinned {
                 Ok((p, states, dev)) => {
                     ev.ev(json!({"event": "camera-pin", "pinned": true, "verified": true, "pose": first, "readback_dev": dev,
-                                 "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>()}));
+                                 "sites": states.iter().map(|s| format!("{}: {:?}", s.0, s.1)).collect::<Vec<_>>(), "scan": scan_json}));
                     *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
                     pin = Some(p);
                     pr.pinned.set(true);
                 }
                 Err(why) => {
                     // the CameraPin (if any) was dropped: its sites are put back
-                    ev.ev(json!({"event": "camera-pin", "pinned": false, "pose": first, "reason": why}));
+                    ev.ev(json!({"event": "camera-pin", "pinned": false, "pose": first, "reason": why, "scan": scan_json}));
                     return Err(format!("{CAMERA_NOT_PINNED}: {why}"));
                 }
             }

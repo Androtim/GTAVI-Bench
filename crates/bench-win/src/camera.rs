@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Pin the rendered camera of the process we started, in its memory only (the file on disk is
 //! never changed). Sites are found by address (a local camera map for one game build, rebased on
-//! the title image's actual base) or by byte signature in the title's module or committed
-//! executable regions. Original bytes are verified exactly before patching (a mismatch refuses
+//! the title image's actual base) or by byte signature in the map's module, else the title image,
+//! else every committed executable region (places cached per game and layer build, see [`SigCache`]).
+//! Original bytes are verified exactly before patching (a mismatch refuses
 //! the pin); the process is suspended only for the writes; `restore` puts the originals back.
 
 use std::path::Path;
@@ -729,22 +730,221 @@ impl CameraMap {
     }
 }
 
-/// `mem.find` for a map signature, remembered per process: a map often names one signature for
-/// several entries (the camera-motion stores, the letterbox block). A remembered hit is reused while
-/// the signature still matches there.
-fn find_cached(mem: &ProcessMemory, text: &str, module: Option<&str>) -> crate::Result<Vec<u64>> {
+// ------------------------------------------------------------------ signature scans and their cache
+
+/// Where the pin's signature scans look, the on-disk cache of their results, and what happened.
+/// A map without `module` used to scan every committed executable region of the process: with a
+/// layer that commits the guest's memory executable that is gigabytes per signature (58 s for the
+/// pin in int1's run 20261204-093709). The title image (`image`, from the base the runner found)
+/// is now searched first; the whole process only when the image does not hold the signature.
+#[derive(Debug, Default)]
+pub struct Scan {
+    /// The map's `module` (a named module is searched alone, as before).
+    pub module: Option<String>,
+    /// The title image: base and size.
+    pub image: Option<(u64, u64)>,
+    /// Signature places from earlier runs of the same game and layer builds.
+    pub cache: Option<SigCache>,
+    pub report: ScanReport,
+}
+
+/// What the pin's signature lookups did (the `camera-pin` event's `scan`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ScanReport {
+    /// Signatures placed from the on-disk cache (their bytes checked in place).
+    pub from_cache: u32,
+    /// Cached places whose bytes no longer matched (scanned again).
+    pub stale: u32,
+    /// Signatures scanned for.
+    pub scanned: u32,
+    /// Of those, the ones not in the title image (all executable memory searched).
+    pub whole_process: u32,
+    /// Seconds spent scanning.
+    pub scan_s: f64,
+}
+
+impl ScanReport {
+    /// "used" (every signature from the cache), "partly", "missed" (a cache, nothing usable in
+    /// it), or "off" (no cache: a build's hash unknown).
+    pub fn cache_word(&self, had_cache: bool) -> &'static str {
+        match (had_cache, self.from_cache, self.scanned) {
+            (false, _, _) => "off",
+            (true, 0, _) => "missed",
+            (true, _, 0) => "used",
+            _ => "partly",
+        }
+    }
+}
+
+/// The signature scans' results for one game build and one layer build (both SHA-256), as
+/// offsets from the title image's base: the image moves between runs, its bytes do not. A cached
+/// place is used only after its bytes match the signature again in the running process (the
+/// check a scan hit gets); otherwise the signature is scanned for and the entry replaced. Kept in
+/// the tool's own folder (`<tool home>\cache\camera-scan\`), never in a layer's or the owner's data.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SigCache {
+    pub schema: String,
+    pub key: String,
+    /// The title image's size when the places were found (another size: nothing is reused).
+    pub image_size: u64,
+    /// Signature text -> its hits, as offsets from the image base.
+    pub sigs: std::collections::BTreeMap<String, Vec<u64>>,
+    #[serde(skip)]
+    dirty: bool,
+}
+
+/// A cached signature's verdict.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CacheLookup {
+    /// Verified in place: the absolute addresses.
+    Hit(Vec<u64>),
+    /// Not cached (or cached for another image size).
+    Miss,
+    /// Cached, but the bytes there no longer match: dropped.
+    Stale,
+}
+
+impl SigCache {
+    pub const SCHEMA: &'static str = "gtavi-bench/camera-scan-cache/1";
+
+    /// The cache key of a game build and a layer build; None when either hash is unknown.
+    pub fn key(game_sha256: &str, layer_sha256: &str) -> Option<String> {
+        let (g, l) = (game_sha256.trim().to_ascii_lowercase(), layer_sha256.trim().to_ascii_lowercase());
+        (!g.is_empty() && !l.is_empty()).then(|| format!("game={g};layer={l}"))
+    }
+
+    pub fn file(dir: &Path, key: &str) -> std::path::PathBuf {
+        dir.join(format!("camera-scan-{}.json", &crate::clues::sha256_hex(key.as_bytes())[..16]))
+    }
+
+    /// The cache for `key` in `dir`; empty when there is none or it is unreadable or for another key.
+    pub fn load(dir: &Path, key: &str) -> SigCache {
+        let fresh = SigCache { schema: Self::SCHEMA.into(), key: key.into(), ..Default::default() };
+        let Ok(text) = std::fs::read_to_string(Self::file(dir, key)) else { return fresh };
+        match serde_json::from_str::<SigCache>(&text) {
+            Ok(c) if c.schema == Self::SCHEMA && c.key == key => c,
+            _ => fresh,
+        }
+    }
+
+    /// Writes the cache when it changed (a temporary file, then renamed over the old one).
+    pub fn save(&mut self, dir: &Path) -> crate::Result<()> {
+        if !self.dirty {
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| crate::Error(format!("cannot create {}: {e}", dir.display())))?;
+        let path = Self::file(dir, &self.key);
+        let tmp = path.with_extension("json.tmp");
+        let text = serde_json::to_string_pretty(self).map_err(|e| crate::Error(e.to_string()))?;
+        std::fs::write(&tmp, text).map_err(|e| crate::Error(format!("cannot write {}: {e}", tmp.display())))?;
+        std::fs::rename(&tmp, &path).map_err(|e| crate::Error(format!("cannot replace {}: {e}", path.display())))?;
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// The cached places of `text` in the image at `image` (base, size), checked against `sig`
+    /// with `read`. A place that no longer matches drops the entry.
+    pub fn lookup(&mut self, text: &str, sig: &Signature, image: (u64, u64), read: &dyn Fn(u64, usize) -> Option<Vec<u8>>) -> CacheLookup {
+        if self.image_size != image.1 {
+            return CacheLookup::Miss;
+        }
+        let Some(offs) = self.sigs.get(text) else { return CacheLookup::Miss };
+        let hits: Vec<u64> = offs.iter().map(|o| image.0.wrapping_add(*o)).collect();
+        let ok = !hits.is_empty() && offs.iter().all(|o| o.saturating_add(sig.len() as u64) <= image.1)
+            && hits.iter().all(|a| read(*a, sig.len()).is_some_and(|b| sig.matches_at(&b, 0)));
+        if ok {
+            return CacheLookup::Hit(hits);
+        }
+        self.sigs.remove(text);
+        self.dirty = true;
+        CacheLookup::Stale
+    }
+
+    /// Remembers a scan's hits when every one lies inside the image (else nothing is kept: a place
+    /// outside it has no fixed offset).
+    pub fn record(&mut self, text: &str, hits: &[u64], image: (u64, u64)) {
+        if hits.is_empty() || !hits.iter().all(|a| *a >= image.0 && *a < image.0.saturating_add(image.1)) {
+            return;
+        }
+        if self.image_size != image.1 {
+            self.sigs.clear();
+            self.image_size = image.1;
+        }
+        let offs: Vec<u64> = hits.iter().map(|a| a - image.0).collect();
+        if self.sigs.get(text) != Some(&offs) {
+            self.sigs.insert(text.to_string(), offs);
+            self.dirty = true;
+        }
+    }
+}
+
+/// The size of the image at `base`: the loaded module starting there, else its PE header's SizeOfImage.
+pub fn image_extent(mem: &ProcessMemory, base: u64) -> Option<u64> {
+    if let Some(m) = mem.modules().into_iter().find(|m| m.base == base && m.size > 0) {
+        return Some(m.size);
+    }
+    pe64_size_of_image(&mem.read(base, 0x400).ok()?)
+}
+
+/// SizeOfImage of a 64-bit PE header.
+pub fn pe64_size_of_image(hdr: &[u8]) -> Option<u64> {
+    if !is_pe64_header(hdr) {
+        return None;
+    }
+    let lfanew = u32::from_le_bytes([hdr[0x3c], hdr[0x3d], hdr[0x3e], hdr[0x3f]]) as usize;
+    let at = lfanew + 24 + 56;
+    let b = hdr.get(at..at + 4)?;
+    Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64).filter(|n| *n > 0)
+}
+
+/// `mem.find` for a map signature. In order: the on-disk cache (checked in place), the hits
+/// remembered in this process (a map often names one signature for several entries: the
+/// camera-motion stores, the letterbox block; reused while the signature still matches there),
+/// then a scan: the named module, else the title image, else (not in the image) every committed
+/// executable region.
+fn find_cached(mem: &ProcessMemory, text: &str, scan: &mut Scan) -> crate::Result<Vec<u64>> {
     static CACHE: std::sync::Mutex<Vec<(u32, String, Vec<u64>)>> = std::sync::Mutex::new(Vec::new());
     let sig = Signature::parse(text)?;
+    let remember = |hits: &Vec<u64>| {
+        let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        c.retain(|x| x.0 == mem.pid && x.1 != text);
+        c.push((mem.pid, text.to_string(), hits.clone()));
+    };
+    let read = |a: u64, n: usize| mem.read(a, n).ok();
+    if let (Some(c), Some(img)) = (scan.cache.as_mut(), scan.image) {
+        match c.lookup(text, &sig, img, &read) {
+            CacheLookup::Hit(h) => {
+                scan.report.from_cache += 1;
+                remember(&h);
+                return Ok(h);
+            }
+            CacheLookup::Stale => scan.report.stale += 1,
+            CacheLookup::Miss => {}
+        }
+    }
     let hit = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == mem.pid && c.1 == text).map(|c| c.2.clone());
     if let Some(h) = hit {
-        if !h.is_empty() && h.iter().all(|a| mem.read(*a, sig.len()).map(|b| sig.matches_at(&b, 0)).unwrap_or(false)) {
+        if !h.is_empty() && h.iter().all(|a| read(*a, sig.len()).is_some_and(|b| sig.matches_at(&b, 0))) {
             return Ok(h);
         }
     }
-    let hits = mem.find(&sig, module, 4);
-    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    c.retain(|x| x.0 == mem.pid && x.1 != text);
-    c.push((mem.pid, text.to_string(), hits.clone()));
+    let t = std::time::Instant::now();
+    let mut hits = vec![];
+    if let (None, Some((b, n))) = (scan.module.as_deref(), scan.image) {
+        hits = mem.scan_range(b, n, &sig, 4);
+    }
+    if hits.is_empty() {
+        if scan.module.is_none() {
+            scan.report.whole_process += 1;
+        }
+        hits = mem.find(&sig, scan.module.as_deref(), 4);
+    }
+    scan.report.scanned += 1;
+    scan.report.scan_s += t.elapsed().as_secs_f64();
+    if let (Some(c), Some(img)) = (scan.cache.as_mut(), scan.image) {
+        c.record(text, &hits, img);
+    }
+    remember(&hits);
     Ok(hits)
 }
 
@@ -911,8 +1111,19 @@ impl CameraPin {
     /// Resolve the map against the started process. `base`: the title image's actual base (from the
     /// layer log) for address sites; signature sites must match exactly once.
     pub fn resolve(map: &CameraMap, pid: u32, base: Option<u64>) -> crate::Result<CameraPin> {
+        Self::resolve_with(map, pid, base, &mut Scan::default())
+    }
+
+    /// [`CameraPin::resolve`] with the signature scans' scope and cache in `scan` (its `module` is
+    /// the map's; its `image`, when not given, is the image at `base`). `scan.report` says what the
+    /// lookups did; `scan.cache` comes back with the places found (save it).
+    pub fn resolve_with(map: &CameraMap, pid: u32, base: Option<u64>, scan: &mut Scan) -> crate::Result<CameraPin> {
         map.validate()?;
         let mem = ProcessMemory::open(pid)?;
+        scan.module = map.module.clone();
+        if scan.image.is_none() {
+            scan.image = base.and_then(|b| image_extent(&mem, b).map(|n| (b, n)));
+        }
         let pref = map.preferred_base.as_deref().map(parse_hex_u64).transpose()?.unwrap_or(0);
         let rebase = |va: u64| -> crate::Result<u64> {
             let b = base.ok_or_else(|| crate::Error("the image base is unknown: address sites cannot be placed".into()))?;
@@ -921,7 +1132,7 @@ impl CameraPin {
         let mut sites = Vec::new();
         for s in &map.sites {
             let addr = if let Some(sig) = &s.signature {
-                let hits = find_cached(&mem, sig, map.module.as_deref())?;
+                let hits = find_cached(&mem, sig, scan)?;
                 match hits.as_slice() {
                     [one] => one.wrapping_add(s.signature_offset as u64),
                     [] => return Err(format!("site {}: signature not found: wrong game build or map; not patching", s.name).into()),
@@ -965,7 +1176,7 @@ impl CameraPin {
         let fov_addr = clock_addr(&map.fov_va)?;
         // a focus that cannot be found never stops the pin: the run streams around the player
         let (focus, focus_error) = match &map.focus {
-            Some(f) => match Self::resolve_focus(&mem, f, map.module.as_deref()) {
+            Some(f) => match Self::resolve_focus(&mem, f, scan) {
                 Ok(x) => (Some(x), None),
                 Err(e) => (None, Some(e.to_string())),
             },
@@ -975,7 +1186,7 @@ impl CameraPin {
             position_floats: map.frame.position_floats, forward_floats: map.frame.forward_floats, up_floats: map.frame.up_floats, fov_addr,
             clock_flag_addr, clock_hms_addr, clock_paused_value, clock_before: None, clock_fields, weather_fields, weather_values,
             focus, focus_error, state: vec![], state_errors: vec![], state_raised: Default::default(), fov_override: Default::default(), saved: vec![], pinned: false }
-            .with_state(map, &rebase_state(base, pref)))
+            .with_state(map, scan, &rebase_state(base, pref)))
     }
 
     /// A second handle on the same resolved pin for another thread (the path player): its own
@@ -993,9 +1204,9 @@ impl CameraPin {
     }
 
     /// Resolve the map's camera-state entries (an entry not found is skipped with its reason).
-    fn with_state(mut self, map: &CameraMap, rebase: &dyn Fn(u64) -> crate::Result<u64>) -> CameraPin {
+    fn with_state(mut self, map: &CameraMap, scan: &mut Scan, rebase: &dyn Fn(u64) -> crate::Result<u64>) -> CameraPin {
         for m in &map.state {
-            match self.resolve_state(m, map.module.as_deref(), rebase) {
+            match self.resolve_state(m, scan, rebase) {
                 Ok(e) => self.state.push(e),
                 Err(e) => self.state_errors.push(format!("{}: {e}", m.name)),
             }
@@ -1004,7 +1215,7 @@ impl CameraPin {
         self
     }
 
-    fn resolve_state(&self, m: &MapState, module: Option<&str>, rebase: &dyn Fn(u64) -> crate::Result<u64>) -> crate::Result<StateEntry> {
+    fn resolve_state(&self, m: &MapState, scan: &mut Scan, rebase: &dyn Fn(u64) -> crate::Result<u64>) -> crate::Result<StateEntry> {
         m.check().map_err(crate::Error)?;
         let l = &m.at;
         let mut addr = if let Some(off) = l.frame_offset {
@@ -1012,7 +1223,7 @@ impl CameraPin {
         } else if let Some(va) = &l.va {
             rebase(parse_hex_u64(va)?)?
         } else {
-            let hits = find_cached(&self.mem, l.signature.as_deref().unwrap_or(""), module)?;
+            let hits = find_cached(&self.mem, l.signature.as_deref().unwrap_or(""), scan)?;
             match hits.as_slice() {
                 [one] => one.wrapping_add(l.signature_offset as u64),
                 [] => return Err("signature not found: wrong game build or map".into()),
@@ -1141,7 +1352,7 @@ impl CameraPin {
     }
 
     /// Find the focus setter by its bytes (exactly one match) and read its three RIP-relative stores.
-    pub fn resolve_focus(mem: &ProcessMemory, f: &MapFocus, module: Option<&str>) -> crate::Result<Focus> {
+    pub fn resolve_focus(mem: &ProcessMemory, f: &MapFocus, scan: &mut Scan) -> crate::Result<Focus> {
         // one scan per process and map entry (the run thread and the path player both resolve)
         static CACHE: std::sync::Mutex<Vec<(u32, MapFocus, Focus)>> = std::sync::Mutex::new(Vec::new());
         let cached = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == mem.pid && c.1 == *f).map(|c| c.2.clone());
@@ -1151,16 +1362,16 @@ impl CameraPin {
                 return Ok(hit);
             }
         }
-        let focus = Self::scan_focus(mem, f, module)?;
+        let focus = Self::scan_focus(mem, f, scan)?;
         let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         c.retain(|x| x.0 != mem.pid);
         c.push((mem.pid, f.clone(), focus.clone()));
         Ok(focus)
     }
 
-    fn scan_focus(mem: &ProcessMemory, f: &MapFocus, module: Option<&str>) -> crate::Result<Focus> {
+    fn scan_focus(mem: &ProcessMemory, f: &MapFocus, scan: &mut Scan) -> crate::Result<Focus> {
         let sig = Signature::parse(&f.signature)?;
-        let hits = mem.find(&sig, module, 4);
+        let hits = find_cached(mem, &f.signature, scan)?;
         let at = match hits.as_slice() {
             [one] => *one,
             [] => return Err("focus: the setter's signature was not found: wrong game build or map".into()),
@@ -2128,5 +2339,118 @@ mod tests {
         let mut bad = ok.clone();
         bad.mode = "watch".into();
         assert!(bad.check().is_err(), "a watch without a condition");
+    }
+
+    // ---- the signature scans' cache (the camera pin's 58 s in int1's run 20261204-093709)
+
+    fn scan_dir(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("gtavi-bench-scan-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn scan_cache_round_trip_follows_the_moved_image() {
+        let dir = scan_dir("rt");
+        let key = SigCache::key("AA11", "bb22").unwrap();
+        assert_eq!(key, "game=aa11;layer=bb22");
+        let mut c = SigCache::load(&dir, &key);
+        assert!(c.sigs.is_empty(), "nothing on disk yet");
+        c.record("01 02 ?? 04", &[0x1000_0040], (0x1000_0000, 0x1000));
+        c.save(&dir).unwrap();
+        assert!(SigCache::file(&dir, &key).is_file());
+        let mut back = SigCache::load(&dir, &key);
+        assert_eq!(back.sigs.get("01 02 ?? 04"), Some(&vec![0x40]), "kept as an offset from the image base");
+        // the next run maps the image elsewhere: the same offset, its bytes checked there
+        let sig = Signature::parse("01 02 ?? 04").unwrap();
+        let read = |a: u64, n: usize| (a == 0x2000_0040 && n == 4).then(|| vec![1u8, 2, 9, 4]);
+        assert_eq!(back.lookup("01 02 ?? 04", &sig, (0x2000_0000, 0x1000), &read), CacheLookup::Hit(vec![0x2000_0040]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_cache_is_invalidated_by_another_build_or_image() {
+        let dir = scan_dir("inv");
+        assert_eq!(SigCache::key("", "bb"), None, "an unknown game hash: no cache");
+        assert_eq!(SigCache::key("aa", " "), None, "an unknown layer hash: no cache");
+        let key = SigCache::key("aa", "bb").unwrap();
+        let mut c = SigCache::load(&dir, &key);
+        c.record("01 02", &[0x1010], (0x1000, 0x100));
+        c.save(&dir).unwrap();
+        // another layer build: another file, nothing reused
+        assert!(SigCache::load(&dir, &SigCache::key("aa", "cc").unwrap()).sigs.is_empty());
+        // a file holding another key (renamed by hand): not trusted
+        std::fs::copy(SigCache::file(&dir, &key), SigCache::file(&dir, "game=aa;layer=dd")).unwrap();
+        assert!(SigCache::load(&dir, "game=aa;layer=dd").sigs.is_empty());
+        // an unreadable file: an empty cache, no error
+        std::fs::write(SigCache::file(&dir, "game=x;layer=y"), "{not json").unwrap();
+        assert!(SigCache::load(&dir, "game=x;layer=y").sigs.is_empty());
+        // another image size: a miss, and the first new hit replaces the old entries
+        let mut c = SigCache::load(&dir, &key);
+        let sig = Signature::parse("01 02").unwrap();
+        let read = |_: u64, _: usize| Some(vec![1u8, 2]);
+        assert_eq!(c.lookup("01 02", &sig, (0x1000, 0x200), &read), CacheLookup::Miss);
+        c.record("03 04", &[0x1020], (0x1000, 0x200));
+        assert_eq!((c.image_size, c.sigs.len()), (0x200, 1));
+        // a hit outside the image has no fixed offset: not kept
+        c.record("05 06", &[0x9000], (0x1000, 0x200));
+        c.record("07 08", &[], (0x1000, 0x200));
+        assert_eq!(c.sigs.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_cache_entry_is_dropped() {
+        let mut c = SigCache { schema: SigCache::SCHEMA.into(), key: "k".into(), image_size: 0x100, ..Default::default() };
+        c.sigs.insert("01 02".into(), vec![0x10]);
+        let sig = Signature::parse("01 02").unwrap();
+        let read = |_: u64, _: usize| Some(vec![1u8, 3]);
+        assert_eq!(c.lookup("01 02", &sig, (0x1000, 0x100), &read), CacheLookup::Stale);
+        assert!(c.sigs.is_empty() && c.dirty, "dropped, and saved so");
+        // an unreadable place is stale too, and so is one past the image's end
+        c.sigs.insert("01 02".into(), vec![0x10]);
+        assert_eq!(c.lookup("01 02", &sig, (0x1000, 0x100), &|_, _| None), CacheLookup::Stale);
+        c.sigs.insert("01 02".into(), vec![0xff]);
+        assert_eq!(c.lookup("01 02", &sig, (0x1000, 0x100), &|_, _| Some(vec![1u8, 2])), CacheLookup::Stale);
+    }
+
+    #[test]
+    fn a_wrong_cached_place_falls_back_to_the_scan_then_the_cache_serves() {
+        // a unique pattern in a buffer of this process, which stands for the title image
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64 ^ std::process::id() as u64;
+        let pat: Vec<u8> = (0..24u64).map(|i| (seed.rotate_left((i * 11) as u32) as u8) ^ (0xa5u8.wrapping_add((i as u8).wrapping_mul(37)))).collect();
+        let mut buf = vec![0u8; 64 * 1024];
+        buf[5000..5024].copy_from_slice(&pat);
+        let text = pat.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
+        let img = (buf.as_ptr() as u64, buf.len() as u64);
+        let mem = ProcessMemory::open(std::process::id()).unwrap();
+        let mut cache = SigCache { schema: SigCache::SCHEMA.into(), key: "k".into(), image_size: img.1, ..Default::default() };
+        cache.sigs.insert(text.clone(), vec![100]); // not where the pattern is
+        let mut scan = Scan { image: Some(img), cache: Some(cache), ..Default::default() };
+        assert_eq!(find_cached(&mem, &text, &mut scan).unwrap(), vec![img.0 + 5000]);
+        let r = scan.report.clone();
+        assert_eq!((r.stale, r.scanned, r.whole_process, r.from_cache), (1, 1, 0, 0), "found in the image, not the whole process");
+        assert_eq!(r.cache_word(true), "missed");
+        assert_eq!(scan.cache.as_ref().unwrap().sigs[&text], vec![5000], "the entry was replaced");
+        // the next run: placed from the cache, nothing scanned
+        let mut next = Scan { image: Some(img), cache: scan.cache.take(), ..Default::default() };
+        assert_eq!(find_cached(&mem, &text, &mut next).unwrap(), vec![img.0 + 5000]);
+        assert_eq!((next.report.from_cache, next.report.scanned), (1, 0));
+        assert_eq!(next.report.cache_word(true), "used");
+        assert_eq!(ScanReport::default().cache_word(false), "off");
+        drop(buf);
+    }
+
+    #[test]
+    fn size_of_image_from_a_pe_header() {
+        let mut h = vec![0u8; 0x400];
+        h[0..2].copy_from_slice(b"MZ");
+        h[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        h[0x80..0x84].copy_from_slice(b"PE\0\0");
+        h[0x80 + 24..0x80 + 26].copy_from_slice(&[0x0b, 0x02]);
+        h[0x80 + 24 + 56..0x80 + 24 + 60].copy_from_slice(&0x0123_4000u32.to_le_bytes());
+        assert_eq!(pe64_size_of_image(&h), Some(0x0123_4000));
+        h[0] = b'X';
+        assert_eq!(pe64_size_of_image(&h), None);
     }
 }

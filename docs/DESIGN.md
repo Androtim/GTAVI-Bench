@@ -343,6 +343,17 @@ Derived poses keep their base pose's sector words, so they are meant for short d
 metres) from their base. A partly streamed view that passes the gate is not otherwise detected; the
 recorded video is the check.
 
+**Signature scans.** A map entry found by its bytes is searched in the title image first (the
+image whose base the pin found), and in every committed executable region only when the image
+does not hold it: a layer that commits the guest's memory executable made the old process-wide
+scans take 58 s for the pin. The places found are kept as offsets from the image base in
+`<tool home>\cache\camera-scan\camera-scan-<key>.json`, one file per game build and layer build
+(both SHA-256). The next run checks each cached place's bytes against the signature in the running
+process and uses it only when they match; otherwise it scans again and replaces the entry. The
+`camera-pin` event's `scan` says what happened: `cache` (`used`, `partly`, `missed`, or `off`
+when a build's hash is unknown), `pin_s` (seconds for the whole pin), `from_cache`, `stale`,
+`scanned`, `whole_process` and `scan_s`.
+
 **Camera state.** The frame block holds more than the 64 bytes the path player writes. At +0x40 to
 +0xA8 it holds the FOV, the near and far clips, depth-of-field values and the motion-blur strength.
 The title's other cameras (its idle cinematic camera, for one) also set the letterbox and
