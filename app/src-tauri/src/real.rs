@@ -364,7 +364,9 @@ impl RealService {
     /// Why the scenario's path cannot pin the camera with this profile and config (no camera_pin
     /// capability, no camera map, an unusable map), or None. The runner refuses such a run at its
     /// start (CAMERA_NOT_PINNED); plan and detect say so first.
-    pub(crate) fn camera_problem(&self, prof: &layers::Profile, cfg: &Value) -> ServiceResult<Option<String>> {
+    /// `game_exe`: the game the run would use (picks the bundled map for its build); None when no
+    /// game folder is known yet (any bundled map: the build is checked when the game is known).
+    pub(crate) fn camera_problem(&self, prof: &layers::Profile, cfg: &Value, game_exe: Option<&Path>) -> ServiceResult<Option<String>> {
         let sc = defs::load_scenario(&self.scenario_id(), &self.src).map_err(|e| err("io", e.to_string()))?;
         let path = defs::load_path(sc.data["path"].as_str().unwrap_or("standard"), &self.src).map_err(|e| err("io", e.to_string()))?;
         if !path.data["requires"].as_array().map(|a| a.iter().any(|v| v == "camera_pin")).unwrap_or(false) {
@@ -373,13 +375,40 @@ impl RealService {
         if !prof.has("camera_pin") {
             return Ok(Some(format!("the {} profile cannot pin the camera, and this path needs a pinned camera", prof.id)));
         }
-        let Some(map) = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from) else {
-            return Ok(Some("no camera map is set ([camera] map in config.toml): the camera cannot be pinned".into()));
+        let map = match self.camera_map_for(cfg, game_exe) {
+            Ok(m) => m,
+            Err(why) => return Ok(Some(why)),
         };
         Ok(match bench_win::camera::CameraMap::load(&map) {
             Err(e) => Some(format!("camera map {} unusable: {e}", map.display())),
             Ok(m) => bench_win::camera::site_probes(&m).err().map(|e| format!("camera map cannot locate the title image: {e}")),
         })
+    }
+
+    /// The camera map a run uses: `[camera] map` in config.toml when set (it always wins), else
+    /// the map shipped with the tool for the game exe's build (matched by the exe's SHA-256),
+    /// written to `<home>\maps\`. Err: why there is none, in words. With no game exe known yet,
+    /// the newest bundled map (the build is checked again when the game folder is known; the
+    /// runner always passes the game). Detection, the launch plan and the runner all use this.
+    pub(crate) fn camera_map_for(&self, cfg: &Value, game_exe: Option<&Path>) -> Result<PathBuf, String> {
+        if let Some(p) = cfg["camera"]["map"].as_str().filter(|s| !s.trim().is_empty()) {
+            return Ok(PathBuf::from(p.trim()));
+        }
+        let bundled = match game_exe {
+            Some(exe) => {
+                let sha = crate::maps::game_exe_sha256(exe).ok_or_else(|| format!("the game executable {} could not be read", exe.display()))?;
+                crate::maps::for_game_sha256(&sha).ok_or_else(|| crate::maps::no_map_message(&sha))?
+            }
+            None => crate::maps::newest().ok_or_else(|| "no camera map is set ([camera] map in config.toml) and none is shipped with the tool".to_string())?,
+        };
+        crate::maps::materialize(bundled, &self.home.join("maps")).map_err(|e| format!("the bundled camera map could not be written: {e}"))
+    }
+
+    /// The game exe the launcher or config.toml points at, if any (the launcher's own choice first).
+    pub(crate) fn known_game_exe(&self, cfg: &Value) -> Option<PathBuf> {
+        let saved = self.load_config().ok().map(|c| c.game_path).filter(|g| !g.trim().is_empty());
+        let from_cfg = cfg["game"]["path"].as_str().filter(|g| !g.trim().is_empty()).map(String::from);
+        saved.or(from_cfg).and_then(|g| self.find_game_exe(Path::new(g.trim())))
     }
 
     pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path)
@@ -629,7 +658,8 @@ impl Service for RealService {
         // a run with this layer is refused at its start when the camera cannot be pinned (no
         // capability, no camera map, an unusable map): red here already (defect 27)
         if level != SupportLevel::Unsupported && det.profile.launchable() {
-            if let Some(p) = self.camera_problem(&det.profile, &self.tool_config())? {
+            let cfg = self.tool_config();
+            if let Some(p) = self.camera_problem(&det.profile, &cfg, self.known_game_exe(&cfg).as_deref())? {
                 reasons.insert(0, format!("runs are refused: {p}"));
                 level = SupportLevel::Unsupported;
             }
@@ -925,7 +955,7 @@ impl Service for RealService {
             out.lines.push(format!("PortWatch evidence: {} in the run folder, the game window at full resolution, stamped with the fps", portwatch::EVIDENCE_FILE));
         }
         // the camera: a path that needs a pinned camera is refused without one
-        match self.camera_problem(&prof, &cfg)? {
+        match self.camera_problem(&prof, &cfg, self.find_game_exe(game).as_deref())? {
             Some(p) => {
                 out.lines.push(format!("camera: NOT PINNABLE: {p}"));
                 out.blockers.push(p);
@@ -1231,6 +1261,31 @@ mod bom_tests {
         let text = "\u{feff}[run]\nfoo = true\n";
         let v = bench_core::defs::parse_toml(super::strip_bom(text)).unwrap();
         assert_eq!(v["run"]["foo"], true);
+    }
+}
+
+#[cfg(test)]
+mod camera_map_tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_config_uses_the_bundled_map_a_configured_one_wins_and_an_unknown_build_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let svc = RealService::with(d.path().join("home"), TestOptions::default());
+        // no [camera] map, no game known yet: the shipped map, written under <home>\maps
+        let p = svc.camera_map_for(&json!({}), None).unwrap();
+        assert_eq!(p, d.path().join("home").join("maps").join(crate::maps::newest().unwrap().file));
+        assert!(bench_win::camera::CameraMap::load(&p).is_ok());
+        // a configured map always wins (even an empty-looking config section with a path)
+        let mine = d.path().join("my-map.json");
+        assert_eq!(svc.camera_map_for(&json!({"camera": {"map": mine.to_string_lossy()}}), None).unwrap(), mine);
+        // a game exe of an unknown build: refused, in plain words
+        let game = d.path().join("game_scarlett_master.exe");
+        std::fs::write(&game, b"not the 1.0.2.1 build").unwrap();
+        let why = svc.camera_map_for(&json!({"camera": {"map": ""}}), Some(&game)).unwrap_err();
+        assert!(why.starts_with("No camera map for this game build"), "{why}");
+        // ... unless a map is configured
+        assert_eq!(svc.camera_map_for(&json!({"camera": {"map": mine.to_string_lossy()}}), Some(&game)).unwrap(), mine);
     }
 }
 

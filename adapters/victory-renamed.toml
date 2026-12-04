@@ -174,7 +174,7 @@ message = "Series S through this family's play flags is not mapped yet (the surv
 [[variant]]
 id = "darner"
 prefix = "DARNER"
-status = "unverified"
+status = "reference"            # validated by GTAVI-Bench's own Bench run 20261204-045801-gtavibench-darner (2026-12-04)
 title = "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)"
 [variant.detect.exe_strings]
 "{P}_BENCH_CSV" = 2
