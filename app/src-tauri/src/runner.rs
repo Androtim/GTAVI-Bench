@@ -850,6 +850,20 @@ struct Live {
     ws_peak: Option<f64>,
     /// The input guard's live note: input or focus during a measured shot (shown as a warning).
     input_note: Option<String>,
+    /// The measured pass's measured windows as they happen (the input guard's shot for an input):
+    /// (host start, host end or None while it runs, shot number 1-based, shot name).
+    measured_shots: Vec<MeasuredWindow>,
+}
+
+/// A measured shot's window on the host clock, as it actually ran: (start, end or None while it
+/// runs, shot number 1-based, shot name).
+type MeasuredWindow = (f64, Option<f64>, usize, String);
+
+/// The measured shot running at host time `t` (its number and name): the windows as the measured
+/// pass ran them (stream and camera-state gates hold the path's clock, so the planned timeline
+/// drifts from the real one), none in a warm-up (its segments are not recorded).
+fn measured_shot_at(windows: &[MeasuredWindow], t: f64) -> Option<(usize, String)> {
+    windows.iter().rev().find(|w| w.0 <= t && w.1.is_none_or(|e| t < e)).map(|w| (w.2, w.3.clone()))
 }
 
 /// The user's own PresentMon and nvidia-smi, when installed (never bundled or downloaded), run
@@ -1403,6 +1417,15 @@ impl GateSource {
     }
 }
 
+/// The shot whose frames count for its average fps (0-based): only in the measured pass, while a
+/// measured segment runs. The warm-up of "Warm shaders and run" plays the same shots: never theirs.
+fn shot_measured_now(shot: Option<u32>, warm_now: bool, s: &st::Status) -> Option<usize> {
+    shot.map(|i| i as usize).filter(|_| !warm_now && s.stage == st::Stage::Measuring && s.segment.as_ref().is_some_and(|g| g.measured))
+}
+
+/// The span of a layer's average line (`frame_log_summary = "stats-line-5s"`).
+const STATS_LINE_SPAN_S: f64 = 5.0;
+
 /// The status line's "Now" value, from its own tail of the per-frame log (or of the play log's
 /// average line when there is no per-frame log). Separate from [`Watch`] on purpose: refreshing it
 /// while measuring never consumes Watch's rows or adds clock-alignment samples, so the report
@@ -1417,6 +1440,11 @@ struct NowSource {
     /// Per-shot average fps (measured shots only) and the shot being measured now.
     shot_fps: st::ShotFps,
     cur_shot: Option<usize>,
+    /// Bench's own present capture while it runs (a layer without a per-frame log, elevated): the
+    /// per-shot fps from the game's presents.
+    presents: Option<bench_win::etw::LivePresents>,
+    /// Per swap chain: presents seen, the last call start (epoch s).
+    chains: std::collections::HashMap<u64, (u64, f64)>,
 }
 
 impl NowSource {
@@ -1426,7 +1454,44 @@ impl NowSource {
     const PIPES_KEPT: usize = 100_000;
 
     fn new(frames: Option<framewatch::FrameTail>, play: Option<framewatch::Tail>) -> NowSource {
-        NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![], shot_fps: Default::default(), cur_shot: None }
+        NowSource { frames, play, acc: Default::default(), last_poll: None, pipes: vec![], shot_fps: Default::default(), cur_shot: None,
+                    presents: None, chains: Default::default() }
+    }
+
+    /// The shot measured from host time `host_s` on (None: no measured shot): its measured window
+    /// for the per-shot fps (presents and average lines are placed by time in these windows).
+    fn set_shot(&mut self, shot: Option<usize>, host_s: f64) {
+        if shot == self.cur_shot {
+            return;
+        }
+        if let Some(i) = self.cur_shot {
+            self.shot_fps.end(i, host_s);
+        }
+        if let Some(i) = shot {
+            self.shot_fps.start(i, host_s);
+        }
+        self.cur_shot = shot;
+    }
+
+    /// Presents from Bench's capture: the time between consecutive presents on the main swap chain
+    /// (the one with the most presents), as the report's frames from presents.csv
+    /// (bench_core::presents::frames_from_presents), each placed in its shot by its own time.
+    fn feed_presents(&mut self, mut got: Vec<(f64, u64)>) {
+        got.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (t, sc) in got {
+            let main = self.chains.iter().max_by_key(|(k, v)| (v.0, std::cmp::Reverse(**k))).map(|(k, _)| *k);
+            let e = self.chains.entry(sc).or_insert((0, f64::NAN));
+            e.0 += 1;
+            let last = e.1;
+            if t > last || last.is_nan() {
+                e.1 = t;
+            }
+            // a frame counts when both its presents are in the same measured window (never the gap
+            // from a present before the shot, a warm-up's or a gate's)
+            if t > last && main.is_none_or(|m| m == sc) && self.shot_fps.shot_at(last) == self.shot_fps.shot_at(t) {
+                self.shot_fps.push_at(t, (t - last) * 1000.0);
+            }
+        }
     }
 
     /// Read what is new, seen at host time `host_s`.
@@ -1450,10 +1515,19 @@ impl NowSource {
                     self.pipes.drain(..extra);
                 }
             }
-        } else if let Some(t) = self.play.as_mut() {
-            for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
-                if let Some(h) = bench_core::framelogs::parse_stats_line(line) {
-                    self.acc.push_average(h.ms, host_s);
+        } else {
+            if let Some(p) = self.presents.as_ref() {
+                let got = p.take();
+                self.feed_presents(got);
+            }
+            if let Some(t) = self.play.as_mut() {
+                for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
+                    if let Some(h) = bench_core::framelogs::parse_stats_line(line) {
+                        self.acc.push_average(h.ms, host_s);
+                        // the per-shot fps's last resort (shown "≈"): the line's average over its 5 s
+                        let fps = if h.fps > 0.0 { h.fps } else { 1000.0 / h.ms };
+                        self.shot_fps.push_average(host_s, fps, STATS_LINE_SPAN_S);
+                    }
                 }
             }
         }
@@ -1587,12 +1661,15 @@ impl Progress<'_> {
             s.wait_limit_s = None;
         }
         let mut shot_fps: Vec<Option<f64>> = vec![];
+        let mut shot_fps_approx: Vec<bool> = vec![];
         if let Some(ns) = self.now_src.borrow_mut().as_mut() {
             // frames count for a shot only in the measured pass, while a measured segment runs
-            ns.cur_shot = shot.map(|i| i as usize).filter(|_| !warm_now && s.stage == st::Stage::Measuring && s.segment.as_ref().is_some_and(|g| g.measured));
+            ns.set_shot(shot_measured_now(shot, warm_now, &s), now());
             ns.refresh(&mut s);
             if !warm_now {
-                shot_fps = ns.shot_fps.fps(self.shot_count as usize);
+                let rates = ns.shot_fps.rates(self.shot_count as usize, now());
+                shot_fps = rates.iter().map(|r| r.map(|r| r.fps)).collect();
+                shot_fps_approx = rates.iter().map(|r| r.is_some_and(|r| r.approx)).collect();
             }
             let pipes = std::mem::take(&mut ns.pipes);
             if let Some(wt) = self.warm.borrow_mut().as_mut() {
@@ -1721,7 +1798,7 @@ impl Progress<'_> {
             frame_time_ms: s.frame_ms.filter(|_| s.frames_stale_s.is_none()), private_commit_gib: l.commit_gib.map(|v| (v * 100.0).round() / 100.0),
             working_set_gib: l.ws_gib.map(|v| (v * 100.0).round() / 100.0), warnings: s.warnings.clone(), lines: lines.clone(),
             warmup_fraction: warm_fraction, overall_fraction,
-            shot_fps, shot_len_s: self.shot_lens.clone(),
+            shot_fps, shot_fps_approx, shot_len_s: self.shot_lens.clone(),
             shot_progress: s.segment.as_ref().filter(|g| g.measured && g.len_s > 0.0).map(|g| (1.0 - g.left_s / g.len_s).clamp(0.0, 1.0)),
         });
         if let Some(o) = self.overlay.as_ref().filter(|o| o.failure().is_none()) {
@@ -3033,6 +3110,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // a layer that logs no frames gets its frame times from the game's presents (the tool's own capture)
             let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
             ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
+            // the per-shot fps from the game's presents while Bench captures them
+            if let (Some(ns), Some(c)) = (pr.now_src.borrow_mut().as_mut(), ext_tools.as_ref().and_then(|x| x.etw.as_ref())) {
+                ns.presents = Some(c.live());
+            }
         }
         let tz = now();
         // how long the camera setup took (beyond the path's pin offset): the next pass expects it
@@ -3049,7 +3130,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         } else {
             t0 = Some(tz);
             ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
-            input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz, &timeline, &pr.shot_names, &shots));
+            input_guard = Some(start_input_guard(ctx, pid, &ev, &live));
         }
         if pin.is_some() {
             // the path player on its own process handle: holds written at their segment's start,
@@ -3160,13 +3241,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 camera_setup_status(now()));
             let layer_frames = caps["frame_log"].as_str().is_some_and(|s| !s.is_empty());
             ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir, !layer_frames));
+            // the per-shot fps from the game's presents while Bench captures them
+            if let (Some(ns), Some(c)) = (pr.now_src.borrow_mut().as_mut(), ext_tools.as_ref().and_then(|x| x.etw.as_ref())) {
+                ns.presents = Some(c.live());
+            }
             wd.step("the measured pass, after the warm-up in the same process", measured_cap);
             tlc.release(now());
             let tz_m = tlc.wall(0.0);
             t0 = Some(tz_m);
             ev.marker(json!({"event": "t0", "t": tz_m, "source": "camera pin: the measured pass, after the warm-up in the same game process (Warm shaders and run)"}));
             ev.ev(json!({"event": "warm-then-measure", "phase": "measured pass start", "warm_then_measure": true, "t": tz_m}));
-            input_guard = Some(start_input_guard(ctx, pid, &ev, &live, tz_m, &timeline, &pr.shot_names, &shots));
+            input_guard = Some(start_input_guard(ctx, pid, &ev, &live));
             if let Some(o) = &pr.overlay {
                 o.show(!ctx.overlay_hide || !window_visible);
             }
@@ -3372,6 +3457,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             } else {
                 ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
             }
+            // the input guard's shot: this measured window as it runs (a warm-up records none)
+            let seg_shot_i = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).filter(|_| seg.measured && !pass_warm);
+            if let Some(i) = seg_shot_i {
+                live.lock().unwrap_or_else(|p| p.into_inner()).measured_shots.push((now(), None, i + 1, pr.shot_names.get(i).cloned().unwrap_or_default()));
+            }
+            let close_window = || {
+                if seg_shot_i.is_some() {
+                    let mut l = live.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(w) = l.measured_shots.last_mut().filter(|w| w.1.is_none()) {
+                        w.1 = Some(now());
+                    }
+                }
+            };
             if seg.measured && !wtm_warm {
                 ev.ev(probe.check(recorder.as_ref(), &seg.id, seg.shot.as_deref(), now()));
             }
@@ -3431,6 +3529,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         } else {
                             ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false}));
                         }
+                        close_window();
                         return Err(match lost {
                             Some(why) => pin_lost(seg, why),
                             None if cancelled() => "cancelled".into(),
@@ -3479,6 +3578,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             } else {
                 ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
             }
+            close_window();
             if tod_req.is_some() && seg.measured && !wtm_warm {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "requested": seg_tods[si], "observed": obs, "weather": wx}));
@@ -4132,8 +4232,7 @@ pub(crate) fn video_options(cfg: &Value) -> bench_win::video::VideoOptions {
 /// never blocked; when the layer leaves physical devices out (`real_input_ignored`, e.g.
 /// `VICTORY_SCRIPTED_INPUT_ONLY=1`), pads are not watched, since the game cannot read them.
 #[allow(clippy::too_many_arguments)]
-fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>, tz: f64, timeline: &[defs::TimelineEntry],
-                     shot_names: &[String], shots: &[Value]) -> bench_win::inputguard::InputGuard {
+fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>) -> bench_win::inputguard::InputGuard {
     use bench_win::inputguard::{InputGuard, Options, WinProbe};
     let ignored = ctx.profile.cap("real_input_ignored").filter(|_| ctx.profile.has("real_input_ignored")).map(vstr);
     let opts = Options { pads: ignored.is_none(), real_input_ignored: ignored, ..Default::default() };
@@ -4141,24 +4240,21 @@ fn start_input_guard(ctx: &Ctx, pid: u32, ev: &EventLog, live: &Arc<Mutex<Live>>
         Some(s) => Box::new(s.probe()),
         None => Box::new(WinProbe::default()),
     };
-    // measured windows on the host clock, with the shot's number and name
-    let ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
-    let windows: Vec<(f64, f64, usize, String)> = timeline.iter().filter(|e| e.measured).filter_map(|e| {
-        let i = ids.iter().position(|x| Some(x.as_str()) == e.shot.as_deref())?;
-        Some((tz + e.start, tz + e.end, i + 1, shot_names.get(i).cloned().unwrap_or_default()))
-    }).collect();
+    // the shot is the one measured at the input's time, from the measured windows as they ran
+    // (Live::measured_shots, recorded by the segment loop of the measured pass): never the planned
+    // timeline from t0, which stream gates push back, nor a warm-up's segments
     let (ev, live) = (ev.clone(), live.clone());
     InputGuard::start(pid, probe, opts, Arc::new(now), move |e| {
         ev.ev(e.clone());
         let t = e["t"].as_f64().unwrap_or(0.0);
         let kind = e["kind"].as_str().unwrap_or("");
-        let Some((_, _, n, name)) = windows.iter().find(|w| w.0 <= t && t < w.1) else { return };
+        let mut l = live.lock().unwrap_or_else(|p| p.into_inner());
+        let Some((n, name)) = measured_shot_at(&l.measured_shots, t) else { return };
         let note = match kind {
             "input" => format!("your input reached the game in shot {n} ({name})"),
             "focus" if e["foreground"] == json!(true) => format!("the game window came to the front in shot {n} ({name}): don't touch it"),
             _ => return,
         };
-        let mut l = live.lock().unwrap_or_else(|p| p.into_inner());
         // an input note is never replaced by a focus note
         if kind == "input" || !l.input_note.as_deref().is_some_and(|x| x.starts_with("your input")) {
             l.input_note = Some(note);
@@ -4521,6 +4617,95 @@ fn clock_pretest_s(pretest_s: f64, warmup_pass: bool) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn measuring(measured: bool) -> st::Status {
+        st::Status { stage: st::Stage::Measuring, segment: Some(st::Segment { measured, ..Default::default() }), ..Default::default() }
+    }
+
+    /// "Warm shaders and run" on a layer without a per-frame log (longroad), elevated: the warm-up
+    /// plays the same shots (not counted), then the measured pass; each finished measured shot has
+    /// its fps, from the game's presents placed in its measured window, or from the 5 s averages
+    /// ("≈") when no present was captured for it.
+    #[test]
+    fn warm_then_measure_feeds_the_measured_pass_segments_to_the_shot_fps() {
+        let mut ns = NowSource::new(None, None);
+        let send = |ns: &mut NowSource, shot: Option<u32>, warm: bool, measured: bool, t: f64| {
+            ns.set_shot(shot_measured_now(shot, warm, &measuring(measured)), t);
+        };
+        let presents = |from: f64, to: f64, fps: f64| -> Vec<(f64, u64)> {
+            let n = ((to - from) * fps).round() as usize;
+            (0..n).map(|k| (from + k as f64 / fps, 0xabc)).collect()
+        };
+        // the warm-up route: shot 1 measured segment at 10-20 s, shot 2 at 30-40 s, 300 fps of presents
+        // (Bench's capture starts with the measured pass; fed here anyway, they must not count)
+        send(&mut ns, Some(0), true, true, 10.0);
+        ns.feed_presents(presents(10.0, 20.0, 300.0));
+        ns.shot_fps.push_average(15.0, 300.0, 5.0);
+        send(&mut ns, Some(1), true, true, 30.0);
+        ns.feed_presents(presents(30.0, 40.0, 300.0));
+        send(&mut ns, None, true, false, 40.0);
+        assert_eq!(ns.shot_fps.rates(3, 41.0), vec![None, None, None], "nothing of the warm-up counts");
+        // the measured pass: shot 1 at 100-110 s (presents: 60 fps), its settle before it
+        send(&mut ns, Some(0), false, false, 95.0);
+        send(&mut ns, Some(0), false, true, 100.0);
+        ns.feed_presents(presents(100.0, 105.0, 60.0));
+        send(&mut ns, Some(0), false, true, 105.0);
+        // the presents arrive late: the rest of shot 1's after its end, with the transition's
+        send(&mut ns, None, false, false, 110.0);
+        ns.feed_presents(presents(105.0, 118.0, 60.0));
+        // shot 2 at 120-130 s: no present captured for it (PresentMon ran, say), the 5 s lines only
+        send(&mut ns, Some(1), false, true, 120.0);
+        ns.shot_fps.push_average(125.0, 48.0, 5.0);
+        ns.shot_fps.push_average(130.0, 52.0, 5.0);
+        send(&mut ns, None, false, false, 130.0);
+        let r = ns.shot_fps.rates(3, 131.0);
+        let r0 = r[0].unwrap();
+        assert!((r0.fps - 60.0).abs() < 0.01 && !r0.approx, "{r:?}");
+        let r1 = r[1].unwrap();
+        assert!((r1.fps - 50.0).abs() < 1e-9 && r1.approx, "{r:?}");
+        assert_eq!(r[2], None, "not reached");
+        // the finished shots keep their values while shot 3 runs
+        send(&mut ns, Some(2), false, true, 140.0);
+        ns.feed_presents(presents(140.0, 141.0, 30.0));
+        let r = ns.shot_fps.rates(3, 141.0);
+        assert!((r[0].unwrap().fps - 60.0).abs() < 0.01 && (r[1].unwrap().fps - 50.0).abs() < 1e-9 && r[2].is_some(), "{r:?}");
+    }
+
+    #[test]
+    fn presents_count_on_the_main_swap_chain_only() {
+        let mut ns = NowSource::new(None, None);
+        ns.set_shot(Some(0), 0.0);
+        // a second chain (an overlay, say) with a few presents: not the game's frames
+        let mut got: Vec<(f64, u64)> = (0..100).map(|k| (k as f64 * 0.01, 1)).collect();
+        got.extend((0..5).map(|k| (0.5 + k as f64 * 0.001, 2)));
+        ns.feed_presents(got);
+        let r = ns.shot_fps.rates(1, 1.0)[0].unwrap();
+        assert!((r.fps - 100.0).abs() < 0.01, "{r:?}");
+    }
+
+    /// The owner's run (2026-12-04, longroad, Warm shaders and run, 0.5.17): input at 502.53 while
+    /// the measured pass was between shot 6 and shot 7 was named "shot 9" (the planned timeline from
+    /// the measured pass's t0, which the stream gates had pushed back). The windows as they ran say
+    /// no shot; an input inside one names it; the warm-up records none.
+    #[test]
+    fn input_is_placed_in_the_measured_pass_windows_as_they_ran() {
+        let base = 1796396000.0;
+        let w = |s: f64, e: Option<f64>, n: usize, name: &str| (base + s, e.map(|e| base + e), n, name.to_string());
+        // the measured pass's measured segments (markers.jsonl of that run)
+        let mut windows: Vec<MeasuredWindow> = vec![
+            w(292.41, Some(308.41), 1, "kitchen"), w(316.41, Some(332.41), 2, "yard"), w(349.16, Some(365.16), 3, "road overhead"),
+            w(376.84, Some(386.84), 4, "road streaming"), w(409.69, Some(450.68), 5, "flyover"), w(482.98, Some(493.98), 6, "city road"),
+        ];
+        assert_eq!(measured_shot_at(&windows, base + 502.53), None, "between shots: no shot");
+        assert_eq!(measured_shot_at(&windows, base + 490.0), Some((6, "city road".into())));
+        assert_eq!(measured_shot_at(&windows, base + 493.98), None, "the end is outside");
+        // shot 7 running (open window)
+        windows.push(w(524.24, None, 7, "city centre"));
+        assert_eq!(measured_shot_at(&windows, base + 530.0), Some((7, "city centre".into())));
+        assert_eq!(measured_shot_at(&windows, base + 520.0), None, "its gate and settle are not measured");
+        // the warm-up (before the measured pass) has no windows: an input then is no shot's
+        assert_eq!(measured_shot_at(&windows, base + 256.7), None);
+    }
 
     #[test]
     fn the_end_of_a_warmup_pass_is_a_short_good_line() {

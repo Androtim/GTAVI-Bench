@@ -528,6 +528,27 @@ test("shot bars: done full with final fps, current partial and live, upcoming em
   assert.deepEqual(L.shotBars(2, { phase: "warmup", shotIndex: null, shotFps: [] }, [], null, null).map((x) => x.label), ["–", "–"]);
 });
 
+test("shot bars: a value from the layer's 5 s averages reads ≈, and a finished shot keeps it (and the mark) through the run", () => {
+  // longroad (no per-frame log, no present capture): Warm shaders and run, the measured pass at shot 7 of 10
+  const fps = [61.2, 58.04, 70, 66.6, 40.1, 55.5, 52, null, null, null];
+  const approx = [true, true, true, true, true, true, true, false, false, false];
+  const p = { phase: "measuring", shotIndex: 6, shotFps: fps, shotFpsApprox: approx, shotLenS: [], shotProgress: 0.4 };
+  const b = L.shotBars(10, p, [], null, null);
+  assert.deepEqual(b.slice(0, 7).map((x) => x.state), ["done", "done", "done", "done", "done", "done", "now"]);
+  assert.deepEqual(b.map((x) => x.label), ["≈ 61.2", "≈ 58.0", "≈ 70.0", "≈ 66.6", "≈ 40.1", "≈ 55.5", "≈ 52.0", "–", "–", "–"]);
+  assert.ok(b.slice(0, 6).every((x) => x.state === "done" && x.label !== "–"), "no finished shot shows a dash");
+  assert.match(b[0].title, /about 61\.2 fps \(from the layer's 5 s averages\)/);
+  // an event that misses the finals keeps them, mark included; exact values have no mark
+  const b2 = L.shotBars(10, { phase: "measuring", shotIndex: 7, shotFps: [null, 59, null, null, null, null, null, 80.25], shotFpsApprox: [false, false, false, false, false, false, false, false], shotLenS: [], shotProgress: 0.1 }, [], b, null);
+  assert.equal(b2[0].label, "≈ 61.2");
+  assert.equal(b2[1].label, "59.0");
+  assert.equal(b2[6].label, "≈ 52.0");
+  assert.equal(b2[7].label, "80.3");
+  assert.deepEqual(L.shotBars(10, null, [], b2, "ok").slice(0, 8).map((x) => x.label), ["≈ 61.2", "59.0", "≈ 70.0", "≈ 66.6", "≈ 40.1", "≈ 55.5", "≈ 52.0", "80.3"]);
+  // an older service without the marks: plain values
+  assert.equal(L.shotBars(1, { phase: "measuring", shotIndex: 0, shotFps: [33.33] }, [], null, null)[0].label, "33.3");
+});
+
 test("the elevation button follows the service's offer, never for an unsupported layer", () => {
   const withOffer = (level, elevate) => L.layerView("x", { ...det(level), support: { ...det(level).support, elevate } }, null).elevate;
   assert.equal(withOffer("partial", "needed to measure frame times for this layer"), "needed to measure frame times for this layer");

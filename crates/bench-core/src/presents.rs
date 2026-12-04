@@ -454,6 +454,9 @@ pub struct Tracker {
     dxgi_seen: bool,
     last_sweep: i64,
     done: Vec<PresentRecord>,
+    /// Every present closed, (QPC at its call's start, swap chain), until [`Tracker::take_live`]
+    /// takes them: the run screen's per-shot fps reads them while the capture runs.
+    live_starts: Vec<(i64, u64)>,
     pub stats: TrackerStats,
 }
 
@@ -462,7 +465,7 @@ impl Tracker {
     pub fn new(pid: u32, freq: i64) -> Tracker {
         Tracker { pid, freq: freq.max(1), next_id: 0, live: HashMap::new(), by_thread: HashMap::new(), by_token: HashMap::new(),
                   by_submit: HashMap::new(), waiting_vsync: HashMap::new(), dxgi_seen: false, last_sweep: 0, done: vec![],
-                  stats: TrackerStats::default() }
+                  live_starts: vec![], stats: TrackerStats::default() }
     }
 
     pub fn pid(&self) -> u32 {
@@ -824,8 +827,22 @@ impl Tracker {
 
     fn finish(&mut self, id: u64) {
         if let Some(p) = self.unlink(id) {
+            self.live_starts.push((p.rec.qpc_start, p.rec.swapchain));
+            if self.live_starts.len() > Self::LIVE_KEPT {
+                let extra = self.live_starts.len() - Self::LIVE_KEPT;
+                self.live_starts.drain(..extra);
+            }
             self.done.push(p.rec);
         }
+    }
+
+    /// Presents kept for [`Tracker::take_live`] when nobody takes them (minutes at a high rate).
+    const LIVE_KEPT: usize = 200_000;
+
+    /// The presents closed since the last take, whatever their outcome: (QPC at the call's start,
+    /// swap chain), in close order (not always start order).
+    pub fn take_live(&mut self) -> Vec<(i64, u64)> {
+        std::mem::take(&mut self.live_starts)
     }
 
     /// Close presents with no outcome [`PENDING_TIMEOUT_S`] after their start (at most 4 times a

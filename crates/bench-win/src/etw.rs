@@ -321,6 +321,24 @@ pub struct PresentCapture {
     source: &'static str,
 }
 
+/// The presents of a running capture as they close (see [`PresentCapture::live`]).
+#[derive(Clone)]
+pub struct LivePresents {
+    shared: Arc<Shared>,
+    qpc0: i64,
+    freq: i64,
+    epoch0: f64,
+}
+
+impl LivePresents {
+    /// The presents closed since the last take: (call start in epoch seconds, swap chain). Empty
+    /// once the capture has stopped.
+    pub fn take(&self) -> Vec<(f64, u64)> {
+        let raw = self.shared.tracker.lock().ok().and_then(|mut t| t.as_mut().map(|t| t.take_live())).unwrap_or_default();
+        raw.into_iter().map(|(q, sc)| (self.epoch0 + (q - self.qpc0) as f64 / self.freq.max(1) as f64, sc)).collect()
+    }
+}
+
 /// What a capture saw.
 pub struct CaptureOutcome {
     pub pid: u32,
@@ -451,6 +469,11 @@ impl PresentCapture {
 
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    /// A reader of the presents while the capture runs (the run screen's per-shot fps).
+    pub fn live(&self) -> LivePresents {
+        LivePresents { shared: self.shared.clone(), qpc0: self.qpc0, freq: self.freq, epoch0: self.epoch0 }
     }
 
     fn halt(&mut self) -> (Option<u32>, Option<u32>, bool) {

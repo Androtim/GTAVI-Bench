@@ -944,15 +944,36 @@ pub fn scout_what(id: &str) -> String {
     }
 }
 
-/// The average frame rate of each measured shot, from the frame rows the run already reads (the run
-/// screen's per-shot bars): frames over measured seconds, i.e. 1000 / the mean frame time.
+/// The average frame rate of each measured shot (the run screen's per-shot bars), from the best
+/// source the run has (owner, 2026-12-04: every finished shot shows its avg fps):
+/// 1. frame times of the shot's own frames: the layer's per-frame log ([`ShotFps::push`], fed
+///    while the shot is measured) or Bench's present capture ([`ShotFps::push_at`], placed by each
+///    present's own time in the shot's measured window): frames over measured seconds, exact;
+/// 2. else the layer's 5 s average lines ([`ShotFps::push_average`]) over the shot's measured
+///    window, weighted by how much of each line's span falls in it: approximate ([`ShotRate::approx`],
+///    shown with "≈").
 #[derive(Debug, Clone, Default)]
 pub struct ShotFps {
     /// Per shot: (sum of frame times in ms, frames).
     sums: Vec<(f64, u64)>,
+    /// Per shot: its measured windows on the host clock (start, end; None while it runs).
+    windows: Vec<Vec<(f64, Option<f64>)>>,
+    /// The layer's average lines: (host time seen, average fps, seconds the average covers).
+    averages: Vec<(f64, f64, f64)>,
+}
+
+/// One shot's average frame rate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShotRate {
+    pub fps: f64,
+    /// From the layer's 5 s averages only (no frame times of the shot's own frames): shown "≈".
+    pub approx: bool,
 }
 
 impl ShotFps {
+    /// Average lines kept (a 5 s line: hours of a run).
+    const AVERAGES_KEPT: usize = 10_000;
+
     /// Add frame times (ms) seen while `shot` (0-based) was being measured.
     pub fn push(&mut self, shot: usize, frame_ms: &[f64]) {
         if self.sums.len() <= shot {
@@ -964,9 +985,77 @@ impl ShotFps {
         }
     }
 
-    /// One entry per shot: the average fps so far, None for a shot with no frames yet.
+    /// Add one frame time (ms) of a frame that started at host time `t`: counted for the shot whose
+    /// measured window holds `t` (frames that arrive late, as a present capture's do, still land in
+    /// their own shot), dropped outside every measured window.
+    pub fn push_at(&mut self, t: f64, frame_ms: f64) {
+        if let Some(i) = self.shot_at(t) {
+            self.push(i, &[frame_ms]);
+        }
+    }
+
+    /// The shot whose measured window holds host time `t`.
+    pub fn shot_at(&self, t: f64) -> Option<usize> {
+        self.windows.iter().position(|ws| ws.iter().any(|(s, e)| *s <= t && e.is_none_or(|e| t < e)))
+    }
+
+    /// `shot`'s measured window starts at host time `t` (a shot measured in several segments has
+    /// several windows).
+    pub fn start(&mut self, shot: usize, t: f64) {
+        if self.windows.len() <= shot {
+            self.windows.resize(shot + 1, vec![]);
+        }
+        if !self.windows[shot].last().is_some_and(|w| w.1.is_none()) {
+            self.windows[shot].push((t, None));
+        }
+    }
+
+    /// `shot`'s measured window that is open ends at host time `t`.
+    pub fn end(&mut self, shot: usize, t: f64) {
+        if let Some(w) = self.windows.get_mut(shot).and_then(|ws| ws.last_mut()).filter(|w| w.1.is_none()) {
+            w.1 = Some(t.max(w.0));
+        }
+    }
+
+    /// A layer's average line seen at host time `t`: `fps` over the `span_s` seconds before it.
+    pub fn push_average(&mut self, t: f64, fps: f64, span_s: f64) {
+        if !(fps.is_finite() && fps > 0.0 && span_s.is_finite() && span_s > 0.0 && t.is_finite()) {
+            return;
+        }
+        self.averages.push((t, fps, span_s));
+        if self.averages.len() > Self::AVERAGES_KEPT {
+            let extra = self.averages.len() - Self::AVERAGES_KEPT;
+            self.averages.drain(..extra);
+        }
+    }
+
+    /// One entry per shot at host time `now`: its average frame rate so far, None for a shot with
+    /// no frames and no average line over its window yet.
+    pub fn rates(&self, shots: usize, now: f64) -> Vec<Option<ShotRate>> {
+        (0..shots).map(|i| {
+            if let Some(s) = self.sums.get(i).filter(|s| s.1 > 0 && s.0 > 0.0) {
+                return Some(ShotRate { fps: s.1 as f64 * 1000.0 / s.0, approx: false });
+            }
+            // the average lines over the shot's measured windows, each weighted by its overlap
+            let (mut frames, mut secs) = (0.0, 0.0);
+            for (ws, we) in self.windows.get(i).into_iter().flatten() {
+                let we = we.unwrap_or(now);
+                for (t, fps, span) in &self.averages {
+                    let over = t.min(we) - (t - span).max(*ws);
+                    if over > 0.0 {
+                        frames += fps * over;
+                        secs += over;
+                    }
+                }
+            }
+            (secs > 0.0).then(|| ShotRate { fps: frames / secs, approx: true })
+        }).collect()
+    }
+
+    /// One entry per shot: the average fps so far (exact or approximate), None for a shot with no
+    /// frames yet.
     pub fn fps(&self, shots: usize) -> Vec<Option<f64>> {
-        (0..shots).map(|i| self.sums.get(i).filter(|s| s.1 > 0 && s.0 > 0.0).map(|s| s.1 as f64 * 1000.0 / s.0)).collect()
+        self.rates(shots, f64::INFINITY).into_iter().map(|r| r.map(|r| r.fps)).collect()
     }
 }
 
@@ -986,6 +1075,55 @@ mod tests {
         let b = f.fps(2);
         assert_eq!(b[0], Some(75.0));       // shot 0 is final once shot 1 runs
         assert_eq!(b[1], Some(62.5));
+    }
+
+    #[test]
+    fn shot_fps_falls_back_to_the_layers_5s_averages_over_the_shots_window_marked_approximate() {
+        // a layer without a per-frame log (longroad) and no present capture: only its 5 s lines
+        let mut f = ShotFps::default();
+        f.start(0, 100.0);
+        assert_eq!(f.rates(2, 101.0), vec![None, None], "no line over the shot yet");
+        f.push_average(103.0, 50.0, 5.0); // 98-103: 3 s in the shot
+        let r = f.rates(2, 104.0)[0].unwrap();
+        assert!((r.fps - 50.0).abs() < 1e-9 && r.approx, "{r:?}");
+        f.push_average(108.0, 60.0, 5.0); // 103-108: 5 s
+        f.end(0, 110.0);
+        f.start(1, 120.0);
+        f.push_average(113.0, 70.0, 5.0); // 108-113: 2 s of shot 0, none of shot 1
+        f.push_average(123.0, 90.0, 5.0); // 118-123: none of shot 0
+        let r = f.rates(2, 124.0);
+        // (50*3 + 60*5 + 70*2) / 10 s
+        assert!((r[0].unwrap().fps - 59.0).abs() < 1e-9 && r[0].unwrap().approx, "{r:?}");
+        assert!((r[1].unwrap().fps - 90.0).abs() < 1e-9, "{r:?}");
+        // a finished shot keeps its value for the rest of the run
+        f.end(1, 136.0);
+        f.push_average(140.0, 10.0, 5.0);
+        assert!((f.rates(2, 200.0)[0].unwrap().fps - 59.0).abs() < 1e-9);
+        // bad lines are ignored
+        f.push_average(105.0, f64::NAN, 5.0);
+        f.push_average(105.0, 0.0, 5.0);
+        assert!((f.rates(2, 200.0)[0].unwrap().fps - 59.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn shot_fps_from_present_times_lands_in_each_shots_own_window_and_is_exact() {
+        let mut f = ShotFps::default();
+        f.start(0, 10.0);
+        f.push_average(12.0, 30.0, 5.0);
+        f.end(0, 20.0);
+        f.start(1, 30.0);
+        // presents arrive late (an event trace delivers them about a second after): placed by their own time
+        for k in 0..100 {
+            f.push_at(10.0 + k as f64 * 0.1, 10.0); // shot 0: 100 fps
+        }
+        f.push_at(25.0, 5.0); // between the shots: no shot's
+        f.push_at(9.9, 5.0); // before the first: no shot's
+        f.push_at(31.0, 20.0);
+        let r = f.rates(2, 32.0);
+        assert_eq!(r[0], Some(ShotRate { fps: 100.0, approx: false }), "exact frames win over the averages");
+        assert_eq!(r[1], Some(ShotRate { fps: 50.0, approx: false }));
+        assert_eq!(f.shot_at(25.0), None);
+        assert_eq!(f.shot_at(31.0), Some(1));
     }
 
     fn texts(s: &Status) -> Vec<String> {

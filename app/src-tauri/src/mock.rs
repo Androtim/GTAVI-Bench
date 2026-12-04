@@ -612,6 +612,7 @@ impl RunThread {
                     warmup_fraction: None, overall_fraction: None,
                     // per-shot average fps: finals for the shots done, the live one for the current, none ahead
                     shot_fps: if measuring { (0..4).map(|j| (j <= i).then(|| 1000.0 / SHOTS[j].3 + 0.3 * (j as f64 - 1.5))).collect() } else { vec![] },
+                    shot_fps_approx: vec![],
                     shot_len_s: vec![TIMELINE_S / 4.0; 4],
                     shot_progress: measuring.then(|| ((s - i as f64 * TIMELINE_S / 4.0) / (TIMELINE_S / 4.0)).clamp(0.0, 1.0)),
                 });
