@@ -33,7 +33,9 @@ fn run_case(d: &Path, desk: Option<&TestDesktop>) -> Case {
     let game = d.join("game");
     write(&game.join("game_scarlett_master.exe"), b"MZ fake game: never run");
     if desk.is_some() {
-        write(&game.join("fake-game.txt"), "visible = 1\n");
+        // 1280x720: room for a closest run's longer stamp (on a machine without DLSS files, such
+        // as a CI runner, the run is closest and its stamp does not fit a 640x360 window)
+        write(&game.join("fake-game.txt"), "visible = 1\nwindow = 1280x720\n");
     }
     write(&d.join("saves/fake-save/save.bin"), b"save");
     let defs = definitions(d, 0.03);
