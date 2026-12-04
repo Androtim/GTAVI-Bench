@@ -256,10 +256,16 @@ fn built_any(t: &Tree, folder_parts: &[String]) -> Option<String> {
     None
 }
 
-/// A build beside a source tree (`../target/<profile>/x.exe`): a name a profile knows first, then
-/// any program that is not a launcher; target/<x>/release before other profiles, then the newest.
-fn beside_build(c: &Clues, names: &[String]) -> Option<String> {
-    let mut exes: Vec<&Entry> = c.beside.iter()
+/// The executable names the detectable profiles know (lower case).
+pub fn known_exe_names(src: &Source) -> Vec<String> {
+    detectable(src).map(|ps| ps.iter().flat_map(|p| strs(p.detect().get("exe_names"))).map(|n| n.to_lowercase()).collect()).unwrap_or_default()
+}
+
+/// A build beside a source tree (`../target/<profile>/x.exe`) among `entries`: a name a profile
+/// knows first, then any program that is not a launcher; target/release before other profiles,
+/// then the newest. The clue extractor reads only this one program.
+pub fn pick_beside(entries: &[Entry], names: &[String]) -> Option<String> {
+    let mut exes: Vec<&Entry> = entries.iter()
         .filter(|e| !e.dir && e.rel.to_lowercase().ends_with(".exe") && !is_launcher_name(&e.rel)).collect();
     let key = |e: &Entry| {
         let known = names.contains(&base(&e.rel).to_lowercase());
@@ -268,6 +274,10 @@ fn beside_build(c: &Clues, names: &[String]) -> Option<String> {
     };
     exes.sort_by(|a, b| key(b).partial_cmp(&key(a)).unwrap());
     exes.first().map(|e| e.rel.clone())
+}
+
+fn beside_build(c: &Clues, names: &[String]) -> Option<String> {
+    pick_beside(&c.beside, names)
 }
 
 fn built_candidates(t: &Tree, names: &[String], folder_parts: &[String]) -> Vec<String> {

@@ -307,7 +307,8 @@ def clues_for(path: Path, base: Path) -> dict:
         c["exes"][e["rel"]] = {"found": sorted(n for n in needles if n.encode() in data), "env_prefixes": prefixes,
                                "bytes": len(data), "pdb": exeinfo.pdb_name(data), "version_resource": exeinfo.version_info(f) or None}
     if not path.is_file() and layers._is_source_tree(folder):
-        for f in sorted(layers._beside_builds(folder), key=lambda f: f"../target/{f.parent.name}/{f.name}"):
+        names = {n.lower() for p in profiles for n in p.data.get("detect", {}).get("exe_names", [])}
+        for f in [b for b in [layers._beside_build(folder, names)] if b is not None]:   # only the chosen one is read
             rel = f"../target/{f.parent.name}/{f.name}"
             c["beside"].append({"rel": rel, "dir": False, "mtime": f.stat().st_mtime})
             data = exeinfo.read(f)

@@ -36,6 +36,30 @@ pub fn walk(root: &Path) -> Vec<Entry> {
     out
 }
 
+/// A source tree's paths for the source clues: as [`walk`], but build output, Git and package
+/// folders are never entered (`target`, `.git`, `node_modules`): the clues name source files only.
+pub fn walk_src(root: &Path) -> Vec<Entry> {
+    fn go(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Entry>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.filter_map(|e| e.ok()) {
+            let p = e.path();
+            let rel = p.strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            out.push(Entry { rel, dir: is_dir, mtime: 0.0 });
+            let skip = matches!(e.file_name().to_string_lossy().to_lowercase().as_str(), "target" | ".git" | "node_modules");
+            if is_dir && depth < DEPTH && !skip {
+                go(root, &p, depth + 1, out);
+            }
+        }
+    }
+    let mut out = vec![];
+    if root.is_dir() {
+        go(root, root, 1, &mut out);
+    }
+    out.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out
+}
+
 fn git(folder: &Path) -> Option<GitClues> {
     let g = bench_win::clues::git_info(folder)?;
     Some(GitClues {
@@ -55,10 +79,19 @@ fn src_child(p: &Path) -> Option<PathBuf> {
     (!is_tree(p) && s.join("Cargo.toml").is_file() && s.join("crates").is_dir()).then_some(s)
 }
 
-/// The programs directly in `<tree>/../target/<profile>/` (a CARGO_TARGET_DIR beside the source
-/// tree), rel paths from the tree: `../target/<profile>/<name>.exe`. Two directory listings per
-/// profile folder; nothing deeper (deps, build scripts) is read.
-fn beside_builds(tree: &Path) -> Vec<(Entry, PathBuf)> {
+/// The program a source tree's build beside it holds: one listing of `<tree>/../target` and one of
+/// each of its profile folders (nothing deeper: no deps, build scripts or fingerprints), then the
+/// choice of `detect::pick_beside` by name, folder and time; only that one program is read.
+/// Rel path from the tree: `../target/<profile>/<name>.exe`.
+fn beside_build(tree: &Path, src: &Source) -> Option<(Entry, PathBuf)> {
+    let found = beside_listing(tree);
+    let names = detect::known_exe_names(src);
+    let entries: Vec<Entry> = found.iter().map(|(e, _)| e.clone()).collect();
+    let pick = detect::pick_beside(&entries, &names)?;
+    found.into_iter().find(|(e, _)| e.rel == pick)
+}
+
+fn beside_listing(tree: &Path) -> Vec<(Entry, PathBuf)> {
     let Some(up) = tree.parent() else { return vec![] };
     if is_tree(up) {
         return vec![];
@@ -121,19 +154,19 @@ pub fn extract(path: &Path, src: &Source) -> Clues {
     let here_src = if c.is_file || !is_tree(&folder) { src_child(&folder) } else { None };
     if let Some(s) = here_src {
         c.source_up = Some(0);
-        c.source_entries = walk(&s);
+        c.source_entries = walk_src(&s);
         src_tree = s;
     } else if c.is_file || !is_tree(&folder) {
         for (i, up) in parents.iter().enumerate() {
             if is_tree(up) {
                 c.source_up = Some(i + 1);
-                c.source_entries = walk(up);
+                c.source_entries = walk_src(up);
                 src_tree = up.to_path_buf();
                 break;
             }
             if let Some(s) = src_child(up) {
                 c.source_up = Some(i + 1);
-                c.source_entries = walk(&s);
+                c.source_entries = walk_src(&s);
                 src_tree = s;
                 break;
             }
@@ -158,7 +191,7 @@ pub fn extract(path: &Path, src: &Source) -> Clues {
     // nothing is built inside the tree
     let source_folder = detect::SOURCE_MARKERS.iter().any(|m| folder.join(m).exists());
     if !c.is_file && source_folder {
-        for (e, f) in beside_builds(&folder) {
+        if let Some((e, f)) = beside_build(&folder, src) {
             let x = exe_clues(&f, src, &base_needles);
             c.exes.insert(e.rel.clone(), x);
             c.beside.push(e);
