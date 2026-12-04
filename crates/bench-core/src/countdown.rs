@@ -55,11 +55,13 @@ pub enum WaitKind {
     CameraState,
     /// A warm-up pass waiting for the shaders still being made.
     Shaders,
+    /// The layer precompiling the title's shaders before its window (docs/DESIGN.md, "Shader pre-warm").
+    Precompile,
 }
 
 impl WaitKind {
-    pub const ALL: [WaitKind; 10] = [WaitKind::Quiet, WaitKind::Pretest, WaitKind::Window, WaitKind::Title, WaitKind::World, WaitKind::Settle,
-        WaitKind::Camera, WaitKind::Stream, WaitKind::CameraState, WaitKind::Shaders];
+    pub const ALL: [WaitKind; 11] = [WaitKind::Quiet, WaitKind::Pretest, WaitKind::Window, WaitKind::Title, WaitKind::World, WaitKind::Settle,
+        WaitKind::Camera, WaitKind::Stream, WaitKind::CameraState, WaitKind::Shaders, WaitKind::Precompile];
 
     /// "Settling…": what is shown after the time.
     pub fn reason(self) -> &'static str {
@@ -74,6 +76,7 @@ impl WaitKind {
             WaitKind::Stream => "Loading area\u{2026}",
             WaitKind::CameraState => "Camera not ready\u{2026}",
             WaitKind::Shaders => "Warming shaders\u{2026}",
+            WaitKind::Precompile => "Precompiling\u{2026}",
         }
     }
 
@@ -243,6 +246,12 @@ pub struct TotalClock {
     pub gates: Vec<bool>,
     /// Gates of segments from this index on are still ahead.
     pub gates_from: usize,
+    /// The layer's shader preload before its window (`typical_preload_s`, no limit here: the runner
+    /// gives up at `[prewarm] preload_max_s`).
+    pub preload: WaitStats,
+    /// The preload's own time left, from its progress lines (None: not known yet, the typical
+    /// length is used).
+    pub preload_left_s: Option<f64>,
     /// Preparing: 0 before the quiet gate, 1 after it, 2 after the PC measurement.
     prep_done: u8,
     countdown: Countdown,
@@ -269,6 +278,8 @@ impl TotalClock {
             stream,
             gates: vec![],
             gates_from: 0,
+            preload: WaitStats::new(g("typical_preload_s", 300.0), f64::INFINITY),
+            preload_left_s: None,
             prep_done: 0,
             countdown: Countdown::default(),
         }
@@ -305,6 +316,17 @@ impl TotalClock {
                     _ => after_launch,
                 },
             },
+            Stage::Launching if at.wait == Some(WaitKind::Precompile) => {
+                // the preload, then the whole start to the title screen (pre-launch commands run
+                // before the quiet gate and the PC measurement: those still count then)
+                let left = self.preload_left_s.filter(|x| x.is_finite()).map(|x| x.max(HOLD_FLOOR_S)).unwrap_or_else(|| self.preload.left(so_far));
+                let prep = match self.prep_done {
+                    0 => self.quiet.estimate() + self.pretest_s,
+                    1 => self.pretest_s,
+                    _ => 0.0,
+                };
+                left + prep + after_launch
+            }
             Stage::Launching | Stage::TitleWait => {
                 self.prep_done = 2;
                 rest(t.title_s, 10.0) + after_title
@@ -501,5 +523,21 @@ mod tests {
         }
         assert_eq!(WaitKind::for_stage(Stage::Settling), Some(WaitKind::Settle));
         assert_eq!(WaitKind::for_stage(Stage::Measuring), None);
+        assert_eq!(WaitKind::Precompile.reason(), "Precompiling\u{2026}");
+    }
+
+    #[test]
+    fn the_preload_counts_before_the_start() {
+        let mut k = TotalClock::new(&serde_json::json!({"typical_preload_s": 200, "typical_title_s": 60}), 0.0, 60.0, &Learned::default());
+        let at = |so_far: f64| At { stage: Stage::Launching, wait: Some(WaitKind::Precompile), so_far_s: so_far, timeline_left_s: None };
+        // after the preload: the whole start to the title screen, then the rest
+        let after = k.raw(At { stage: Stage::Launching, wait: Some(WaitKind::Window), so_far_s: 0.0, timeline_left_s: None }, 0.0).unwrap().0;
+        // the typical length while the preload's progress is unknown
+        assert_eq!(k.raw(at(0.0), 0.0).unwrap().0, 200.0 + after);
+        assert_eq!(k.raw(at(150.0), 0.0).unwrap().0, 50.0 + after);
+        assert_eq!(k.raw(at(250.0), 0.0).unwrap().0, HOLD_FLOOR_S + after);
+        // the preload's own estimate wins once known
+        k.preload_left_s = Some(90.0);
+        assert_eq!(k.raw(at(250.0), 0.0).unwrap().0, 90.0 + after);
     }
 }
