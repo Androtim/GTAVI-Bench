@@ -273,11 +273,15 @@ impl Tail {
     }
 
     pub(crate) fn progress(&self, now_s: f64) -> bench_core::status::PreloadProgress {
+        let rough = self.watch.counting_to_total().is_some() && self.watch.count_eta(now_s).is_some_and(|e| e.1);
         bench_core::status::PreloadProgress {
             fraction: self.watch.fraction(),
             left_s: self.watch.left_s(now_s),
+            eta_rough: rough,
             step: self.watch.step(),
-            elapsed_s: self.watch.started_s.map(|s| now_s - s).unwrap_or(0.0),
+            elapsed_s: self.watch.origin_s.or(self.watch.started_s).map(|s| (now_s - s).max(0.0)).unwrap_or(0.0),
+            indeterminate: self.watch.indeterminate(),
+            count: self.watch.shaders,
         }
     }
 }
@@ -291,6 +295,42 @@ pub(crate) struct CmdEnv {
     pub desktop: Option<String>,
     /// `{game_dir}`, `{game_exe}`, `{cache}`, `{run}`, `{home}`
     pub vals: IndexMap<String, String>,
+    /// the game build's shader total and this layer's earlier curve, where known
+    pub expect: Option<bench_core::shadertotals::Expect>,
+}
+
+fn totals_path() -> PathBuf {
+    crate::platform::user_dir().join("cache").join("shader-totals.json")
+}
+
+/// The shader total of this game build (and the layer's earlier curve): the app cache, then the seed.
+pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str) -> Option<bench_core::shadertotals::Expect> {
+    let sha = game_sha?;
+    let text = std::fs::read_to_string(totals_path()).unwrap_or_default();
+    bench_core::shadertotals::Store::parse(&text).expect(sha, layer)
+}
+
+/// Keeps what finished precompiles found (their `watch` records) for the next one.
+pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&Value]) {
+    let Some(sha) = game_sha else { return };
+    let path = totals_path();
+    let mut store = bench_core::shadertotals::Store::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+    let mut changed = false;
+    for w in watches {
+        let (Some(total), Some(secs)) = (w["translate_total"].as_u64(), w["translate_s"].as_f64()) else { continue };
+        let curve: Vec<(f64, u64)> = serde_json::from_value(w["curve"].clone()).unwrap_or_default();
+        store.record(sha, layer, total, secs, curve);
+        changed = true;
+    }
+    if changed {
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, store.to_json()).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
 }
 
 /// Runs the plan's commands (`run --execute` layers: `shaders <game folder>`, `warm --used`) one
@@ -329,6 +369,8 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
             }
         };
         let mut tail = Tail::new(out_file.clone());
+        tail.watch.expect = ce.expect.clone();
+        tail.watch.origin_s = Some(t0);
         let mut last_tick = Instant::now() - Duration::from_secs(2);
         let outcome = loop {
             for e in tail.poll(now()) {
@@ -357,6 +399,11 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         };
         for e in tail.poll(now()) {
             ev(e);
+        }
+        // the command's own process and its workers must be gone before the gate looks for other
+        // layer processes (bounded: a stuck child is then named by the gate)
+        if !p.wait_all_exited(Duration::from_secs(10)) {
+            ev(json!({"event": "prewarm-command-slow-exit", "name": c.name, "waited_s": 10}));
         }
         let t1 = now();
         if tail.watch.active() {

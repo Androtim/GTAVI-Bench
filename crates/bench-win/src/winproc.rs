@@ -253,6 +253,28 @@ impl Launched {
         unsafe { WaitForSingleObject(self.process.0, timeout.as_millis().min(u32::MAX as u128 - 1) as u32) == WAIT_OBJECT_0 }
     }
 
+    /// Wait up to `timeout` for this process and everything in its Job to be gone (a precompile
+    /// command's workers may outlive the command by a moment); true when the Job is empty.
+    pub fn wait_all_exited(&self, timeout: Duration) -> bool {
+        use windows::Win32::System::JobObjects::{JobObjectBasicAccountingInformation, QueryInformationJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION};
+        let t0 = Instant::now();
+        let _ = self.wait(timeout);
+        loop {
+            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            let ok = unsafe {
+                QueryInformationJobObject(Some(self.job.0), JobObjectBasicAccountingInformation, &mut info as *mut _ as *mut _,
+                                          std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32, None)
+            }.is_ok();
+            if !ok || info.ActiveProcesses == 0 {
+                return true;
+            }
+            if t0.elapsed() >= timeout {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     /// Forced stop of this process and its children (the Job), nothing else.
     pub fn kill(&self) {
         unsafe {
@@ -325,6 +347,7 @@ pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
             return Err(e.into());
         }
         ResumeThread(thread.0);
+        note_started(pi.dwProcessId);
         Ok(Launched { pid: pi.dwProcessId, process, job })
     }
 }
@@ -470,6 +493,59 @@ pub fn close_pid_gracefully_with(pid: u32, timeout: Duration, method: CloseMetho
     res
 }
 
+/// Processes this program started: (pid, creation time as a FILETIME). A process is "ours" only
+/// when both match, so a reused PID is not taken for ours.
+static STARTED: std::sync::Mutex<Vec<(u32, u64)>> = std::sync::Mutex::new(Vec::new());
+
+fn note_started(pid: u32) {
+    if let Some(d) = process_details(pid) {
+        if let Some(ft) = d.start_ft {
+            let mut v = STARTED.lock().unwrap();
+            v.retain(|e| e.0 != pid);
+            v.push((pid, ft));
+        }
+    }
+}
+
+/// Did this program start the process `pid` (created at `start_ft`)?
+pub fn started_by_us(pid: u32, start_ft: Option<u64>) -> bool {
+    STARTED.lock().unwrap().iter().any(|e| e.0 == pid && start_ft.map(|f| f == e.1).unwrap_or(true))
+}
+
+/// What is known of a running process, to name it in a message.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProcDetails {
+    pub path: Option<String>,
+    pub start_ft: Option<u64>,
+    /// local clock time of the start, "14:01"
+    pub started: Option<String>,
+}
+
+pub fn process_details(pid: u32) -> Option<ProcDetails> {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Threading::{GetProcessTimes, QueryFullProcessImageNameW, PROCESS_NAME_WIN32};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    if pid == 0 {
+        return None;
+    }
+    let h = OwnedHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    let mut d = ProcDetails::default();
+    let mut buf = vec![0u16; 1024];
+    let mut n = buf.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n) }.is_ok() {
+        d.path = Some(String::from_utf16_lossy(&buf[..n as usize]));
+    }
+    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    if unsafe { GetProcessTimes(h.0, &mut c, &mut e, &mut k, &mut u) }.is_ok() {
+        d.start_ft = Some(((c.dwHighDateTime as u64) << 32) | c.dwLowDateTime as u64);
+        let (mut utc, mut loc) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+        if unsafe { FileTimeToSystemTime(&c, &mut utc) }.is_ok() && unsafe { SystemTimeToTzSpecificLocalTime(None, &utc, &mut loc) }.is_ok() {
+            d.started = Some(format!("{:02}:{:02}", loc.wHour, loc.wMinute));
+        }
+    }
+    Some(d)
+}
+
 /// (pid, image name) of every process (Toolhelp snapshot; names only).
 pub fn processes() -> Vec<(u32, String)> {
     let mut out = Vec::new();
@@ -498,6 +574,14 @@ mod tests {
         assert_eq!(quote_arg("c:\\dir\\"), "c:\\dir\\");
         assert_eq!(quote_arg("c:\\my dir\\"), "\"c:\\my dir\\\\\"");
         assert_eq!(quote_arg(""), "\"\"");
+    }
+
+    #[test]
+    fn details_of_this_process() {
+        let d = process_details(std::process::id()).unwrap();
+        assert!(d.path.unwrap().to_lowercase().contains(".exe"));
+        assert!(d.started.unwrap().contains(':'));
+        assert!(!started_by_us(std::process::id(), d.start_ft));
     }
 
     #[test]

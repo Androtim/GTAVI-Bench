@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! How many shaders a game build has, remembered per game executable hash, so a precompile whose
+//! layer prints only a running count ("12000 shaders in the cache, 31 s") can still show a real
+//! percentage and a time left (owner, 2026-12-04). The total is a property of the game, not of
+//! the layer: it is learned from each finished precompile (translated + untranslated) and kept in
+//! Bench's app cache. The layer's earlier duration curve (count against seconds) gives the ETA.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// Totals known without a run: (SHA-256 of game_scarlett_master.exe, shaders in total). v1.0.2.1
+/// (F:\GTAVI-Game): hitman-v7's own run, "25769 shaders in the cache, 216 do not translate".
+pub const SEED: &[(&str, u64)] = &[("e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993", 25985)];
+
+/// What one layer's finished precompile looked like.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Run {
+    pub seconds: f64,
+    /// (seconds on the layer's clock, shaders counted), as the layer printed them
+    pub curve: Vec<(f64, u64)>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Entry {
+    pub total: u64,
+    /// per layer id: its latest finished run
+    #[serde(default)]
+    pub runs: BTreeMap<String, Run>,
+}
+
+/// What a running precompile is held against.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Expect {
+    pub total: u64,
+    /// the same layer's earlier curve (empty: none)
+    pub curve: Vec<(f64, u64)>,
+    pub seconds: Option<f64>,
+}
+
+/// The file's content: game exe hash -> entry.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Store {
+    #[serde(default)]
+    pub builds: BTreeMap<String, Entry>,
+}
+
+impl Store {
+    pub fn parse(text: &str) -> Store {
+        serde_json::from_str(text).unwrap_or_default()
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    /// The total of this game build (a recorded one wins over the seed) with the layer's own
+    /// earlier curve where there is one. None: this build's total is not known.
+    pub fn expect(&self, game_sha: &str, layer: &str) -> Option<Expect> {
+        let sha = game_sha.trim().to_ascii_lowercase();
+        let e = self.builds.get(&sha);
+        let total = e.map(|e| e.total).filter(|t| *t > 0).or_else(|| SEED.iter().find(|s| s.0 == sha).map(|s| s.1))?;
+        let run = e.and_then(|e| e.runs.get(layer)).filter(|r| r.curve.len() >= 2 && r.seconds > 0.0);
+        Some(Expect { total, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds) })
+    }
+
+    /// A finished precompile: its total (translated + untranslated), duration and curve.
+    pub fn record(&mut self, game_sha: &str, layer: &str, total: u64, seconds: f64, curve: Vec<(f64, u64)>) {
+        if total == 0 || game_sha.trim().is_empty() {
+            return;
+        }
+        let e = self.builds.entry(game_sha.trim().to_ascii_lowercase()).or_default();
+        e.total = total;
+        e.runs.insert(layer.to_string(), Run { seconds, curve });
+    }
+}
+
+/// Seconds the earlier run took to reach `count` shaders (linear between its samples).
+pub fn curve_time(curve: &[(f64, u64)], count: u64) -> Option<f64> {
+    let first = curve.first()?;
+    if count <= first.1 {
+        return Some(if first.1 == 0 { first.0 } else { first.0 * count as f64 / first.1 as f64 });
+    }
+    for w in curve.windows(2) {
+        let ((t0, c0), (t1, c1)) = (w[0], w[1]);
+        if count <= c1 {
+            return Some(if c1 == c0 { t1 } else { t0 + (t1 - t0) * (count - c0) as f64 / (c1 - c0) as f64 });
+        }
+    }
+    curve.last().map(|l| l.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHA: &str = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993";
+
+    #[test]
+    fn the_seed_knows_the_current_build() {
+        let s = Store::default();
+        let e = s.expect(SHA, "hitman-v7").unwrap();
+        assert_eq!((e.total, e.curve.len()), (25985, 0));
+        assert!(s.expect("00", "hitman-v7").is_none());
+    }
+
+    #[test]
+    fn a_finished_run_is_kept_per_build_and_layer() {
+        let mut s = Store::default();
+        s.record(&SHA.to_uppercase(), "hitman-v7", 26000, 174.3, vec![(77.0, 1000), (172.0, 25000)]);
+        let again = Store::parse(&s.to_json());
+        let e = again.expect(SHA, "hitman-v7").unwrap();
+        assert_eq!(e.total, 26000);
+        assert_eq!(e.seconds, Some(174.3));
+        assert_eq!(e.curve.len(), 2);
+        // another layer: the total of the game, but no curve
+        let o = again.expect(SHA, "other").unwrap();
+        assert_eq!((o.total, o.curve.len()), (26000, 0));
+        assert!(Store::parse("not json").builds.is_empty());
+    }
+
+    #[test]
+    fn the_curve_is_read_linearly() {
+        let c = [(77.0, 1000), (79.0, 2000), (171.0, 24000), (172.0, 25000)];
+        assert_eq!(curve_time(&c, 2000), Some(79.0));
+        assert_eq!(curve_time(&c, 1500), Some(78.0));
+        assert_eq!(curve_time(&c, 500), Some(38.5));
+        assert_eq!(curve_time(&c, 30000), Some(172.0));
+        assert_eq!(curve_time(&[], 5), None);
+    }
+}
