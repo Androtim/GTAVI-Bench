@@ -3791,7 +3791,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 if want_evidence && what == 0 {
                     let (hw, source, limit) = (win.hwnd, ctx.video_opt.source, Duration::from_secs(20));
-                    match bounded("portwatch-capture", limit + Duration::from_secs(10), move || bench_win::video::grab_full_frame(hw, source, limit)) {
+                    // the grab's thread joins this thread's desktop, as the recorder's capture thread
+                    // does: a window on another desktop (a test's private desktop) cannot be read
+                    // from a thread on the default one (BitBlt fails). Same desktop: nothing changes.
+                    let desk = bench_win::desktop::current_thread_desktop();
+                    match bounded("portwatch-capture", limit + Duration::from_secs(10), move || {
+                        if let Some(d) = desk {
+                            if bench_win::desktop::current_thread_desktop() != Some(d) {
+                                let _ = bench_win::desktop::attach_thread(d);
+                            }
+                        }
+                        bench_win::video::grab_full_frame(hw, source, limit)
+                    }) {
                         Ok(Ok(f)) => {
                             ev.ev(json!({"event": "portwatch-frame", "width": f.width, "height": f.height, "segment": seg.id, "shot": seg.shot,
                                          "meets_4k": portwatch::frame_is_4k(f.width, f.height)}));

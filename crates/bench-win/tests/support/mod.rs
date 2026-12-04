@@ -36,8 +36,10 @@ pub fn skip_without_mf_on_ci(err: &str) -> bool {
         return false;
     }
     let line = format!("skipped: Media Foundation video processor unavailable on this machine ({err})");
-    println!("{line}");
-    eprintln!("{line}");
+    // straight to stderr: the test harness captures println!/eprintln! of a passing test, so the
+    // skip would not show in the CI log
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{line}");
     true
 }
 

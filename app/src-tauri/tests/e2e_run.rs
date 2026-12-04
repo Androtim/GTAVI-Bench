@@ -159,7 +159,11 @@ fn start_run_end_to_end_against_the_fake_game() {
         let row = rep["shots"].as_array().unwrap().iter().find(|r| r["id"] == sh["id"]).unwrap();
         assert_eq!(row["dynamic_content"], "traffic", "{}", row["id"]);
     }
-    assert_eq!(rep["run"]["readiness"]["method"], "automatic", "{}", rep["run"]["readiness"]);
+    // the warm-up pass's settle ends at the readiness gate, or earlier once the world is drawn and
+    // quiet (bench_core::warmskip::world_quiet): which comes first is timing (a slow CI runner
+    // reached the quiet end first), both are the automatic detector
+    let method = rep["run"]["readiness"]["method"].as_str().unwrap_or("");
+    assert!(method == "automatic" || method == "warmup-quiet", "{}", rep["run"]["readiness"]);
     assert_eq!(rep["run"]["exit"]["graceful"], true, "{}", rep["run"]["exit"]);
     for s in rep["shots"].as_array().unwrap() {
         assert!(s["frame_time"]["frames"].as_u64().unwrap() > 30, "{}", s["id"]);

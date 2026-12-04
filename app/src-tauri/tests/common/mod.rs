@@ -14,6 +14,17 @@ pub const VICTORY_STRINGS: &[&str] = &["VICTORY_KEYS_FILE", "VICTORY_MENU_FILE",
     "victory-settings.txt", "Log: ", "VICTORY_BENCH_CSV", "VICTORY_LIVE_FILE", "draws/frame"];
 pub const PREFERRED: u64 = 0x1_4000_0000;
 
+/// Running on CI (`GITHUB_ACTIONS` or `CI` set, not "false" or "0"): a shared runner with two slow
+/// cores and no GPU, where timing bounds get more slack.
+pub fn on_ci() -> bool {
+    ["GITHUB_ACTIONS", "CI"].iter().any(|v| {
+        std::env::var(v).is_ok_and(|x| {
+            let x = x.trim();
+            !x.is_empty() && !x.eq_ignore_ascii_case("false") && x != "0"
+        })
+    })
+}
+
 pub fn fake_game_exe() -> PathBuf {
     // the test binary lives under target/<profile>/...; fake_game.exe is in target/<profile>/
     let exe = std::env::current_exe().unwrap();
