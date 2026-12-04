@@ -24,6 +24,10 @@ const DIM: u32 = 0x7c8499;
 const WHITE: u32 = 0xf3f5f9;
 const TRACK: u32 = 0x1c2130;
 const AMBER: u32 = 0xf5a524;
+const VIOLET: u32 = 0x8b5cf6;
+// the card's slate, tinted violet at its top-left
+const CARD_TL: u32 = 0x1b1530;
+const CARD_BR: u32 = 0x10131c;
 
 fn f(v: &Value, p: &str) -> Option<f64> {
     v.pointer(p).and_then(Value::as_f64).filter(|x| x.is_finite())
@@ -60,9 +64,6 @@ fn cap(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-fn short_gpu(m: &str) -> String {
-    m.replace("NVIDIA GeForce ", "").replace("AMD Radeon ", "Radeon ").replace("(TM)", "").replace("(R)", "")
-}
 fn short_cpu(m: &str) -> String {
     m.replace("AMD ", "").replace("Intel(R) Core(TM) ", "Core ").replace(" Processor", "").replace("-Core", "-core").trim().to_string()
 }
@@ -91,7 +92,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let strip = Strip::of(rep);
     // vertical layout (units from the card's top); the strip's height is added to the image
     let strip_h = strip.as_ref().map(|t| t.height()).unwrap_or(0.0);
-    let (bar_y, bh) = (290.0, 18.0);
+    let (bar_y, bh) = (306.0, 18.0);
     let strip_y = bar_y + bh + 44.0;
     let parts_y = if strip.is_some() { strip_y + strip_h + 14.0 } else { strip_y };
     let foot_y = parts_y + 62.0 + 30.0;
@@ -108,15 +109,18 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         c.rounded_rect(0.0, 0.0, W as f32, hh, 0.0, Paint::Linear { x0: 0.0, y0: 0.0, x1: 0.0, y1: hh,
             c0: Rgba::hex(BG).a(0.05 + 0.2 * lum), c1: Rgba::hex(BG).a(0.35 + 0.25 * lum) });
         c.image_cover_clip(img, 0.0, 0.0, W as f32, hh, 14.0, 0.0, (cx, cy, cw, ch, 22.0));
-        c.rounded_rect(cx, cy, cw, ch, 22.0, Paint::Solid(Rgba::hex(CARD).a(0.9)));
+        c.rounded_rect(cx, cy, cw, ch, 22.0, card_paint(cx, cy, cw, ch, 0.9));
     } else {
         // no still: the dark design
-        c.rounded_rect(cx, cy, cw, ch, 22.0, Paint::Solid(Rgba::hex(CARD).a(0.93)));
+        c.rounded_rect(cx, cy, cw, ch, 22.0, card_paint(cx, cy, cw, ch, 0.93));
     }
     let tile = Rgba::hex(TILE).a(0.96);
     // the card: thin border, a faint glow along its top
     c.rounded_rect(cx, cy, cw, 90.0, 22.0, Paint::Linear { x0: 0.0, y0: cy, x1: 0.0, y1: cy + 90.0, c0: Rgba::hex(0xffffff).a(0.035), c1: Rgba::hex(0xffffff).a(0.0) });
-    c.rounded_border(cx, cy, cw, ch, 22.0, 1.0, Rgba::hex(0xffffff).a(0.09));
+    // a soft violet glow in the top-right corner, and a violet-to-teal hairline border
+    c.rounded_rect(cx, cy, cw, ch, 22.0, Paint::Radial { cx: cx + cw, cy, r: 460.0, c0: Rgba::hex(VIOLET).a(0.10), c1: Rgba::hex(VIOLET).a(0.0) });
+    c.rounded_border_paint(cx, cy, cw, ch, 22.0, 1.0, Paint::Linear { x0: cx, y0: cy, x1: cx + cw, y1: cy + ch,
+        c0: Rgba::hex(VIOLET).a(0.38), c1: Rgba::hex(TEAL).a(0.22) });
     let (lx, rx) = (cx + 34.0, cx + cw - 34.0);
 
     // eyebrow
@@ -139,7 +143,8 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     // the layer: its name (and release) as the most prominent text after the %, then its identity
     let (layer_head, layer_detail) = crate::layerid::card_lines(rep);
     let (hs, ht) = c.fit(dp, 18.0, 12.0, &layer_head, -0.3, 520.0);
-    c.text(dp, hs, lx, cy + 164.0, &ht, solid(WHITE), -0.3);
+    let hw = c.measure(dp, hs, &ht, -0.3);
+    c.text(dp, hs, lx, cy + 164.0, &ht, Paint::Linear { x0: lx, y0: 0.0, x1: lx + hw.max(1.0), y1: 0.0, c0: Rgba::hex(TEAL), c1: Rgba::hex(VIOLET) }, -0.3);
     if !layer_detail.is_empty() {
         let (ds, dt) = c.fit(r, 10.5, 8.5, &layer_detail, 0.0, 520.0);
         c.text(r, ds, lx, cy + 181.0, &dt, solid(GREY), 0.0);
@@ -170,28 +175,42 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         c.rounded_rect(px, y1 - 11.5, tw + 12.0, 16.0, 5.0, Paint::Solid(Rgba::hex(0xffffff).a(0.09)));
         c.text(b, 8.5, px + 6.0, y1 - 0.5, &chip, solid(WHITE), 0.2);
     }
-    // machine and key frame-time numbers (grey); the PC's RAM on its own line
+    // the machine (GPU with its VRAM, CPU) and the bottleneck; then the frame-time numbers and
+    // the game process's paging (amber when high); the PC's RAM on its own line
     let mut mach = vec![];
-    if let Some(g) = s(rep, "/system/gpus/0/model").or(s(rep, "/provenance/machine/gpu")) {
-        mach.push(short_gpu(g));
+    if let Some(g) = &d.gpu {
+        mach.push(g.clone());
     }
     if let Some(cpu) = s(rep, "/system/cpu/model") {
         mach.push(short_cpu(cpu));
     }
-    let ft = &rep["run_summary"]["frame_time"];
-    if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
-        mach.push(format!("frame time {m:.1} ms median, {p:.1} ms p95"));
-    }
-    if let Some(l) = f(ft, "/low_1pct_fps") {
-        mach.push(format!("1 % low {l:.1} fps"));
+    if let Some(bn) = &d.bottleneck {
+        mach.push(bn.text.clone());
     }
     let (sz, t) = c.fit(r, 10.5, 8.5, &mach.join("  \u{00b7}  "), 0.0, rx - lx);
     c.text(r, sz, lx, cy + 220.0, &t, solid(GREY), 0.0);
+    let ft = &rep["run_summary"]["frame_time"];
+    let mut timing = vec![];
+    if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
+        timing.push(format!("frame time {m:.1} ms median, {p:.1} ms p95"));
+    }
+    if let Some(l) = f(ft, "/low_1pct_fps") {
+        timing.push(format!("1 % low {l:.1} fps"));
+    }
+    let sep = "  \u{00b7}  ";
+    let first = timing.join(sep);
+    let page = d.paging.as_ref().map(|p| (if first.is_empty() { p.text.clone() } else { format!("{sep}{}", p.text) }, p.high));
+    let full = format!("{first}{}", page.as_ref().map(|p| p.0.as_str()).unwrap_or(""));
+    let (sz, _) = c.fit(r, 10.5, 8.5, &full, 0.0, rx - lx);
+    let w0 = if first.is_empty() { 0.0 } else { c.text(r, sz, lx, cy + 236.0, &first, solid(GREY), 0.0) };
+    if let Some((pt, high)) = page {
+        c.text(r, sz, lx + w0, cy + 236.0, &pt, solid(if high { AMBER } else { GREY }), 0.0);
+    }
     // the PC's available RAM (host context, never the game's usage): amber when it ran low
     if let Some(pc) = &d.pc_ram {
         let (col, extra) = if pc.low { (AMBER, "  \u{00b7}  low: explains hitches and paging") } else { (GREY, "") };
         let (sz, t) = c.fit(r, 10.0, 8.0, &format!("{}{extra}", pc.text), 0.0, rx - lx);
-        c.text(r, sz, lx, cy + 236.0, &t, solid(col), 0.0);
+        c.text(r, sz, lx, cy + 252.0, &t, solid(col), 0.0);
     }
 
     // stat tiles (right of the number): score, average fps, load to world, and the game's RAM
@@ -337,6 +356,27 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     if let Some(t) = &strip {
         t.draw(&mut c, &fonts, shots, lx, cy + strip_y, tile);
     }
+    // a layout preview (not a result): a chip in the header and a band across the strip
+    if let Some(lp) = rep.get("layout_preview") {
+        let label = lp["label"].as_str().unwrap_or("LAYOUT PREVIEW \u{00b7} NOT A RESULT");
+        let note = lp["note"].as_str().unwrap_or("");
+        let lw = c.measure(b, 9.5, label, 0.8) + 20.0;
+        c.rounded_rect(rx - lw, cy + 24.0, lw, 20.0, 10.0, Paint::Solid(Rgba::hex(AMBER)));
+        c.text(b, 9.5, rx - lw + 10.0, cy + 38.0, label, solid(0x111318), 0.8);
+        if !note.is_empty() {
+            let nw = c.measure(md, 9.0, note, 0.2);
+            c.text(md, 9.0, rx - lw - nw - 10.0, cy + 38.0, note, solid(AMBER), 0.2);
+        }
+        if let Some(t) = &strip {
+            let (sy, sh) = (cy + strip_y, t.height());
+            let bandh = 30.0;
+            let by0 = sy + sh / 2.0 - bandh / 2.0;
+            c.rounded_rect(lx, by0, rx - lx, bandh, 8.0, Paint::Solid(Rgba::hex(BG).a(0.78)));
+            c.rounded_border(lx, by0, rx - lx, bandh, 8.0, 1.0, Rgba::hex(AMBER).a(0.9));
+            let tw = c.measure(dp, 15.0, label, 1.5);
+            c.text(dp, 15.0, lx + (rx - lx - tw) / 2.0, by0 + 21.0, label, solid(AMBER), 1.5);
+        }
+    }
     // the score parts, a row of small tiles
     let parts = &d.parts;
     let n = parts.len().max(1) as f32;
@@ -345,19 +385,26 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     for (i, p) in parts.iter().enumerate() {
         let x = lx + i as f32 * (pw + pg);
         c.rounded_rect(x, py, pw, ph, 12.0, Paint::Solid(tile));
+        // the part's name, and its judge word (coloured, top right) instead of the weight
         let label = p.label.split(" (").next().unwrap_or(&p.label).to_uppercase();
-        let (ls, lt) = c.fit(md, 8.0, 6.5, &format!("{label} \u{00b7} {}%", p.weight_pct), 0.6, pw - 24.0);
+        let judged = p.points.map(score::judge);
+        let jw = judged.map(|(w, _)| c.measure(b, 8.0, w, 0.6) + 8.0).unwrap_or(0.0);
+        let (ls, lt) = c.fit(md, 8.0, 6.5, &label, 0.6, pw - 24.0 - jw);
         c.text(md, ls, x + 12.0, py + 17.0, &lt, solid(GREY), 0.6);
+        if let Some((w, col)) = judged {
+            let ww = c.measure(b, 8.0, w, 0.6);
+            c.text(b, 8.0, x + pw - 12.0 - ww, py + 17.0, w, solid(col), 0.6);
+        }
         match p.points {
             Some(v) => {
                 let vt = format!("{}", v.round() as i64);
                 let vw = c.text(dp, 18.0, x + 12.0, py + 40.0, &vt, solid(WHITE), -0.5);
                 c.text(r, 9.0, x + 16.0 + vw, py + 40.0, "points", solid(GREY), 0.0);
-                // 0..2000 points, the 1000 reference marked
+                // 0..2000 points, the 1000 reference marked; the bar in the judge's colour
                 let (mx, my, mw) = (x + 12.0, py + 49.0, pw - 24.0);
                 c.rounded_rect(mx, my, mw, 4.0, 2.0, Paint::Solid(Rgba::hex(TRACK)));
                 let fw = (mw * (v / 2000.0).min(1.0) as f32).max(4.0);
-                c.rounded_rect(mx, my, fw, 4.0, 2.0, grad(mx, mx + mw));
+                c.rounded_rect(mx, my, fw, 4.0, 2.0, Paint::Solid(Rgba::hex(score::judge(v).1)));
                 c.rounded_rect(mx + mw / 2.0 - 0.5, my - 2.0, 1.0, 8.0, 0.5, Paint::Solid(Rgba::hex(0xffffff).a(0.5)));
             }
             None => {
@@ -390,11 +437,18 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     c.to_png()
 }
 
+/// The card's fill: the dark slate with a faint diagonal violet tint (top-left to bottom-right).
+fn card_paint(x: f32, y: f32, w: f32, h: f32, alpha: f32) -> Paint {
+    Paint::Linear { x0: x, y0: y, x1: x + w, y1: y + h, c0: Rgba::hex(CARD_TL).a(alpha), c1: Rgba::hex(CARD_BR).a(alpha) }
+}
+
 /// The per-shot strip's layout: one tile per shot, in run order, in one to three rows.
 struct Strip {
     shots: Vec<StripShot>,
     rows: usize,
     cols: usize,
+    /// a layout preview (`layout_preview` in the report): no fps, a hero chip
+    preview: bool,
 }
 
 struct StripShot {
@@ -403,6 +457,7 @@ struct StripShot {
     fps: Option<f64>,
     valid: bool,
     lighting: Option<&'static str>,
+    hero: bool,
 }
 
 const STRIP_W: f32 = 828.0; // the card's inner width
@@ -460,12 +515,15 @@ fn fps_colour(fps: f64) -> u32 {
 
 impl Strip {
     fn of(rep: &Value) -> Option<Strip> {
-        let shots: Vec<StripShot> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().map(|s| StripShot {
+        // a layout preview may bring its own shot list (the header keeps the report's numbers)
+        let list = rep.pointer("/layout_preview/shots").or_else(|| rep.get("shots"));
+        let shots: Vec<StripShot> = list.and_then(Value::as_array).into_iter().flatten().map(|s| StripShot {
             id: s["id"].as_str().unwrap_or("").to_string(),
             name: s["title"].as_str().filter(|t| !t.is_empty()).or(s["id"].as_str()).unwrap_or("shot").to_string(),
             fps: f(s, "/frame_time/mean_fps"),
             valid: s["valid"] == true,
             lighting: lighting(s),
+            hero: is_hero(s),
         }).collect();
         if shots.is_empty() {
             return None;
@@ -473,7 +531,7 @@ impl Strip {
         // 10-12 shots: two rows of 5-6; 16: two rows of 8
         let rows = shots.len().div_ceil(8).clamp(1, 3);
         let cols = shots.len().div_ceil(rows);
-        Some(Strip { shots, rows, cols })
+        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some() })
     }
 
     fn tile_w(&self) -> f32 {
@@ -494,6 +552,11 @@ impl Strip {
 
     fn draw(&self, c: &mut Canvas, fonts: &Fonts, stills: &[(String, Rgb)], x0: f32, y0: f32, tile: Rgba) {
         let (tw, th, ih) = (self.tile_w(), self.tile_h(), self.thumb_h());
+        // the best valid shot gets a thin violet outline (only when there is more than one)
+        let best = if self.preview || self.shots.len() < 2 { None } else {
+            self.shots.iter().enumerate().filter(|(_, s)| s.valid).filter_map(|(i, s)| s.fps.map(|v| (i, v)))
+                .max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        };
         for (i, sh) in self.shots.iter().enumerate() {
             let (row, col) = (i / self.cols, i % self.cols);
             let (x, y) = (x0 + col as f32 * (tw + STRIP_GAP), y0 + row as f32 * (th + STRIP_GAP));
@@ -517,6 +580,9 @@ impl Strip {
             let (ns, nt) = c.fit(&fonts.medium, 8.5, 6.5, &sh.name, 0.0, tw - 14.0);
             c.text(&fonts.medium, ns, x + 7.0, y + ih + 12.0, &nt, Paint::Solid(Rgba::hex(GREY)), 0.0);
             match sh.fps {
+                _ if self.preview => {
+                    c.text(&fonts.display, 16.0, x + 7.0, y + ih + 30.0, "\u{2014}", Paint::Solid(Rgba::hex(DIM)), 0.0);
+                }
                 Some(v) => {
                     let vt = format!("{v:.1}");
                     let vw = c.text(&fonts.display, 16.0, x + 7.0, y + ih + 30.0, &vt, Paint::Solid(Rgba::hex(WHITE)), -0.4);
@@ -528,7 +594,15 @@ impl Strip {
                     c.text(&fonts.regular, 9.0, x + 7.0, y + ih + 29.0, "not measured", Paint::Solid(Rgba::hex(DIM)), 0.0);
                 }
             }
-            if !sh.valid {
+            if best == Some(i) {
+                c.rounded_border(x, y, tw, th, 8.0, 1.2, Rgba::hex(VIOLET).a(0.85));
+            }
+            if self.preview && sh.hero {
+                let cw = c.measure(&fonts.bold, 7.0, "HERO", 0.6) + 10.0;
+                c.rounded_rect(x + 5.0, y + ih - 17.0, cw, 12.0, 6.0, Paint::Solid(Rgba::hex(BLUE).a(0.92)));
+                c.text(&fonts.bold, 7.0, x + 10.0, y + ih - 8.4, "HERO", Paint::Solid(Rgba::hex(WHITE)), 0.6);
+            }
+            if !sh.valid && !self.preview {
                 // dimmed, with an "invalid" chip
                 c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.55)));
                 let cw = c.measure(&fonts.bold, 7.0, "invalid", 0.3) + 10.0;

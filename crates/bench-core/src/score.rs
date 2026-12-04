@@ -52,13 +52,13 @@ impl Form {
     }
 }
 
-/// One part's definition: id, label, weight.
+/// One part's definition: id, label, weight; in display order (loading and streaming last).
 pub const PARTS: [(&str, &str, f64); 5] = [
     ("frame_rate", "Frame rate", 0.40),
     ("smoothness", "Smoothness (frame-time consistency)", 0.25),
+    ("memory", "Memory", 0.10),
     ("loading", "Loading", 0.10),
     ("streaming", "Streaming", 0.15),
-    ("memory", "Memory", 0.10),
 ];
 
 fn r1(x: f64) -> f64 {
@@ -235,7 +235,7 @@ fn cache_state(rep: &Value) -> Option<String> {
 }
 
 fn loading_part(rep: &Value) -> Value {
-    let (pid, label, w) = PARTS[2];
+    let (pid, label, w) = PARTS[3];
     let mut comps = vec![];
     let has_block = rep.pointer("/run/loading").is_some_and(Value::is_object);
     if has_block {
@@ -273,7 +273,7 @@ fn loading_part(rep: &Value) -> Value {
 }
 
 fn streaming_part(sets: &ShotSets) -> Value {
-    let (pid, label, w) = PARTS[3];
+    let (pid, label, w) = PARTS[4];
     let settles: Vec<f64> = sets.usable.iter().filter_map(|s| s.get("stream_settle_s").and_then(Value::as_f64)).filter(|x| x.is_finite()).collect();
     let median = (!settles.is_empty()).then(|| {
         let mut v = settles.clone();
@@ -303,22 +303,40 @@ fn streaming_part(sets: &ShotSets) -> Value {
 }
 
 fn memory_part(rep: &Value) -> Value {
-    let (pid, label, w) = PARTS[4];
+    let (pid, label, w) = PARTS[2];
     let measured = |p: &str| (s(rep, &format!("{p}/status")) == Some("measured")).then(|| ()).and(Some(()));
     let commit = measured("/run_summary/memory/private_commit_gib").and_then(|_| f(rep, "/run_summary/memory/private_commit_gib/peak"));
     let hard = measured("/run_summary/memory/hard_faults").and_then(|_| f(rep, "/run_summary/memory/hard_faults/per_s"));
-    let comps = vec![
+    let vram = measured("/run_summary/memory/gpu_dedicated_gib").and_then(|_| f(rep, "/run_summary/memory/gpu_dedicated_gib/peak"));
+    let shared = measured("/run_summary/memory/gpu_shared_gib").and_then(|_| f(rep, "/run_summary/memory/gpu_shared_gib/peak"));
+    let mut comps = vec![
         Comp::new("private_commit_peak", "Game process private commit, peak", "GiB", 16.0, Form::Lower,
             need(commit, "the game process's private commit was not measured")),
         Comp::new("hard_faults", "Game process hard faults (pages read from disk)", "per second", 20.0, Form::Harmonic,
             need(hard, "the game process's hard faults were not measured")),
+        Comp::new("vram_peak", "Game process dedicated VRAM, peak", "GiB", 10.0, Form::Lower,
+            need(vram, "the game process's dedicated GPU memory was not measured"))
+            .with("10 GiB fits a 12 GB card with headroom"),
     ];
+    // spill into system RAM: scored only when the per-process shared GPU counter was measured
+    if let Some(sh) = shared {
+        comps.push(Comp::new("gpu_shared_peak", "Game process shared GPU memory, peak (spill into system RAM)", "GiB", 2.0, Form::Lower, Ok(sh)));
+    }
     let mut notes = vec!["the game process's own memory (combined game+layer when they share a process), never the machine's".to_string()];
     match f(rep, "/system/ram/total_gib") {
         Some(g) => notes.push(format!("hard faults depend on the machine's RAM as well as the layer: this machine has {g:.1} GiB; compare with care across machines")),
         None => notes.push("hard faults depend on the machine's RAM as well as the layer (the machine's RAM is not recorded)".to_string()),
     }
+    notes.push("VRAM use partly depends on the card's size: a bigger card may let a layer keep more resident".to_string());
     part(pid, label, w, &comps, "no game-process memory measurement in the report", notes)
+}
+
+/// A score section's parts in display order (PARTS: loading and streaming last), also for
+/// scores stored by older versions in another order.
+pub fn parts_in_order(sc: &Value) -> Vec<&Value> {
+    let mut v: Vec<&Value> = sc["parts"].as_array().into_iter().flatten().collect();
+    v.sort_by_key(|p| PARTS.iter().position(|(id, _, _)| p["id"] == *id).unwrap_or(PARTS.len()));
+    v
 }
 
 /// The `score` section for a report.
@@ -344,7 +362,7 @@ pub fn compute(rep: &Value) -> Value {
         Comp::new("hitches_250ms", "Frames of 250 ms or more", "per minute", 0.5, Form::Harmonic, need(per_min(steady, "/frame_time/hitches/ge_250ms/count"), no_shot)),
     ], no_shot, vec!["per shot, over the same shots as the frame rate, so different scenes' frame rates do not count as inconsistency".into()]);
 
-    let parts = vec![frame_rate, smooth, loading_part(rep), streaming_part(&sets), memory_part(rep)];
+    let parts = vec![frame_rate, smooth, memory_part(rep), loading_part(rep), streaming_part(&sets)];
     let scored: Vec<&Value> = parts.iter().filter(|p| p["points"].is_number()).collect();
     let wsum: f64 = scored.iter().map(|p| p["weight"].as_f64().unwrap_or(0.0)).sum();
     let total = (wsum > 0.0).then(|| scored.iter().map(|p| p["weight"].as_f64().unwrap_or(0.0) * p["points"].as_f64().unwrap_or(0.0)).sum::<f64>() / wsum);
@@ -437,6 +455,96 @@ pub struct Display {
     /// the PC's available RAM (machine-wide context, never the game's usage)
     #[serde(default)]
     pub pc_ram: Option<PcRam>,
+    /// the GPU's name with its dedicated VRAM ("RTX 5070 Ti 16 GB")
+    #[serde(default)]
+    pub gpu: Option<String>,
+    /// CPU-bound, GPU-bound or mixed, from the busiest core and the GPU's utilisation
+    #[serde(default)]
+    pub bottleneck: Option<Bottleneck>,
+    /// the game process's hard faults (paging)
+    #[serde(default)]
+    pub paging: Option<Paging>,
+}
+
+/// What limited the frame rate, from medians over the measured windows: GPU utilisation at
+/// least [`GPU_BOUND_PCT`] is GPU-bound; else the busiest logical core at least
+/// [`CPU_BOUND_CORE_PCT`] with the GPU under [`CPU_BOUND_GPU_BELOW_PCT`] is CPU-bound; else mixed.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bottleneck {
+    /// "cpu", "gpu" or "mixed"
+    pub kind: String,
+    pub busiest_core_pct: f64,
+    pub gpu_pct: f64,
+    /// "CPU-bound: busiest core 94 %, GPU 68 %"
+    pub text: String,
+}
+
+pub const GPU_BOUND_PCT: f64 = 90.0;
+pub const CPU_BOUND_CORE_PCT: f64 = 90.0;
+pub const CPU_BOUND_GPU_BELOW_PCT: f64 = 85.0;
+
+/// The bottleneck from the run's busiest-core and GPU-utilisation medians; None when either
+/// was not measured.
+pub fn bottleneck(rep: &Value) -> Option<Bottleneck> {
+    let measured = |p: &str| (s(rep, &format!("{p}/status")) == Some("measured")).then(|| f(rep, &format!("{p}/median"))).flatten();
+    let core = measured("/run_summary/cpu/host_busiest_core_pct")?;
+    let gpu = measured("/run_summary/gpu/utilisation_pct")?;
+    let (kind, word) = if gpu >= GPU_BOUND_PCT {
+        ("gpu", "GPU-bound")
+    } else if core >= CPU_BOUND_CORE_PCT && gpu < CPU_BOUND_GPU_BELOW_PCT {
+        ("cpu", "CPU-bound")
+    } else {
+        ("mixed", "Mixed")
+    };
+    Some(Bottleneck { kind: kind.into(), busiest_core_pct: core, gpu_pct: gpu,
+        text: format!("{word}: busiest core {core:.0} %, GPU {gpu:.0} %") })
+}
+
+/// The game process's paging: hard faults per second (over the measured window) and in total.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Paging {
+    pub per_s: f64,
+    pub total: Option<f64>,
+    /// at least [`PAGING_HIGH_PER_S`]: shown in amber
+    pub high: bool,
+    /// "paging 7.1 hard faults/s (game process, 1575 total)"
+    pub text: String,
+}
+
+/// Hard faults per second at or over this are shown in amber: 2.5 times the memory part's
+/// 20 per second reference (a POOR ratio of 0.57 on its own), about one read from disk or the
+/// page file per frame at 50 fps, where paging shows up as hitches.
+pub const PAGING_HIGH_PER_S: f64 = 50.0;
+
+pub fn paging(rep: &Value) -> Option<Paging> {
+    let h = &rep["run_summary"]["memory"]["hard_faults"];
+    if h["status"].as_str() != Some("measured") {
+        return None;
+    }
+    let per_s = f(h, "/per_s")?;
+    let total = f(h, "/count");
+    let high = per_s >= PAGING_HIGH_PER_S;
+    let text = match total {
+        Some(t) => format!("paging {per_s:.1} hard faults/s (game process, {t:.0} total)"),
+        None => format!("paging {per_s:.1} hard faults/s (game process)"),
+    };
+    Some(Paging { per_s, total, high, text })
+}
+
+/// The GPU's short name and its total dedicated VRAM: "RTX 5070 Ti 16 GB" (the name alone when
+/// the size is not recorded).
+pub fn gpu_line(rep: &Value) -> Option<String> {
+    let name = s(rep, "/system/gpus/0/model").or(s(rep, "/provenance/machine/gpu"))?;
+    let gpus = rep.pointer("/system/gpus").and_then(Value::as_array);
+    let mib = gpus.into_iter().flatten().find(|g| g["model"].as_str() == Some(name)).and_then(|g| f(g, "/vram_mib"))
+        .or_else(|| f(rep, "/provenance/machine/gpu_memory_mib"));
+    let short = name.replace("NVIDIA GeForce ", "").replace("AMD Radeon ", "Radeon ").replace("(TM)", "").replace("(R)", "");
+    Some(match mib {
+        Some(m) if m > 0.0 => format!("{} {:.0} GB", short.trim(), (m / 1024.0).round()),
+        _ => short.trim().to_string(),
+    })
 }
 
 /// The exact game/layer process's memory over the measured window (GiB). The big figure is the
@@ -477,6 +585,22 @@ pub struct PcRam {
 
 /// Available RAM under this while measuring explains hitches and paging (shown in amber).
 pub const LOW_AVAILABLE_GIB: f64 = 1.5;
+
+/// The judge words for a part's points against the 1000 reference: (lowest points, word,
+/// colour), best first. Below the last threshold: BAD.
+pub const JUDGES: [(f64, &str, u32); 4] = [
+    (1400.0, "EXCELLENT", 0x14c8a8),
+    (1000.0, "GOOD", 0x22c55e),
+    (700.0, "MEH", 0xeab308),
+    (400.0, "POOR", 0xf59e0b),
+];
+pub const JUDGE_BAD: (&str, u32) = ("BAD", 0xef4444);
+
+/// A part's judge word and its colour (0xRRGGBB): EXCELLENT from 1400 points, GOOD from 1000,
+/// MEH from 700, POOR from 400, else BAD. A part that is not measured has no word.
+pub fn judge(points: f64) -> (&'static str, u32) {
+    JUDGES.iter().find(|(min, _, _)| points >= *min).map(|(_, w, c)| (*w, *c)).unwrap_or(JUDGE_BAD)
+}
 
 const DOT: &str = " \u{00b7} ";
 
@@ -580,7 +704,7 @@ pub fn display(rep: &Value) -> Display {
         (Some(p), Some(fps)) => format!("Playable: {p:.1} % ({fps:.1} fps average)"),
         _ => "Playable: not measured (no valid measured shot)".into(),
     };
-    let parts = sc["parts"].as_array().into_iter().flatten().map(|p| {
+    let parts = parts_in_order(&sc).into_iter().map(|p| {
         let pts = p["points"].as_f64();
         PartLine {
             id: p["id"].as_str().unwrap_or("").into(),
@@ -614,9 +738,12 @@ pub fn display(rep: &Value) -> Display {
     if let Some(c) = cache_state(rep) {
         k.push(format!("Shader cache at launch: {c}"));
     }
-    let mem = &rep["run_summary"]["memory"];
-    if let Some(h) = f(mem, "/hard_faults/per_s") {
-        k.push(format!("Hard faults: {h:.1} per second"));
+    if let Some(p) = paging(rep) {
+        k.push(format!("Paging (game process): {:.1} hard faults per second{}{}", p.per_s,
+            p.total.map(|t| format!(", {t:.0} in total")).unwrap_or_default(), if p.high { " (high)" } else { "" }));
+    }
+    if let Some(b) = bottleneck(rep) {
+        k.push(format!("Bottleneck: {}", b.text));
     }
 
     let mut about = vec![];
@@ -683,7 +810,8 @@ pub fn display(rep: &Value) -> Display {
     if let Some(p) = &pc_ram {
         k.push(format!("{}{}", p.text, if p.low { " (low: explains hitches and paging)" } else { "" }));
     }
-    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram }
+    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram,
+        gpu: gpu_line(rep), bottleneck: bottleneck(rep), paging: paging(rep) }
 }
 
 #[cfg(test)]
@@ -711,7 +839,8 @@ mod tests {
                         {"id": "first_world_frame_to_ready", "status": "measured", "s": 15.0}],
                     "totals": [{"id": "launch_to_title", "status": "measured", "s": 20.0}],
                     "shader_cache_at_launch": "warm"}},
-            "run_summary": {"memory": {"private_commit_gib": {"status": "measured", "peak": 16.0}, "hard_faults": {"status": "measured", "per_s": 20.0}}},
+            "run_summary": {"memory": {"private_commit_gib": {"status": "measured", "peak": 16.0}, "hard_faults": {"status": "measured", "per_s": 20.0},
+                                       "gpu_dedicated_gib": {"status": "measured", "peak": 10.0}}},
             "system": {"ram": {"total_gib": 32.0}},
             "validity": {"valid": true, "flags": []},
         })
@@ -754,6 +883,21 @@ mod tests {
     }
 
     #[test]
+    fn judge_words_at_their_boundaries() {
+        assert_eq!(judge(2000.0).0, "EXCELLENT");
+        assert_eq!(judge(1400.0).0, "EXCELLENT");
+        assert_eq!(judge(1399.9).0, "GOOD");
+        assert_eq!(judge(1000.0).0, "GOOD");
+        assert_eq!(judge(999.9).0, "MEH");
+        assert_eq!(judge(700.0).0, "MEH");
+        assert_eq!(judge(699.9).0, "POOR");
+        assert_eq!(judge(400.0).0, "POOR");
+        assert_eq!(judge(399.9).0, "BAD");
+        assert_eq!(judge(0.0), ("BAD", 0xef4444));
+        assert_eq!(judge(1400.0).1, 0x14c8a8);
+    }
+
+    #[test]
     fn streaming_shots_do_not_count_in_playable() {
         let mut r = at_anchor();
         r["shots"][2]["frame_time"]["frames"] = json!(10_000);
@@ -766,7 +910,7 @@ mod tests {
         let r = json!({"shots": [shot("a", "outdoor-static", 600.0, 20.0, 33.0, 40.0, 20.0, 0.0, 0.0, 0.0)], "validity": {"valid": true}});
         let sc = compute(&r);
         assert_eq!(sc["status"], "partial");
-        for id in ["loading", "streaming", "memory"] {
+        for id in ["memory", "loading", "streaming"] {
             let p = sc["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap();
             assert_eq!(p["status"], "not_scored", "{id}");
             assert!(p["points"].is_null());
@@ -778,7 +922,7 @@ mod tests {
         let want = (0.40 * fr + 0.25 * sm) / 0.65;
         assert!((sc["total_exact"].as_f64().unwrap() - want).abs() < 0.01);
         let d = display(&r);
-        assert_eq!(d.qualifier, "(partial: loading, streaming, memory not measured)");
+        assert_eq!(d.qualifier, "(partial: memory, loading, streaming not measured)");
         assert!(d.partial);
     }
 
@@ -819,7 +963,7 @@ mod tests {
         let left: Vec<&str> = sc["shots_left_out"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
         assert_eq!(left, vec!["a", "run", "jump"]);
         // the streaming shot is gone: its hitches are not scored; the settle time came from it too
-        let st = sc["parts"][3]["components"].as_array().unwrap();
+        let st = sc["parts"][4]["components"].as_array().unwrap();
         assert_eq!(st[1]["status"], "not_scored");
         assert_eq!(st[0]["status"], "not_scored");
         // the remaining gated shot (jump) is flagged: share 1.0
@@ -832,12 +976,67 @@ mod tests {
         r["run"] = json!({"timeline_s": {"launch_to_first_3d_frame_s": 50.0, "first_3d_frame_to_ready_s": 15.0}});
         let sc = compute(&r);
         assert_eq!(pts(&sc, "loading"), Some(1000.0));
-        let p = &sc["parts"][2];
+        let p = &sc["parts"][3];
         assert_eq!(p["components"][0]["id"], "launch_to_ready");
         assert!(p["notes"][0].as_str().unwrap().contains("not recorded"));
         // twice as fast -> twice the points (no ceiling)
         r["run"]["timeline_s"]["launch_to_first_3d_frame_s"] = json!(17.5);
         assert_eq!(pts(&compute(&r), "loading"), Some(2000.0));
+    }
+
+    #[test]
+    fn vram_scores_in_memory_and_shared_only_when_measured() {
+        let mut r = at_anchor();
+        let comp = |sc: &Value, id: &str| sc["parts"][2]["components"].as_array().unwrap().iter().find(|c| c["id"] == id).cloned();
+        let first = compute(&r);
+        assert_eq!(sc_part_ids(&first), vec!["frame_rate", "smoothness", "memory", "loading", "streaming"]);
+        // val9: 12.23 GiB peak -> 10 / 12.23 = 0.818 (about 818 points on its own)
+        r["run_summary"]["memory"]["gpu_dedicated_gib"]["peak"] = json!(12.23);
+        let sc = compute(&r);
+        assert!((comp(&sc, "vram_peak").unwrap()["ratio"].as_f64().unwrap() - 0.8177).abs() < 0.001);
+        assert!(comp(&sc, "gpu_shared_peak").is_none(), "no shared counter: no component");
+        // 5 GiB is 2.0
+        r["run_summary"]["memory"]["gpu_dedicated_gib"]["peak"] = json!(5.0);
+        assert_eq!(comp(&compute(&r), "vram_peak").unwrap()["ratio"], json!(2.0));
+        // the shared counter, when measured, adds a component at 2 GiB
+        r["run_summary"]["memory"]["gpu_shared_gib"] = json!({"status": "measured", "peak": 2.0});
+        assert_eq!(comp(&compute(&r), "gpu_shared_peak").unwrap()["ratio"], json!(1.0));
+        // dedicated VRAM not measured: "not measured", the part still scored from the rest
+        r["run_summary"]["memory"]["gpu_dedicated_gib"] = json!({"status": "not_measured"});
+        let sc = compute(&r);
+        assert_eq!(comp(&sc, "vram_peak").unwrap()["status"], "not_scored");
+        assert!(pts(&sc, "memory").is_some());
+    }
+
+    fn sc_part_ids(sc: &Value) -> Vec<&str> {
+        sc["parts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn bottleneck_paging_and_gpu_line() {
+        let mut r = json!({"run_summary": {
+            "cpu": {"host_busiest_core_pct": {"status": "measured", "median": 94.5}},
+            "gpu": {"utilisation_pct": {"status": "measured", "median": 68.0}},
+            "memory": {"hard_faults": {"status": "measured", "per_s": 7.063, "count": 1575}}},
+            "system": {"gpus": [{"model": "NVIDIA GeForce RTX 5070 Ti", "vram_mib": 16303}]}});
+        assert_eq!(bottleneck(&r).unwrap().text, "CPU-bound: busiest core 94 %, GPU 68 %");
+        r["run_summary"]["gpu"]["utilisation_pct"]["median"] = json!(90.0);
+        assert_eq!(bottleneck(&r).unwrap().kind, "gpu");
+        r["run_summary"]["gpu"]["utilisation_pct"]["median"] = json!(85.0);
+        assert_eq!(bottleneck(&r).unwrap().kind, "mixed", "core busy but the GPU at 85 %: mixed");
+        r["run_summary"]["cpu"]["host_busiest_core_pct"]["median"] = json!(89.9);
+        r["run_summary"]["gpu"]["utilisation_pct"]["median"] = json!(50.0);
+        assert_eq!(bottleneck(&r).unwrap().kind, "mixed");
+        r["run_summary"]["gpu"]["utilisation_pct"]["status"] = json!("not_measured");
+        assert!(bottleneck(&r).is_none());
+        let p = paging(&r).unwrap();
+        assert_eq!(p.text, "paging 7.1 hard faults/s (game process, 1575 total)");
+        assert!(!p.high);
+        r["run_summary"]["memory"]["hard_faults"]["per_s"] = json!(50.0);
+        assert!(paging(&r).unwrap().high);
+        assert_eq!(gpu_line(&r).unwrap(), "RTX 5070 Ti 16 GB");
+        r["system"]["gpus"][0]["vram_mib"] = Value::Null;
+        assert_eq!(gpu_line(&r).unwrap(), "RTX 5070 Ti");
     }
 
     #[test]

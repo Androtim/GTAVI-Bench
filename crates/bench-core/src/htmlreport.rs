@@ -160,7 +160,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;bo
 
 fn part_rows(sc: &Value) -> String {
     let mut h = String::new();
-    for p in sc["parts"].as_array().into_iter().flatten() {
+    for p in score::parts_in_order(sc) {
         let pts = p["points"].as_f64();
         let bar = match pts {
             Some(v) => format!("<div class=bar title=\"0 to 2000 points; the line is the 1000-point reference\"><i style=\"width:{:.1}%\"></i><b></b></div>", (v / 20.0).min(100.0)),
@@ -168,7 +168,7 @@ fn part_rows(sc: &Value) -> String {
         };
         h += &format!("<tr><td>{}</td><td class=n>{:.0} %</td><td class=n>{}</td><td>{}</td></tr>",
             esc(p["label"].as_str().unwrap_or("")), p["weight"].as_f64().unwrap_or(0.0) * 100.0,
-            pts.map(|v| format!("{} points", v.round() as i64)).unwrap_or_else(|| format!("not measured: {}", esc(p["reason"].as_str().unwrap_or("")))), bar);
+            pts.map(|v| { let (w, c) = score::judge(v); format!("{} points <b style=\"color:#{c:06x}\">{w}</b>", v.round() as i64) }).unwrap_or_else(|| format!("not measured: {}", esc(p["reason"].as_str().unwrap_or("")))), bar);
     }
     h
 }
@@ -177,11 +177,12 @@ fn how_computed(sc: &Value) -> String {
     let mut h = String::from("<p class=muted>Every part is <b>1000 &times; the geometric mean of its components' ratios</b>; a ratio is 1.0 at the component's anchor (the reference experience: a console-like 30 fps). \
         Forms: <code>ratio</code> = x / ref (higher is better) or ref / x (lower is better, x at least ref / 20), unbounded; <code>harmonic</code> = 2 ref / (x + ref) for counts and excesses whose best value is 0 (2.0 at 0, 1.0 at the anchor). \
         The total is &Sigma;(weight &times; points) / &Sigma;(weight) over the parts that were scored; a part without input is <i>not measured</i> (never 0 points) and makes the total <i>partial</i>. \
+        Each part's word judges its points against the 1000 reference: <b style=\"color:#14c8a8\">EXCELLENT</b> from 1400, <b style=\"color:#22c55e\">GOOD</b> 1000&ndash;1399, <b style=\"color:#eab308\">MEH</b> 700&ndash;999, <b style=\"color:#f59e0b\">POOR</b> 400&ndash;699, <b style=\"color:#ef4444\">BAD</b> under 400; a part not measured has no word. \
         Playable % = average fps / 30 &times; 100, the average being frames / measured seconds over the valid measured shots outside the streaming category. \
         Definition: <code>");
     h += &esc(sc["version"].as_str().unwrap_or(""));
     h += "</code>, docs/DESIGN.md, \"Score\".</p>";
-    for p in sc["parts"].as_array().into_iter().flatten() {
+    for p in score::parts_in_order(sc) {
         h += &format!("<h3>{} &middot; weight {:.0} % &middot; {}</h3><table><tr><th>Component</th><th>Input</th><th>Anchor (ref)</th><th>Form</th><th>Ratio</th></tr>",
             esc(p["label"].as_str().unwrap_or("")), p["weight"].as_f64().unwrap_or(0.0) * 100.0,
             p["points"].as_f64().map(|v| format!("{v:.1} points")).unwrap_or_else(|| "not measured".into()));
