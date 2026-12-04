@@ -4,7 +4,19 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [Unreleased]
+## [0.5.25] - Unreleased
+
+### Added
+
+- Disk caps: dev builds keep line tables only and test builds no incremental data; `scripts\prune-target.ps1` keeps a cargo target folder under a cap (30 GB for target-test) and runs at the end of `build-release.ps1`, never while cargo or rustc runs.
+- Run retention (`[retention]` in config.toml): runs older than 7 days lose their raw files (reports, HTML, pictures, run.json and events stay); videos go after 7 days unless the run folder has a `pinned` file. Applied at launcher start and after every run, never to the run going now; logged in retention-log.txt.
+- Settings > Advanced lists shader caches unused for 14 days, each with a Remove button; nothing is removed silently.
+
+### Changed
+
+- PortWatch is exact when the port's internal resolution is right (2560x1440 for 4K Quality), whatever the window or desktop size (owner, 2026-12-04). A port told 3840x2160 is exact before the run on any desktop, and after the run its internal resolution is read from its own log (each family's `[portwatch] render_log`). The run is closest only when that resolution or the mode differs; with no log line it is "not confirmed". HITMAN-V7 counts as a fixed 3840x2160 output. `PORTWATCH_OUTPUT_NOT_4K` is now info, and its detail says "internal WxH -> output WxH (from the port's log), shown in a WxH window".
+- Closest PortWatch in plain words: each mismatch gets a short reason in the launcher next to the technical one (report, HTML); the warning is one line per mismatch plus one on running it exactly, with the DSR steps behind a How? toggle.
+- The VIctory family's Warm shaders and run (profile `victory`: kilo-nvidia, VIctory-NVIDIA) translates the game's shaders only (`victory shaders <game>`, with the launch's switches in its environment) and lets the warm-up route make the pipelines it uses, as for Darner and longroad. On a cold cache whose pipeline list had fewer than 1000 used pipelines, `play`'s own preload made every pipeline of the book; that is opt-in only now ("Precompile every shader of the game first", `--full-preload`). A cache that holds a used list of 1000 or more keeps `play`'s preload of those pipelines only. The `prewarm-plan` event records the path taken (`path.taken`: `translate-only`, `used-preload`, `full-preload` or `none`) and why. Every profile is checked: none makes every pipeline before the game without the opt-in.
 
 ### Fixed
 
@@ -17,7 +29,6 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 - Darner's preload window is no longer taken for the game window (Bench 0.5.23 run of 2026-12-04 17:41: the run went to "Waiting for the title screen" 4.8 s after the launch while Darner made pipelines for 50 min, and the overlay sat on the small preload window in the middle of the desktop). Profiles name such windows (`[launch] preload_window_classes`, Darner's `DarnerPreload`); while one is up the run stays in its precompile step and shows the port's "N of M" progress and time left in the launcher. The overlay attaches only to the game's own picture: never a helper or preload window, a hidden, minimised or tiny one.
 - Darner's Warm shaders and run translates the game's shaders only (`darner shaders <game>`, about 2 min, with the launch's switches in its environment) and lets the warm-up route make the pipelines it uses, as for longroad. Its preload of every pipeline in the book (`DARNER_FIRST_START_PRELOAD=1`: 76,631 to make in that run) is opt-in only ("Precompile every shader of the game first", `--full-preload`).
-- The VIctory family's Warm shaders and run (profile `victory`: kilo-nvidia, VIctory-NVIDIA) translates the game's shaders only (`victory shaders <game>`, with the launch's switches in its environment) and lets the warm-up route make the pipelines it uses, as for Darner and longroad. On a cold cache whose pipeline list had fewer than 1000 used pipelines, `play`'s own preload made every pipeline of the book; that is opt-in only now ("Precompile every shader of the game first", `--full-preload`). A cache that holds a used list of 1000 or more keeps `play`'s preload of those pipelines only. The `prewarm-plan` event records the path taken (`path.taken`: `translate-only`, `used-preload`, `full-preload` or `none`) and why. Every profile is checked: none makes every pipeline before the game without the opt-in.
 - A run whose launcher had just seeded the cache from the play cache now records that seed in its `play-seed` event (`seeded_before`) instead of only "already copied from this play cache".
 - A finished Warm shaders and run was marked Failed because the report schema lacked the warm-up readiness methods `warmup-capped` and `warmup-quiet`. Both are accepted now, and a report that fails its schema check no longer fails a completed run: the problems go to `report-problems.txt` and the result's message, and the raw data is kept.
 - PortWatch no longer says "exact" when it was not. Before the launch, missing DLSS files mean the closest upscaler, and a port told 3840x2160 on a smaller desktop runs closest at the desktop's size. After the run, a missing wanted runtime or a captured frame that is not 3840x2160 turns the result into PortWatch (closest), with the Not exact badge.

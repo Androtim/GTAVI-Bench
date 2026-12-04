@@ -1591,10 +1591,11 @@ mod portwatch_tests {
         assert!(!plan.exact(), "{plan:?}");
         let w = plan.warning().unwrap();
         assert!(w.contains("2560x1440 (desktop)") && plan.desktop_hint.as_deref().unwrap().contains("DSR") && plan.desktop_steps.as_deref().unwrap().contains("DSR") && !w.contains("never changes Windows"), "{w}");
-        // a port whose menu file sets the resolution: its window is held to the desktop's size, so the
-        // 3840x2160 output can't be confirmed before the run: the desktop's size, closest (2026-12-04)
+        // a port whose menu file sets the resolution: told 3840x2160, exact whatever the desktop's size;
+        // its internal resolution is checked in its log after the run (owner, 2026-12-04: "look as long
+        // as internal res is good then i'm good")
         let plan = svc.portwatch_gate(&victory(), &r).unwrap();
-        assert!(!plan.exact() && plan.short_line() == "output 3840x2160 \u{2192} 2560x1440 (desktop)", "{plan:?}");
+        assert!(plan.exact() && plan.settings["output_resolution"] == "3840x2160" && plan.note.contains("internal resolution is checked in its log"), "{plan:?}");
         // AMD gets the VSR steps
         let amd = host(&[("AMD Radeon RX 7900 XTX", 24576)], 1920, 1080);
         let r = amd.resolve(&amd.load_preset("portwatch").unwrap());
