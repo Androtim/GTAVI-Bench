@@ -340,7 +340,8 @@ Per-frame draws from the layer's frame log are used when it has them; otherwise 
 (those in the window, else the last two; a line older than 12 s waits). The seconds from the move
 to settled are a loading metric: each shot's `stream_settle_s`; the `stream-gate` end event records
 the `criterion` that settled it. After `timeout_s` (20 s) the shot runs anyway and is flagged
-`STREAM_NOT_SETTLED` (a warning: the shot counts, its card shows a STREAMING badge).
+`STREAM_NOT_SETTLED` (a warning: the shot counts, its card shows a STREAMING badge). A shot's own
+time of day is set inside the hold, so its 1 s readback overlaps the wait.
 
 Owner-play evidence (2026-12-04, a 4 km jump to the city):
 
