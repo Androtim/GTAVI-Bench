@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! One file per run (docs/DESIGN.md, "One file per run"): at the end of a run every raw file
-//! moves into `data/`, the tool writes `<base>.html` (self-contained, the report embedded) and
-//! `<base>.png` (the result image) at the top of the run folder, and `<base>-mosaic.jpg` when
-//! the stills mosaic is on; then `data/` is deleted unless raw data is kept (`[output] keep_raw`,
-//! the launcher's checkbox, `--keep-raw`), the run failed or is invalid, or the HTML did not read
-//! back. A video (its own checkbox) is kept in `data/` either way.
+//! moves into `data/`, the tool writes `<base>.html` (self-contained, the report embedded),
+//! `<base>.png` (the result image) at the top of the run folder, `frame-time-log.csv` (the
+//! measured pass's presents in PresentMon's CSV format, when Bench's present capture or the user's
+//! PresentMon measured) and `<base>-mosaic.jpg` when the stills mosaic is on; then `data/` is
+//! deleted unless raw data is kept (`[output] keep_raw`, the launcher's checkbox, `--keep-raw`),
+//! the run failed or is invalid, or the HTML did not read back. A video (its own checkbox) is
+//! kept in `data/` either way.
 
 use bench_core::{card, htmlreport, mosaic, runfolder, score};
 use serde_json::{json, Value};
@@ -67,7 +69,8 @@ pub fn get(run_dir: &Path) -> Option<Finalized> {
 }
 
 fn is_ours(name: &str) -> bool {
-    name.starts_with("GTAVI-Bench ") && (name.ends_with(".html") || name.ends_with(".png") || name.ends_with("-mosaic.jpg"))
+    (name.starts_with("GTAVI-Bench ") && (name.ends_with(".html") || name.ends_with(".png") || name.ends_with("-mosaic.jpg")))
+        || name == bench_core::pmlog::FILE
 }
 
 /// Move every top-level entry of the run folder into data/ (the port's own `data` folder as
@@ -246,7 +249,7 @@ pub fn finalize(run_dir: &Path, opt: &Options) -> Finalized {
 
 fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     let mut fin = Finalized::default();
-    let (raw, names) = match move_raw(run_dir) {
+    let (raw, mut names) = match move_raw(run_dir) {
         Ok(n) => (run_dir.join(DATA), Some(n)),
         Err(e) => {
             fin.problems.push(format!("raw files left in place: {e}"));
@@ -274,6 +277,15 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     };
     score::attach(&mut rep);
     push_note(&mut rep, &format!("result image fonts: {}", card::fonts_used().join(", ")));
+    // the frame-time log in PresentMon's format beside the HTML (kept), the whole capture's in
+    // data/ (goes with it); without a measured capture the record says why (docs/DESIGN.md)
+    let (log, made) = bench_core::pmlog::write_logs(&raw, run_dir, &rep);
+    if rep["recording"].is_object() {
+        rep["recording"]["frame_time_log"] = log;
+    }
+    if let Some(n) = names.as_mut() {
+        n.extend(made);
+    }
     let base = htmlreport::file_base(&rep);
 
     // owner, 2026-12-04: "dont render an image when cancelling a test & not a single run was
@@ -507,6 +519,37 @@ mod tests {
         assert!(a.raw_note.contains("Keep raw data"));
         // once per folder
         assert_eq!(finalize(&d, &opts(false, false, false)).html, f.html);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn the_frame_time_log_stays_beside_the_html_when_data_goes() {
+        let d = run_folder("pmlog", true);
+        let t0 = 1_796_000_000.0;
+        let mut rep = report(true);
+        rep["segments"] = json!([{"id": "a", "measured": true, "start_s": 1.0, "end_s": 3.0}]);
+        std::fs::write(d.join("report.json"), serde_json::to_string(&rep).unwrap()).unwrap();
+        std::fs::write(d.join("run.json"), json!({"process": {"name": "victory.exe", "pid": 77},
+            "external_tools": {"present_etw": {"status": "measured"}}}).to_string()).unwrap();
+        std::fs::write(d.join("markers.jsonl"), format!("{}\n", json!({"event": "t0", "t": t0}))).unwrap();
+        let mut csv = format!("{}\n", bench_core::presents::PRESENTS_HEADER);
+        for i in 0..500 {
+            csv += &format!("{:.6},0.100,{},{},Composed: Flip,token-confirmed,DXGI,0x1234,0,0x0,7,\n", t0 + i as f64 * 0.01,
+                if i % 5 == 4 { "" } else { "12.000" }, if i % 5 == 4 { "discarded" } else { "displayed" });
+        }
+        std::fs::write(d.join("presents.csv"), csv).unwrap();
+        let f = finalize(&d, &opts(false, false, false));
+        assert!(f.problems.is_empty(), "{:?}", f.problems);
+        assert!(!f.raw_kept && !d.join("data").exists(), "raw data deleted, the whole capture's log with it");
+        assert_eq!(top(&d), vec!["GTAVI-Bench victory.html".to_string(), "GTAVI-Bench victory.png".to_string(), bench_core::pmlog::FILE.to_string()]);
+        let log = std::fs::read_to_string(d.join(bench_core::pmlog::FILE)).unwrap();
+        assert!(log.starts_with(&format!("\u{feff}{}\r\n", bench_core::pmlog::HEADER)));
+        assert_eq!(log.lines().count(), 1 + 200, "the measured pass: 2 s at 100 presents a second");
+        let html = std::fs::read_to_string(f.html.as_ref().unwrap()).unwrap();
+        assert!(html.contains("<a href=\"frame-time-log.csv\">frame-time-log.csv</a>"));
+        let back = htmlreport::extract_report(&html).unwrap();
+        assert_eq!(back["recording"]["frame_time_log"]["presents"], 200);
+        assert_eq!(back["recording"]["frame_time_log"]["dropped"], 40);
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 

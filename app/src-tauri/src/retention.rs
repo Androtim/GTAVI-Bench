@@ -207,10 +207,12 @@ mod tests {
         let root = t.path();
         // old, finished run with kept raw data and a video
         let old = root.join("20261201-100000-darner-standard");
-        for f in ["data/run.json", "data/report.json", "data/events.jsonl", "data/stills/s1.png", "GTAVI-Bench x.html", "GTAVI-Bench x.png"] {
+        for f in ["data/run.json", "data/report.json", "data/events.jsonl", "data/stills/s1.png", "GTAVI-Bench x.html", "GTAVI-Bench x.png",
+                  "frame-time-log.csv"] {
             write(&old.join(f), 10);
         }
         write(&old.join("data/frames.csv"), 1000);
+        write(&old.join("data/frame-time-log-full.csv"), 200);
         write(&old.join("data/layer-data/victory.log"), 500);
         write(&old.join("data/video.mp4"), 3000);
         // old pinned run: the video stays
@@ -229,18 +231,21 @@ mod tests {
         write(&root.join("cache/standard/pipelines.bin"), 1000);
 
         let s = sweep(root, &Policy::default(), now(), None);
-        assert_eq!((s.runs, s.files, s.bytes), (1, 3, 1000 + 500 + 3000), "{s:?}");
-        for keep in ["data/run.json", "data/report.json", "data/events.jsonl", "data/stills/s1.png", "GTAVI-Bench x.html", "GTAVI-Bench x.png"] {
+        assert_eq!((s.runs, s.files, s.bytes), (1, 4, 1000 + 200 + 500 + 3000), "{s:?}");
+        for keep in ["data/run.json", "data/report.json", "data/events.jsonl", "data/stills/s1.png", "GTAVI-Bench x.html", "GTAVI-Bench x.png",
+                  "frame-time-log.csv"] {
             assert!(old.join(keep).is_file(), "{keep}");
         }
         assert!(!old.join("data/frames.csv").exists() && !old.join("data/video.mp4").exists());
+        // the measured pass's frame-time log stays beside the HTML; the whole capture's is raw
+        assert!(!old.join("data/frame-time-log-full.csv").exists());
         assert!(!old.join("data/layer-data").exists(), "the emptied folder goes too");
         assert!(pinned.join("data/video.mp4").is_file());
         assert!(recent.join("data/frames.csv").is_file());
         assert!(other.join("frames.csv").is_file());
         assert!(root.join("cache/standard/pipelines.bin").is_file());
         let log = std::fs::read_to_string(root.join(LOG)).unwrap();
-        assert!(log.contains("20261201-100000-darner-standard: removed 3 files"), "{log}");
+        assert!(log.contains("20261201-100000-darner-standard: removed 4 files"), "{log}");
 
         // the run going now is skipped; turned off, nothing happens
         write(&recent.join("data/frames.csv"), 1000);

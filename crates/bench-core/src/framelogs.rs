@@ -233,8 +233,8 @@ pub struct PresentMonTimes {
     pub frame_types: std::collections::BTreeMap<String, u64>,
 }
 
-/// Parse a PresentMon CSV. A present counts as displayed when `MsUntilDisplayed` (2.x) is a
-/// number, or `Dropped` (1.x) is 0, or neither column exists. Its display time is the present
+/// Parse a PresentMon CSV. A present counts as displayed when `Dropped` (1.x) is 0, else (2.x,
+/// no `Dropped`) when `MsUntilDisplayed` is a number, or when neither column exists. Its display time is the present
 /// start plus `MsUntilDisplayed` when known (else the present start).
 pub fn read_presentmon(text: &str) -> Result<PresentMonTimes, String> {
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
@@ -258,9 +258,10 @@ pub fn read_presentmon(text: &str) -> Result<PresentMonTimes, String> {
         integer_times &= f[tcol].chars().all(|c| c.is_ascii_digit());
         rows_all += 1;
         let u = until.and_then(|c| f.get(c)).and_then(|v| v.parse::<f64>().ok());
+        // 1.x writes MsUntilDisplayed 0 for a dropped present: its Dropped column decides
         let shown = match (until, dropped) {
-            (Some(_), _) => u.is_some(),
-            (None, Some(c)) => f.get(c).map(|v| *v == "0").unwrap_or(false),
+            (_, Some(c)) => f.get(c).map(|v| *v == "0").unwrap_or(false),
+            (Some(_), None) => u.is_some(),
             (None, None) => true,
         };
         let chain = swap.and_then(|c| f.get(c)).unwrap_or(&"").to_string();

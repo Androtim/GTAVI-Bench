@@ -388,11 +388,11 @@
   /** The bottom bar's "Run with elevated privileges" button and its one short line. Shown under
    *  the service's rule (lv.elevate: this account may not capture, the port logs no frames, the
    *  layer isn't unsupported); a message from a declined or failed relaunch replaces the line. */
-  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this port gives 5-second averages only, no per-frame times or stutter.";
+  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this port gives 5-second averages only: no per-frame times, no stutter and no PresentMon-format frame-time log.";
   // the soft offer: the port logs its own frames (the service sends the marker "more-data")
   const ELEVATE_SOFT = "more-data";
   const ELEVATE_SOFT_TITLE = "More data with administrator rights";
-  const ELEVATE_SOFT_TEXT = "Frame times come from the port's own log. As administrator, Bench times every frame from Windows present events, the same way for every port, and adds displayed and dropped frames, display latency and the presentation mode.";
+  const ELEVATE_SOFT_TEXT = "Without administrator rights, Bench can't record present events: frame times come from the port's own log and no PresentMon-format frame-time log is written. As administrator, Bench times every frame from Windows present events, the same way for every port, and adds displayed and dropped frames, display latency and the presentation mode.";
   function elevateButton(lv, msg, hideSoft) {
     if (!lv || !lv.elevate) return { shown: false, soft: false, title: "", note: "" };
     if (lv.elevate === ELEVATE_SOFT) {

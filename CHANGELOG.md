@@ -6,9 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+### Added
+
+- A frame-time log in PresentMon's format, without PresentMon installed: every run measured by Bench's own present capture (Bench run as administrator, or the account in Performance Log Users) gets `frame-time-log.csv` beside its HTML, the presents of the game's main swap chain from the first measured shot's start to the last one's end, in PresentMon's 1.x-metrics CSV layout as PresentMon 2.6.0 writes it with `--v1_metrics` (for sites that take a PresentMon, CapFrameX or OCAT log). It is never deleted with the raw data; with raw data kept, `data\frame-time-log-full.csv` holds the whole capture. When only the user's own PresentMon measured, its CSV is copied there unchanged. The HTML links to it; without a measured capture it says "No PresentMon-format log: run Bench as administrator to record one" (never on the result image). The report records it in `recording.frame_time_log`.
+
 ### Changed
 
 - Text: dropped needless 'offline' mentions.
+- The launcher's administrator banners say that without administrator rights no PresentMon-format frame-time log is written.
+
+### Fixed
+
+- Reading a PresentMon 1.x CSV with display tracking counted its dropped presents as displayed (1.x writes `MsUntilDisplayed` 0 for them): the `Dropped` column now decides.
 
 ## [1.0.4] - Unreleased
 
