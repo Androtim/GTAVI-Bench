@@ -164,7 +164,7 @@ impl Stills {
                                 Err(e) => s.error = Some(format!("JPEG: {e}")),
                             }
                             if job.n == 0 {
-                                let _ = std::fs::copy(d2.join(&name), d2.join(format!("{}.jpg", safe_name(&job.shot))));
+                                // `<shot>-0.jpg` is the shot's still (no `<shot>.jpg` copy: it was byte-identical)
                                 thumb = Some((job.title.clone(), tw, th, bgr));
                             }
                         }
@@ -288,9 +288,10 @@ mod tests {
         let (all, contact) = st.finish(Duration::from_secs(20));
         assert_eq!(all.len(), 4);
         assert!(all.iter().all(|s| s.error.is_none() && s.file.is_some()), "{all:?}");
-        for f in ["stills/a-shot.jpg", "stills/a-shot-1.jpg", "stills/b-shot.jpg", "stills/contact.jpg"] {
+        for f in ["stills/a-shot-0.jpg", "stills/a-shot-1.jpg", "stills/b-shot-0.jpg", "stills/contact.jpg"] {
             assert!(dir.join(f).is_file(), "{f}");
         }
+        assert!(!dir.join("stills/a-shot.jpg").exists(), "no copy of the first still");
         assert_eq!(contact.as_deref(), Some("stills/contact.jpg"));
         let _ = std::fs::remove_dir_all(&dir);
     }

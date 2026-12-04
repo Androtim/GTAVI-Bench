@@ -637,7 +637,7 @@ pub fn is_hero(shot: &Value) -> bool {
 /// left out of the score), then any valid shot's still. [`pick_backdrop`] chooses among them.
 pub fn backdrop_candidates(rep: &Value) -> Vec<(String, bool)> {
     let stills: Vec<&str> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-    let still_of = |id: &str| stills.iter().find(|p| p.rsplit('/').next().map(|n| n.trim_end_matches(".jpg")) == Some(id)).map(|p| p.to_string());
+    let still_of = |id: &str| stills.iter().find(|p| crate::runfolder::still_shot_id(p).as_deref() == Some(id)).map(|p| p.to_string());
     let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().collect();
     let clean = |s: &Value| s["valid"] == true && !score::flag_codes(s).iter().any(|c| score::EXCLUDE_FLAGS.contains(&c.as_str()));
     let mut out: Vec<(String, bool)> = vec![];

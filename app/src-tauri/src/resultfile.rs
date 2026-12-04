@@ -158,7 +158,7 @@ pub fn thumbs_of(rep: &Value, raw: &Path) -> Vec<(String, Vec<u8>)> {
     rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten()
         .filter_map(Value::as_str)
         .filter_map(|rel| {
-            let id = rel.rsplit('/').next()?.trim_end_matches(".jpg").to_string();
+            let id = bench_core::runfolder::still_shot_id(rel)?;
             bench_win::imageio::thumbnail(&still_path(raw, rel), THUMB_W).ok().map(|b| (id, b))
         }).collect()
 }

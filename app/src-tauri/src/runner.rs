@@ -2808,8 +2808,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         grab.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let errors: Vec<String> = all.iter().filter_map(|s| s.error.as_ref().map(|e| format!("{} #{}: {e}", s.shot, s.n))).collect();
         let hero = defs::path_shots(&ctx.path.data).iter().find(|s| s.get("hero") == Some(&json!(true))).map(|s| vstr(&s["id"]));
+        // each shot's still is its first one, `stills/<shot>-0.jpg` (no `<shot>.jpg` copy since 2026-12-04)
         let shots_rec: Vec<Value> = all.iter().filter(|s| s.n == 0 && s.file.is_some())
-            .map(|s| json!({"shot": s.shot, "segment": s.segment, "file": format!("stills/{}.jpg", bench_win::stills::safe_name(&s.shot)),
+            .map(|s| json!({"shot": s.shot, "segment": s.segment, "file": s.file,
                             "width": s.width, "height": s.height})).collect();
         // no hero tag on the path: no hero still (the score card picks its own)
         let hero_rec = hero.as_ref().and_then(|h| shots_rec.iter().find(|r| r["shot"] == json!(h)).cloned());

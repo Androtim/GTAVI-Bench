@@ -93,7 +93,7 @@ pub fn shot_stills(rep: &serde_json::Value, raw: &Path, width: u32) -> Vec<(Stri
     rep.pointer("/recording/video/stills").and_then(serde_json::Value::as_array).into_iter().flatten()
         .filter_map(|v| v.as_str())
         .filter_map(|rel| {
-            let id = rel.rsplit('/').next()?.trim_end_matches(".jpg").to_string();
+            let id = bench_core::runfolder::still_shot_id(rel)?;
             let img = decode(&raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).ok()?;
             Some((id, scaled(&img, width)))
         })

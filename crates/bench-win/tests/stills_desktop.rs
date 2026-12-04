@@ -103,7 +103,7 @@ fn stills_cost_the_fake_game_little_and_are_saved() {
     assert_eq!(stills.len(), 8);
     assert!(stills.iter().all(|s| s.error.is_none() && s.width == 1600 && s.height == 900), "{stills:?}");
     for k in 0..4 {
-        assert!(dir.join(format!("stills/shot-{k}.jpg")).is_file());
+        assert!(dir.join(format!("stills/shot-{k}-0.jpg")).is_file());
         assert!(dir.join(format!("stills/shot-{k}-1.jpg")).is_file());
     }
     assert_eq!(contact.as_deref(), Some("stills/contact.jpg"));

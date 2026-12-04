@@ -24,7 +24,7 @@ pub fn tiles(rep: &Value) -> Vec<(String, String)> {
     let stills: Vec<&str> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     rep.get("shots").and_then(Value::as_array).into_iter().flatten().filter_map(|s| {
         let id = s.get("id")?.as_str()?;
-        let path = stills.iter().find(|p| p.rsplit('/').next().map(|n| n.trim_end_matches(".jpg")) == Some(id))?;
+        let path = stills.iter().find(|p| crate::runfolder::still_shot_id(p).as_deref() == Some(id))?;
         let name = s.get("title").and_then(Value::as_str).unwrap_or(id);
         let fps = s.pointer("/frame_time/mean_fps").and_then(Value::as_f64)
             .map(|v| format!("{v:.1} fps average")).unwrap_or_else(|| "fps not measured".into());

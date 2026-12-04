@@ -307,6 +307,14 @@ fn video_details(folder: &Path, meta: &Value, v: &mut Value) {
     }
 }
 
+/// The shot a listed still belongs to, from its file name: `stills/<shot>-0.jpg` (the stills
+/// worker's first still, 2026-12-04: the `<shot>.jpg` copy is no longer written) or an older
+/// run's `stills/<shot>.jpg`.
+pub fn still_shot_id(rel: &str) -> Option<String> {
+    let name = rel.rsplit(['/', '\\']).next()?.strip_suffix(".jpg")?;
+    Some(name.strip_suffix("-0").unwrap_or(name).to_string())
+}
+
 fn read_events(p: &Path) -> Vec<Value> {
     if !p.is_file() {
         return vec![];
@@ -666,6 +674,14 @@ mod raw_folder_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_still_names_its_shot_with_or_without_the_first_still_suffix() {
+        assert_eq!(still_shot_id("stills/pier-0.jpg").as_deref(), Some("pier"));
+        assert_eq!(still_shot_id("stills/pier.jpg").as_deref(), Some("pier"), "an older run's copy");
+        assert_eq!(still_shot_id("stills/pier-10.jpg").as_deref(), Some("pier-10"));
+        assert_eq!(still_shot_id("stills/contact.png"), None);
+    }
 
     /// Defect 31 (Run 13, HITMAN-V7): stats lines every ~5 s and no `frame times:` lines gave the
     /// frame collector nothing (COLLECTOR_DROPPED layer_frame_log, frames n=0) while readiness read
