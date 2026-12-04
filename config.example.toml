@@ -28,6 +28,17 @@ map = ""                      # local camera/clock map for your game build, JSON
                               # docs/DESIGN.md, "Camera map"); not distributed with this repository
 
 # path_write_hz = 500         # the path player's frame writes a second during a moving shot (docs/DESIGN.md, "Path player")
+# stream_focus = true         # point the title's streaming focus at the pinned camera (needs a "focus" section in the map;
+                              # docs/DESIGN.md, "Streaming focus"); false: the world streams around the player only
+# state_wait_s = 120          # longest wait before a measured segment for camera-state watches marked "wait"
+
+[stream]                      # the streaming gate after a far camera jump (docs/DESIGN.md, "Streaming focus")
+# min_move_m = 50             # jumps shorter than this are not gated
+# min_s = 3                   # never settled sooner
+# window_s = 4                # draws must hold steady (and no hitch) over this many seconds
+# draws_tol = 0.05            # within +/- 5 % of their median
+# hitch_ms = 100              # a frame this long means the world is still streaming
+# timeout_s = 60              # then the shot runs anyway, flagged STREAM_NOT_SETTLED
 
 [scout]                       # scouting survey for path authors (docs/DESIGN.md, "Scouting survey"); leave off for benchmarks
 enabled = false               # true: after the fixed shots, hold candidate poses around the spawn (about 3 min) and write scout.json

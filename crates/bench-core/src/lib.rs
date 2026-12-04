@@ -22,6 +22,7 @@ pub mod runfolder;
 pub mod shadercache;
 pub mod stats;
 pub mod status;
+pub mod stream;
 pub mod summarize;
 
 pub use defs::{Loaded, Source, TimelineEntry};

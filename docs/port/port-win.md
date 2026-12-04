@@ -116,6 +116,20 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
   `play_path(&pin, &plan, t0, clock, stop, csv, PlayerOptions)`: the path player (holds written
   once, moves at `write_hz` 500 without suspension, first 60 bytes only; readback rows of
   `PATH_HOLD_HEADER`; returns a summary). See DESIGN.md, "Path player".
+  `play_path_on(&pin, &plan, &TimelineClock, clock, stop, csv, PlayerOptions)` does the same on a
+  shared `TimelineClock` (`hold(tl)`, `release(wall)`, `at(wall)`, `wall(tl)`, `offset()`); the
+  streaming and camera-state gates hold it. With `PlayerOptions::focus`, the player also moves the
+  streaming focus (each segment's first pose, 60 Hz along a move with its velocity).
+- Streaming focus: the map's `focus` section (`signature` of the title's SET_FOCUS_POS_AND_VEL body;
+  `type_rip`, `pos_rip`, `vel_rip` as [disp32 offset, instruction end]; `position_type` 2;
+  `sector_m` [32, 32]). `CameraPin::focus` / `focus_error` after `resolve` (never fails the pin);
+  `set_focus(world)` (restored with the pin, type first), `move_focus(world, vel)`,
+  `focus_state()`, `focus_world(frame)` = `frame_world(frame, position_floats, sector_m)`.
+- Camera state: the map's `state` list (`MapState`: `at` = `MapLocator` with `va` | `signature` +
+  `signature_offset` + `rips` | `frame_offset`, then `deref` hops and `add`; `mode` hold | watch;
+  `value`, `mask`, `flag_when` equals | differs | f32_above, `threshold`, `flag`, `severity`,
+  `wait`, `restore`). `CameraPin::state` / `state_errors`; `apply_state()` (holds, restored with the
+  pin), `check_state() -> Vec<StateHit>` (rewrites drifted holds; `onset` when newly raised).
   The plain 4 Hz `camera-hold.csv` loop (no plan) is left to the caller on top of `read_back`;
   `hold_row(raw, reference)` formats one row of `HOLD_HEADER`
   (`t,elapsed,x,y,z,fx,fy,fz,fov,clock_flag,clock_hms,max_abs_dev,identical,ux,uy,uz`). The frame

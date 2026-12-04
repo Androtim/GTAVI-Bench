@@ -853,6 +853,36 @@ impl Watch {
     }
 }
 
+/// The streaming gate's own tails of the per-frame log and the play log (separate from [`Watch`]
+/// for the same reason as [`NowSource`]): draws, frame times and pipelines being made after a
+/// far camera move, fed to a [`bench_core::stream::SettleDetector`].
+struct GateSource {
+    frames: Option<framewatch::FrameTail>,
+    play: Option<framewatch::Tail>,
+}
+
+impl GateSource {
+    /// Read what is new into `det` (rows from before its move are ignored by it).
+    fn poll(&mut self, det: &mut bench_core::stream::SettleDetector) {
+        let host = now();
+        if let Some(ft) = self.frames.as_mut() {
+            let lines = ft.tail.lines();
+            if !lines.is_empty() {
+                for r in ft.feed(&lines, host) {
+                    det.frame(r.seen_at, r.draws, r.frame_ms);
+                }
+            }
+        }
+        if let Some(t) = self.play.as_mut() {
+            for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
+                if let Some(h) = bench_core::framelogs::parse_stats_line(line) {
+                    det.stats_line(host, Some(h.draws), h.making);
+                }
+            }
+        }
+    }
+}
+
 /// The status line's "Now" value, from its own tail of the per-frame log (or of the play log's
 /// average line when there is no per-frame log). Separate from [`Watch`] on purpose: refreshing it
 /// while measuring never consumes Watch's rows or adds clock-alignment samples, so the report
@@ -1290,7 +1320,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let sampler_stop = Arc::new(AtomicBool::new(false));
     let wd = {
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
-            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s");
+            + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
+            // the gates may hold the timeline up to their timeouts once per shot (streaming and the
+            // camera-state wait run side by side)
+            + if ctx.camera_map.is_some() {
+                let stream = if ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true) {
+                    bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s
+                } else {
+                    0.0
+                };
+                shots.len() as f64 * stream.max(ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0))
+            } else {
+                0.0
+            };
         let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
         let (sstop, mstop, rstop) = (sampler_stop.clone(), mute_stop.clone(), readback_stop.clone());
         Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
@@ -1337,6 +1379,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
+    let mut gate_src: Option<GateSource> = None;
     let mut pin: Option<bench_win::camera::CameraPin> = None;
     let mut title_base: Option<u64> = None;
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
@@ -1458,6 +1501,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         frames_file = frames_path.as_ref().map(|p| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
         *pr.now_src.borrow_mut() = Some(NowSource::new(frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols.clone())),
             if use_play && frames_path.is_none() { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None }));
+        gate_src = Some(GateSource { frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols.clone())),
+            play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None } });
         watch = Some(Watch {
             frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
@@ -1724,6 +1769,46 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
         }
+        // ---- the streaming focus (docs/DESIGN.md, "Streaming focus"): the title streams, LODs and
+        // populates the world around a focus position (by default the player). Pointed at the
+        // pinned camera, the world is complete wherever the camera is; restored with the pin.
+        let stream_params = bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]);
+        let focus_wanted = ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true);
+        let mut focus_world: Option<[f32; 3]> = None;
+        if let Some(p) = pin.as_mut() {
+            let first_frame = timeline.first().and_then(|s| poses(&s.pose));
+            let res: Result<[f32; 3], String> = if !focus_wanted {
+                Err("turned off ([camera] stream_focus = false)".into())
+            } else if p.focus.is_none() {
+                Err(p.focus_error.clone().unwrap_or_else(|| "no focus".into()))
+            } else {
+                let frame = first_frame.or_else(|| p.mem.read(p.frame_addr, p.frame_size).ok()).unwrap_or_default();
+                match p.focus_world(&frame) {
+                    Some(w) => p.set_focus(w).map(|_| w).map_err(|e| format!("the focus could not be written: {e}")),
+                    None => Err("the first pose has no frame bytes".into()),
+                }
+            };
+            match res {
+                Ok(w) => {
+                    focus_world = Some(w);
+                    ev.ev(json!({"event": "stream-focus", "set": true, "world": w,
+                                 "type_addr": p.focus.as_ref().map(|f| format!("{:#x}", f.type_addr))}));
+                    *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
+                }
+                Err(reason) => {
+                    ev.ev(json!({"event": "stream-focus", "set": false, "reason": reason}));
+                }
+            }
+            // ---- the rest of the camera's state (docs/DESIGN.md, "Camera state"): held values
+            // written now and kept, watches read every 250 ms with the pin check; restored with the pin
+            if !p.state.is_empty() || !p.state_errors.is_empty() {
+                let unwritten = p.apply_state();
+                ev.ev(json!({"event": "camera-state-setup",
+                             "entries": p.state.iter().map(|e| json!({"name": e.m.name, "mode": e.m.mode, "flag": e.m.flag, "wait": e.m.wait})).collect::<Vec<_>>(),
+                             "not_found": p.state_errors, "not_written": unwritten}));
+                *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
+            }
+        }
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
         // path; restored with the camera (and by CameraPin's Drop on any other exit path).
         let tod_req = bench_core::report::time_of_day_request(&ctx.path.data);
@@ -1794,22 +1879,26 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
         let tz = now();
         t0 = Some(tz);
+        // the path's clock: the streaming gate holds it while the world streams in at a far pose
+        let tlc = Arc::new(bench_win::camera::TimelineClock::new(tz));
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
         if pin.is_some() {
             // the path player on its own process handle: holds written at their segment's start,
             // moves at write_hz, the readback sampled into camera-hold.csv (4 Hz holds, 10 Hz moves)
-            let m = cmap.clone().unwrap();
-            let base = title_base;
+            // a second handle on the resolved pin (resolving the map again after pinning would miss
+            // signatures that cover patched sites)
+            let handle = pin.as_ref().map(|p| p.player_handle());
             let stop = readback_stop.clone();
             let csv = run_dir.join("camera-hold.csv");
             let plan = cam_plan.clone();
             let opts = bench_win::camera::PlayerOptions { write_hz: ctx.cfg["camera"]["path_write_hz"].as_f64().unwrap_or(500.0).clamp(50.0, 2000.0),
-                ..Default::default() };
+                focus: focus_world.is_some(), ..Default::default() };
+            let tl = tlc.clone();
             readback = std::thread::Builder::new().name("camera-path".into()).spawn(move || {
-                let Ok(rp) = bench_win::camera::CameraPin::resolve(&m, pid, base) else { return json!({"samples": 0, "error": "resolve failed"}) };
+                let Some(Ok(rp)) = handle else { return json!({"samples": 0, "error": "no process handle for the path player"}) };
                 let Ok(f) = std::fs::File::create(&csv) else { return json!({"samples": 0}) };
                 let mut f = std::io::BufWriter::new(f);
-                bench_win::camera::play_path(&rp, &plan, tz, &now, &stop, &mut f, opts)
+                bench_win::camera::play_path_on(&rp, &plan, &tl, &now, &stop, &mut f, opts)
             }).ok();
             if scout_on {
                 let cands: Vec<Value> = scout_entries.iter().map(|e| {
@@ -1831,16 +1920,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let _ = n_measured;
         let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
         let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
-        if let Some(r) = recorder.as_ref() {
-            // one still per shot, in the middle of its measured segment
-            for sh in &shots {
-                let id = vstr(&sh["id"]);
-                if let Some(seg) = timeline.iter().find(|e| e.measured && e.shot.as_deref() == Some(id.as_str())) {
-                    let title = sh["title"].as_str().map(String::from).unwrap_or_else(|| id.clone());
-                    r.still_at(&id, &title, tz + (seg.start + seg.end) / 2.0);
-                }
-            }
-        }
+        // one still per shot, in the middle of its measured segment: asked for when the segment
+        // starts (the streaming gate may shift the timeline)
+        let still_title = |id: &str| shots.iter().find(|sh| vstr(&sh["id"]) == id)
+            .map(|sh| sh["title"].as_str().map(String::from).unwrap_or_else(|| id.to_string()));
+        let mut stills_asked: std::collections::BTreeSet<String> = Default::default();
         if let Some(p) = pin.as_ref() {
             // the clock, time of day and weather are set by now: the fatal-error handler's copy
             *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
@@ -1853,6 +1937,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             format!("{CAMERA_NOT_PINNED}: the camera pin was lost during segment {}: {why}", seg.id)
         };
         let fault_unpin = ctx.fault.as_deref() == Some(FAULT_UNPIN_MID_RUN);
+        // the camera-state flags raised at the latest check (re-recorded at each segment start, so
+        // a flag raised before a segment and still up counts in it)
+        let state_up: std::cell::RefCell<Vec<bench_win::camera::StateHit>> = Default::default();
+        let state_event = |h: &bench_win::camera::StateHit, seg: Option<&str>| {
+            ev.ev(json!({"event": "camera-state", "name": h.name, "flag": h.flag, "severity": h.severity, "detail": h.detail, "segment": seg}));
+        };
         let pin_check = || -> Option<String> {
             let p = pin.as_ref()?;
             if fault_unpin && now() - tz > 1.0 {
@@ -1861,15 +1951,125 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     let _ = p.mem.write(s.addr, &s.original, true);
                 }
             }
+            if !p.state.is_empty() {
+                let hits = p.check_state();
+                for h in hits.iter().filter(|h| h.onset) {
+                    state_event(h, None);
+                }
+                *state_up.borrow_mut() = hits;
+            }
             p.lost()
         };
         for seg in &timeline {
-            if let Err(lost) = wait_with_progress(tz + seg.start, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+            if let Err(lost) = wait_with_progress(tlc.wall(seg.start), &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                 return Err(match lost {
                     Some(why) => pin_lost(seg, why),
                     None if cancelled() => "cancelled".into(),
                     None => format!("the process exited before segment {}", seg.id),
                 });
+            }
+            // ---- the gates: a far jump of the camera (and so of the focus) holds the timeline at
+            // this segment's first pose until the world has streamed in around it (the seconds it
+            // took are a loading metric); a measured segment also waits while a camera-state watch
+            // with `wait` is raised (the idle camera not yet on, say). docs/DESIGN.md, "Streaming
+            // focus" and "Camera state".
+            let seg_plan = cam_plan.segs.iter().find(|p| p.id == seg.id && p.start == seg.start).map(|p| &p.plan);
+            let seg_world = |at_end: bool| -> Option<[f32; 3]> {
+                let f = match seg_plan? {
+                    campath::SegPlan::Hold(Some(f)) => *f,
+                    campath::SegPlan::Move(m) => m.at(if at_end { seg.end - seg.start } else { 0.0 }),
+                    _ => return None,
+                };
+                pin.as_ref()?.focus_world(&f)
+            };
+            let state_waits = || -> Vec<String> {
+                state_up.borrow().iter().filter(|h| h.wait).map(|h| format!("{} ({}: {})", h.flag, h.name, h.detail)).collect()
+            };
+            let jump = match (focus_world, seg_world(false)) {
+                (Some(fw), Some(w)) if gate_src.is_some() && bench_core::stream::distance(fw, w) >= stream_params.min_move_m => Some((bench_core::stream::distance(fw, w), w)),
+                _ => None,
+            };
+            if seg.measured && pin.as_ref().is_some_and(|p| p.state.iter().any(|e| e.m.wait)) {
+                if let Some(why) = pin_check() {
+                    return Err(pin_lost(seg, why));
+                }
+            }
+            let state_wait = seg.measured && !state_waits().is_empty();
+            if jump.is_some() || state_wait {
+                tlc.hold(seg.start + 0.001);
+                // drop what the logs wrote before the move (rows carry the time they are read)
+                if let Some(gs) = gate_src.as_mut() {
+                    gs.poll(&mut bench_core::stream::SettleDetector::new(stream_params, f64::INFINITY));
+                }
+                let t_move = now();
+                let mut det = bench_core::stream::SettleDetector::new(stream_params, t_move);
+                if let Some((moved, w)) = jump {
+                    ev.ev(json!({"event": "stream-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "world": w}));
+                }
+                if state_wait {
+                    ev.ev(json!({"event": "state-gate", "phase": "start", "segment": seg.id, "shot": seg.shot, "waiting_on": state_waits()}));
+                }
+                let shot = seg.shot.as_ref().and_then(|s| shot_ids.iter().position(|x| x == s)).map(|i| i as u32);
+                let state_timeout = ctx.cfg["camera"]["state_wait_s"].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(120.0);
+                let mut stream_verdict: Option<bench_core::stream::Verdict> = None;
+                let mut stream_why = String::new();
+                let mut state_cleared: Option<f64> = (!state_wait).then(now);
+                loop {
+                    std::thread::sleep(Duration::from_millis(250));
+                    if !proc.running() || cancelled() {
+                        tlc.release(now());
+                        return Err(if cancelled() { "cancelled".into() } else { format!("the process exited while waiting before segment {}", seg.id) });
+                    }
+                    if let Some(why) = pin_check() {
+                        tlc.release(now());
+                        return Err(pin_lost(seg, why));
+                    }
+                    let t = now();
+                    if jump.is_some() && stream_verdict.is_none() {
+                        if let Some(gs) = gate_src.as_mut() {
+                            gs.poll(&mut det);
+                        }
+                        match det.verdict(t) {
+                            bench_core::stream::Verdict::Waiting(r) => stream_why = r,
+                            v => stream_verdict = Some(v),
+                        }
+                    }
+                    let waits = state_waits();
+                    if state_cleared.is_none() && (waits.is_empty() || t - t_move >= state_timeout) {
+                        state_cleared = Some(t);
+                    }
+                    if (jump.is_none() || stream_verdict.is_some()) && state_cleared.is_some() {
+                        break;
+                    }
+                    let el = tlc.at(t);
+                    let what = match (&jump, stream_verdict.is_none()) {
+                        (Some((moved, _)), true) => format!("streaming the world in, {moved:.0} m away: {stream_why}"),
+                        _ => format!("waiting for {}", waits.join(", ")),
+                    };
+                    pr.send(RunPhase::Measuring, if warmup_pass { "Warm-up pass (not measured)" } else { "Getting the scene ready" },
+                        Some(format!("{} ({what})", seg.id)), shot, Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)),
+                        Some((fixed_end - el).max(0.0)), None,
+                        segment_status(el, fixed_end, seg, shot, &shot_ids, &timeline, &pr.shot_names));
+                }
+                tlc.release(now());
+                if let Some((moved, _)) = jump {
+                    let (settled, at) = match stream_verdict {
+                        Some(bench_core::stream::Verdict::Settled(a)) => (true, a),
+                        Some(bench_core::stream::Verdict::TimedOut(a)) => (false, a),
+                        _ => (false, now()),
+                    };
+                    ev.ev(json!({"event": "stream-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
+                                 "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
+                                 "reason": if settled { Value::Null } else { json!(stream_why) }}));
+                }
+                if state_wait {
+                    let waits = state_waits();
+                    ev.ev(json!({"event": "state-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "cleared": waits.is_empty(),
+                                 "seconds": state_cleared.unwrap_or_else(now) - t_move, "timeout_s": state_timeout, "waiting_on": waits}));
+                }
+            }
+            if let Some(w) = seg_world(true).filter(|_| focus_world.is_some()) {
+                focus_world = Some(w);
             }
             if pin.is_some() {
                 // the path player writes the frame; this records what it does in this segment
@@ -1888,16 +2088,24 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             }
-            ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tz + seg.start, "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
-            if let Err(lost) = wait_with_progress(tz + seg.end, &proc, &cancelled, &pr, tz, fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
-                ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": false}));
+            ev.marker(json!({"event": "segment-start", "id": seg.id, "planned": tlc.wall(seg.start), "measured": seg.measured, "shot": seg.shot, "role": seg.role}));
+            for h in state_up.borrow().iter() {
+                state_event(h, Some(&seg.id));
+            }
+            if let (Some(r), true, Some(id)) = (recorder.as_ref(), seg.measured, seg.shot.as_ref()) {
+                if stills_asked.insert(id.clone()) {
+                    r.still_at(id, &still_title(id).unwrap_or_else(|| id.clone()), tlc.wall((seg.start + seg.end) / 2.0));
+                }
+            }
+            if let Err(lost) = wait_with_progress(tlc.wall(seg.end), &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
+                ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": false}));
                 return Err(match lost {
                     Some(why) => pin_lost(seg, why),
                     None if cancelled() => "cancelled".into(),
                     None => format!("the process exited during segment {}", seg.id),
                 });
             }
-            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tz + seg.end, "complete": true}));
+            ev.marker(json!({"event": "segment-end", "id": seg.id, "planned": tlc.wall(seg.end), "complete": true}));
             if tod_req.is_some() && seg.measured {
                 let (obs, wx) = pin.as_ref().map(|p| (p.clock().1, p.weather())).unwrap_or((None, None));
                 ev.ev(json!({"event": "time-of-day-check", "segment": seg.id, "shot": seg.shot, "observed": obs, "weather": wx}));

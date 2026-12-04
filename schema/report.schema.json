@@ -2083,50 +2083,65 @@
       "additionalProperties": false,
       "properties": {
         "code": {
-          "enum": [
-            "APPROXIMATE_FRAME_TIMES",
-            "LAYER_COMMIT_UNKNOWN",
-            "PRESET_MISMATCH",
-            "PATH_UNSCOUTED",
-            "CAMERA_NOT_PINNED",
-            "CAMERA_DRIFT",
-            "CLOCK_NOT_PINNED",
-            "SEGMENT_INCOMPLETE",
-            "SEGMENT_TIMING_DEVIATION",
-            "FRAMES_MISSING",
-            "SAMPLES_DROPPED",
-            "MEMORY_NOT_SAMPLED",
-            "HOST_LOAD",
-            "DISK_ACTIVITY",
-            "LAYER_MEMORY_PRESSURE",
-            "SETTING_CHANGED_IN_SEGMENT",
-            "WINDOW_MINIMIZED",
-            "WINDOW_FOREGROUND",
-            "UNGRACEFUL_EXIT",
-            "VIDEO_MISSING",
-            "VIDEO_COST_HIGH",
-            "T0_FALLBACK",
-            "CUSTOM_SETTINGS",
-            "LAYER_UNKNOWN",
-            "CAPABILITY_MISSING",
-            "CAMERA_UNCONTROLLED",
-            "COLLECTOR_DROPPED",
-            "SETTINGS_UNCONTROLLED",
-            "WARMUP_PASS",
-            "SHADERS_COMPILED_DURING_MEASUREMENT",
-            "SHADER_CACHE_NOT_WARM",
-            "SHOT_UNSCOUTED",
-            "CAMERA_PATH_UNAVAILABLE",
-            "SHOT_NOT_READY",
-            "MANUAL_START",
-            "READY_NOT_DETECTED",
-            "PROFILE_FORCED",
-            "OVERLAY_VISIBLE_DURING_MEASUREMENT",
-            "FG_DISPLAYED_NOT_MEASURED",
-            "GPU_TELEMETRY_NOT_MEASURED",
-            "DLSS_UNAVAILABLE",
-            "TITLE_PRESS_RETRIED",
-            "TITLE_GATE_MANUAL"
+          "anyOf": [
+            {
+              "enum": [
+                "APPROXIMATE_FRAME_TIMES",
+                "LAYER_COMMIT_UNKNOWN",
+                "PRESET_MISMATCH",
+                "PATH_UNSCOUTED",
+                "CAMERA_NOT_PINNED",
+                "CAMERA_DRIFT",
+                "CLOCK_NOT_PINNED",
+                "SEGMENT_INCOMPLETE",
+                "SEGMENT_TIMING_DEVIATION",
+                "FRAMES_MISSING",
+                "SAMPLES_DROPPED",
+                "MEMORY_NOT_SAMPLED",
+                "HOST_LOAD",
+                "DISK_ACTIVITY",
+                "LAYER_MEMORY_PRESSURE",
+                "SETTING_CHANGED_IN_SEGMENT",
+                "WINDOW_MINIMIZED",
+                "WINDOW_FOREGROUND",
+                "UNGRACEFUL_EXIT",
+                "VIDEO_MISSING",
+                "VIDEO_COST_HIGH",
+                "T0_FALLBACK",
+                "CUSTOM_SETTINGS",
+                "LAYER_UNKNOWN",
+                "CAPABILITY_MISSING",
+                "CAMERA_UNCONTROLLED",
+                "COLLECTOR_DROPPED",
+                "SETTINGS_UNCONTROLLED",
+                "WARMUP_PASS",
+                "SHADERS_COMPILED_DURING_MEASUREMENT",
+                "SHADER_CACHE_NOT_WARM",
+                "SHOT_UNSCOUTED",
+                "CAMERA_PATH_UNAVAILABLE",
+                "SHOT_NOT_READY",
+                "MANUAL_START",
+                "READY_NOT_DETECTED",
+                "PROFILE_FORCED",
+                "OVERLAY_VISIBLE_DURING_MEASUREMENT",
+                "FG_DISPLAYED_NOT_MEASURED",
+                "GPU_TELEMETRY_NOT_MEASURED",
+                "DLSS_UNAVAILABLE",
+                "TITLE_PRESS_RETRIED",
+                "TITLE_GATE_MANUAL",
+                  "STREAM_NOT_SETTLED",
+                  "STREAM_FOCUS_NOT_SET",
+                  "CAMERA_STATE_DRIFT",
+                "HUD_VISIBLE",
+                "IDLE_CAMERA_ACTIVE",
+                "IMAGE_SOFTENED"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]{2,63}$",
+              "description": "A camera map's own camera-state flag (docs/DESIGN.md, \"Camera state\")."
+            }
           ]
         },
         "severity": {
@@ -2373,6 +2388,20 @@
             "string",
             "null"
           ]
+        },
+        "stream_settle_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Seconds from the camera's jump to this shot's pose until the world had streamed in (the streaming gate; docs/DESIGN.md, \"Streaming focus\"). A loading metric. Null: no far jump before this shot."
+        },
+        "state_wait_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Seconds the timeline waited before this shot's measured segment for camera-state watches marked `wait` (docs/DESIGN.md, \"Camera state\"). Null: no wait."
         },
         "valid": {
           "type": "boolean",

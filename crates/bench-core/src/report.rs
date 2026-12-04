@@ -529,13 +529,50 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];
     let mut windows: Vec<(f64, f64)> = vec![];
+    // the streaming focus: asked for but not set means the world streamed around the player only
+    if let Some(e) = run.event("stream-focus", &[("set", json!(false))]) {
+        let off = e["reason"].as_str().is_some_and(|r| r.starts_with("turned off"));
+        flags.add("STREAM_FOCUS_NOT_SET", if off { "info" } else { "warn" }, format!("the world was streamed around the player, not the camera: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
+    let gate_of = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("stream-gate") && e["phase"] == json!("end") && e["segment"] == json!(id));
     for seg in &timeline {
-        let (a, b) = (t0 + seg.start, t0 + seg.end);
+        let (a, b) = seg_window(run, seg, t0);
         // without a held pin from `cut` on, the segment's data stop there
         let unpinned = pin_cut.filter(|c| *c < b);
         let b = unpinned.map(|c| c.max(a)).unwrap_or(b);
         let id = seg.id.as_str();
         let mut sf: Vec<&str> = vec![];
+        if let Some(g) = gate_of(id) {
+            if g["settled"] == json!(false) {
+                flags.add("STREAM_NOT_SETTLED", "invalid", format!("the world had not finished streaming in after {:.0} s at this pose ({})",
+                    g["seconds"].as_f64().unwrap_or(0.0), g["reason"].as_str().unwrap_or("no reason recorded")), Some(id));
+                sf.push("STREAM_NOT_SETTLED");
+            }
+        }
+        // what the stills checker saw in the shot's pictures (`image-check` events written by the
+        // tool after each shot's still, per measured segment): each invalidates the shot
+        if seg.measured {
+            for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("image-check") && e["segment"] == json!(id)) {
+                let why = e["detail"].as_str().map(|d| format!(" ({d})")).unwrap_or_default();
+                for (key, code, what) in [("hud_visible", "HUD_VISIBLE", "the HUD shows in the shot's picture"),
+                                          ("letterbox", "IDLE_CAMERA_ACTIVE", "letterbox bars in the shot's picture: the title's idle camera"),
+                                          ("softened", "IMAGE_SOFTENED", "the shot's picture is softened (depth of field or blur)")] {
+                    if e[key] == json!(true) {
+                        flags.add(code, "invalid", format!("{what}{why}"), Some(id));
+                        sf.push(code);
+                    }
+                }
+            }
+        }
+        // the camera state the map locks or watches (camera-state events, checked every 250 ms):
+        // counted in measured segments only
+        let mut state_codes: Vec<String> = vec![];
+        for e in run.events.iter().filter(|e| seg.measured && e.get("event").and_then(|v| v.as_str()) == Some("camera-state")
+            && e["t"].as_f64().map(|t| a <= t && t < b).unwrap_or(false)) {
+            let code = e["flag"].as_str().unwrap_or("CAMERA_STATE_DRIFT");
+            flags.add(code, e["severity"].as_str().unwrap_or("invalid"), format!("{}: {}", e["field"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
+            state_codes.push(code.to_string());
+        }
         let (ft, s_start, s_end, straddle) = frame_block(run, a, b);
         let (mem, mem_notes) = memory_block(run, a, b);
         let cam = camera_block(run, a, b);
@@ -657,7 +694,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("LAYER_MEMORY_PRESSURE");
             }
         }
-        let mut sfs: Vec<String> = sf.iter().map(|s| s.to_string()).collect();
+        let mut sfs: Vec<String> = sf.iter().map(|s| s.to_string()).chain(state_codes).collect();
         sfs.sort();
         sfs.dedup();
         let draw_stat: SeriesStat = series_stat(&draws, 0);
@@ -718,6 +755,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             "gpu": ser_or("gpu", &|| gpu_block(run, t0, t0)),
             "camera_hold": ser_or("camera", &|| camera_block(run, t0, t0)),
         }));
+        // seconds from the camera's jump to a settled world (the streaming gate, a loading metric)
+        // and the wait for camera-state watches: present only when a gate held this shot
+        let gate_secs = |name: &str| mine.iter().find_map(|x| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some(name)
+            && e["phase"] == json!("end") && e["segment"] == json!(x.id))).and_then(|g| g["seconds"].as_f64());
+        for (k, ev) in [("stream_settle_s", "stream-gate"), ("state_wait_s", "state-gate")] {
+            if let Some(v) = gate_secs(ev) {
+                shot_rows.last_mut().unwrap()[k] = num(round(v, 2));
+            }
+        }
         if tod.is_some() {
             let c = meas.and_then(|me| tod_check(&me.id));
             shot_rows.last_mut().unwrap()["time_of_day"] = json!({"observed_at_end": c.map(|c| c["observed"].clone()).unwrap_or(Value::Null),
@@ -1020,6 +1066,18 @@ fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
     ser(&st)
 }
 
+/// A segment's host-time window: where the runner actually started and ended it (its markers'
+/// `planned` times: a streaming gate before a segment shifts the rest of the timeline), else where
+/// the plan put it after t0.
+fn seg_window(run: &RunData, seg: &defs::TimelineEntry, t0: f64) -> (f64, f64) {
+    let marker_at = |ev: &str| run.markers.iter()
+        .find(|m| m.get("event").and_then(|v| v.as_str()) == Some(ev) && m.get("id").and_then(|v| v.as_str()) == Some(seg.id.as_str()))
+        .and_then(|m| m["planned"].as_f64());
+    let a = marker_at("segment-start").unwrap_or(t0 + seg.start);
+    let b = marker_at("segment-end").filter(|e| *e > a).unwrap_or(a + (seg.end - seg.start));
+    (a, b)
+}
+
 pub const CATEGORIES: [&str; 4] = ["indoor-static", "indoor-moving", "outdoor-static", "outdoor-moving"];
 
 /// The shots summarised by category (area x camera): ids, counts, measured time and frames pooled
@@ -1030,7 +1088,7 @@ fn categories(run: &RunData, shot_rows: &[Value], timeline: &[defs::TimelineEntr
         let rows: Vec<&Value> = shot_rows.iter().filter(|r| r["category"] == json!(cat)).collect();
         let windows: Vec<(f64, f64)> = rows.iter()
             .filter_map(|r| r["measured_segment"].as_str().and_then(|m| timeline.iter().find(|x| x.id == m)))
-            .map(|x| (t0 + x.start, cut.map(|c| c.max(t0 + x.start)).unwrap_or(f64::MAX).min(t0 + x.end))).collect();
+            .map(|x| { let (a, b) = seg_window(run, x, t0); (a, cut.map(|c| c.max(a)).unwrap_or(f64::MAX).min(b)) }).collect();
         out.insert(cat.into(), json!({
             "shots": rows.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
             "shots_total": rows.len(),

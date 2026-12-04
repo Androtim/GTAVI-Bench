@@ -530,3 +530,68 @@ fn dlss_unavailable_flag_from_layer_runtime_event() {
         assert!(f["detail"].as_str().unwrap().contains("sl.interposer.dll"));
     }
 }
+
+/// Streaming focus and camera state (worldfocus, 2026-12-04): a gate before a shot shifts its window
+/// to where the runner actually started it (segment markers' `planned`), the gate seconds are shot
+/// data, an unsettled gate and a camera-state flag inside a measured window invalidate the shot, and
+/// a focus that was not set warns.
+#[test]
+fn streaming_gate_and_camera_state() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let plan = defs::plan(&path.data);
+    let m0 = plan.iter().find(|s| s.measured).unwrap().clone();
+    let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| f["code"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let shot_of = |r: &Value, seg: &str| r["shots"].as_array().unwrap().iter().find(|s| s["measured_segment"] == json!(seg)).unwrap().clone();
+
+    // no gate events: unchanged shot rows (no gate fields)
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(shot_of(&base, &m0.id).get("stream_settle_s").is_none());
+
+    // a settled gate and a state wait before the first measured segment: data, no flag
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").and_then(|m| m["t"].as_f64()).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": true, "world": [1.0, 2.0, 3.0]}));
+    run.events.push(json!({"event": "stream-gate", "phase": "end", "segment": m0.id, "settled": true, "seconds": 23.456, "moved_m": 4000.0}));
+    run.events.push(json!({"event": "state-gate", "phase": "end", "segment": m0.id, "cleared": true, "seconds": 1.5, "waiting_on": []}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let s0 = shot_of(&r, &m0.id);
+    assert_eq!((s0["stream_settle_s"].as_f64(), s0["state_wait_s"].as_f64()), (Some(23.46), Some(1.5)));
+    assert!(!codes(&r).iter().any(|c| c.starts_with("STREAM")), "{:?}", codes(&r));
+
+    // not settled, focus not set, a camera-state drift inside the measured window
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "stream-focus", "set": false, "reason": "the camera map has no focus section"}));
+    run.events.push(json!({"event": "stream-gate", "phase": "end", "segment": m0.id, "settled": false, "seconds": 60.0, "reason": "draws still changing"}));
+    run.events.push(json!({"t": t0 + (m0.start + m0.end) / 2.0, "event": "camera-state", "name": "fov", "flag": "CAMERA_STATE_DRIFT", "severity": "invalid",
+                           "detail": "changed to 0000de41 by the title; rewritten to 0000c842", "segment": null}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    run.events.push(json!({"event": "image-check", "segment": m0.id, "shot": null, "hud_visible": true, "letterbox": true, "softened": false, "detail": "minimap region"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(!c.iter().any(|x| x == "IMAGE_SOFTENED"), "{c:?}");
+    for want in ["STREAM_NOT_SETTLED", "STREAM_FOCUS_NOT_SET", "CAMERA_STATE_DRIFT", "HUD_VISIBLE", "IDLE_CAMERA_ACTIVE"] {
+        assert!(c.iter().any(|x| x == want), "{want} missing from {c:?}");
+    }
+    let s0 = shot_of(&r, &m0.id);
+    assert_eq!(s0["valid"], false);
+    assert!(s0["flags"].as_array().unwrap().iter().any(|f| f == "CAMERA_STATE_DRIFT"), "{}", s0["flags"]);
+
+    // a gate shifted the timeline: the measured window follows the segment marker's `planned`
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let shift = 7.0;
+    for m in run.markers.iter_mut().filter(|m| m["event"] == "segment-start" && m["id"] == json!(m0.id)) {
+        m["planned"] = json!(t0 + m0.start + shift);
+    }
+    let shifted = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let seg = |r: &Value| r["segments"].as_array().unwrap().iter().find(|s| s["id"] == json!(m0.id)).unwrap().clone();
+    let (a, b) = (seg(&base), seg(&shifted));
+    assert!((b["start_s"].as_f64().unwrap() - a["start_s"].as_f64().unwrap() - shift).abs() < 1.0, "{} -> {}", a["start_s"], b["start_s"]);
+}

@@ -196,20 +196,72 @@ jump are not measured; static before moving outside, so each move starts from vi
 the crane last, so whatever it streams cannot disturb a later shot.
 
 **Fixed durations.** The harness never extends a shot. Every settle, measured window and
-transition starts at its planned time from path t0. A shot whose scene is not ready (the layer's
+transition starts at its planned time from path t0, shifted only by the gates below (streaming
+and camera state), which hold the timeline before a segment and never lengthen one. A shot whose scene is not ready (the layer's
 stats line inside the measured window shows under 1,000 draws a frame) is flagged `SHOT_NOT_READY`
 and invalid, not waited for. An unscouted shot runs its slot and is flagged `SHOT_UNSCOUTED`
 (invalid); a moving shot without a path player holds its first keyframe and is flagged
 `CAMERA_PATH_UNAVAILABLE` (invalid). The other shots stay valid.
 
-**Streaming (known limit).** In RAGE titles the streamed area follows the player (the focus), not
-a detached camera. The player stays in the house, so the outdoor shots must be chosen right outside
-it, inside the streaming radius, and every moving shot must stay near the spawn: a path that
-carries the camera away from the player shows whatever was streamed around the player, not what a
-player standing there would see. Derived poses keep their base pose's sector words, so they are
-also meant for short distances (tens of metres) from their base. The only readiness signal the reference layer exposes is draws per
-frame (`SHOT_NOT_READY`); there is no streaming or texture-wait counter. A partly streamed view
-with enough draws is not detected; the recorded video is the check.
+**Streaming focus.** In RAGE titles the world is streamed, given its detail (LOD) and populated
+around a focus, by default the player. A detached camera far from the player shows low-detail
+boxes. The title keeps that focus in a small manager (GTA V: `CFocusEntityMgr`): a type (0 player,
+1 entity, 2 a position), a position and a velocity. Its script native `SET_FOCUS_POS_AND_VEL` stores
+type 2 and the two vectors, and `CLEAR_FOCUS` stores type 0. With a camera map that has a `focus`
+section, the tool does the same with plain data writes and patches no code:
+
+- It finds the setter by its bytes (exactly one match, scanned in 1 MiB chunks and cached per
+  process).
+- It points the focus at the first pose's world position. That is the frame's position plus its
+  sector words (the frame's last 4 bytes, two int16) times 32 m. It restores the original bytes
+  with the pin, type first.
+- The path player moves the focus with every segment, and at 60 Hz along a move, with the move's
+  velocity, because streaming looks ahead along it.
+
+`[camera] stream_focus = false` turns this off. A map without a focus section, or a focus that
+cannot be found or written, raises `STREAM_FOCUS_NOT_SET` (warn): the run goes on, streaming around
+the player.
+
+**The streaming gate.** When a segment's first pose is at least `[stream] min_move_m` (50 m) from
+the focus, the timeline is held at that pose until the world has streamed in. The hold shifts every
+later segment by the time held. The world counts as settled once all of these hold:
+
+- at least `min_s` (3 s) have passed;
+- over the last `window_s` (4 s), the draws per frame stayed within `draws_tol` (±5 %);
+- no frame in that window took `hitch_ms` (100 ms) or longer;
+- the layer reports no pipelines being made.
+
+Per-frame draws from the layer's frame log are used when it has them; otherwise its 5 s stats lines.
+The seconds from the move to settled are a loading metric: each shot's `stream_settle_s`. After
+`timeout_s` (60 s) the shot runs anyway and is flagged `STREAM_NOT_SETTLED` (invalid).
+
+Owner-play evidence (2026-12-04, a 4 km jump to the city):
+
+- map detail appeared after 3-13 s;
+- full traffic after about 23 s;
+- the scene was stable after 25 s.
+
+Derived poses keep their base pose's sector words, so they are meant for short distances (tens of
+metres) from their base. A partly streamed view that passes the gate is not otherwise detected; the
+recorded video is the check.
+
+**Camera state.** The frame block holds more than the 64 bytes the path player writes. At +0x40 to
++0xA8 it holds the FOV, the near and far clips, depth-of-field values and the motion-blur strength.
+The title's other cameras (its idle cinematic camera, for one) also set the letterbox and
+depth of field. The camera map's `state` list locks or watches these. Each entry is found by a fixed
+address, by its bytes (followed through RIP-relative operands and pointer hops), or by an offset
+into the frame. There are two modes:
+
+- **`hold`** writes a value when the camera is pinned and restores the original with the pin. A
+  check that finds other bytes rewrites them and raises the entry's flag (by default
+  `CAMERA_STATE_DRIFT`, invalid, naming the field).
+- **`watch`** is read-only and raises its flag while its condition holds (`equals` or `differs`
+  under a mask, or `f32_above`). Examples are `LETTERBOX_VISIBLE` and an idle-camera state.
+
+Every entry is checked with the pin, every 250 ms. A watch marked `wait` holds the timeline before
+each measured segment until it clears, up to `[camera] state_wait_s` (120 s). The seconds are the
+shot's `state_wait_s`; a flag still raised then counts against the shot. Entries are data, so they
+are found and verified per game build in the local map, like the sites.
 
 **Moving shots** are played by the tool's path player (below). A layer with its own frame-synchronous
 player (`camera_path_player`, see `docs/LAYER-WISHLIST.md`) would remove the remaining jitter; when
@@ -714,6 +766,10 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
 | `WINDOW_MINIMIZED` | invalid | presents may be throttled |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
+| `STREAM_NOT_SETTLED` | invalid (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` |
+| `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
+| `HUD_VISIBLE`, `IDLE_CAMERA_ACTIVE`, `IMAGE_SOFTENED` | invalid (shot) | the stills checker (run after each shot's still; `image-check` event) saw the HUD (minimap, money), letterbox bars (the title's idle camera) or a softened picture (depth of field, blur) |
+| `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
