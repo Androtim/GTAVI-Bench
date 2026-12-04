@@ -1683,6 +1683,9 @@ struct WarmTrack {
     gate_saved_max_s: f64,
     /// Seconds the moving shots' faster play saved (part of `skipped_s`).
     move_saved_s: f64,
+    /// The route as planned, with each segment's length at the quiet pace (set once the timeline
+    /// is known): progress and time left follow the route's position (bench_core::warmprog::RoutePlan).
+    plan: Option<bench_core::warmprog::RoutePlan>,
 }
 
 impl WarmTrack {
@@ -1777,6 +1780,16 @@ impl Progress<'_> {
         if let Some(wt) = self.warm.borrow_mut().as_mut().filter(|w| w.est.started_s.is_some()) {
             wt.poll();
             if matches!(s.stage, st::Stage::Settling | st::Stage::CameraSetup | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
+                // the route's position (shot index and the share of the shot, by planned time;
+                // `progress` is the timeline's share played): the bar and the time left follow it
+                if let Some(plan) = wt.plan.as_ref() {
+                    let el = match s.stage {
+                        st::Stage::Measuring | st::Stage::Scouting => progress.map(|p| p * plan.end_s),
+                        _ => None,
+                    };
+                    let at = plan.at(el);
+                    wt.est.set_route(at);
+                }
                 let w = wt.progress(now(), self.timed_s.get());
                 // the warm-up's time left is the pass's: the game closes after it (the same
                 // smoothed, clamped estimate before ready as after)
@@ -2236,12 +2249,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 None => clock.precompile_planned = true,
             }
         }
-        clock.warm = warm.map(|e| countdown::WarmPart { settle_s: e.settle_s, after_ready_s: e.after_ready_s(e.route_len_s(timed)), load_s: e.load_s });
+        // the warm-up after ready: with a warm cache, the route at its quiet pace (the skip rules:
+        // moves at 2x, holds and still shots shortened), never the learned length of earlier cold
+        // warm-ups (owner, 2026-12-04: "the original was 23min for some reason": it was the learned
+        // route and drain of passes that compiled ~2800 shaders); a cold cache keeps the learned
+        // length, which holds the compiles
+        let quiet_route = skip.map(|c| (timed - bench_core::warmskip::quiet_saving_s(ctx.path.data["segments"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &c)).max(0.0));
+        clock.warm = warm.map(|e| countdown::WarmPart { settle_s: e.settle_s,
+            after_ready_s: match quiet_route.filter(|_| cache_warm_now) { Some(r) => r, None => e.after_ready_s(e.route_len_s(timed)) }, load_s: e.load_s });
         // the plan is known: TOTAL TIME LEFT starts from it, not from a total shown before it
         clock.replan();
         let total = clock.raw(countdown::At { stage: st::Stage::Preparing, ..Default::default() }, timed).map(|r| (r.0 * 10.0).round() / 10.0);
         ev.ev(json!({"event": "eta-plan", "phase": "start", "total_s": total, "parts": clock.parts(timed), "precompile_prior": prior,
-                     "precompile_translate_only": translate_only,
+                     "precompile_translate_only": translate_only, "cache_warm": cache_warm_now, "warmup_quiet_route_s": quiet_route,
                      "warmup_expected": warm.map(|e| json!({"basis": e.basis, "runs": e.runs, "settle_s": e.settle_s, "after_extra_s": e.after_extra_s,
                                                             "route_saved_s": e.route_saved_s, "load_s": e.load_s}))}));
     }
@@ -2843,7 +2863,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                          "total_s": expect.total_s(expect.route_len_s(pr.timed_s.get())), "shortened_waits": skip.is_some(),
                          "game_build": build, "path": path_id, "layer": ctx.profile.id}));
             *pr.warm.borrow_mut() = Some(WarmTrack { play: w.play.clone(), local: Some(log_local), est, route: None, draining: false, last_poll: None,
-                                        skipped_s: 0.0, expect_saved_s: expect_saved, gates_cut: 0, gate_saved_max_s: 0.0, move_saved_s: 0.0 });
+                                        skipped_s: 0.0, expect_saved_s: expect_saved, gates_cut: 0, gate_saved_max_s: 0.0, move_saved_s: 0.0,
+                                        plan: None });
         }
         pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("title screen, intro and loading".into()), None, None, None,
             Some(f(&tmo, "world_entry_s")), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
@@ -3361,6 +3382,19 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let n_measured = shots.len().max(1) as f64;
         let _ = n_measured;
         let fixed_end = timeline.last().map(|s| s.end).unwrap_or(0.0);
+        // the warm-up's route as planned and at its quiet pace (the skip rules): its progress
+        // follows the route's position, its time left the route still to play (owner, 2026-12-04:
+        // "why have it stuck at 33% when we're going through shots rapidly")
+        if let Some(w) = pr.warm.borrow_mut().as_mut() {
+            let quiet = |e: &defs::TimelineEntry| {
+                let len = (e.end - e.start).max(0.0);
+                match skip {
+                    Some(c) => bench_core::warmskip::quiet_len_s(&c, &e.role, e.measured, e.kind == "move" || e.keyframes.is_some(), len),
+                    None => len,
+                }
+            };
+            w.plan = Some(bench_core::warmprog::RoutePlan::new(pr.timed_s.get() - fixed_end, timeline.iter().map(|e| (e.start, e.end, quiet(e))).collect()));
+        }
         let shot_ids: Vec<String> = shots.iter().map(|s| vstr(&s["id"])).collect();
         // a shot's own FOV (`fov_deg`) replaces the map's FOV entry for its segments; the others
         // use the map's (docs/DESIGN.md, "Camera state")

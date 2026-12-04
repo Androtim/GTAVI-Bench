@@ -146,6 +146,31 @@ pub fn settle_saving_s(segments: &[Value], cfg: &SkipCfg) -> f64 {
         }).sum()
 }
 
+/// How long a segment of `planned_s` takes in a warm-up while nothing is being compiled (the skip
+/// rules at full effect): a hold keeps [`SkipCfg::settle_kept_s`], a moving shot plays at
+/// [`SkipCfg::move_fast_rate`], a still shot ends after [`SkipCfg::still_quiet_s`]; anything else
+/// takes its planned length. The warm-up's time left at its quiet pace ([`crate::warmprog::RoutePlan`]).
+pub fn quiet_len_s(cfg: &SkipCfg, role: &str, measured: bool, moving: bool, planned_s: f64) -> f64 {
+    let d = if planned_s.is_finite() { planned_s.max(0.0) } else { 0.0 };
+    if is_settle_hold(role, measured, moving) {
+        cfg.settle_kept_s(d)
+    } else if moving && role == "measure" && cfg.move_fast_rate > 1.0 {
+        d / cfg.move_fast_rate
+    } else if is_still_shot(role, moving) && cfg.still_quiet_s > 0.0 {
+        d.min(cfg.still_quiet_s)
+    } else {
+        d
+    }
+}
+
+/// The seconds of a path's planned length a warm-up skips when nothing is compiling ([`quiet_len_s`]).
+pub fn quiet_saving_s(segments: &[Value], cfg: &SkipCfg) -> f64 {
+    segments.iter().map(|s| {
+        let d = s["duration_s"].as_f64().unwrap_or(0.0).max(0.0);
+        (d - quiet_len_s(cfg, s["role"].as_str().unwrap_or(""), s["measured"].as_bool().unwrap_or(false), segment_moves(s), d)).max(0.0)
+    }).sum()
+}
+
 /// What the port's compile signal has shown, in host seconds: the newest observation and the newest
 /// one that saw pipelines being made or newly made. None: the port gives no signal (yet).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -288,6 +313,19 @@ pub fn replay(rec: &Recorded, c: &SkipCfg) -> Saving {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quiet_pace_of_a_route() {
+        let c = SkipCfg::default();
+        // a hold keeps its share, a move plays faster, a still shot ends after its quiet time
+        assert_eq!(quiet_len_s(&c, "settle", false, false, 10.0), c.settle_kept_s(10.0));
+        assert!((quiet_len_s(&c, "measure", true, true, 40.0) - 40.0 / c.move_fast_rate).abs() < 1e-9);
+        assert_eq!(quiet_len_s(&c, "measure", true, false, 60.0), 60.0_f64.min(c.still_quiet_s));
+        let segs = vec![serde_json::json!({"role": "measure", "measured": true, "duration_s": 40.0, "kind": "move"}),
+                        serde_json::json!({"role": "settle", "measured": false, "duration_s": 10.0})];
+        let saved = quiet_saving_s(&segs, &c);
+        assert!((saved - ((40.0 - 40.0 / c.move_fast_rate) + (10.0 - c.settle_kept_s(10.0)))).abs() < 1e-9, "{saved}");
+    }
     use serde_json::json;
 
     #[test]

@@ -619,8 +619,11 @@ PC measurement, the camera setup (`typical_camera_s`, 60 s) and
 every streaming gate still ahead in the timeline (planned by the path loop's own rule from the camera
 plan; each at the median of `typical_stream_s`, 10 s, and the gate lengths seen in this run and earlier
 passes of the session, never past `[stream] timeout_s`). A wait past its estimate holds at 5 s left
-(never past its timeout); the shown value counts with the clock, catches a lower estimate up at most
-4x and follows a higher one at 0.5 s/s. The wait going on is named after the time: "TOTAL TIME LEFT:
+(never past its timeout); the shown value counts with the clock, jumps to an estimate more than 30 s
+away, closes a smaller gap within a few seconds (96 % in 5 s) and follows a rise of at most 5 s at
+0.5 s/s. A warm-up's progress follows its route's position and its time left is the route still to
+play at the quiet pace (`warmskip::quiet_len_s`), plus the shader backlog only while compiles run
+(`warmprog::RoutePlan`). The wait going on is named after the time: "TOTAL TIME LEFT:
 about 3:08 - Settling…" ("Loading area…" at a streaming gate, "Camera setup…" between ready and the
 shots, a new stage SETTING UP THE CAMERA whose pin runs on its own thread so the panel keeps moving).
 Since 2026-12-04 (the owner, on longroad's "Warm shaders and run": "it said TOTAL TIME LEFT 8:50 at the

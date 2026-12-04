@@ -4,6 +4,13 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Fixed
+
+- "Warm shaders and run": step 2 (the warm-up route) sat at 0 % (the test at 33 %) with about 16 min left while the route was at shot 5 of 10 and moving fast (owner, 2026-12-04: "why have it stuck at 33% when we're going through shots rapidly because theres no shaders to build or barely any"). Its bar was the shaders made over the earlier warm-ups' count (7 of about 2827) and its time left the earlier cold warm-ups' length. Now the bar follows the route's position (the shot and the share of it played, by planned time) and the shaders made against the earlier count push it further only while shaders are being made. The time left is the route still to play at the warm-up's quiet pace (moves at 2x, holds and still shots shortened: `warmskip::quiet_len_s`), plus the shader backlog at the compile rate only while compiles run, recomputed every tick; a drop of more than 15 s (shots skipped) shows at once. "Shaders made so far: N (about M in earlier warm-ups)" stays as information. The warm-up pass alone ("Warm up shaders") gets the same.
+- TOTAL TIME LEFT no longer drains at about 4 s per second for minutes (owner: "it's currently going down 4s per second while doing the measurement because the original was 23min"). A gap of more than 30 s to the estimate (a replan, a step that ended far from its estimate) is a jump to it; a smaller one closes within a few seconds (96 % in 5 s); a rise of at most 5 s is followed at 0.5 s per second. The measured pass counts at 1 s per second. The first estimate of "Warm shaders and run" with a warm cache counts the warm-up route at its quiet pace instead of the learned length of earlier cold warm-ups (the 23 min); a cold cache keeps the learned length. `eta-plan` records `cache_warm` and `warmup_quiet_route_s`.
+
 ## [1.0.2] - Unreleased
 
 ### Fixed
