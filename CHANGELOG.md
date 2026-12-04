@@ -4,25 +4,31 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [0.5.18] - Unreleased
+## [0.5.19] - Unreleased
 
 ### Added
 
 - Closest PortWatch: a port that can't run PortWatch exactly (no DLSS, DLAA only, a 2560x1440 desktop it can't change, frame generation it can't turn off...) now runs the closest settings it supports instead of being refused. The launcher shows an amber "Not exact" badge by the preset and lists each setting that differs; the result is labelled "PortWatch (closest)", flagged `PORTWATCH_CLOSEST` and never ranked as a PortWatch result. Ports made for another graphics card maker are still refused.
+- A port that logs its own frames gets a soft banner, "More data with administrator rights", with "Don't show again" (`advanced.hideElevateOffer`); a port without a frame log keeps the strong warning. The HTML report shows displayed and discarded frames, the presentation mode and display latency per shot.
 
 ### Changed
 
+- The frame-time line says display data was not measured when Bench is not elevated.
 - The result image: invalid shots carry a red "Invalid" chip and dimmed fps, and the legend says why each was dropped ("City centre intersection: scene not ready"). The lighting dot and the best-shot outline are gone.
-
 - Everything the tool shows now says "port" instead of "layer" or "compat layer" (launcher, overlay, result image, report, summary, CLI messages). `--layer` still works and `--port` is an alias; `GTAVI-Bench ports` is an alias of `layers`. Saved configs, run folders and file names are unchanged.
 
 ### Fixed
 
-- TOTAL TIME LEFT for Warm shaders and run starts from a realistic total: the precompile (this layer's own cold translation, else other layers' cold ones scaled by the shaders to translate, else about 150 s), the loading, the warm-up and the measured route. It counts down while the precompile runs instead of climbing (it showed 8:50 at the start, then 9:30 after 2 minutes). Runs that read a full cache no longer count as a translation's length. Each estimate's parts are in the events (`eta-plan`).
+- TOTAL TIME LEFT for Warm shaders and run starts from a realistic total: the precompile (this port's own cold translation, else other ports' cold ones scaled by the shaders to translate, else about 150 s), the loading, the warm-up and the measured route. It counts down while the precompile runs instead of climbing (it showed 8:50 at the start, then 9:30 after 2 minutes). Runs that read a full cache no longer count as a translation's length. Each estimate's parts are in the events (`eta-plan`).
 - A play-cache seed no longer replaces a GTAVI-Bench cache that has shaders or pipelines of its own. It only adds the files that are missing: a seed had deleted longroad's 25,776 translated shaders, and the next run translated them all again.
-- The elevated restart stayed on "checking": a layer prefilled at start (the elevated relaunch) now goes through the normal layer check.
-- The run screen's per-shot bars showed "–" for every finished shot on a layer without a per-frame log (longroad): each finished shot now shows its average fps, from Bench's own present capture when it runs (elevated), else from the layer's 5 s averages over the shot, marked "≈".
+- The run screen's per-shot bars showed "–" for every finished shot on a port without a per-frame log (longroad): each finished shot now shows its average fps, from Bench's own present capture when it runs (elevated), else from the port's 5 s averages over the shot, marked "≈".
 - The input warning named the wrong shot in "Warm shaders and run" (shot 9 while shot 7 ran): it used the planned timeline from the measured pass's start, which the streaming waits push back. It now uses the measured shots as they actually ran; input during the warm-up or between shots is no shot's.
+
+## [0.5.18] - Unreleased
+
+### Fixed
+
+- The elevated restart stayed on "checking": a layer prefilled at start (the elevated relaunch) now goes through the normal layer check.
 
 ## [0.5.17] - Unreleased
 
