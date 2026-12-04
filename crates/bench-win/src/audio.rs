@@ -22,6 +22,7 @@ pub struct MuteResult {
 /// Mute (or unmute) every audio session of `pid` on every active output device.
 pub fn set_process_mute(pid: u32, mute: bool) -> MuteResult {
     let mut res = MuteResult::default();
+    crate::util::hold_mta(); // the apartment outlives this call (defect 32)
     let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let owns = hr.is_ok(); // S_OK or S_FALSE; RPC_E_CHANGED_MODE: COM already up in another mode, still usable
     if let Err(e) = (|| -> windows::core::Result<()> {

@@ -4,6 +4,23 @@
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 
+/// Keep the process's multithreaded COM apartment (MTA) alive until the process ends, once per
+/// process (defect 32). The `windows` crate caches WinRT activation factories (the capture
+/// statics behind `GraphicsCaptureSession::IsSupported`, `Direct3D11CaptureFramePool`) in
+/// process-wide statics. When the last thread of the MTA calls `CoUninitialize` (a launch's video
+/// capture thread ending), Windows tears the apartment down and unloads the DLLs it loaded
+/// (GraphicsCapture.dll), and the next launch's recorder called through the cached, now dangling
+/// factory: an access violation in the measured launch of a `--warmup` run. Holding one MTA usage
+/// for the whole process keeps the apartment, and so those DLLs, loaded; the cookie is never
+/// released on purpose. Call before any COM or WinRT use on a thread that may leave the MTA.
+pub fn hold_mta() {
+    static HELD: std::sync::Once = std::sync::Once::new();
+    HELD.call_once(|| {
+        // a failure leaves the old behaviour; there is nothing better to do with it here
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+    });
+}
+
 /// A NUL-terminated UTF-16 copy of `s`.
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

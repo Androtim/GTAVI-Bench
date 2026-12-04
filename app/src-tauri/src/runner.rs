@@ -116,6 +116,8 @@ pub(crate) struct Ctx {
     pretest_s: f64,
     /// Tests only: an injected fault ([`FAULT_HANG_AFTER_CLOSE`]).
     fault: Option<String>,
+    /// Tests only: the desktop the fake starts on ([`crate::real::TestOptions::desktop`]).
+    desktop: Option<String>,
 }
 
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
@@ -190,7 +192,9 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         skip_system: svc.opts.skip_system,
         pretest_s: svc.opts.pretest_seconds.unwrap_or_else(|| cfg["collectors"]["pretest_seconds"].as_f64().unwrap_or(12.0)),
         fault: svc.opts.fault.clone(),
+        desktop: svc.opts.desktop.as_ref().map(|d| d.1.clone()),
     };
+    let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let warm_first = cold && req.warmup == WarmupMode::Warm;
     let slot_owner = svc.current.clone();
     let run_dir = ctl.run_dir.to_string_lossy().into_owned();
@@ -204,6 +208,10 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         }
     }));
     std::thread::Builder::new().name("run".into()).spawn(move || {
+        if let Some(h) = test_desktop {
+            // tests only: before any window, so the fake's window is found and nothing shows
+            let _ = bench_win::desktop::attach_thread(h);
+        }
         let result = execute(&ctx, &ctl, &sink, &delivery, &folder, warm_first, cold);
         delivery.deliver(&result);
     }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
@@ -1179,7 +1187,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let spec = winproc::LaunchSpec {
         exe: PathBuf::from(&argv[0]), args: argv[1..].to_vec(),
         cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
-        env, env_clear, stdout_path: Some(run_dir.join("stdout.txt")), desktop: None,
+        env, env_clear, stdout_path: Some(run_dir.join("stdout.txt")), desktop: ctx.desktop.clone(),
     };
     let proc = match winproc::launch(&spec) {
         Ok(p) => p,

@@ -577,6 +577,9 @@ fn safe_name(id: &str) -> String {
 struct ComGuard(bool);
 impl ComGuard {
     fn init() -> ComGuard {
+        // this thread's CoUninitialize must never be the MTA's last (defect 32: GraphicsCapture.dll
+        // was unloaded under the windows crate's cached capture factory; the next launch crashed)
+        crate::util::hold_mta();
         ComGuard(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
     }
 }

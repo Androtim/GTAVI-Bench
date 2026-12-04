@@ -35,6 +35,11 @@ pub struct TestOptions {
     pub pretest_seconds: Option<f64>,
     /// An injected fault (`runner::FAULT_HANG_AFTER_CLOSE`): the watchdog's test.
     pub fault: Option<String>,
+    /// A private desktop that is never shown (`bench_win::desktop::TestDesktop`: its handle and
+    /// `WinSta0\<name>`): the run thread moves onto it before any window exists and the fake
+    /// starts on it, where its `--visible` window is shown, so the run takes its visible-window
+    /// paths (video recorder, overlay) with nothing on the user's screen. None: the tool's own.
+    pub desktop: Option<(isize, String)>,
 }
 
 pub struct RealService {

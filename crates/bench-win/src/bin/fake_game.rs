@@ -30,7 +30,9 @@
 //! `title_after_s` (a boot screen at 1 draw for this long after the first frame, where an Enter is
 //! lost, then the title; default 0), `ignore_presses` (the title ignores this many Enter lines;
 //! default 0), `world_low_every` (in the world every Nth frame draws 95: the interleaved low-draw
-//! frames of a real layer; 0 = none). The stats line keeps the world's level, like the layer's.
+//! frames of a real layer; 0 = none), `visible` (1: show a 640x360 window, honoured only on a
+//! private test desktop, so a run takes its visible-window paths; default hidden). The stats line
+//! keeps the world's level, like the layer's.
 //! A `fake-frame-ms.txt` next to the game exe (read every 100 ms; a number of ms) sets the frame
 //! interval from then on (default 16.667): a test changes the frame rate mid-run with it.
 
@@ -365,6 +367,8 @@ mod play {
         title_after_s: f64,
         ignore_presses: u32,
         world_low_every: u64,
+        /// Show the window (only on a private test desktop, see `bench_win::desktop`).
+        visible: bool,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
         frame_ms_file: Option<PathBuf>,
     }
@@ -380,6 +384,7 @@ mod play {
                 "title_after_s" => b.title_after_s = v.parse().unwrap_or(0.0),
                 "ignore_presses" => b.ignore_presses = v.parse().unwrap_or(0),
                 "world_low_every" => b.world_low_every = v.parse().unwrap_or(0),
+                "visible" => b.visible = v == "1",
                 _ => {}
             }
         }
@@ -559,6 +564,7 @@ mod play {
         let csv = sets.get(&format!("{px}_BENCH_CSV")).filter(|v| !v.is_empty()).map(PathBuf::from);
         let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
         let boot = boot_mode(args.get(1));
+        let visible = boot.visible && bench_win::desktop::on_test_desktop();
         let block = std::sync::Arc::new(block);
         let worker = {
             let block = block.clone();
@@ -569,11 +575,18 @@ mod play {
             let inst = GetModuleHandleW(PCWSTR::null()).unwrap();
             let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: w!("GtaviBenchFakeGame"), ..Default::default() };
             RegisterClassW(&wc);
-            // Never shown (no WS_VISIBLE, no ShowWindow): nothing appears on the desktop or the taskbar.
-            let hwnd = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("GtaviBenchFakeGame"), w!("fake game"), WS_POPUP,
-                0, 0, 0, 0, None, None, Some(inst.into()), None,
-            );
+            // Never shown (no WS_VISIBLE, no ShowWindow): nothing appears on the desktop or the taskbar;
+            // `visible = 1` shows it, but only on a private test desktop (never the user's)
+            let hwnd = if visible {
+                CreateWindowExW(WS_EX_NOACTIVATE, w!("GtaviBenchFakeGame"), w!("fake game"), WS_OVERLAPPEDWINDOW,
+                                40, 30, 640, 360, None, None, Some(inst.into()), None)
+            } else {
+                CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("GtaviBenchFakeGame"), w!("fake game"), WS_POPUP,
+                                0, 0, 0, 0, None, None, Some(inst.into()), None)
+            };
+            if let (true, Ok(h)) = (visible, hwnd.as_ref()) {
+                let _ = ShowWindow(*h, SW_SHOWNOACTIVATE);
+            }
             line(&format!("victory::play: title window created (hidden test window {})", if hwnd.is_ok() { "True" } else { "False" }));
             let mut msg = MSG::default();
             while !STOP.load(Ordering::SeqCst) && GetMessageW(&mut msg, None, 0, 0).0 > 0 {

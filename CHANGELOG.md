@@ -71,6 +71,11 @@ First public release. Set the date when the release is published.
   the game is closed and the report says why (`CAMERA_NOT_PINNED`). The pin is checked every
   250 ms during the path; when it is lost the run stops and that shot and every later one are
   invalid. There is no setting to measure without it.
+- A run with a warm-up pass (`--warmup`) crashed with an access violation in its measured launch,
+  when the second video recorder started: Windows had unloaded its screen-capture library after
+  the first launch's recorder ended, while the program still held a pointer into it. The program
+  now keeps that library loaded for its whole life, so any number of launches in one process
+  record.
 
 ### Removed
 
