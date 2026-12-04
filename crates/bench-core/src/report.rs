@@ -743,10 +743,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     for (k, v) in disk_cols(run, wa, wb) {
         disk.insert(k, sstat(&v, 1));
     }
+    let avail: Vec<f64> = run.procmem.iter().filter(|r| in_w(r.t)).filter_map(|r| r.host_available_mb).collect();
     let host = json!({
         "secondary": true,
         "note": "Machine-wide context over the measured window. Not the game's usage; never evidence of a saving.",
-        "available_physical_mib": sstat(&run.procmem.iter().filter(|r| in_w(r.t)).filter_map(|r| r.host_available_mb).collect::<Vec<_>>(), 0),
+        "available_physical_mib": sstat(&avail, 0),
+        // the minimum over the window (the stat's "peak" is the largest sample)
+        "available_physical_lowest_mib": avail.iter().copied().reduce(f64::min).map(|v| round(v, 0)),
         "host_pages_input_per_s": sstat(&run.procmem.iter().filter(|r| in_w(r.t)).filter_map(|r| r.host_pages_input_s).collect::<Vec<_>>(), 1),
         "host_cpu_pct": sstat(&run.host_cpu.iter().filter(|x| in_w(x.0)).map(|x| x.1).collect::<Vec<_>>(), 1),
         "disk_busy_pct": disk,

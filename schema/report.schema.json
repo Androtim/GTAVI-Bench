@@ -1074,6 +1074,13 @@
         "available_physical_mib": {
           "$ref": "#/$defs/stat"
         },
+        "available_physical_lowest_mib": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The PC's lowest available physical RAM over the measured window (MiB); host context, never the game's usage."
+        },
         "host_pages_input_per_s": {
           "$ref": "#/$defs/stat"
         },
@@ -1203,6 +1210,26 @@
               "description": "1.5.0 (additive): stills/contact.jpg, every still with its shot name."
             }
           }
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "description": "score/1 (docs/DESIGN.md, \"Score\"): computed from this report alone; bench_core::score::compute reproduces it.",
+      "required": [
+        "version",
+        "status"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "not_scored"
+          ]
         }
       }
     },

@@ -91,6 +91,35 @@ pub struct Scout {
     pub left_s: f64,
 }
 
+/// The game process's memory, latest sample (GiB): working set, private working set, private
+/// commit, dedicated video memory. The exact game PID, never the PC's free RAM.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveRam {
+    pub working_set_gib: Option<f64>,
+    pub private_ws_gib: Option<f64>,
+    pub commit_gib: Option<f64>,
+    pub vram_gib: Option<f64>,
+}
+
+/// "Game RAM 16.4 GiB (private 6.6) · commit 25.0 GiB · VRAM 11.9 GiB"; None when nothing is measured.
+pub fn ram_line(r: &LiveRam) -> Option<String> {
+    let mut parts = vec![];
+    match (r.working_set_gib, r.private_ws_gib) {
+        (Some(w), Some(p)) => parts.push(format!("Game RAM {w:.1} GiB (private {p:.1})")),
+        (Some(w), None) => parts.push(format!("Game RAM {w:.1} GiB")),
+        (None, Some(p)) => parts.push(format!("Game RAM private {p:.1} GiB")),
+        (None, None) => {}
+    }
+    if let Some(c) = r.commit_gib {
+        parts.push(format!("commit {c:.1} GiB"));
+    }
+    if let Some(v) = r.vram_gib {
+        parts.push(format!("VRAM {v:.1} GiB"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{00b7} "))
+}
+
 /// Everything the status lines are built from.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +150,9 @@ pub struct Status {
     pub camera: Option<String>,
     /// e.g. "12:00 held".
     pub time_of_day: Option<String>,
+    /// The game process's memory now (the sampler's latest values): the "Game RAM" line.
+    #[serde(default)]
+    pub ram: Option<LiveRam>,
     pub warnings: Vec<String>,
     /// Done/Failed: the message after "DONE: " / "FAILED: ".
     pub result: Option<String>,
@@ -340,6 +372,9 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         } else if let Some(ms) = s.frame_ms.filter(|m| *m > 0.0 && m.is_finite()) {
             let basis = s.frame_basis.as_deref().map(|b| format!(" ({b})")).unwrap_or_default();
             out.push(Line::new(Style::Normal, format!("Now: {:.0} fps, {:.0} ms per frame{basis}", 1000.0 / ms, ms)));
+        }
+        if let Some(t) = s.ram.as_ref().and_then(ram_line) {
+            out.push(Line::new(Style::Normal, t));
         }
     }
     if matches!(s.stage, Stage::Measuring | Stage::Scouting) {

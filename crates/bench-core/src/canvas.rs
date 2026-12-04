@@ -218,9 +218,22 @@ impl Canvas {
     /// Draw `img` scaled to cover (x, y, w, h) (centre crop), darkened by `dim` (0..1 of black
     /// over it) and blurred by about `blur` units.
     pub fn image_cover(&mut self, img: &Rgb, x: f32, y: f32, w: f32, h: f32, blur: f32, dim: f32) {
+        self.cover(img, x, y, w, h, blur, dim, None);
+    }
+
+    /// [`Canvas::image_cover`], drawn only inside the rounded rectangle `clip` (x, y, w, h, radius):
+    /// the frosted glass behind a card (the same image placement, blurred inside the card only).
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_cover_clip(&mut self, img: &Rgb, x: f32, y: f32, w: f32, h: f32, blur: f32, dim: f32, clip: (f32, f32, f32, f32, f32)) {
+        self.cover(img, x, y, w, h, blur, dim, Some(clip));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cover(&mut self, img: &Rgb, x: f32, y: f32, w: f32, h: f32, blur: f32, dim: f32, clip: Option<(f32, f32, f32, f32, f32)>) {
         if img.w == 0 || img.h == 0 {
             return;
         }
+        let clip_sd = clip.map(|(cx, cy, cw, ch, cr)| self.rr_sd(cx, cy, cw, ch, cr));
         let s = self.scale;
         let (pw, ph) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
         // a small copy (one pixel per `step`), blurred there and sampled back bilinearly
@@ -256,6 +269,13 @@ impl Canvas {
         let (x0, y0) = ((x * s).round() as i64, (y * s).round() as i64);
         for py in 0..ph {
             for px in 0..pw {
+                let cov = match &clip_sd {
+                    Some(sd) => (0.5 - sd((x0 + px as i64) as f32 + 0.5, (y0 + py as i64) as f32 + 0.5)).clamp(0.0, 1.0),
+                    None => 1.0,
+                };
+                if cov <= 0.0 {
+                    continue;
+                }
                 let fx = ((px as f32 + 0.5) / step - 0.5).clamp(0.0, (sw - 1) as f32);
                 let fy = ((py as f32 + 0.5) / step - 0.5).clamp(0.0, (sh - 1) as f32);
                 let (ix, iy) = (fx as u32, fy as u32);
@@ -268,7 +288,7 @@ impl Canvas {
                     let bot = g(ix, iy1)[ch] * (1.0 - tx) + g(ix1, iy1)[ch] * tx;
                     c[ch] = (top * (1.0 - ty) + bot * ty) * (1.0 - dim);
                 }
-                self.blend(x0 + px as i64, y0 + py as i64, Rgba(c[0], c[1], c[2], 1.0), 1.0);
+                self.blend(x0 + px as i64, y0 + py as i64, Rgba(c[0], c[1], c[2], 1.0), cov);
             }
         }
     }
@@ -392,6 +412,46 @@ fn box_blur(v: &mut [[f32; 3]], w: u32, h: u32, r: i64) {
     }
 }
 
+/// The mean luma of an image (0..1), from a sparse grid of samples.
+pub fn mean_luma(img: &Rgb) -> f32 {
+    if img.w == 0 || img.h == 0 {
+        return 0.0;
+    }
+    let (mut acc, mut n) = (0f64, 0u32);
+    for y in (0..img.h).step_by(((img.h / 64).max(1)) as usize) {
+        for x in (0..img.w).step_by(((img.w / 64).max(1)) as usize) {
+            let o = ((y * img.w + x) * 3) as usize;
+            acc += 0.2126 * img.px[o] as f64 + 0.7152 * img.px[o + 1] as f64 + 0.0722 * img.px[o + 2] as f64;
+            n += 1;
+        }
+    }
+    (acc / (n.max(1) as f64 * 255.0)) as f32
+}
+
+/// How sharp an image is: the mean absolute Laplacian of its luma at about 480 pixels wide
+/// (higher is sharper; comparable between stills of the same run).
+pub fn sharpness(img: &Rgb) -> f64 {
+    if img.w < 3 || img.h < 3 {
+        return 0.0;
+    }
+    let step = (img.w / 480).max(1);
+    let (w, h) = (img.w / step, img.h / step);
+    if w < 3 || h < 3 {
+        return 0.0;
+    }
+    let luma = |x: u32, y: u32| {
+        let o = (((y * step) * img.w + x * step) * 3) as usize;
+        0.2126 * img.px[o] as f64 + 0.7152 * img.px[o + 1] as f64 + 0.0722 * img.px[o + 2] as f64
+    };
+    let mut acc = 0f64;
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            acc += (4.0 * luma(x, y) - luma(x - 1, y) - luma(x + 1, y) - luma(x, y - 1) - luma(x, y + 1)).abs();
+        }
+    }
+    acc / ((w - 2) * (h - 2)) as f64
+}
+
 pub fn encode_png(img: &Rgb) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     {
@@ -446,6 +506,26 @@ mod tests {
         assert_eq!(&px[((40 * 200 + 60) * 4) as usize..((40 * 200 + 60) * 4 + 4) as usize], &[255, 0, 0, 255]);
         // the text drew something white-ish
         assert!(px.chunks_exact(4).any(|p| p[0] > 200 && p[1] > 200 && p[2] > 200));
+    }
+
+    #[test]
+    fn clipped_cover_stays_inside_the_clip_and_sharpness_orders() {
+        let (w, h) = (40u32, 20u32);
+        let mut px = vec![0u8; (w * h * 3) as usize];
+        for (i, p) in px.chunks_exact_mut(3).enumerate() {
+            let v = if (i as u32 % w) % 2 == 0 { 255 } else { 0 };
+            p.copy_from_slice(&[v, v, v]);
+        }
+        let img = Rgb { w, h, px };
+        let mut c = Canvas::new(40, 20, 1.0, Rgba::hex(0x102030));
+        c.image_cover_clip(&img, 0.0, 0.0, 40.0, 20.0, 0.0, 0.0, (10.0, 5.0, 20.0, 10.0, 2.0));
+        let rgb = c.to_rgb();
+        let at = |x: u32, y: u32| rgb.px[((y * rgb.w + x) * 3) as usize];
+        assert_eq!(at(2, 2), 0x10); // outside: untouched
+        assert!(at(20, 10) == 255 || at(21, 10) == 255); // inside: the image
+        let flat = Rgb { w, h, px: vec![128; (w * h * 3) as usize] };
+        assert!(sharpness(&img) > sharpness(&flat));
+        assert!((mean_luma(&flat) - 128.0 / 255.0).abs() < 0.01);
     }
 
     #[test]

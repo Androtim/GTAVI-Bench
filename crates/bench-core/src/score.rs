@@ -431,6 +431,111 @@ pub struct Display {
     /// layer, build, machine, settings, date
     pub about: Vec<(String, String)>,
     pub notes: Vec<String>,
+    /// the game process's memory (the "Game RAM" tile); None: not measured
+    #[serde(default)]
+    pub game_ram: Option<GameRam>,
+    /// the PC's available RAM (machine-wide context, never the game's usage)
+    #[serde(default)]
+    pub pc_ram: Option<PcRam>,
+}
+
+/// The exact game/layer process's memory over the measured window (GiB). The big figure is the
+/// private working set median; the rest are labelled median/peak pairs.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameRam {
+    pub private_ws_median: Option<f64>,
+    pub private_ws_peak: Option<f64>,
+    pub ws_median: Option<f64>,
+    pub ws_peak: Option<f64>,
+    pub commit_median: Option<f64>,
+    pub commit_peak: Option<f64>,
+    pub vram_median: Option<f64>,
+    pub vram_peak: Option<f64>,
+    /// "6.6 GiB" or "not measured"
+    pub value: String,
+    /// "Game RAM (game process, private working set median)"
+    pub label: String,
+    /// "Working set 16.1 / 16.4 GiB, private commit 24.5 / 25.0 GiB, dedicated VRAM 11.9 / 12.2 GiB (median / peak)"
+    pub detail: String,
+}
+
+/// The PC's available physical RAM (host context, never the game's usage).
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcRam {
+    pub total_gib: Option<f64>,
+    /// available before the test (the pre-test sampler's median)
+    pub at_start_gib: Option<f64>,
+    pub median_gib: Option<f64>,
+    pub lowest_gib: Option<f64>,
+    /// available RAM went under [`LOW_AVAILABLE_GIB`] while measuring: shown in amber
+    pub low: bool,
+    /// "PC: 32 GB RAM, 16.6 GiB available at start, 0.5 GiB median, 0.4 GiB minimum available while measuring"
+    pub text: String,
+}
+
+/// Available RAM under this while measuring explains hitches and paging (shown in amber).
+pub const LOW_AVAILABLE_GIB: f64 = 1.5;
+
+const DOT: &str = " \u{00b7} ";
+
+/// The game process's memory over the measured window; None when no counter was measured.
+pub fn game_ram(rep: &Value) -> Option<GameRam> {
+    let m = &rep["run_summary"]["memory"];
+    let g = |k: &str, w: &str| f(m, &format!("/{k}/{w}"));
+    let r = GameRam {
+        private_ws_median: g("private_working_set_gib", "median"), private_ws_peak: g("private_working_set_gib", "peak"),
+        ws_median: g("working_set_gib", "median"), ws_peak: g("working_set_gib", "peak"),
+        commit_median: g("private_commit_gib", "median"), commit_peak: g("private_commit_gib", "peak"),
+        vram_median: g("gpu_dedicated_gib", "median"), vram_peak: g("gpu_dedicated_gib", "peak"),
+        ..Default::default()
+    };
+    if [r.private_ws_median, r.ws_median, r.commit_median, r.vram_median].iter().all(Option::is_none) {
+        return None;
+    }
+    let pair = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => format!("{a:.1} / {b:.1} GiB"),
+        (Some(a), None) | (None, Some(a)) => format!("{a:.1} GiB"),
+        _ => "not measured".into(),
+    };
+    Some(GameRam {
+        value: r.private_ws_median.map(|v| format!("{v:.1} GiB")).unwrap_or_else(|| "not measured".into()),
+        label: "Game RAM (game process, private working set median)".into(),
+        detail: format!("Working set {}{DOT}private commit {}{DOT}dedicated VRAM {} (median / peak)",
+            pair(r.ws_median, r.ws_peak), pair(r.commit_median, r.commit_peak), pair(r.vram_median, r.vram_peak)),
+        ..r
+    })
+}
+
+/// The PC's available RAM before the test and over the measured window (host context).
+pub fn pc_ram(rep: &Value) -> Option<PcRam> {
+    let h = &rep["host_context"];
+    let gib = |v: Option<f64>| v.map(|x| x / 1024.0);
+    let r = PcRam {
+        total_gib: f(rep, "/system/ram/total_gib"),
+        at_start_gib: gib(f(h, "/before_test/available_physical_mib/median")),
+        median_gib: gib(f(h, "/available_physical_mib/median")),
+        lowest_gib: gib(f(h, "/available_physical_lowest_mib")),
+        ..Default::default()
+    };
+    if r.total_gib.is_none() && r.at_start_gib.is_none() && r.median_gib.is_none() {
+        return None;
+    }
+    let mut parts = vec![];
+    if let Some(t) = r.total_gib {
+        parts.push(format!("{t:.0} GB RAM"));
+    }
+    if let Some(a) = r.at_start_gib {
+        parts.push(format!("{a:.1} GiB available at start"));
+    }
+    match (r.median_gib, r.lowest_gib) {
+        (Some(m), Some(l)) => parts.push(format!("{m:.1} GiB median, {l:.1} GiB minimum available while measuring")),
+        (Some(m), None) => parts.push(format!("{m:.1} GiB median available while measuring")),
+        _ => {}
+    }
+    let low = r.lowest_gib.or(r.median_gib).is_some_and(|v| v < LOW_AVAILABLE_GIB);
+    Some(PcRam { text: format!("PC: {}", parts.join(DOT)), low, ..r })
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -446,10 +551,6 @@ pub struct PartLine {
 
 fn label_of(id: &str) -> &str {
     PARTS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id)
-}
-
-fn gib(v: Option<f64>) -> String {
-    v.map(|x| format!("{x:.2} GiB")).unwrap_or_else(|| "not measured".into())
 }
 
 /// The plain-word display of a report's score and key numbers.
@@ -514,11 +615,6 @@ pub fn display(rep: &Value) -> Display {
         k.push(format!("Shader cache at launch: {c}"));
     }
     let mem = &rep["run_summary"]["memory"];
-    k.push(format!("Game process memory: private commit peak {}, working set peak {}",
-        gib(f(mem, "/private_commit_gib/peak")), gib(f(mem, "/working_set_gib/peak"))));
-    if let Some(d) = f(mem, "/gpu_dedicated_gib/peak") {
-        k.push(format!("Game process video memory: {d:.2} GiB dedicated peak"));
-    }
     if let Some(h) = f(mem, "/hard_faults/per_s") {
         k.push(format!("Hard faults: {h:.1} per second"));
     }
@@ -573,7 +669,16 @@ pub fn display(rep: &Value) -> Display {
     }
     let mut notes: Vec<String> = sc["provisional_reasons"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
     notes.extend(sc["notes"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)));
-    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes }
+    let game_ram = game_ram(rep);
+    let pc_ram = pc_ram(rep);
+    match &game_ram {
+        Some(g) => k.push(format!("{}: {}. {}", g.label, g.value, g.detail)),
+        None => k.push("Game RAM (game process): not measured".into()),
+    }
+    if let Some(p) = &pc_ram {
+        k.push(format!("{}{}", p.text, if p.low { " (low: explains hitches and paging)" } else { "" }));
+    }
+    Display { headline, qualifier, total, provisional, partial, playable, playable_pct, parts, key_numbers: k, about, notes, game_ram, pc_ram }
 }
 
 #[cfg(test)]

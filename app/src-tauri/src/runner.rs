@@ -482,6 +482,9 @@ impl Relabel {
 struct Live {
     commit_gib: Option<f64>,
     ws_gib: Option<f64>,
+    /// private working set and dedicated video memory, latest (the overlay's "Game RAM" line)
+    pws_gib: Option<f64>,
+    vram_gib: Option<f64>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
 }
@@ -736,6 +739,7 @@ impl Sampler {
                         let (c, w) = (s.private_bytes as f64 / GIB, s.working_set as f64 / GIB);
                         l.commit_gib = Some(c);
                         l.ws_gib = Some(w);
+                        l.pws_gib = Some(s.private_working_set as f64 / GIB);
                         l.commit_peak = Some(l.commit_peak.map_or(c, |p| p.max(c)));
                         l.ws_peak = Some(l.ws_peak.map_or(w, |p| p.max(w)));
                     }
@@ -753,9 +757,13 @@ impl Sampler {
         }
         if gpu_on {
             if let (Ok(g), Some(mut f)) = (collectors::GpuProcessMemory::new(pid), open("gpumem.csv", "epoch,dedicated_bytes,shared_bytes")) {
+                let live = live.clone();
                 threads.extend(ticker("gpumem", stop.clone(), game.clone(), interval, move || Some(move || {
                     let t = now();
                     let s = g.sample();
+                    if let Some(d) = s.dedicated_bytes {
+                        live.lock().unwrap_or_else(|e| e.into_inner()).vram_gib = Some(d / GIB);
+                    }
                     let o = |v: Option<f64>| v.map(|x| format!("{x:.0}")).unwrap_or_default();
                     let _ = writeln!(f, "{:.3},{},{}", t, o(s.dedicated_bytes), o(s.shared_bytes));
                     let _ = f.flush();
@@ -982,6 +990,7 @@ impl Progress<'_> {
             });
             s.time_of_day = self.time_of_day.borrow().clone();
         }
+        s.ram = Some(st::LiveRam { working_set_gib: l.ws_gib, private_ws_gib: l.pws_gib, commit_gib: l.commit_gib, vram_gib: l.vram_gib });
         let lines = st::overlay_lines(&s);
         self.sink.progress(&RunProgress {
             run_id: self.run_id.clone(), phase, phase_label: label.into(), detail: detail.clone(), shot_index: shot, shot_count: self.shot_count,
