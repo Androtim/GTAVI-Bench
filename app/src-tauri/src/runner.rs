@@ -24,6 +24,7 @@ use crate::real::{vstr, RealService, RunCtl};
 use crate::service::RunSink;
 use bench_core::defs::{self, Loaded};
 use bench_core::{campath, layers, portwatch, report, runfolder, shadercache, summarize};
+use bench_core::countdown;
 use bench_core::status as st;
 use bench_win::{audio, collectors, framewatch, gates, keyfile, winproc};
 use indexmap::IndexMap;
@@ -52,6 +53,9 @@ pub const FAULT_UNPIN_MID_RUN: &str = "unpin-mid-run";
 pub const CAMERA_NOT_PINNED: &str = "CAMERA_NOT_PINNED";
 /// How long the game runs after pinning before the pin is read back.
 const PIN_SETTLE: Duration = Duration::from_millis(300);
+/// Wait lengths seen in this session's passes (streaming gates, the camera setup): the next pass's
+/// TOTAL TIME LEFT starts from them (bench_core::countdown).
+static LEARNED: Mutex<countdown::Learned> = Mutex::new(countdown::Learned::new());
 
 /// Why a run cannot pin the camera, known before launch: the layer's profile has no camera pin,
 /// or no camera map is set. `None`: the pin is attempted (and verified) in the run.
@@ -1277,8 +1281,8 @@ struct Progress<'a> {
     overlay_target: Option<(winproc::WindowInfo, std::cell::Cell<Instant>)>,
     /// The unmeasured warm-up pass.
     warmup: bool,
-    /// Typical waits before the timed part (the "about" estimate), from `[overlay]`.
-    typical: st::Typical,
+    /// TOTAL TIME LEFT: the waits still ahead (typical, then as seen), the gates, the smoothing.
+    clock: std::cell::RefCell<countdown::TotalClock>,
     /// Seconds from ready to the game closing on its own: pin offset plus the timeline (scouting included).
     timed_s: std::cell::Cell<f64>,
     /// The camera is pinned (the path player owns it).
@@ -1364,15 +1368,13 @@ impl Progress<'_> {
             }
         }
         let mut warm_fraction = None;
+        let mut warm_left = None;
         if let Some(wt) = self.warm.borrow_mut().as_mut().filter(|w| w.est.started_s.is_some()) {
             wt.poll();
-            if matches!(s.stage, st::Stage::Settling | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
+            if matches!(s.stage, st::Stage::Settling | st::Stage::CameraSetup | st::Stage::Measuring | st::Stage::Scouting | st::Stage::WarmupDrain) {
                 let w = wt.progress(now(), self.timed_s.get());
-                if let Some(left) = w.left_s.filter(|_| wt.route.is_some()) {
-                    // the warm-up's time left is the pass's: the game closes after it
-                    s.total_left_s = Some(left);
-                    s.total_estimated = true;
-                }
+                // the warm-up's time left is the pass's: the game closes after it
+                warm_left = w.left_s.filter(|_| wt.route.is_some());
                 warm_fraction = Some(w.fraction);
                 s.warm = Some(w);
             }
@@ -1381,10 +1383,30 @@ impl Progress<'_> {
         if let Some(n) = &l.input_note {
             s.warnings.insert(0, n.clone());
         }
-        if s.total_left_s.is_none() {
-            s.total_left_s = st::estimate_total_left(s.stage, s.wait_so_far_s.unwrap_or(0.0), self.typical, self.timed_s.get());
-            s.total_estimated = s.total_left_s.is_some();
+        // TOTAL TIME LEFT (bench_core::countdown, the owner, 2026-12-04): every wait still ahead
+        // estimated (dynamic: the gates seen so far), the wait going on named after the time, and
+        // what is shown smoothed so it counts down without freezing or jumping
+        if s.wait.is_none() {
+            s.wait = countdown::WaitKind::for_stage(s.stage);
         }
+        {
+            let mut clock = self.clock.borrow_mut();
+            let raw = match warm_left {
+                Some(left) => Some((left, true)),
+                None => clock.raw(countdown::At { stage: s.stage, wait: s.wait, so_far_s: s.wait_so_far_s.unwrap_or(0.0), timeline_left_s: s.total_left_s },
+                    self.timed_s.get()),
+            };
+            match raw {
+                Some((v, est)) => {
+                    let (shown, est) = clock.show(v, est, now());
+                    s.total_left_s = Some(shown);
+                    s.total_estimated = est;
+                }
+                None => s.total_left_s = None,
+            }
+        }
+        // the launcher's "Test ends in" is the same total
+        let ends_in = ends_in.map(|e| s.total_left_s.unwrap_or(e));
         if matches!(s.stage, st::Stage::Measuring | st::Stage::Scouting) {
             let moving = s.stage == st::Stage::Scouting && s.scout.as_ref().map(|c| c.what.starts_with("moving")).unwrap_or(false)
                 || s.segment.as_ref().map(|g| g.moving).unwrap_or(false);
@@ -1425,7 +1447,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let shots = defs::path_shots(&ctx.path.data);
     let live = Arc::new(Mutex::new(Live::default()));
     let mut pr = Progress { sink, run_id: ctl.id.clone(), t_start: Instant::now(), shot_count: shots.len() as u32, live: live.clone(), warnings: vec![], overlay: None, overlay_target: None,
-        warmup: warmup_pass, typical: st::Typical::from_config(&ctx.cfg["overlay"]), timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
+        warmup: warmup_pass, timed_s: std::cell::Cell::new(0.0), pinned: std::cell::Cell::new(false),
+        clock: std::cell::RefCell::new(countdown::TotalClock::new(&ctx.cfg["overlay"], ctx.pretest_s,
+            bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).timeout_s, &LEARNED.lock().unwrap_or_else(|e| e.into_inner()))),
         time_of_day: std::cell::RefCell::new(None), shot_names: shots.iter().map(st::shot_label).collect(), now_src: std::cell::RefCell::new(None),
         warm: std::cell::RefCell::new(None) };
     {
@@ -1590,6 +1614,29 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             return out;
         }
     };
+    {
+        // TOTAL TIME LEFT counts the streaming gates the path will wait at from the start (the same
+        // plan as the path loop's; corrected once the focus is set)
+        let mut tl = defs::plan(&ctx.path.data);
+        let fixed = tl.last().map(|s| s.end).unwrap_or(0.0);
+        let scout = ctx.cfg["scout"]["enabled"].as_bool().unwrap_or(false) && cmap.is_some() && !warmup_pass;
+        let (scout_entries, scout_poses, _) = if scout {
+            campath::scout_survey(&campath::ScoutParams::from_config(&ctx.cfg["scout"]), fixed)
+        } else {
+            (vec![], vec![], Default::default())
+        };
+        tl.extend(scout_entries);
+        let map_poses: std::collections::BTreeMap<String, Vec<u8>> = cmap.as_ref().map(|m| m.poses.iter()
+            .filter_map(|(k, h)| bench_win::camera::parse_hex_bytes(h).ok().map(|b| (k.clone(), b))).collect()).unwrap_or_default();
+        let (frames, _) = campath::resolve_poses(&ctx.path.data["poses"], &map_poses, &scout_poses);
+        let plan = campath::CameraPlan::build(&tl, |_| "linear".to_string(), &frames);
+        let gates = if ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true) {
+            planned_gates(&tl, &plan, cmap.as_ref(), bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]).min_move_m)
+        } else {
+            vec![false; tl.len()]
+        };
+        pr.clock.borrow_mut().gates = gates;
+    }
 
     // ---- the title's profile settings in the run's save copy (no idle camera, HUD off): the map's
     // set, else the bench's default; never the owner's data (docs/DESIGN.md, "Profile settings")
@@ -1639,7 +1686,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let what = format!("waiting for a quiet PC: CPU {}, disk {} (quiet {:.0} of {:.0} s; {:.0} of {:.0} s, then the test starts anyway)",
                 pct(t.cpu_pct), pct(t.disk_busy_pct), t.quiet_s, t.need_s, t.waited_s, t.limit_s);
             pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((t.limit_s - t.waited_s).max(0.0)),
-                st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(t.waited_s), wait_limit_s: Some(t.limit_s), ..Default::default() });
+                st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(t.waited_s), wait_limit_s: Some(t.limit_s),
+                    wait: Some(countdown::WaitKind::Quiet), ..Default::default() });
             if t.waited_s - last_ev >= 5.0 {
                 last_ev = t.waited_s;
                 ev.ev(json!({"event": "quiet-wait", "waited_s": t.waited_s, "cpu_pct": t.cpu_pct, "disk_busy_pct": t.disk_busy_pct,
@@ -1655,6 +1703,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         checks.push(q);
     }
+    pr.clock.borrow_mut().quiet_done();
     let gate_ok = checks.iter().all(|c| c.ok);
     let _ = std::fs::write(run_dir.join("gate.json"), serde_json::to_string_pretty(&json!({"ok": gate_ok, "gates": g, "checks": checks})).unwrap_or_default());
     if ctl.cancel.load(Ordering::SeqCst) {
@@ -1677,7 +1726,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             s.cpu_total_pct.map(|v| format!("{v:.0} %")).unwrap_or_else(|| "?".into()),
             s.available_physical_mib.map(|v| format!("{v:.0}")).unwrap_or_else(|| "?".into()), so_far, ctx.pretest_s);
         pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some(what.clone()), None, None, None, Some((ctx.pretest_s - so_far).max(0.0)),
-            st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(so_far), wait_limit_s: Some(ctx.pretest_s), ..Default::default() });
+            st::Status { stage: st::Stage::Preparing, waiting_for: Some(what), wait_so_far_s: Some(so_far), wait_limit_s: Some(ctx.pretest_s),
+                wait: Some(countdown::WaitKind::Pretest), ..Default::default() });
         if so_far - last_ev >= 5.0 {
             last_ev = so_far;
             ev.ev(json!({"event": "pretest-progress", "so_far_s": (so_far * 10.0).round() / 10.0, "window_s": ctx.pretest_s,
@@ -1685,6 +1735,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
     });
     let _ = std::fs::write(run_dir.join("pretest.json"), serde_json::to_string_pretty(&pretest).unwrap_or_default());
+    pr.clock.borrow_mut().pretest_done();
     if !ctx.skip_system {
         pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("reading the system specs".into()), None, None, None, None, prep("reading the system specs"));
         let spec = bench_win::sysinfo::collect(ctx.game_exe.parent(), Some(&ctx.cache_dir), true);
@@ -2243,7 +2294,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
 
         // ---- the path: the fixed timeline
-        let t_pin = ready_t.unwrap() + ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0);
+        let pin_off = ctx.path.data["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0);
+        let t_pin = ready_t.unwrap() + pin_off;
+        // ---- the camera setup (pin, focus, clock, time of day, the external tools): TOTAL TIME
+        // LEFT keeps counting through it (the pin's signature scans took 58 s in int1's run
+        // 20261204-093709, with nothing sent meanwhile)
+        let t_cam = now();
+        let cam_phase = if warmup_pass { RunPhase::Warmup } else { RunPhase::Settling };
+        let cam_label = if warmup_pass { "Warm-up pass (not measured)" } else { "Setting up the camera" };
+        pr.send(cam_phase, cam_label, Some("pinning the camera at the first shot".into()), None, None, None, None, camera_setup_status(t_cam));
         sleep_until(t_pin, &proc, &cancelled).map_err(|_| "the process exited before the path started".to_string())?;
         let mut timeline = defs::plan(&ctx.path.data);
         // ---- the camera plan: the map's pose bytes, the path's derived poses, and (opt-in,
@@ -2271,7 +2330,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // ---- the camera pin, a hard precondition: established and verified by reading it
             // back before t0, or nothing is measured (the run stops, CAMERA_NOT_PINNED)
             let first = timeline.first().map(|s| s.pose.clone()).unwrap_or_default();
-            let pinned = (|| -> Result<(bench_win::camera::CameraPin, Vec<(String, bench_win::camera::SiteState)>, f32), String> {
+            // on a scoped thread: this one keeps the status (and TOTAL TIME LEFT) moving meanwhile
+            let pinned = pumped(&pr, cam_phase, cam_label, &|| camera_setup_status(t_cam),
+                || -> Result<(bench_win::camera::CameraPin, Vec<(String, bench_win::camera::SiteState)>, f32), String> {
                 let m = cmap.as_ref().ok_or("no camera map")?;
                 let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
                 // the title image, found in the process by the map's own bytes (any layer); the
@@ -2283,7 +2344,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 let states = p.pin(pose.as_deref()).map_err(|e| format!("the pin was refused: {e}"))?;
                 let dev = p.verify(pose.as_deref(), PIN_SETTLE).map_err(|e| format!("the pin did not hold when read back: {e}"))?;
                 Ok((p, states, dev))
-            })();
+            });
             match pinned {
                 Ok((p, states, dev)) => {
                     ev.ev(json!({"event": "camera-pin", "pinned": true, "verified": true, "pose": first, "readback_dev": dev,
@@ -2302,6 +2363,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // ---- the streaming focus (docs/DESIGN.md, "Streaming focus"): the title streams, LODs and
         // populates the world around a focus position (by default the player). Pointed at the
         // pinned camera, the world is complete wherever the camera is; restored with the pin.
+        pr.send(cam_phase, cam_label, Some("pointing the streaming focus at the camera".into()), None, None, None, None, camera_setup_status(t_cam));
         let stream_params = bench_core::stream::SettleParams::from_config(&ctx.cfg["stream"]);
         let focus_wanted = ctx.cfg["camera"]["stream_focus"].as_bool().unwrap_or(true);
         let mut focus_world: Option<[f32; 3]> = None;
@@ -2339,6 +2401,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
             }
         }
+        // the gates TOTAL TIME LEFT counts: none without a focus (the path loop gates only with one)
+        pr.clock.borrow_mut().gates = if focus_world.is_some() && gate_src.is_some() {
+            planned_gates(&timeline, &cam_plan, cmap.as_ref(), stream_params.min_move_m)
+        } else {
+            vec![false; timeline.len()]
+        };
+        pr.send(cam_phase, cam_label, Some("pausing the clock and setting the time of day".into()), None, None, None, None, camera_setup_status(t_cam));
         // ---- clock pin: the title's time-of-day pause flag (same camera map), held for the whole
         // path; restored with the camera (and by CameraPin's Drop on any other exit path).
         let tod_req = bench_core::report::time_of_day_request(&ctx.path.data);
@@ -2408,9 +2477,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         }
         // the user's own PresentMon / nvidia-smi for the measured window (when installed)
+        pr.send(cam_phase, cam_label, Some("starting the frame-time tools".into()), None, None, None, None, camera_setup_status(t_cam));
         ext_tools = Some(ExtTools::start(&coll, &ctx.presentmon_path, pid, &run_dir));
         let tz = now();
         t0 = Some(tz);
+        // how long the camera setup took (beyond the path's pin offset): the next pass expects it
+        LEARNED.lock().unwrap_or_else(|e| e.into_inner()).camera_s = Some((tz - t_cam - pin_off).max(0.0));
         // the path's clock: the streaming gate holds it while the world streams in at a far pose
         let tlc = Arc::new(bench_win::camera::TimelineClock::new(tz));
         ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
@@ -2509,6 +2581,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }).collect();
         let mut cur_tod = path_tod.clone().filter(|_| run_tod_set);
         for (si, seg) in timeline.iter().enumerate() {
+            // TOTAL TIME LEFT: this segment's gate is still ahead
+            pr.clock.borrow_mut().gates_from = si;
             if let Err(lost) = wait_with_progress(tlc.wall(seg.start), &proc, &cancelled, &pr, tz + tlc.offset(), fixed_end, seg, &shot_ids, &timeline, warmup_pass, &pin_check) {
                 return Err(match lost {
                     Some(why) => pin_lost(seg, why),
@@ -2556,6 +2630,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             }
             let state_wait = seg.measured && !state_waits().is_empty();
+            // TOTAL TIME LEFT: this segment's gate is now (or not at all), the later ones are ahead
+            pr.clock.borrow_mut().gates_from = si + 1;
             if jump.is_some() || state_wait {
                 tlc.hold(seg.start + 0.001);
                 // drop what the logs wrote before the move (rows carry the time they are read)
@@ -2603,14 +2679,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         break;
                     }
                     let el = tlc.at(t);
-                    let what = match (&jump, stream_verdict.is_none()) {
+                    let streaming = jump.is_some() && stream_verdict.is_none();
+                    let what = match (&jump, streaming) {
                         (Some((moved, _)), true) => format!("streaming the world in, {moved:.0} m away: {stream_why}"),
                         _ => format!("waiting for {}", waits.join(", ")),
                     };
+                    // the timeline is held: the total counts this gate (and the ones ahead) down, with its reason
+                    let (kind, limit) = if streaming { (countdown::WaitKind::Stream, stream_params.timeout_s) } else { (countdown::WaitKind::CameraState, state_timeout) };
                     pr.send(RunPhase::Measuring, if warmup_pass { "Warm-up pass (not measured)" } else { "Getting the scene ready" },
                         Some(format!("{} ({what})", seg.id)), shot, Some((el / fixed_end.max(0.001)).clamp(0.0, 1.0)),
                         Some((fixed_end - el).max(0.0)), None,
-                        segment_status(el, fixed_end, seg, shot, &shot_ids, &timeline, &pr.shot_names));
+                        st::Status { wait: Some(kind), wait_so_far_s: Some(t - t_move), wait_limit_s: Some(limit),
+                            ..segment_status(el, fixed_end, seg, shot, &shot_ids, &timeline, &pr.shot_names) });
                 }
                 tlc.release(now());
                 if let Some((moved, _)) = jump {
@@ -2622,6 +2702,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     ev.ev(json!({"event": "stream-gate", "phase": "end", "segment": seg.id, "shot": seg.shot, "moved_m": moved, "settled": settled,
                                  "seconds": at - t_move, "timeout_s": stream_params.timeout_s, "max_draws": det.max_draws,
                                  "reason": if settled { Value::Null } else { json!(stream_why) }}));
+                    // the next gates are expected to take about as long (this pass and the next)
+                    pr.clock.borrow_mut().stream.observe(at - t_move);
+                    LEARNED.lock().unwrap_or_else(|e| e.into_inner()).add_stream(at - t_move);
                 }
                 if state_wait {
                     let waits = state_waits();
@@ -3365,6 +3448,46 @@ fn segment_status(el: f64, fixed_end: f64, seg: &defs::TimelineEntry, shot: Opti
         moving: seg.kind == "move" || seg.keyframes.is_some(),
         next_shot: next.map(|(i, _)| (i + 1, n)), next_name: next.map(|(i, _)| name(i)).unwrap_or_default(), next_in_s: next.map(|(_, s)| (s - el).max(0.0)).unwrap_or(0.0),
     }), ..Default::default() }
+}
+
+/// The camera setup's status (ready to the shots' start).
+fn camera_setup_status(since: f64) -> st::Status {
+    st::Status { stage: st::Stage::CameraSetup, wait_so_far_s: Some((now() - since).max(0.0)), wait: Some(countdown::WaitKind::Camera), ..Default::default() }
+}
+
+/// Run a blocking step on a scoped thread while this thread sends `status()` every 250 ms, so the
+/// overlay and TOTAL TIME LEFT never freeze while it runs.
+fn pumped<T: Send>(pr: &Progress, phase: RunPhase, label: &str, status: &dyn Fn() -> st::Status, work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|sc| {
+        let h = sc.spawn(work);
+        while !h.is_finished() {
+            pr.send(phase, label, None, None, None, None, None, status());
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        match h.join() {
+            Ok(v) => v,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
+/// The streaming gates the path loop will wait at, per timeline segment (`countdown::stream_gates`
+/// over the camera plan's world positions, as the pin's `focus_world` computes them); none
+/// without a camera map focus.
+fn planned_gates(timeline: &[defs::TimelineEntry], plan: &campath::CameraPlan, cmap: Option<&bench_win::camera::CameraMap>, min_move_m: f64) -> Vec<bool> {
+    let Some((m, focus)) = cmap.and_then(|m| m.focus.as_ref().map(|f| (m, f))) else { return vec![false; timeline.len()] };
+    let worlds: Vec<(Option<[f32; 3]>, Option<[f32; 3]>)> = timeline.iter().map(|seg| {
+        let at = |end: bool| -> Option<[f32; 3]> {
+            let f = match &plan.segs.iter().find(|p| p.id == seg.id && p.start == seg.start)?.plan {
+                campath::SegPlan::Hold(Some(f)) => *f,
+                campath::SegPlan::Move(mv) => mv.at(if end { seg.end - seg.start } else { 0.0 }),
+                _ => return None,
+            };
+            bench_win::camera::frame_world(&f, m.frame.position_floats, focus.sector_m)
+        };
+        (at(false), at(true))
+    }).collect();
+    countdown::stream_gates(&worlds, min_move_m)
 }
 
 fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -> Result<(), ()> {

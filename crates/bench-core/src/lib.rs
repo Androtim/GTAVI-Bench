@@ -8,6 +8,7 @@
 pub mod builds;
 pub mod campath;
 pub mod canvas;
+pub mod countdown;
 pub mod card;
 pub mod defs;
 pub mod detect;
