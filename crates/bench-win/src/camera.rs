@@ -558,6 +558,86 @@ pub fn clock_unavailable_reason(map: Option<&CameraMap>, profile_has_clock_pin: 
     None
 }
 
+/// How the title image's base was found in the started process.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageLocation {
+    pub base: u64,
+    /// "module <name>" (Toolhelp) or "pe-header" (a committed region starting with a PE header)
+    pub how: String,
+    /// Candidates whose bytes were compared
+    pub candidates: usize,
+}
+
+/// The map's address sites as (offset from the image base, original bytes): what a candidate base
+/// must hold to be the title image. Signature sites are not used here.
+pub fn site_probes(map: &CameraMap) -> crate::Result<Vec<(u64, Vec<u8>)>> {
+    let pref = map.preferred_base.as_deref().map(parse_hex_u64).transpose()?
+        .ok_or_else(|| crate::Error("the camera map has no preferred_base: the title image cannot be located by address".into()))?;
+    let mut out = vec![];
+    for s in &map.sites {
+        if let Some(va) = &s.va {
+            out.push((parse_hex_u64(va)?.wrapping_sub(pref), parse_hex_bytes(&s.original)?));
+        }
+    }
+    if out.is_empty() {
+        return Err("the camera map has no address sites to locate the title image with".into());
+    }
+    Ok(out)
+}
+
+/// Pick the title image among candidate bases (in order) by the map's own original bytes: every
+/// address site must hold its original bytes at `base + offset`. Layer-independent: no log line,
+/// module name or layer switch is needed. Several distinct matches are refused (ambiguous).
+pub fn pick_image_base(candidates: &[(u64, String)], probes: &[(u64, Vec<u8>)], read: &dyn Fn(u64, usize) -> Option<Vec<u8>>)
+    -> crate::Result<ImageLocation> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut hits: Vec<(u64, String)> = vec![];
+    for (base, how) in candidates {
+        if !seen.insert(*base) {
+            continue;
+        }
+        if probes.iter().all(|(off, orig)| read(base.wrapping_add(*off), orig.len()).as_deref() == Some(orig.as_slice())) {
+            hits.push((*base, how.clone()));
+        }
+    }
+    match hits.as_slice() {
+        [(base, how)] => Ok(ImageLocation { base: *base, how: how.clone(), candidates: seen.len() }),
+        [] => Err(format!("no mapped image holds the camera map's original bytes ({} candidates): wrong game build, the layer changed                            those bytes, or the title is not mapped yet", seen.len()).into()),
+        many => Err(format!("{} mapped images hold the camera map's original bytes: ambiguous; not patching", many.len()).into()),
+    }
+}
+
+/// True when `hdr` (the first bytes of a region) starts a 64-bit PE image.
+pub fn is_pe64_header(hdr: &[u8]) -> bool {
+    if hdr.len() < 0x40 || &hdr[0..2] != b"MZ" {
+        return false;
+    }
+    let lfanew = u32::from_le_bytes([hdr[0x3c], hdr[0x3d], hdr[0x3e], hdr[0x3f]]) as usize;
+    lfanew + 26 <= hdr.len() && &hdr[lfanew..lfanew + 4] == b"PE\0\0" && hdr[lfanew + 24..lfanew + 26] == [0x0b, 0x02]
+}
+
+/// Find the title image in the process we started, whatever the layer: its loaded modules first
+/// (names with "-image-" before the rest: every VIctory-family layer and Leonida map the title as
+/// `<prefix>-image-<hash>.dll`), then every committed region that starts with a 64-bit PE header.
+/// The base is the candidate holding the map's original bytes at every address site.
+pub fn locate_title_image(map: &CameraMap, pid: u32) -> crate::Result<ImageLocation> {
+    let probes = site_probes(map)?;
+    let mem = ProcessMemory::open(pid)?;
+    let mut mods = mem.modules();
+    mods.sort_by_key(|m| !m.name.to_ascii_lowercase().contains("-image-"));
+    let mut cands: Vec<(u64, String)> = mods.iter().map(|m| (m.base, format!("module {}", m.name))).collect();
+    let read = |a: u64, n: usize| mem.read(a, n).ok();
+    if let Ok(loc) = pick_image_base(&cands, &probes, &read) {
+        return Ok(loc);
+    }
+    for r in mem.regions(false) {
+        if r.base & 0xffff == 0 && read(r.base, 0x400).is_some_and(|h| is_pe64_header(&h)) {
+            cands.push((r.base, "pe-header".into()));
+        }
+    }
+    pick_image_base(&cands, &probes, &read)
+}
+
 impl CameraPin {
     /// Resolve the map against the started process. `base`: the title image's actual base (from the
     /// layer log) for address sites; signature sites must match exactly once.
@@ -1126,6 +1206,86 @@ mod tests {
         row.split(',').nth(cols.iter().position(|x| *x == col).unwrap()).unwrap().to_string()
     }
     use super::*;
+
+    fn probe_map() -> CameraMap {
+        serde_json::from_value(serde_json::json!({
+            "schema": MAP_SCHEMA, "game_build": "t", "preferred_base": "0x140000000",
+            "frame": {"va": "0x140002000", "size": 64},
+            "sites": [{"name": "main", "va": "0x140001010", "original": "e881d84504", "patch": "0f1f440000"},
+                      {"name": "alt", "va": "0x140001100", "original": "e8dd", "patch": "9090"}]})).unwrap()
+    }
+
+    /// A fake address space: (base, bytes) images.
+    fn fake_read(images: &[(u64, Vec<u8>)]) -> impl Fn(u64, usize) -> Option<Vec<u8>> + '_ {
+        move |a, n| images.iter().find(|(b, v)| a >= *b && a + n as u64 <= b + v.len() as u64)
+            .map(|(b, v)| v[(a - b) as usize..(a - b) as usize + n].to_vec())
+    }
+
+    fn image_with_sites() -> Vec<u8> {
+        let mut v = vec![0u8; 0x2000];
+        v[0x1010..0x1015].copy_from_slice(&[0xe8, 0x81, 0xd8, 0x45, 0x04]);
+        v[0x1100..0x1102].copy_from_slice(&[0xe8, 0xdd]);
+        v
+    }
+
+    #[test]
+    fn title_image_found_by_its_original_bytes_whatever_the_module_name() {
+        let probes = site_probes(&probe_map()).unwrap();
+        assert_eq!(probes[0].0, 0x1010);
+        // Darner-like: the title is `darner-image-<hash>.dll`; another module holds other bytes
+        let images = vec![(0x7ff6_0000_0000u64, vec![0u8; 0x2000]), (0x2_4000_0000u64, image_with_sites())];
+        let read = fake_read(&images);
+        let cands = vec![(0x7ff6_0000_0000, "module darner.exe".to_string()), (0x2_4000_0000, "module darner-image-0123456789abcdef.dll".to_string())];
+        let loc = pick_image_base(&cands, &probes, &read).unwrap();
+        assert_eq!(loc.base, 0x2_4000_0000);
+        assert!(loc.how.contains("darner-image"));
+        assert_eq!(loc.candidates, 2);
+        // a layer that changed a site's bytes: no match, refused
+        let mut changed = image_with_sites();
+        changed[0x1010] = 0x90;
+        let images2 = vec![(0x2_4000_0000u64, changed)];
+        let e = pick_image_base(&[(0x2_4000_0000, "pe-header".into())], &probes, &fake_read(&images2)).unwrap_err();
+        assert!(e.to_string().contains("no mapped image"), "{e}");
+        // two copies holding the bytes: ambiguous, refused; the same base listed twice is one candidate
+        let images3 = vec![(0x1_0000_0000u64, image_with_sites()), (0x2_0000_0000u64, image_with_sites())];
+        let r3 = fake_read(&images3);
+        assert!(pick_image_base(&[(0x1_0000_0000, "a".into()), (0x2_0000_0000, "b".into())], &probes, &r3).unwrap_err().to_string().contains("ambiguous"));
+        assert_eq!(pick_image_base(&[(0x1_0000_0000, "a".into()), (0x1_0000_0000, "pe-header".into())], &probes, &r3).unwrap().base, 0x1_0000_0000);
+        // no address sites, or no preferred base: cannot locate
+        let mut m = probe_map();
+        m.preferred_base = None;
+        assert!(site_probes(&m).is_err());
+    }
+
+    #[test]
+    fn pe64_header_check() {
+        let mut h = vec![0u8; 0x400];
+        h[0..2].copy_from_slice(b"MZ");
+        h[0x3c] = 0x80;
+        h[0x84 - 4..0x84].copy_from_slice(b"PE\0\0");
+        h[0x98..0x9a].copy_from_slice(&[0x0b, 0x02]);
+        assert!(is_pe64_header(&h));
+        h[0x99] = 0x01; // PE32
+        assert!(!is_pe64_header(&h));
+        assert!(!is_pe64_header(b"MZ"));
+    }
+
+    #[test]
+    fn locate_title_image_in_this_process() {
+        // this test binary's own image stands in for the title: 8 bytes of its header as the site
+        let me = std::process::id();
+        let mem = ProcessMemory::open(me).unwrap();
+        let exe = mem.modules().into_iter().next().unwrap();
+        let hdr = mem.read(exe.base, 0x400).unwrap();
+        assert!(is_pe64_header(&hdr));
+        let mut m = probe_map();
+        m.sites.truncate(1);
+        let lfanew = u32::from_le_bytes([hdr[0x3c], hdr[0x3d], hdr[0x3e], hdr[0x3f]]) as usize;
+        m.sites[0].va = Some(format!("{:#x}", 0x140000000u64 + lfanew as u64));
+        m.sites[0].original = hdr[lfanew..lfanew + 24].iter().map(|b| format!("{b:02x}")).collect();
+        let loc = locate_title_image(&m, me).unwrap();
+        assert_eq!(loc.base, exe.base);
+    }
 
     #[test]
     fn signature_parse_and_find() {

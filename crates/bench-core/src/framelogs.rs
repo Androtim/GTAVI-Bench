@@ -18,17 +18,106 @@ pub struct StatsLine {
     pub making: Option<i64>,
 }
 
-/// The 5 s average line of every VIctory-derived layer.
+/// The 5 s average line of every VIctory-derived layer: '<fps> fps, <ms> ms/frame (...), <n>
+/// draws/frame' (VIctory, Darner, longroad, HITMAN-V7, Leonida), or ReVIctory's
+/// '<fps> fps | <ms>ms (prep .., gpu .., readback ..) | draws=<n>[ | pipe=<k> making...]'.
+/// Terminal colour codes are ignored.
 pub fn parse_stats_line(line: &str) -> Option<StatsLine> {
     static A: OnceLock<regex::Regex> = OnceLock::new();
     static B: OnceLock<regex::Regex> = OnceLock::new();
-    let m = re(&A, r"(?:^|[\s:])([\d.]+) fps, ([\d.]+) ms/frame.*?([\d.]+) draws/frame").captures(line)?;
-    let p = |i: usize| m[i].parse::<f64>().ok();
-    let mut out = StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making: None };
-    if let Some(b) = re(&B, r"dropped ([\d.]+) draws or dispatches \((\d+) being made\)").captures(line) {
-        out.making = b[2].parse().ok();
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    static RP: OnceLock<regex::Regex> = OnceLock::new();
+    let line = strip_ansi(line);
+    if let Some(m) = re(&A, r"(?:^|[\s:])([\d.]+) fps, ([\d.]+) ms/frame.*?([\d.]+) draws/frame").captures(&line) {
+        let p = |i: usize| m[i].parse::<f64>().ok();
+        let mut out = StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making: None };
+        if let Some(b) = re(&B, r"dropped ([\d.]+) draws or dispatches \((\d+) being made\)").captures(&line) {
+            out.making = b[2].parse().ok();
+        }
+        return Some(out);
     }
-    Some(out)
+    let m = re(&R, r"(?:^|[\s:])([\d.]+) fps \| ([\d.]+)ms \(.*?\) \| draws=([\d.]+)").captures(&line)?;
+    let p = |i: usize| m[i].parse::<f64>().ok();
+    let making = re(&RP, r"\| pipe=(\d+) making").captures(&line).and_then(|c| c[1].parse().ok()).or(Some(0));
+    Some(StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making })
+}
+
+/// A candidate stats line (cheap test before [`parse_stats_line`]).
+pub fn is_stats_line(line: &str) -> bool {
+    line.contains("draws/frame") || line.contains("| draws=")
+}
+
+/// The line without terminal colour codes (ESC '[' ... letter): layers that log to a redirected
+/// stderr through tracing's default formatter keep them.
+pub fn strip_ansi(line: &str) -> std::borrow::Cow<'_, str> {
+    if !line.contains('\u{1b}') {
+        return std::borrow::Cow::Borrowed(line);
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut it = line.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' && it.peek() == Some(&'[') {
+            it.next();
+            for d in it.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// How a layer's local-time log stamps ('HH:MM:SS.mmm', no date: ReVIctory) map to epoch seconds:
+/// the local clock's offset from UTC and a moment near the log's start (the launch).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct LocalClock {
+    /// local time minus UTC, seconds
+    pub utc_offset_s: f64,
+    /// epoch seconds of a moment shortly before the log's first line (the launch)
+    pub near_s: f64,
+}
+
+/// Epoch seconds of a play-log line: an RFC 3339 UTC stamp at its start (tracing's default format,
+/// any number of fraction digits), else, with `local`, a local 'HH:MM:SS.fff' stamp placed on the
+/// day that puts it within the 24 h starting 1 h before `local.near_s`. Colour codes are ignored.
+pub fn log_time(line: &str, local: Option<&LocalClock>) -> Option<f64> {
+    static U: OnceLock<regex::Regex> = OnceLock::new();
+    static L: OnceLock<regex::Regex> = OnceLock::new();
+    let line = strip_ansi(line);
+    let line = line.trim_start();
+    if let Some(c) = re(&U, r"^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?Z").captures(line) {
+        let n = |i: usize| c[i].parse::<i64>().ok();
+        let (y, m, d) = (n(1)?, n(2)?, n(3)?);
+        let days = days_from_civil(y, m, d);
+        let frac: f64 = c.get(7).map(|f| format!("0{}", f.as_str()).parse().unwrap_or(0.0)).unwrap_or(0.0);
+        return Some((days * 86_400 + n(4)? * 3600 + n(5)? * 60 + n(6)?) as f64 + frac);
+    }
+    let lc = local?;
+    let c = re(&L, r"^(\d\d):(\d\d):(\d\d)(\.\d+)?\s").captures(line)?;
+    let n = |i: usize| c[i].parse::<f64>().ok();
+    let tod = n(1)? * 3600.0 + n(2)? * 60.0 + n(3)? + c.get(4).map(|f| format!("0{}", f.as_str()).parse().unwrap_or(0.0)).unwrap_or(0.0);
+    // the local day of (near - 1 h), then the first occurrence of that time of day from there
+    let from = lc.near_s - 3600.0;
+    let local_from = from + lc.utc_offset_s;
+    let day_start = (local_from / 86_400.0).floor() * 86_400.0;
+    let mut t_local = day_start + tod;
+    if t_local < local_from {
+        t_local += 86_400.0;
+    }
+    Some(t_local - lc.utc_offset_s)
+}
+
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 fn pyfloat(s: &str) -> Option<f64> {
@@ -239,5 +328,47 @@ mod presentmon_tests {
         assert_eq!((t.unit.as_str(), t.displayed.len()), ("s", 2));
         assert!(read_presentmon("").is_err());
         assert!(read_presentmon("a,b\n1,2\n").is_err());
+    }
+}
+
+#[cfg(test)]
+mod layer_log_tests {
+    use super::*;
+
+    #[test]
+    fn stats_lines_of_every_layer() {
+        // VIctory / Darner / longroad / HITMAN-V7 / Leonida
+        let v = parse_stats_line("2026-12-04T03:20:00.123456Z  INFO victory_gpu::host: 61.2 fps, 16.3 ms/frame (cpu 4.1 ms), dropped 0 draws or dispatches (3 being made), 5210 draws/frame").unwrap();
+        assert_eq!((v.fps, v.ms, v.draws, v.making), (61.2, 16.3, 5210.0, Some(3)));
+        // the same through tracing's default colours (stderr redirected to a file)
+        let c = "\u{1b}[2m2026-12-04T03:20:00.123456Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m \u{1b}[2mleonida_gpu::host\u{1b}[0m\u{1b}[2m:\u{1b}[0m 59.9 fps, 16.7 ms/frame, 4800 draws/frame";
+        assert!(is_stats_line(c));
+        assert_eq!(parse_stats_line(c).unwrap().draws, 4800.0);
+        // ReVIctory
+        let r = "03:20:00.123 INFO  [stats] 58.4 fps | 17.1ms (prep 3.2ms, gpu 15.0ms, readback 0.1ms) | draws=5123 | pipe=7 making, 3 dropped";
+        assert!(is_stats_line(r));
+        let r = parse_stats_line(r).unwrap();
+        assert_eq!((r.fps, r.ms, r.draws, r.making), (58.4, 17.1, 5123.0, Some(7)));
+        let r2 = parse_stats_line("03:20:05.123 INFO  [stats] 60.0 fps | 16.7ms (prep 3.2ms, gpu 15.0ms, readback 0.1ms) | draws=12").unwrap();
+        assert_eq!((r2.draws, r2.making), (12.0, Some(0)));
+        assert!(parse_stats_line("image mapped base=0x1").is_none());
+    }
+
+    #[test]
+    fn log_times_utc_and_local() {
+        let t = log_time("2026-12-04T03:20:00.5Z INFO x", None).unwrap();
+        assert_eq!(t, 1_796_354_400.5);
+        assert_eq!(log_time("\u{1b}[2m2026-12-04T03:20:00.500000Z\u{1b}[0m x", None), Some(t));
+        assert_eq!(log_time("03:20:00.500 INFO  [gpu] x", None), None);
+        // local stamps (UTC+1): 04:20:00.500 local = 03:20:00.5 UTC, launched 10 s before
+        let lc = LocalClock { utc_offset_s: 3600.0, near_s: t - 10.0 };
+        assert_eq!(log_time("04:20:00.500 INFO  [gpu] x", Some(&lc)), Some(t));
+        assert_eq!(log_time("\u{1b}[2m04:20:00.500\u{1b}[0m \u{1b}[32mINFO \u{1b}[0m x", Some(&lc)), Some(t));
+        // across local midnight: launched 23:59:50 local, line at 00:00:10 local the next day
+        let near = log_time("2026-12-04T22:59:50Z x", None).unwrap();
+        let lc = LocalClock { utc_offset_s: 3600.0, near_s: near };
+        assert_eq!(log_time("00:00:10.000 INFO x", Some(&lc)), Some(near + 20.0));
+        // a stamp shortly before the launch (within the hour) stays on the same day
+        assert_eq!(log_time("23:59:40.000 INFO x", Some(&lc)), Some(near - 10.0));
     }
 }

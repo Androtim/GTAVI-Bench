@@ -497,8 +497,70 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
                            "entries": Value::Object(mapping.channels["menu"].iter().map(|(k, v)| (k.clone(), v.clone())).collect())}),
         None => json!({}),
     };
-    let files = sets.iter().filter(|(k, _)| k.ends_with("_FILE") || k.ends_with("_CSV")).map(|(k, v)| (k.to_lowercase(), v.clone())).collect();
+    // files the harness creates or reads, whether the layer takes them through `--set` or its environment
+    let is_file = |k: &str| k.ends_with("_FILE") || k.ends_with("_CSV") || k.ends_with("_TIMES");
+    let mut files: IndexMap<String, String> = sets.iter().filter(|(k, _)| is_file(k)).map(|(k, v)| (k.to_lowercase(), v.clone())).collect();
+    for (k, v) in env.iter().filter(|(k, _)| is_file(k)) {
+        files.entry(k.to_lowercase()).or_insert_with(|| v.clone());
+    }
     LaunchPlan { supported: true, argv, env, settings_file, files, mapping }
+}
+
+/// How the process is started beyond argv and the variables (`[launch]` keys, placeholders expanded).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct LaunchExtras {
+    /// `cwd`: the folder the layer starts in (None: the layer's own folder). `{run}` keeps a layer
+    /// that reads a config file from its current folder (victory.toml, leonida.toml) away from the
+    /// user's.
+    pub cwd: Option<String>,
+    /// `scrub_env`: inherited variables with these prefixes (case-insensitive) are not passed on
+    /// (the user's own VICTORY_* / DARNER_* settings must not reach a test run).
+    pub scrub_env: Vec<String>,
+    /// `make_dirs`: folders created before the start (a redirected LOCALAPPDATA).
+    pub make_dirs: Vec<String>,
+    /// `[[launch.write_file]]` path + text, written before the start (e.g. a layer's own automation script).
+    pub write_files: Vec<(String, String)>,
+    /// `play_log = "stdout"`: the layer logs to stderr only, so the run folder's stdout.txt (stdout
+    /// and stderr together) is the play log.
+    pub play_log_is_stdout: bool,
+}
+
+/// [`LaunchExtras`] of a profile, with the same placeholders as [`launch_plan`] (`{layer}`: the
+/// layer executable's folder).
+pub fn launch_extras(profile: &Profile, p: &LaunchPaths) -> LaunchExtras {
+    let empty = json!({});
+    let launch = profile.data.get("launch").unwrap_or(&empty);
+    let mut vals = IndexMap::new();
+    vals.insert("layer_exe".to_string(), p.layer_exe.to_string());
+    vals.insert("layer".into(), std::path::Path::new(p.layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
+    vals.insert("game_exe".into(), p.game_exe.to_string());
+    vals.insert("run".into(), p.run_dir.to_string());
+    vals.insert("cache".into(), p.cache_dir.to_string());
+    vals.insert("save".into(), p.save_dir.unwrap_or("").to_string());
+    vals.insert("home".into(), p.home_dir.map(String::from).unwrap_or_else(|| format!("{}{}home", p.run_dir, std::path::MAIN_SEPARATOR)));
+    let list = |k: &str| -> Vec<String> { launch.get(k).and_then(|a| a.as_array()).into_iter().flatten().map(|v| expand(&py_str(v), &vals)).collect() };
+    LaunchExtras {
+        cwd: str_of(launch, "cwd").filter(|s| !s.is_empty()).map(|s| expand(s, &vals)),
+        scrub_env: launch.get("scrub_env").and_then(|a| a.as_array()).into_iter().flatten().map(|v| expand(&py_str(v), &vals).to_uppercase()).collect(),
+        make_dirs: list("make_dirs"),
+        write_files: launch.get("write_file").and_then(|a| a.as_array()).into_iter().flatten()
+            .filter_map(|f| Some((expand(str_of(f, "path")?, &vals), expand(str_of(f, "text").unwrap_or(""), &vals)))).collect(),
+        play_log_is_stdout: str_of(launch, "play_log") == Some("stdout"),
+    }
+}
+
+/// The child's environment when `scrub` is non-empty: the parent's minus the scrubbed prefixes,
+/// then `set` on top. None: inherit as usual (only `set` is added).
+pub fn scrubbed_env(parent: impl IntoIterator<Item = (String, String)>, scrub: &[String], set: &IndexMap<String, String>)
+    -> Option<Vec<(String, String)>> {
+    if scrub.is_empty() {
+        return None;
+    }
+    let mut out: Vec<(String, String)> = parent.into_iter()
+        .filter(|(k, _)| { let u = k.to_uppercase(); !scrub.iter().any(|p| u.starts_with(p.as_str())) && !set.keys().any(|s| s.eq_ignore_ascii_case(k)) })
+        .collect();
+    out.extend(set.iter().map(|(k, v)| (k.clone(), v.clone())));
+    Some(out)
 }
 
 /// A runtime the layer loads from its home (`[launch.runtime]`: NVIDIA's DLSS files for VIctory),

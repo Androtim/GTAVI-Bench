@@ -6,6 +6,7 @@
 path = ""                     # layer folder or executable (the launcher remembers its own choice too)
 profile = ""                  # empty: detected; or an id from `python -m gtavi_bench layers`, e.g. "generic"
 generic_args = []             # the generic profile's argument list, e.g. ["{layer_exe}", "run", "{game_exe}", "--execute"]
+build_manifests = ""          # optional: a folder of <build>/MANIFEST.md files (exe SHA-256 + source commit) naming the layer commit in run.json
 
 [game]
 path = ""                     # game folder or executable

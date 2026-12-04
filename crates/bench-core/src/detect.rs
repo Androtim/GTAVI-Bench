@@ -545,6 +545,9 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             if e.mtime < moved {
                 d.notes.push("the source tree's HEAD moved after this executable was built: the executable is probably not that commit".into());
                 st.insert("exe_older_than_head".into(), json!(true));
+            } else {
+                // built after HEAD last moved: the executable can be attributed to that commit
+                st.insert("exe_newer_than_head".into(), json!(true));
             }
         }
         d.version.insert("source_tree".into(), Value::Object(st));
@@ -647,7 +650,11 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
             amber.push("5 s stats only: approximate frame times".into());
         }
         if !p.has("key_file_input") {
-            amber.push("no key file: press A on the title screen yourself (or use Start test now)".into());
+            if p.data.pointer("/launch/self_title_press").map(truthy).unwrap_or(false) {
+                amber.push("no key file: the layer presses A on the title screen itself (its own automation, unverified in game)".into());
+            } else {
+                amber.push("no key file: press A on the title screen yourself (or use Start test now)".into());
+            }
         }
         if save_env(p).is_none() && p.status != "generic" {
             amber.push("can't place the benchmark save: this layer's save folder switch is unknown".into());

@@ -248,6 +248,49 @@ impl RealService {
     }
 }
 
+/// The shader-cache folder of a layer profile under the cache root: `<scenario>` for the reference
+/// profile (`victory`, as before), `<scenario>-<profile>` for every other layer, so two layers
+/// never share (or delete, as HITMAN-V7's own launcher does) one another's pipelines.
+pub(crate) fn cache_dir_for(croot: &Path, scenario: &str, profile: &layers::Profile) -> PathBuf {
+    if profile.id == "victory" {
+        croot.join(scenario)
+    } else {
+        croot.join(format!("{scenario}-{}", profile.id))
+    }
+}
+
+/// run.json's `layer.version`: the commit of the layer executable, by its SHA-256 in the profile's
+/// `[[known_build]]` table or a build-manifest folder (`[layer] build_manifests`, `<dir>/*/MANIFEST.md`,
+/// read only when the profile table does not know the hash), else the source tree's HEAD when the
+/// exe was built after HEAD last moved, else unknown with the reason.
+pub(crate) fn layer_version(cfg: &Value, profile: &layers::Profile, detection: &Value, exe_sha256: &str) -> Value {
+    use bench_core::builds;
+    let mut known = builds::profile_builds(&profile.id, &profile.data);
+    let sha = exe_sha256.to_lowercase();
+    let dir = cfg.pointer("/layer/build_manifests").and_then(|v| v.as_str()).unwrap_or("");
+    if !sha.is_empty() && !dir.is_empty() && !known.iter().any(|b| b.sha256 == sha) {
+        known.extend(manifest_folder_builds(Path::new(dir)));
+    }
+    builds::layer_version(detection.get("version").unwrap_or(&Value::Null), &sha, &known)
+}
+
+/// The builds recorded by `<dir>/*/MANIFEST.md` (one level; files over 1 MiB skipped).
+pub(crate) fn manifest_folder_builds(dir: &Path) -> Vec<bench_core::builds::KnownBuild> {
+    let mut out = vec![];
+    let Ok(rd) = std::fs::read_dir(dir) else { return out };
+    let mut subs: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    subs.sort();
+    for s in subs {
+        let m = s.join("MANIFEST.md");
+        if m.metadata().map(|md| md.is_file() && md.len() < (1 << 20)).unwrap_or(false) {
+            if let Ok(t) = std::fs::read_to_string(&m) {
+                out.extend(bench_core::builds::manifest_builds(&t, &m.to_string_lossy()));
+            }
+        }
+    }
+    out
+}
+
 /// bench-win's cache listing, stamp and warm-up mark into bench-core's `classify`.
 pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
     -> Value {
@@ -387,7 +430,11 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
         state: if p.launchable() { CapabilityState::Works } else { CapabilityState::Missing },
         note: format!("{} of the nine benchmark settings applied", caps.get("settings").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0)),
     }];
-    out.push(row("Key-file input (no focus)", "key_file_input", "no key file: press A on the title screen yourself or use Start test now"));
+    let self_press = p.data.pointer("/launch/self_title_press").map(vstr).filter(|s| !s.is_empty());
+    out.push(row("Key-file input (no focus)", "key_file_input", &match &self_press {
+        Some(how) => format!("no key file: the layer presses A on the title screen itself ({how})"),
+        None => "no key file: press A on the title screen yourself or use Start test now".into(),
+    }));
     let mut fl = row("Frame log", "frame_log", "no per-frame log: frame times come from the layer's 5 s averages (approximate)");
     if fl.state == CapabilityState::Missing && caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false) {
         fl.state = CapabilityState::Degraded;
@@ -610,13 +657,131 @@ impl Service for RealService {
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det);
-        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &croot.join(self.scenario_id()),
+        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir_for(&croot, &self.scenario_id(), &det.profile),
             &croot.join(format!("home-{}", det.profile.id)));
         Ok(cache_check(&state))
     }
 
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
         crate::runner::start(self, req, sink)
+    }
+
+    fn launch_preview(&self, layer: &Path, game: &Path, preset_id: &str) -> ServiceResult<LaunchPreview> {
+        let mut out = LaunchPreview::default();
+        if !layer.exists() {
+            return Ok(out);
+        }
+        let (det, _, _) = self.detection(layer)?;
+        let prof = det.profile.clone();
+        let Some(layer_exe) = Self::layer_exe(layer, &det) else { return Ok(out) };
+        if !prof.launchable() {
+            return Ok(out);
+        }
+        let game_exe = self.find_game_exe(game).unwrap_or_else(|| game.to_path_buf());
+        let preset = self.load_preset(preset_id)?;
+        let resolved = layers::resolve(&preset, &IndexMap::new());
+        let cfg = self.tool_config();
+        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let (out_root, _) = self.out_root(&cfg_out);
+        let croot = self.cache_root(&out_root);
+        let sid = self.scenario_id();
+        let cache_dir = cache_dir_for(&croot, &sid, &prof);
+        let home = croot.join(format!("home-{}", prof.id));
+        let run = out_root.join("<run folder>");
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let (le, ge, rd, cd, hd) = (s(&layer_exe), s(&game_exe), s(&run), s(&cache_dir), s(&home));
+        let sd = s(&run.join("data"));
+        let paths = layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd, save_dir: Some(&sd), home_dir: Some(&hd) };
+        let mut lp = layers::launch_plan(&prof, &resolved.settings, &paths, None);
+        let extras = layers::launch_extras(&prof, &paths);
+        let mut rt_line = None;
+        if let Some(rt) = layers::find_runtime(&prof, &resolved.settings, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
+            match &rt.dir {
+                Some(dir) => {
+                    lp.env.entry(rt.env.clone()).or_insert_with(|| dir.clone());
+                    rt_line = Some(format!("runtime: {} = {} (found by {})", rt.env, dir, rt.how.clone().unwrap_or_default()));
+                }
+                None => rt_line = Some(format!("runtime: {} not found{} ({})", rt.env, if rt.wanted { ", wanted by these settings: report flag" } else { "" },
+                    rt.reason.clone().unwrap_or_default())),
+            }
+        }
+        out.lines.push(format!("profile: {} ({})", prof.id, prof.data.get("status").map(vstr).unwrap_or_default()));
+        out.lines.push(format!("command: {}", lp.argv.iter().map(|a| bench_win::winproc::quote_arg(a)).collect::<Vec<_>>().join(" ")));
+        out.lines.push(format!("starts in: {}", extras.cwd.clone().unwrap_or_else(|| layer_exe.parent().map(s).unwrap_or_default())));
+        for (k, v) in &lp.env {
+            out.lines.push(format!("env: {k}={v}"));
+        }
+        if !extras.scrub_env.is_empty() {
+            out.lines.push(format!("inherited variables removed: {}*", extras.scrub_env.join("*, ")));
+        }
+        for d in &extras.make_dirs {
+            out.lines.push(format!("folder made: {d}"));
+        }
+        for (p, _) in &extras.write_files {
+            out.lines.push(format!("file written: {p}"));
+        }
+        for (k, v) in &lp.files {
+            out.lines.push(format!("file: {k} = {v}"));
+        }
+        if let Some(sf) = lp.settings_file.get("path").map(vstr) {
+            out.lines.push(format!("settings file (rewritten each run): {sf}"));
+        }
+        if let Some(l) = rt_line {
+            out.lines.push(l);
+        }
+        out.lines.push(format!("play log: {}", if extras.play_log_is_stdout { "<run folder>\\stdout.txt (the layer's stderr)".to_string() }
+            else if let Some(p) = prof.data["launch"]["play_log_stdout"].as_str() { format!("the path after {p:?} on its stdout") } else { "none".into() }));
+        out.lines.push(format!("title press: {}", match lp.files.keys().find(|k| k.ends_with("_keys_file")) {
+            Some(k) if prof.has("key_file_input") => format!("key file ({k})"),
+            _ if prof.data.pointer("/launch/self_title_press").map(|v| !vstr(v).is_empty()).unwrap_or(false) =>
+                format!("the layer's own automation: {}", vstr(&prof.data["launch"]["self_title_press"])),
+            _ => "none".into(),
+        }));
+        out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),
+            prof.capabilities()["frame_log_summary"].as_str().map(|s| format!("; summary {s}")).unwrap_or_default()));
+        // the user's own layer data must stay out of the run (NVIDIA's runtime files are only loaded,
+        // never written: naming the user's copy is allowed)
+        let lad = std::env::var("LOCALAPPDATA").unwrap_or_default();
+        let owner_victory = format!("{}\\", Path::new(&lad).join("victory").to_string_lossy().to_lowercase());
+        let touches_owner = lp.env.values().chain(extras.cwd.iter()).any(|v| {
+            let v = format!("{}\\", v.replace('/', "\\").to_lowercase());
+            let runtime = v.contains("\\nvidia-sdk\\") || v.contains("\\streamline\\");
+            !runtime && ((!lad.is_empty() && v.starts_with(&owner_victory)) || v.contains("\\gtavi-owner-layers\\"))
+        });
+        let redirected = lp.env.contains_key("LOCALAPPDATA");
+        out.lines.push(format!("isolation: home {}, cache {}, save copy in the run folder, LOCALAPPDATA {}{}", hd, cd,
+            if redirected { "redirected" } else { "the user's (not redirected)" }, if touches_owner { "; WARNING: a variable names the user's own layer data" } else { "" }));
+        if touches_owner {
+            out.blockers.push("a launch variable names the user's own layer data (never allowed)".into());
+        }
+        // the camera: a path that needs a pinned camera is refused without one
+        let sc = defs::load_scenario(&sid, &self.src).map_err(|e| err("io", e.to_string()))?;
+        let path = defs::load_path(sc.data["path"].as_str().unwrap_or("standard"), &self.src).map_err(|e| err("io", e.to_string()))?;
+        let needs = |c: &str| path.data["requires"].as_array().map(|a| a.iter().any(|v| v == c)).unwrap_or(false);
+        if needs("camera_pin") {
+            let map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
+            let loaded = map.as_ref().map(|m| bench_win::camera::CameraMap::load(m));
+            let probes = loaded.as_ref().and_then(|r| r.as_ref().ok()).map(bench_win::camera::site_probes);
+            let problem = if !prof.has("camera_pin") {
+                Some(format!("the {} profile cannot pin the camera, and this path needs a pinned camera", prof.id))
+            } else {
+                match (&map, &loaded, &probes) {
+                    (None, _, _) => Some("no camera map is set ([camera] map in config.toml): the camera cannot be pinned".to_string()),
+                    (Some(m), Some(Err(e)), _) => Some(format!("camera map {} unusable: {e}", m.display())),
+                    (_, _, Some(Err(e))) => Some(format!("camera map cannot locate the title image: {e}")),
+                    _ => None,
+                }
+            };
+            match problem {
+                Some(p) => {
+                    out.lines.push(format!("camera: NOT PINNABLE: {p}"));
+                    out.blockers.push(p);
+                }
+                None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own \
+                    bytes (any layer), checked against the layer's log line when it has one".into()),
+            }
+        }
+        Ok(out)
     }
 
     fn shots(&self) -> ServiceResult<Vec<ShotInfo>> {

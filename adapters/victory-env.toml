@@ -126,10 +126,105 @@ title = "HITMAN-V7 (VIctory env-only fork, F1c): run + environment, 5 s averages
 "{P}_FRAMEGEN_SMOOTH_MOTION_CHECK" = 3
 [variant.notes]
 cache = "its own Play-V7.cmd deletes <cache>/pipelines on every start; the tool keeps its own cache and never does"
+title_press = "no key file: the timed VICTORY_KEYS list presses Enter (pad A by its stand-in table) every 5 s from 15 s to 240 s after input starts; extra presses land in loading or in the world (A on foot: harmless standing still), unverified in game"
+settings = "Play-V7.cmd's own tuning set is applied (its play configuration), minus its HUD, start panel, borderless window and warn-level log"
+[variant.launch]
+cwd = "{run}"                   # it reads a config file from its current folder: never the user's
+play_log = "stdout"             # logs to stderr only: the run folder's stdout.txt is the play log
+scrub_env = ["VICTORY_"]        # the user's own VICTORY_* switches stay out
+make_dirs = ["{home}/localappdata"]
+self_title_press = "timed VICTORY_KEYS list: Enter (pad A) every 5-20 s from 15 s to 240 s after input starts"
+[variant.launch.env]
+"LOCALAPPDATA" = "{home}/localappdata"   # its defaults %LOCALAPPDATA%\victory and \VIctory\cache-v7 land in the tool's home
+"{P}_HOME" = ""                 # (not read by this fork)
+"{P}_KEYS_FILE" = ""            # (not in this fork)
+"{P}_LOG" = "info"              # the 5 s stats line is info level (Play-V7.cmd sets warn)
+"NO_COLOR" = "1"
+"{P}_LIBRARY_SAVE" = "0"        # as Play-V7.cmd
+"{P}_KEYS" = "15:Enter,20:Enter,25:Enter,30:Enter,35:Enter,40:Enter,45:Enter,50:Enter,55:Enter,60:Enter,70:Enter,80:Enter,90:Enter,100:Enter,110:Enter,120:Enter,140:Enter,160:Enter,180:Enter,200:Enter,220:Enter,240:Enter"
+"{P}_AMBIENT_AIR" = "1.5"
+"{P}_TEXTURE_NO_WAIT" = "1"
+"{P}_RELAY" = "2"
+"{P}_WIDE_BACK" = "1"
+"{P}_CARD_REHASH_RUNS" = "1"
+"{P}_JOIN_COPIES" = "1"
+"{P}_INDIRECT_WINDOW" = "1"
+"{P}_RELAY_COPY" = "1"
+"{P}_CARD_STEPS" = "2"
+"{P}_INDIRECT_BATCH" = "2"
+"{P}_MAP_THREADS" = "1"
+"{P}_CARD_AWAKE" = "1"
+"{P}_SHOW_AFTER" = "1"
+"{P}_AMBIENT" = "1.25"
+"{P}_THIN" = "1"
+"{P}_JOIN_PARTS" = "8"
+"{P}_UPLOAD_AHEAD" = "1"
+"{P}_CARD_BUFFERS_MIN_KB" = "64"
+"{P}_MERGE_SUBMISSIONS" = "1"
+"{P}_PLACED_ORDER" = "1"
+"{P}_AMBIENT_CHROMA" = "1"
+"{P}_PORT_GUARD" = "1"
+"{P}_PIPELINE_WAIT_MS" = "20000"
+"{P}_BURY_ASIDE" = "1"
+"{P}_LAND_ASIDE" = "1"
+"{P}_ACTIVATE_RAYS" = "1"
+"{P}_AMBIENT_FLOOR" = "0.05"
+"{P}_AMBIENT_REFLECT" = "2"
+"{P}_FILL_TITLE" = "2"
+"{P}_AMBIENT_MAGENTA" = "1"
+"{P}_WAVE_PAIRS_FP32" = "non-ieee-rne-ftz"
+"{P}_F16_NEAREST" = "0"
+"{P}_DYNAMIC_SLOTS" = "500000"
+"{P}_FETCH_CHECK" = "1"
+"{P}_INDIRECT_WIDE" = "nvidia"
+"{P}_SEND_OWN_COPIED" = "1"
+"{P}_REFLEX_REPORT" = "1"
+[variant.launch.runtime]        # Streamline 2.14.16 per Play-V7.cmd; none in the tool's home
+env = "{P}_STREAMLINE_DIR"
+file = "sl.interposer.dll"
+search = ["{parent_env}", "{localappdata}/GTAVI-owner-layers/hitman-v7/home/streamline",
+          "{localappdata}/GTAVI-owner-layers/darner/home/nvidia-sdk/Streamline/bin/x64"]
+flag = "DLSS_UNAVAILABLE"
+wanted_when = [{ upscaler = "dlss" }]
+[variant.camera]
+base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\.dll'
+[variant.capabilities]
+settings = ["console_profile", "upscaler", "upscaler_mode", "ray_tracing"]
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
+key_file_input = ""
+title_press = "timed VICTORY_KEYS list (no key file)"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS"
+value = "1"
+[[variant.map]]
+setting = "upscaler"
+when = { upscaler = "title" }
+channel = "none"
+value = ""
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_DLSS_MODE"
+values = { dlaa = "dlaa", quality = "quality", balanced = "balanced", performance = "performance", ultraperformance = "ultraperformance" }
+[[variant.map]]
+setting = "upscaler_mode"
+when = { upscaler = ["title", "none"] }
+channel = "none"
+value = ""
 [[variant.evidence]]
 repo = "github.com/composerdemon-design/HITMAN-V7"
 commit = "b8012aca69653ba7f77af5255168151aa8544f70"
 note = "static string check 2026-12-03: VICTORY_DATA_DIR, CACHE_DIR, CONFIG, STREAMLINE_DIR, the timed VICTORY_KEYS; no KEYS_FILE, no MENU_FILE, no VICTORY_OUTPUT"
+
+[[variant.known_build]]          # owner-built exe (owner-layers/README.md, hash rechecked 2026-12-04): run.json layer.version
+sha256 = "7ff846e20f2d3cc3b44ab143100e1ab087f92f997bb298a8e50462728e8f311e"
+commit = "b8012aca69653ba7f77af5255168151aa8544f70"
+repo = "https://github.com/composerdemon-design/HITMAN-V7"
 
 [[variant]]
 id = "revictory"
@@ -143,10 +238,35 @@ files = ["apps/victory/src/launcher/window.rs"]
 "bench_bookmarks" = 1
 "overlay.txt" = 1
 "{P}_OUTPUT" = 1
+[variant.notes]
+title_press = "no key file in its release build; its own VICTORY_BENCH script (written into the run folder) presses pad A every 1.6 s from 4 s until the player is in the world, then does nothing more (auto_exit = false)"
+log = "stderr, local 'HH:MM:SS.mmm' stamps (no date): placed by the launch time and the local UTC offset recorded in run.json clock.log_local"
+upscaler = "not mapped: DLSS needs its launcher's VICTORY_FSR_4K profile plus VICTORY_DLSS (not read far enough); runs with the title's own upscaling"
 [variant.launch]
-cwd = "{layer}"                 # it reads victory.toml from the current folder
+cwd = "{run}"                   # it reads a config file from its current folder: never the user's
+play_log = "stdout"             # logs to stderr only: the run folder's stdout.txt is the play log
+scrub_env = ["VICTORY_"]        # the user's own VICTORY_* switches stay out
+make_dirs = ["{home}/localappdata"]
+self_title_press = "VICTORY_BENCH wait_world script: pad A every 1.6 s from 4 s until the player is in the world"
+[variant.launch.env]
+"LOCALAPPDATA" = "{home}/localappdata"   # its %LOCALAPPDATA%\revictory\{cache,data,logs,...}, launcher.txt, overlay.txt land in the tool's home
+"{P}_HOME" = ""                 # (not read by this fork)
+"{P}_KEYS_FILE" = ""            # (not in its release build)
+"{P}_STATS_LOG" = "1"           # the 5 s stats line is off unless asked for
+"{P}_LOG" = "info"
+"NO_COLOR" = "1"
+"{P}_BENCH" = "{run}/layer-bench.toml"
+[[variant.launch.write_file]]
+path = "{run}/layer-bench.toml"
+text = "# written by GTAVI-Bench: ReVIctory's own runner presses A until the player is in the world, then idles\nauto_exit = false\n\n[[step]]\ntype = \"wait_world\"\npress_a = true\ntimeout_s = 600\nsettle_s = 0\n"
+[variant.camera]
+base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+(?:-p[0-9a-f]+)?\.dll'
 [variant.capabilities]
 settings = ["console_profile", "output_resolution", "ray_tracing"]
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
+key_file_input = ""
+title_press = "the layer's own VICTORY_BENCH wait_world step"
 [[variant.map]]
 setting = "output_resolution"
 channel = "env"
@@ -156,6 +276,11 @@ values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "
 repo = "github.com/ReTerryDavis/ReVIctory"
 commit = "631b2ed4f2c3e41b7115198913c857a9310389c7"
 note = "static string check 2026-12-03: launcher.txt, 'Warm Used', bench_bookmarks, overlay.txt, run --execute --console, shaders and warm --used commands; no KEYS_FILE; Streamline and FidelityFX embedded"
+
+[[variant.known_build]]          # owner-built exe (owner-layers/README.md, hash rechecked 2026-12-04): run.json layer.version
+sha256 = "824832b675082e93e0acd6675f7630732f33b4a9828dcb416f7e88878b4a3001"
+commit = "631b2ed4f2c3e41b7115198913c857a9310389c7"
+repo = "https://github.com/ReTerryDavis/ReVIctory"
 
 [[variant]]
 id = "victory-xmem"

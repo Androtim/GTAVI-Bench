@@ -97,7 +97,11 @@ class ProfileAdapter:
         if launch.get("settings_file"):
             sf = {"path": expand(launch["settings_file"], vals), "format": launch.get("settings_file_format", "name=value"),
                   "entries": dict(mapping.channels["menu"])}
-        files = {k.lower(): v for k, v in sets.items() if k.endswith(("_FILE", "_CSV"))}
+        is_file = lambda k: k.endswith(("_FILE", "_CSV", "_TIMES"))  # noqa: E731
+        files = {k.lower(): v for k, v in sets.items() if is_file(k)}
+        for k, v in env.items():  # files the layer takes through its environment
+            if is_file(k):
+                files.setdefault(k.lower(), v)
         return LaunchPlan(True, argv, env, sf, files, mapping)
 
     def effective_settings(self, run: RunData) -> dict:

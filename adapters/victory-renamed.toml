@@ -29,20 +29,38 @@ supported = true
 argv = ["{layer_exe}", "play", "{game_exe}"]
 set_flag = "--set"
 clear_files = ["{home}/{p}-settings.txt"]   # a saved menu file would override play's flags: removed before each run
+play_log_stdout = "Log: "      # `play` prints its play log's path on stdout (read from source: play.rs)
+cwd = "{run}"                   # never the user's layer folder
+scrub_env = ["VICTORY_", "{P}_"]   # the user's own switches (Darner also copies VICTORY_* into DARNER_*) stay out
+make_dirs = ["{home}/localappdata"]
 [launch.env]
 "{P}_HOME" = "{home}"
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
+"LOCALAPPDATA" = "{home}/localappdata"   # the layer's other defaults (folders.txt, %LOCALAPPDATA%\{p}) land in the tool's home
+"{P}_UPDATE_CHECK" = "0"        # Darner: no release check (curl to its forge); unknown elsewhere, ignored
+[launch.runtime]                # NVIDIA's Streamline (DLSS): the tool's home has none
+env = "{P}_STREAMLINE_DIR"
+file = "sl.interposer.dll"
+search = ["{parent_env}", "{localappdata}/GTAVI-owner-layers/{p}/home/nvidia-sdk/Streamline/bin/x64",
+          "{localappdata}/{p}/nvidia-sdk/Streamline/bin/x64", "{layer}/nvidia-sdk/Streamline/bin/x64", "{layer}"]
+flag = "DLSS_UNAVAILABLE"
+wanted_when = [{ upscaler = "dlss" }, { framegen = ["2x", "3x", "4x", "5x", "6x"], framegen_type = ["auto", "dlss"] }]
 [launch.set]
 "{P}_KEYS_FILE" = "{run}/keys.txt"
+"{P}_WARMUP_RESTART" = "0"      # no self-restart (it would change the PID)
+"{P}_MOUSE_CAPTURE" = "0"       # never grab the cursor
+
+[camera]                        # the title image is found in the process by the camera map's bytes; this log line is a cross-check
+base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*{p}-image-[0-9a-f]+(?:-p[0-9a-f]+)?\.dll'
 
 [capabilities]
 settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen",
             "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms"
 live_settings = ""
-camera_pin = ""
-clock_pin = ""
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
 weather_pin = ""
 time_of_day = ""
 teleport = ""
@@ -56,6 +74,7 @@ shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 [shader_cache]                  # same layout as the reference family: unverified for this lineage
 kind = "victory-pipelines"
 min_bytes = 1048576
+warm_marks = "{home}/warmed"    # `{p} preload` (and the first-start preload) leaves one mark per layer build here
 
 [[map]]
 setting = "console_profile"
@@ -158,6 +177,7 @@ title = "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host 
 frame_log = "{P}_BENCH_CSV"
 [variant.launch.set]
 "{P}_BENCH_CSV" = "{run}/frames.csv"
+"{P}_ADVISOR_FIRST" = "0"       # no 60 s explainer panel on a build's first start (panel.rs)
 [variant.capabilities]
 frame_log = "csv-header"
 [variant.frame_log]
@@ -170,6 +190,11 @@ alternative = "{P}_PRESENT_TRACE (present-trace reader)"
 repo = "codefloe.com/TrustNo1/Darner"
 commit = "28ef3ddb36cc3c526f7913c3a738b0deda453a98"
 note = "play flags and KEYS_FILE from the survey; BENCH_CSV column names read from its documented header list"
+
+[[variant.known_build]]          # owner-built exe (owner-layers/README.md, hash rechecked 2026-12-04): run.json layer.version
+sha256 = "51156bb24a2c56a79ed666c407c714e58de01d29c647c522a03182bcfe73ed04"
+commit = "8a7ff4c02b9616a2a772b2a1389b94cb1d361390"
+repo = "https://codefloe.com/TrustNo1/Darner"
 
 [[variant]]
 id = "sixmoon"
@@ -196,6 +221,11 @@ message = "longroad's --fg-type offers auto, dlss and fsr"
 repo = "github.com/Lesloo/longroad"
 commit = "87feabed8efd2c7879181cf007f2d049db961648"
 note = "interface survey 2026-12-03: no ultraperformance mode; fg-type auto|dlss|fsr; stats line only"
+
+[[variant.known_build]]          # owner-built exe (owner-layers/README.md, hash rechecked 2026-12-04): run.json layer.version
+sha256 = "fd1d78f981d2de049d7e867b63728c46b63ac3bb758c1f0d1fc2e29e0ebf57d0"
+commit = "87feabed8efd2c7879181cf007f2d049db961648"
+repo = "https://github.com/Lesloo/longroad"
 
 [[variant]]
 id = "blackbebe"

@@ -226,6 +226,16 @@ pub enum CacheState {
     Unknown,
 }
 
+/// What a run would start (`GTAVI-Bench launch` without `--run` prints it).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchPreview {
+    /// Readable lines: command, folder, variables, files, isolation, camera.
+    pub lines: Vec<String>,
+    /// Reasons the run would be refused (shown as "cannot run yet").
+    pub blockers: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShaderCacheCheck {

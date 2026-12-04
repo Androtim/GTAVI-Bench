@@ -130,6 +130,52 @@ fn camera_pin_by_signature_on_fake_game() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The layer-independent locator on a live process: an address map (as the real game's) is placed on
+/// the mapping that holds the map's own bytes, with no log line.
+#[test]
+fn camera_pin_by_address_map_located_in_the_process() {
+    let dir = tmp("camera-locate");
+    let p = start(&dir, &["--camera"]);
+    let marker: Vec<u8> = FAKE_MARKER_XORED.iter().map(|b| b ^ FAKE_MARKER_KEY).collect();
+    let sig = marker.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    // where the site is (by signature), then which module holds it: the test's own knowledge only
+    let mem = bench_win::camera::ProcessMemory::open(p.pid).unwrap();
+    let site = mem.find(&bench_win::camera::Signature::parse(&sig).unwrap(), None, 2)[0] + marker.len() as u64;
+    // the fake game keeps its camera code in a private executable region (no image): that region
+    // stands in for the title image's mapping
+    let region = mem.regions(true).into_iter().find(|r| site >= r.base && site < r.base + r.size).expect("the site is in a region");
+    let module = bench_win::camera::Module { name: "fake-image".into(), base: region.base, size: region.size };
+    let pref = 0x1_4000_0000u64;
+    let map: CameraMap = serde_json::from_value(serde_json::json!({
+        "schema": MAP_SCHEMA, "preferred_base": format!("{pref:#x}"),
+        "frame": {"site_relative": 8, "size": 64},
+        "sites": [{"name": "camera-write", "va": format!("{:#x}", pref + (site - module.base)),
+                   "original": "0f1141300f114940", "patch": "9090909090909090"}],
+        "poses": {}
+    }))
+    .unwrap();
+    let probes = bench_win::camera::site_probes(&map).unwrap();
+    let read = |a: u64, n: usize| mem.read(a, n).ok();
+    let cands = vec![(0x1000u64, "elsewhere".to_string()), (module.base, format!("module {}", module.name))];
+    let loc = bench_win::camera::pick_image_base(&cands, &probes, &read).unwrap();
+    assert_eq!(loc.base, module.base, "{loc:?}");
+    let mut pin = CameraPin::resolve(&map, p.pid, Some(loc.base)).unwrap();
+    assert_eq!(pin.site_states()[0].1, SiteState::Original);
+    let pose: Vec<u8> = (0..16).flat_map(|_| 2.5f32.to_le_bytes()).collect();
+    assert_eq!(pin.pin(Some(&pose)).unwrap()[0].1, SiteState::Patched);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(pin.read_back().unwrap().0, pose);
+    assert_eq!(pin.restore().unwrap()[0].1, SiteState::Original);
+    // bytes no image holds: refused, nothing written
+    let mut wrong = map.clone();
+    wrong.sites[0].original = "0f1141300f114941".into();
+    assert!(bench_win::camera::pick_image_base(&cands, &bench_win::camera::site_probes(&wrong).unwrap(), &read).is_err());
+    assert!(bench_win::camera::locate_title_image(&wrong, p.pid).is_err());
+    let r = close_gracefully(&p, Duration::from_secs(10));
+    assert!(r.graceful);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A frame looking along heading `yaw` (degrees from +Y, counter-clockwise) at `pos`, with the
 /// position's w bytes (the title's sector words) set to a marker the player must never change.
 fn test_frame(yaw: f64, pos: [f32; 3]) -> [u8; 64] {

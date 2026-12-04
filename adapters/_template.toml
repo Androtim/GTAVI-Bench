@@ -24,6 +24,14 @@ priority = 0                   # tie-break
 supported = false              # true once argv/env/settings channels are known
 argv = []                      # e.g. ["{layer_exe}", "run", "{game_exe}", "--execute"]
 # set_flag = "--set"; settings_file = "{home}/..."; clear_files = []; [launch.env]; [launch.set]
+# Isolation and logs: cwd = "{run}" (default: the layer's folder); scrub_env = ["{P}_"] (inherited
+# variables with these prefixes are removed before the launch); make_dirs = ["{home}/localappdata"];
+# [[launch.write_file]] path/text (written into the run before the start); play_log = "stdout" (a
+# layer that logs to stderr only) or play_log_stdout = "Log: " (the line that names its log file);
+# [launch.runtime] env/file/search/flag for NVIDIA runtime folders. {layer} = the layer exe's folder.
+# self_title_press = "...": no key file, but the layer's own automation presses A on the title.
+# The title image for the camera pin is found by the camera map's bytes; [camera] base_log_regex
+# (e.g. 'image mapped base=(0x[0-9a-f]+) .*{p}-image-[0-9a-f]+\.dll') is only a cross-check.
 
 [capabilities]
 settings = []                  # abstract settings this layer can set (see `python -m gtavi_bench settings`)
@@ -47,3 +55,8 @@ shader_compile_log = ""        # stats-line-being-made
 repo = "TODO host/owner/name"
 commit = "TODO full commit id"
 note = "where each interface name was read"
+
+# [[known_build]]              # an exe whose source commit is recorded (run.json layer.version)
+# sha256 = "<64 hex>"
+# commit = "<40 hex>"
+# repo = "https://..."

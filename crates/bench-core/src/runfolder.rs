@@ -6,7 +6,7 @@ use crate::framelogs::{self, parse_stats_line};
 use crate::pyfmt::truthy;
 use crate::shadercache::CompileLine;
 use crate::stats::SummaryLine;
-use chrono::{NaiveDateTime, TimeZone, Utc};
+use chrono::NaiveDateTime;
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -375,13 +375,6 @@ fn read_typeperf(p: &Path) -> (Vec<(f64, Option<f64>, Option<f64>)>, Vec<(f64, f
     (gpu, proc)
 }
 
-fn log_ts(line: &str) -> Option<f64> {
-    static TS: OnceLock<regex::Regex> = OnceLock::new();
-    let c = rx(&TS, r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+)Z").captures(line)?;
-    let s: String = c[1].chars().take(26).collect();
-    let dt = NaiveDateTime::parse_from_str(&s, "%Y-%m-%dT%H:%M:%S%.f").ok()?;
-    Some(Utc.from_utc_datetime(&dt).timestamp_micros() as f64 / 1e6)
-}
 
 /// '# console=series-x build=release switches: A=1 B=2' -> (console, switches)
 pub fn parse_switch_line(line: &str) -> (Option<String>, IndexMap<String, String>) {
@@ -403,21 +396,22 @@ pub fn parse_switch_line(line: &str) -> (Option<String>, IndexMap<String, String
     (console, sw)
 }
 
-fn parse_play_log(run: &mut RunData, p: &Path) {
+fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalClock>) {
     static TIMES: OnceLock<regex::Regex> = OnceLock::new();
     static WIN: OnceLock<regex::Regex> = OnceLock::new();
     static AD: OnceLock<regex::Regex> = OnceLock::new();
     let times = rx(&TIMES, r"frame times: (\d+) frames, median ([\d.]+) ms, p95 ([\d.]+), p99 ([\d.]+), longest ([\d.]+); (\d+) over 50 ms, (\d+) over 100 ms");
     let mut prev_t: Option<f64> = None;
     let mut lines = vec![];
-    for line in read_text(p).split_inclusive('\n') {
+    for raw in read_text(p).split_inclusive('\n') {
+        let line = &*framelogs::strip_ansi(raw);
         if line.starts_with("# console=") && run.switches.is_empty() {
             let (c, s) = parse_switch_line(line.trim_end_matches(['\n', '\r']));
             run.console = c;
             run.switches = s;
             continue;
         }
-        let Some(t) = log_ts(line) else { continue };
+        let Some(t) = framelogs::log_time(line, local) else { continue };
         run.log_times.push(t);
         if line.contains("frame times:") {
             if let Some(m) = times.captures(line) {
@@ -431,7 +425,7 @@ fn parse_play_log(run: &mut RunData, p: &Path) {
             }
             continue;
         }
-        if line.contains("draws/frame") {
+        if framelogs::is_stats_line(line) {
             if let Some(h) = parse_stats_line(line) {
                 run.host_lines.push(HostLine { t, fps: h.fps, ms: h.ms, draws: h.draws.trunc(), making: h.making });
                 continue;
@@ -486,7 +480,7 @@ fn load_legacy(folder: &Path) -> Result<RunData, String> {
     let mut run = RunData { layout: "legacy-bench".into(), folder: folder.into(), run_id, process_name: "victory.exe".into(), meta: json!({}), ..Default::default() };
     run.events = read_events(&folder.join("events.jsonl"));
     run.pid = run.event("launch", &[]).and_then(|e| e.get("pid")).and_then(|v| v.as_i64());
-    parse_play_log(&mut run, &folder.join("play-log.log"));
+    parse_play_log(&mut run, &folder.join("play-log.log"), None);
     run.procmem = read_pidmem(&folder.join("pidmem.csv"));
     run.gpumem = read_typeperf(&folder.join("mem.csv")).0;
     for r in simple_csv(&folder.join("hostcpu.csv")) {
@@ -561,7 +555,8 @@ fn load_native(folder: &Path) -> Result<RunData, String> {
     let spec = meta.get("frame_log").filter(|v| !v.is_null()).cloned()
         .unwrap_or(json!({"kind": "csv-header", "file": "frames.csv", "columns": {"frame_ms": "frame_ms", "elapsed_ms": "elapsed_ms"}}));
     if folder.join("play-log.log").is_file() {
-        parse_play_log(&mut run, &folder.join("play-log.log"));
+        let local: Option<framelogs::LocalClock> = meta.pointer("/clock/log_local").and_then(|v| serde_json::from_value(v.clone()).ok());
+        parse_play_log(&mut run, &folder.join("play-log.log"), local.as_ref());
     }
     let flog = folder.join(spec.get("file").and_then(|v| v.as_str()).unwrap_or("frames.csv"));
     let kind = spec.get("kind").and_then(|v| v.as_str()).unwrap_or("");

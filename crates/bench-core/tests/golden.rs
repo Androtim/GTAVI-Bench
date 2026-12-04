@@ -484,7 +484,7 @@ fn time_of_day_requested_set_and_drift() {
 fn layer_runtime_found_where_the_user_keeps_it() {
     let src = Source::embedded();
     let all = layers::load_profiles(&src).unwrap();
-    let p = all.values().find(|p| p.data.pointer("/launch/runtime").is_some()).expect("a profile with [launch.runtime]");
+    let p = all.values().find(|p| p.id == "victory" && p.data.pointer("/launch/runtime").is_some()).expect("the victory profile with [launch.runtime]");
     let mut settings = indexmap::IndexMap::new();
     settings.insert("upscaler".to_string(), serde_json::json!("dlss"));
     let env = |k: &str| (k == "LOCALAPPDATA").then(|| r"C:\LA".to_string());

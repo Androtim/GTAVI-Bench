@@ -146,7 +146,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let cfg = svc.tool_config();
     let (out_root, out_label) = svc.out_root(&req.output_dir);
     let croot = svc.cache_root(&out_root);
-    let cache_dir = croot.join(&sid);
+    let cache_dir = crate::real::cache_dir_for(&croot, &sid, &profile);
     let home = croot.join(format!("home-{}", profile.id));
     let state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
     let cold = state["state"] != "warm";
@@ -802,31 +802,8 @@ struct Watch {
     frames: Option<framewatch::FrameTail>,
     play: Option<framewatch::Tail>,
     nav: bench_core::nav::NavDetectors,
-}
-
-fn log_ts(line: &str) -> Option<f64> {
-    let s = line.get(0..26)?;
-    if line.as_bytes().get(26) != Some(&b'Z') {
-        return None;
-    }
-    let (date, time) = s.split_once('T')?;
-    let d: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
-    let (hms, frac) = time.split_once('.')?;
-    let t: Vec<i64> = hms.split(':').filter_map(|x| x.parse().ok()).collect();
-    if d.len() != 3 || t.len() != 3 {
-        return None;
-    }
-    let (y, m, dd) = (d[0], d[1], d[2]);
-    // days from civil (proleptic Gregorian)
-    let y2 = if m <= 2 { y - 1 } else { y };
-    let era = y2.div_euclid(400);
-    let yoe = y2 - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + dd - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let frac: f64 = format!("0.{frac}").parse().ok()?;
-    Some((days * 86_400 + t[0] * 3600 + t[1] * 60 + t[2]) as f64 + frac)
+    /// how the play log's stamps map to epoch seconds when they are local times
+    local: Option<bench_core::framelogs::LocalClock>,
 }
 
 impl Watch {
@@ -849,11 +826,11 @@ impl Watch {
         }
         if let Some(t) = self.play.as_mut() {
             for line in t.lines() {
-                if !line.contains("draws/frame") {
+                if !bench_core::framelogs::is_stats_line(&line) {
                     continue;
                 }
                 let Some(h) = bench_core::framelogs::parse_stats_line(&line) else { continue };
-                let te = log_ts(&line).unwrap_or(seen_at);
+                let te = bench_core::framelogs::log_time(&line, self.local.as_ref()).unwrap_or(seen_at);
                 self.nav.stats_line(te, h.draws, h.ms, h.making);
             }
         }
@@ -896,7 +873,7 @@ impl NowSource {
                 self.acc.push_frames(&rows, host_s);
             }
         } else if let Some(t) = self.play.as_mut() {
-            for line in t.lines().iter().filter(|l| l.contains("draws/frame")) {
+            for line in t.lines().iter().filter(|l| bench_core::framelogs::is_stats_line(l)) {
                 if let Some(h) = bench_core::framelogs::parse_stats_line(line) {
                     self.acc.push_average(h.ms, host_s);
                 }
@@ -1072,6 +1049,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
 
     // ---- shader cache before the run (a warm-up pass may have changed it)
     let layer_sha = bench_win::clues::sha256_file(&ctx.layer_exe).unwrap_or_default();
+    let layer_version = crate::real::layer_version(&ctx.cfg, prof, &ctx.detection, &layer_sha);
     let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
         &format!("<cache>/{}", ctx.scenario.id));
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
@@ -1102,7 +1080,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let _ = std::fs::write(&p, "");
         }
     }
-    let uses_save = ["env", "set"].iter().any(|ch| launch_spec[*ch].as_object().map(|o| o.values().any(|v| vstr(v).contains("{save}"))).unwrap_or(false));
+    let extras = layers::launch_extras(prof, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
+        save_dir: Some(&sd), home_dir: Some(&hd) });
+    for d in &extras.make_dirs {
+        let _ = std::fs::create_dir_all(d);
+    }
+    for (path, text) in &extras.write_files {
+        let p = PathBuf::from(path);
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&p, text);
+        ev.ev(json!({"event": "wrote", "file": rel.apply(path)}));
+    }
+    let uses_save =["env", "set"].iter().any(|ch| launch_spec[*ch].as_object().map(|o| o.values().any(|v| vstr(v).contains("{save}"))).unwrap_or(false));
     let mut save_info = Value::Null;
     if let (true, Some(name)) = (uses_save, ctx.scenario.data.get("save").and_then(|v| v.as_str())) {
         let copied = match &ctx.saves_root {
@@ -1179,9 +1170,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     if let Some(prefix) = &ctx.spawn_prefix {
         argv = prefix.iter().cloned().chain(argv.into_iter().skip(1)).collect();
     }
+    // the user's own layer variables never reach a test run of a layer that scrubs them
+    let parent_env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)));
+    let (env, env_clear) = match layers::scrubbed_env(parent_env, &extras.scrub_env, &lp.env) {
+        Some(full) => (full.into_iter().collect(), true),
+        None => (lp.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), false),
+    };
     let spec = winproc::LaunchSpec {
-        exe: PathBuf::from(&argv[0]), args: argv[1..].to_vec(), cwd: ctx.layer_exe.parent().map(Path::to_path_buf),
-        env: lp.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), env_clear: false, stdout_path: Some(run_dir.join("stdout.txt")), desktop: None,
+        exe: PathBuf::from(&argv[0]), args: argv[1..].to_vec(),
+        cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
+        env, env_clear, stdout_path: Some(run_dir.join("stdout.txt")), desktop: None,
     };
     let proc = match winproc::launch(&spec) {
         Ok(p) => p,
@@ -1193,10 +1191,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     };
     let pid = proc.pid;
     let t_launch = now();
+    // for layers whose log stamps are local times of day (ReVIctory): the offset and the launch moment
+    let log_local = bench_core::framelogs::LocalClock { utc_offset_s: f64::from(chrono::Local::now().offset().local_minus_utc()), near_s: t_launch };
     let settings_entries = lp.settings_file.get("entries").cloned().unwrap_or(json!({}));
     ev.ev(json!({"event": "launch", "t": t_launch, "pid": pid, "argv": lp.argv.iter().map(|a| rel.apply(a)).collect::<Vec<_>>(),
                  "env": lp.env.iter().map(|(k, v)| (k.clone(), json!(rel.apply(v)))).collect::<serde_json::Map<_, _>>(),
-                 "settings_file": settings_entries}));
+                 "settings_file": settings_entries, "cwd": spec.cwd.as_ref().map(|c| rel.apply(&c.to_string_lossy())),
+                 "scrubbed_env_prefixes": extras.scrub_env}));
 
     let mute_stop = Arc::new(AtomicBool::new(false));
     let mute_state = Arc::new(Mutex::new((0usize, 0u64, None::<String>)));
@@ -1232,7 +1233,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
         "harness": {"version": crate::real::VERSION},
         "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
-        "layer": {"profile": prof.id, "detection": ctx.detection, "version": {}},
+        "layer": {"profile": prof.id, "detection": ctx.detection, "version": layer_version},
         "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id, "overrides": ctx.overrides,
         "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
         "warmup_pass": warmup_pass, "partial": true, "status": "running", "failure": null,
@@ -1329,6 +1330,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut sampler: Option<Sampler> = None;
     let mut watch: Option<Watch> = None;
     let mut pin: Option<bench_win::camera::CameraPin> = None;
+    let mut title_base: Option<u64> = None;
     let mut readback: Option<std::thread::JoinHandle<Value>> = None;
     let mut ext_tools: Option<ExtTools> = None;
     let mut failure: Option<String> = None;
@@ -1425,6 +1427,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             ev.ev(json!({"event": "play-log", "found": play_log.is_some()}));
         }
+        if play_log.is_none() && extras.play_log_is_stdout {
+            play_log = Some(run_dir.join("stdout.txt"));
+            ev.ev(json!({"event": "play-log", "found": true, "source": "stdout.txt (the layer logs to stderr)"}));
+        }
         let fl_spec = prof.data.get("frame_log").cloned().unwrap_or(json!({}));
         let nav_crit = bench_core::nav::NavCriteria::from_navigation(&nav);
         let crit = nav_crit.stats.clone();
@@ -1448,6 +1454,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             frames: frames_path.as_ref().map(|p| framewatch::FrameTail::new(Path::new(p), fcols)),
             play: if use_play { play_log.as_ref().map(|p| framewatch::Tail::new(p)) } else { None },
             nav: bench_core::nav::NavDetectors::new(&nav_crit, frames_path.is_some(), use_play && play_log.is_some()),
+            local: Some(log_local),
         });
         let w = watch.as_mut().unwrap();
         let detectable = w.frames.is_some() || w.play.is_some();
@@ -1669,7 +1676,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let map_poses: std::collections::BTreeMap<String, Vec<u8>> = cmap.as_ref().map(|m| m.poses.iter()
             .filter_map(|(k, h)| bench_win::camera::parse_hex_bytes(h).ok().map(|b| (k.clone(), b))).collect()).unwrap_or_default();
         let (frames, pose_problems) = campath::resolve_poses(&ctx.path.data["poses"], &map_poses, &scout_poses);
-        if !pose_problems.is_empty() {
+        if !pose_problems.is_empty() && cmap.is_some() {
             ev.ev(json!({"event": "camera-poses", "problems": pose_problems}));
         }
         let path_segs = ctx.path.data["segments"].as_array().cloned().unwrap_or_default();
@@ -1684,13 +1691,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let pinned = (|| -> Result<(bench_win::camera::CameraPin, Vec<(String, bench_win::camera::SiteState)>, f32), String> {
                 let m = cmap.as_ref().ok_or("no camera map")?;
                 let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
-                let base = (0..50).find_map(|_| {
-                    let b = play_log.as_ref().and_then(|p| base_from_log(p, &regex));
-                    if b.is_none() {
-                        std::thread::sleep(Duration::from_millis(200));
-                    }
-                    b
-                }).ok_or("the image base is not in the layer's log")?;
+                // the title image, found in the process by the map's own bytes (any layer); the
+                // layer's log line is a cross-check
+                let base = image_base(m, pid, play_log.as_deref(), &regex, &ev)?;
+                title_base = Some(base);
                 let mut p = bench_win::camera::CameraPin::resolve(m, pid, Some(base)).map_err(|e| format!("the camera map does not match the game: {e}"))?;
                 let pose = poses(&first);
                 let states = p.pin(pose.as_deref()).map_err(|e| format!("the pin was refused: {e}"))?;
@@ -1787,7 +1791,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             // the path player on its own process handle: holds written at their segment's start,
             // moves at write_hz, the readback sampled into camera-hold.csv (4 Hz holds, 10 Hz moves)
             let m = cmap.clone().unwrap();
-            let base = play_log.as_ref().and_then(|p| base_from_log(p, prof.data["camera"]["base_log_regex"].as_str().unwrap_or("")));
+            let base = title_base;
             let stop = readback_stop.clone();
             let csv = run_dir.join("camera-hold.csv");
             let plan = cam_plan.clone();
@@ -1923,9 +1927,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         let frames_watch = watch.and_then(|w| w.frames.as_ref());
         let fl = frames_watch.map(|_| json!({"kind": "csv-header", "file": frames_file.clone().unwrap_or_else(|| "frames.csv".into()),
-                                              "columns": prof.data["frame_log"]["columns"].clone()}));
+                                              "columns": prof.data["frame_log"]["columns"].clone()}))
+            // a per-frame file with host epoch stamps (Leonida's FRAME_TIMES): not watched live (the play
+            // log's stats line drives navigation), read by the report when the layer wrote it in the run folder
+            .or_else(|| (caps["frame_log"] == "frame-epoch-us").then(|| prof.data["frame_log"]["switch"].as_str()).flatten()
+                .and_then(|sw| lp.files.get(&sw.to_lowercase())).map(PathBuf::from)
+                .filter(|p| p.is_file() && p.parent() == Some(run_dir.as_path()))
+                .map(|p| json!({"kind": "frame-epoch-us", "file": p.file_name().map(|n| n.to_string_lossy().into_owned())})));
         let alignment = frames_watch.map(|f| serde_json::to_value(f.alignment()).unwrap_or(json!({}))).unwrap_or(json!({}));
         let mut clock = alignment.as_object().cloned().unwrap_or_default();
+        clock.insert("log_local".into(), serde_json::to_value(log_local).unwrap_or(Value::Null));
         clock.insert("t0_s".into(), json!(t0));
         clock.insert("first_3d_frame_s".into(), json!(world_t));
         clock.insert("ready_s".into(), json!(ready_t));
@@ -1943,7 +1954,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "schema": runfolder::NATIVE_SCHEMA, "run_id": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()),
             "harness": {"version": crate::real::VERSION},
             "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
-            "layer": {"profile": prof.id, "detection": ctx.detection, "version": {}},
+            "layer": {"profile": prof.id, "detection": ctx.detection, "version": layer_version},
             "provenance": {"layer_exe_sha256": layer_sha, "game_exe_sha256": game_sha},
             "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id,
             "overrides": ctx.overrides,
@@ -2297,12 +2308,42 @@ fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -
     }
 }
 
+/// The title image's base in the started process, for the camera map's address sites. First the
+/// layer-independent way (the loaded image whose bytes match the map's originals, found among the
+/// process's modules and PE headers), then the layer's own log line (`[camera] base_log_regex`).
+/// Retried for up to 10 s (the title may still be mapping).
+fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path>, regex: &str, ev: &EventLog) -> Result<u64, String> {
+    let mut last = String::new();
+    for _ in 0..50 {
+        match bench_win::camera::locate_title_image(m, pid) {
+            Ok(loc) => {
+                let from_log = play_log.and_then(|p| base_from_log(p, regex));
+                ev.ev(json!({"event": "title-image", "base": format!("{:#x}", loc.base), "how": loc.how, "candidates": loc.candidates,
+                             "log_base": from_log.map(|b| format!("{b:#x}")), "log_agrees": from_log.map(|b| b == loc.base)}));
+                return Ok(loc.base);
+            }
+            Err(e) => last = e.to_string(),
+        }
+        if let Some(b) = play_log.and_then(|p| base_from_log(p, regex)) {
+            ev.ev(json!({"event": "title-image", "base": format!("{b:#x}"), "how": "layer log", "locate_error": last}));
+            return Ok(b);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    ev.ev(json!({"event": "title-image", "base": null, "error": last}));
+    Err(format!("the title image was not found in the process: {last}; cannot pin the camera"))
+}
+
 fn base_from_log(log: &Path, regex: &str) -> Option<u64> {
+    if regex.is_empty() {
+        return None;
+    }
     let rx = regex::Regex::new(regex).ok()?;
     let text = std::fs::read(log).ok()?;
     let text = String::from_utf8_lossy(&text);
     for line in text.lines().take(4000) {
-        if let Some(m) = rx.captures(line) {
+        let line = bench_core::framelogs::strip_ansi(line);
+        if let Some(m) = rx.captures(&line) {
             return u64::from_str_radix(m.get(1)?.as_str().trim_start_matches("0x"), 16).ok();
         }
     }
@@ -2576,7 +2617,7 @@ mod now_tests {
     fn watch(p: &Path) -> Watch {
         let crit = bench_core::nav::NavCriteria::from_navigation(&json!({}));
         Watch { frames: Some(framewatch::FrameTail::new(p, framewatch::FrameColumns::default())), play: None,
-                nav: bench_core::nav::NavDetectors::new(&crit, true, false) }
+                nav: bench_core::nav::NavDetectors::new(&crit, true, false), local: None }
     }
 
     /// What the report reads: the frame log file placed with Watch's clock alignment (run.json

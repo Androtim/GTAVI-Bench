@@ -450,6 +450,16 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
             blockers.push("the shader cache is not warm: pass --warmup (warm up first) or --no-warmup (run anyway, flagged)".into());
         }
     }
+    if det.support.level != SupportLevel::Unsupported {
+        let pv = svc.launch_preview(Path::new(&layer), Path::new(&game), &preset)?;
+        if !pv.lines.is_empty() {
+            writeln!(out, "launch plan:")?;
+            for l in &pv.lines {
+                writeln!(out, "  {l}")?;
+            }
+        }
+        blockers.extend(pv.blockers);
+    }
     if !blockers.is_empty() {
         writeln!(out, "cannot run yet:")?;
         for b in &blockers {

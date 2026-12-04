@@ -485,6 +485,8 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
                         d.notes.append("the source tree's HEAD moved after this executable was built: "
                                        "the executable is probably not that commit")
                         d.version["source_tree"]["exe_older_than_head"] = True
+                    else:
+                        d.version["source_tree"]["exe_newer_than_head"] = True
                 except OSError:
                     pass
             break
@@ -569,7 +571,10 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
         if caps.get("frame_log") in ("", None) and caps.get("frame_log_summary"):
             amber.append("5 s stats only: approximate frame times")
         if not caps.get("key_file_input"):
-            amber.append("no key file: press A on the title screen yourself (or use Start test now)")
+            if (p.data.get("launch") or {}).get("self_title_press"):
+                amber.append("no key file: the layer presses A on the title screen itself (its own automation, unverified in game)")
+            else:
+                amber.append("no key file: press A on the title screen yourself (or use Start test now)")
         if not save_env(p) and p.status != "generic":
             amber.append("can't place the benchmark save: this layer's save folder switch is unknown")
     level = "unsupported" if red else "partial" if amber else "ok"

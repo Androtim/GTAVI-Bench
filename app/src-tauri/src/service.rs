@@ -61,6 +61,12 @@ pub trait Service: Send + Sync + 'static {
     fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides)
         -> ServiceResult<ShaderCacheCheck>;
 
+    /// The exact start a run would make (nothing is started): command line, variables, folders,
+    /// isolation, and what would stop the run (e.g. a camera that cannot be pinned).
+    fn launch_preview(&self, _layer: &Path, _game: &Path, _preset_id: &str) -> ServiceResult<LaunchPreview> {
+        Ok(LaunchPreview::default())
+    }
+
     /// Start a run in the background and return at once. One run at a time
     /// (`code: "busy"` otherwise). Events go to `sink`; `finished` is always called.
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle>;

@@ -31,7 +31,14 @@ layout = "victory-data"
 [launch]
 supported = true
 argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]
+cwd = "{run}"                   # it reads ./{p}.toml from its current folder: never the user's
+play_log = "stdout"             # logs to stderr only (tracing's default format, UTC stamps): stdout.txt is the play log
+scrub_env = ["{P}_"]            # the user's own switches stay out
+make_dirs = ["{home}/localappdata"]
 [launch.env]
+"LOCALAPPDATA" = "{home}/localappdata"   # its %LOCALAPPDATA%\{p} and \Leonida\{logs,captures} land in the tool's home
+"NO_COLOR" = "1"
+"{P}_LOG" = "info"
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
 "{P}_KEYS_FILE" = "{run}/keys.txt"
@@ -42,8 +49,8 @@ settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode",
             "ray_tracing", "frame_cap_fps", "window_mode"]
 key_file_input = "{P}_KEYS_FILE (same line format as the VIctory family)"
 live_settings = ""
-camera_pin = ""
-clock_pin = ""
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
 weather_pin = ""
 time_of_day = ""
 teleport = "{P}_TELEPORT=<delay s>,<x>,<y>,<z>[,<hold ms>]: moves the player once; not a camera pin"
@@ -53,6 +60,9 @@ frame_log_summary = "stats-line-5s"
 graceful_close = "wm-close"
 effective_settings_readback = ""
 shader_compile_log = ""
+
+[camera]                        # the title image is found in the process by the camera map's bytes; this log line is a cross-check
+base_log_regex = 'image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*{p}-image-[0-9a-f]+(?:-p[0-9a-f]+)?\.dll'
 
 [frame_log]
 kind = "frame-epoch-us"
@@ -149,6 +159,18 @@ id = "leonida"
 prefix = "LEONIDA"
 status = "unverified"
 title = "Leonida (mandy, kuma): LEONIDA_* switches, per-frame epoch file, teleport"
+[variant.notes]
+dlss = "DLSS is a build feature (`--features dlss` with NVIDIA's NGX SDK); a build without it (the diag build) ignores the DLSS switches and runs the title's own upscaling: the report is flagged DLSS_UNAVAILABLE unless NVIDIA's DLSS files are named"
+[variant.launch.runtime]        # NVIDIA's DLSS files; a build without the dlss feature never uses them
+env = "{P}_DLSS_DIR"
+file = "nvngx_dlss.dll"
+search = ["{parent_env}", "{layer}"]
+flag = "DLSS_UNAVAILABLE"
+wanted_when = [{ upscaler = "dlss" }]
+[[variant.evidence]]
+repo = "github.com/ProjectLeonida/mandy"
+commit = "d9b618f10150f275c30088e4769c1acbf1d8d689"
+note = "source read 2026-12-04 (layercompat): run --execute; LOCALAPPDATA, LEONIDA_CACHE_DIR/DATA_DIR/CONFIG; ./leonida.toml from the current folder; logs to stderr only (tracing default, ANSI); 5 s stats line in the VIctory format; KEYS_FILE; FRAME_TIMES; settings menu file applied only by play.ps1"
 [[variant.evidence]]
 repo = "github.com/ProjectLeonida/mandy"
 commit = "d5b30be1caaca0fb6939f6a60a7a017206dc9b94"
@@ -157,6 +179,11 @@ note = "interface survey 2026-12-03: OUTPUT, FRAME_GEN, FPS_CAP, FULLSCREEN, KEY
 repo = "github.com/klong4/kuma"
 commit = "45f2988646c7f0a27f605c9cfa00600a2c7aa343"
 note = "fork of mandy; LEONIDA_FRAME_TIMES not found by the survey's grep: frame times may fall back to the 5 s line"
+
+[[variant.known_build]]          # owner-built exe (owner-layers/README.md, hash rechecked 2026-12-04): run.json layer.version
+sha256 = "bc62e6bf5da527678b6cc7bd3aa13c1ae290ad6338c0b7bd23dbbcd728926adf"
+commit = "d9b618f10150f275c30088e4769c1acbf1d8d689"
+repo = "https://github.com/ProjectLeonida/mandy"
 
 [[variant]]
 id = "jaxe"
