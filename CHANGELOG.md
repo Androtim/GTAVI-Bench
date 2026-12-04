@@ -49,6 +49,12 @@ First public release. Set the date when the release is published.
   lines wrap).
 - Reports and `summary.md` named the generator as version 0.1.0. They now carry the program's
   version from `[workspace.package]`.
+- After the game closed, a run could wait forever in the video recorder's stop (the game window
+  had gone), with no report and the collectors still writing. Every step after the run is now
+  bounded: the MP4 is finished before the capture is closed (and without the capture if it stops
+  answering), the recorder's stop gives up after 20 s and marks the video failed, the collectors
+  stop when the game exits, and a whole-run watchdog writes `run.json`, `report.json` and
+  `summary.md` and ends the run if anything else never returns.
 
 ### Notes
 
