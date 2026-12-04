@@ -600,8 +600,12 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         loading: o.loading, loading_cache: o.loading_cache, result,
         // closest PortWatch planned before the launch, and what the report found after the run
         not_exact: match (&ctx.not_exact, &o.pw_closest) {
-            (Some(ne), Some(ms)) if ms.len() > ne.mismatches.len() => Some(NotExact::from_mismatches(ms,
-                format!("{}\n{}", ne.warning, portwatch::after_run_warning(&ms[ne.mismatches.len()..])))),
+            (Some(ne), Some(ms)) if ms.len() > ne.mismatches.len() => {
+                let mut n = NotExact::from_mismatches(ms, portwatch::after_run_warning(ms));
+                n.exact_hint = ne.exact_hint.clone();
+                n.steps = ne.steps.clone();
+                Some(n)
+            }
             (Some(ne), _) => Some(ne.clone()),
             (None, Some(ms)) => Some(NotExact::from_mismatches(ms, portwatch::after_run_warning(ms))),
             (None, None) => None,

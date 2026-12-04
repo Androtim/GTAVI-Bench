@@ -210,7 +210,10 @@
     $("notexact-badge").textContent = ne ? ne.label : "";
     $("notexact-badge").title = ne ? ne.title : "";
     $("preset-notexact").hidden = !ne;
-    $("preset-notexact").textContent = ne ? ne.warning : "";
+    // plain words: the mismatches, then one line on running it exactly; the numbered steps only behind "How?"
+    $("preset-notexact").replaceChildren(...(ne ? [ne.warning + (ne.hint ? `
+To run it exactly: ${ne.hint}` : ""),
+      ...(ne.steps ? [" ", el("details", { class: "howto" }, el("summary", {}, "How?"), el("div", { class: "howto-steps" }, ne.steps))] : [])] : []));
     $("custom-badge").hidden = !s.custom;
     $("lock-badge").hidden = !s.locked;
     const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache,

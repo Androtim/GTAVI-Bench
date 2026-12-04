@@ -273,6 +273,9 @@ select:disabled { opacity: .6; cursor: progress; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 /* The preset's refusal known before Run (PortWatch: desktop not 3840x2160), steps on their own lines */
 .preset-blocker { white-space: pre-line; margin-top: 6px; }
+.howto { display: inline; }
+.howto > summary { display: inline; cursor: pointer; text-decoration: underline; }
+.howto-steps { white-space: pre-line; margin-top: 4px; }
 /* closest PortWatch: amber "Not exact" chip (plain words; its title lists the mismatches) */
 .badge-notexact { color: #111318; background: #f5a524; border-color: #f5a524; text-transform: none; cursor: help; }
 .old-caches { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

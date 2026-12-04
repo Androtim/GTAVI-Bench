@@ -280,13 +280,17 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
 test("closest PortWatch: the Not exact badge and warning by the preset, Run stays allowed", () => {
   const s = base();
   s.layerPath = "C:/v/revictory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
-  const notExact = { label: "PortWatch (closest)", badge: "Not exact", title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS the tool can set)",
-    line: "DLSS Quality \u2192 FSR Quality", warning: "This port can't run PortWatch exactly. Closest settings: DLSS Quality \u2192 FSR Quality.", mismatches: [] };
+  const notExact = { label: "PortWatch (closest)", badge: "Not exact", title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS)",
+    line: "DLSS Quality \u2192 FSR Quality", warning: "Not exact PortWatch:\n- DLSS Quality \u2192 FSR Quality (this port has no DLSS)\nThe run is allowed and marked \"not exact\".",
+    exactHint: "set your desktop to 3840x2160 (NVIDIA DSR 2.25x, then Windows display settings), then run.", steps: "1. In the NVIDIA Control Panel ...", mismatches: [] };
   s.eff = { ...eff(), presetId: "portwatch", runBlocker: null, notExact };
   const ne = L.presetNotExact(s);
   assert.equal(ne.label, "Not exact", "plain words in the chip");
   assert.match(ne.title, /DLSS Quality \u2192 FSR Quality/, "the hover lists the mismatches");
   assert.equal(ne.warning, notExact.warning, "the warning goes under the preset");
+  assert.match(ne.hint, /^set your desktop to 3840x2160/, "one line on running it exactly");
+  assert.equal(ne.steps, notExact.steps, "the long steps are kept for the How? toggle");
+  assert.doesNotMatch(ne.warning, /PORTWATCH_CLOSEST|never ranked|20\d\d-/, "no flag codes, dates or evidence");
   assert.equal(L.presetBlocker(s), null, "not a refusal");
   assert.equal(L.runState(s).enabled, true, "the run is allowed");
   assert.notEqual(L.runDecision(s).action, "blocked");
@@ -752,7 +756,7 @@ test("a lost first detect does not block a later one, and a stuck one times out"
 
 test("a warning shows once on the run screen: the amber bullet, not also a red line", () => {
   // the 2026-12-04 16:45 PortWatch run: the closest warning in the overlay lines and the list
-  const w = "This port can't run PortWatch exactly. Closest settings: output 3840x2160 → 2560x1440 (desktop).\nThe run is allowed.";
+  const w = "Not exact PortWatch:\n- output 3840x2160 → 2560x1440 (desktop) (your desktop is 2560x1440)\nThe run is allowed and marked \"not exact\".";
   const lines = [
     { text: "TOTAL TIME LEFT: about 13:42", style: "big" },
     { text: "Progress: 12 %", style: "normal" },

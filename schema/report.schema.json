@@ -3216,7 +3216,12 @@
                 "type": "string"
               },
               "why": {
-                "type": "string"
+                "type": "string",
+                "description": "The detailed, technical reason."
+              },
+              "plain": {
+                "type": "string",
+                "description": "The same reason in a few plain words, as the launcher shows it."
               }
             }
           }

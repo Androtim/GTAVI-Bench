@@ -306,7 +306,7 @@
   function notExactBadge(x) {
     const n = x && x.notExact;
     if (!n) return null;
-    return { label: n.badge || "Not exact", preset: n.label || "PortWatch (closest)", title: n.title || "", line: n.line || "", warning: n.warning || "" };
+    return { label: n.badge || "Not exact", preset: n.label || "PortWatch (closest)", title: n.title || "", line: n.line || "", warning: n.warning || "", hint: n.exactHint || "", steps: n.steps || "" };
   }
 
   /** Request ids for one kind of question: begin() before asking, isLatest(id) when the answer

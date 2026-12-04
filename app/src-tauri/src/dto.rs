@@ -242,8 +242,14 @@ pub struct NotExact {
     pub title: String,
     /// The mismatches in one short line: "DLSS Quality → FSR Quality; output 3840x2160 → 2560x1440 (desktop)".
     pub line: String,
-    /// The warning shown under the preset (first line: "This port can't run PortWatch exactly. ...").
+    /// The warning shown under the preset, in plain words: "Not exact PortWatch:" and one line per mismatch.
     pub warning: String,
+    /// One line on how to run it exactly ("set your desktop to 3840x2160 (...), then run."), when there is a way.
+    #[serde(default)]
+    pub exact_hint: Option<String>,
+    /// The numbered steps behind the hint, shown only after the user asks ("How?").
+    #[serde(default)]
+    pub steps: Option<String>,
     pub mismatches: Vec<bench_core::portwatch::Mismatch>,
 }
 
@@ -251,10 +257,13 @@ impl NotExact {
     pub fn from_mismatches(ms: &[bench_core::portwatch::Mismatch], warning: String) -> NotExact {
         use bench_core::portwatch as pw;
         NotExact { label: pw::CLOSEST_LABEL.into(), badge: pw::NOT_EXACT.into(), title: pw::badge_title(ms), line: pw::short_line(ms),
-                   warning, mismatches: ms.to_vec() }
+                   warning, exact_hint: None, steps: None, mismatches: ms.to_vec() }
     }
     pub fn of(plan: &bench_core::portwatch::Plan) -> NotExact {
-        NotExact::from_mismatches(&plan.mismatches, plan.warning().unwrap_or_default())
+        let mut ne = NotExact::from_mismatches(&plan.mismatches, plan.warning().unwrap_or_default());
+        ne.exact_hint = plan.desktop_hint.clone();
+        ne.steps = plan.desktop_steps.clone();
+        ne
     }
 }
 

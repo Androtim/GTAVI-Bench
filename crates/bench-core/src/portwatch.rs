@@ -305,13 +305,21 @@ pub struct Mismatch {
     pub setting: String,
     pub asked: String,
     pub used: String,
+    /// The detailed, technical reason: for the report and its HTML details, not the launcher.
     pub why: String,
+    /// The same in plain words, a few of them ("this port has no DLSS"): what the launcher shows.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plain: String,
 }
 
 impl Mismatch {
     /// "DLSS Quality → FSR Quality", "output 3840x2160 → 2560x1440 (desktop)".
     pub fn short(&self) -> String {
         format!("{}{} \u{2192} {}", setting_prefix(&self.setting), self.asked, self.used)
+    }
+    /// One line for the launcher: "DLSS Quality → FSR Quality (this port has no DLSS)".
+    pub fn line(&self) -> String {
+        if self.plain.is_empty() { self.short() } else { format!("{} ({})", self.short(), self.plain) }
     }
 }
 
@@ -339,6 +347,8 @@ pub struct Plan {
     pub note: String,
     /// The desktop steps to the exact 3840x2160 output, when the output is the mismatch.
     pub desktop_steps: Option<String>,
+    /// The one line that says how to run it exactly ("set your desktop to 3840x2160 (...), then run.").
+    pub desktop_hint: Option<String>,
 }
 
 impl Plan {
@@ -358,14 +368,11 @@ impl Plan {
         if self.exact() {
             return None;
         }
-        let mut w = format!("This port can't run PortWatch exactly. Closest settings: {}.", self.short_line());
+        let mut w = "Not exact PortWatch:".to_string();
         for m in &self.mismatches {
-            w.push_str(&format!("\n- {}: {}", m.short(), m.why));
+            w.push_str(&format!("\n- {}", m.line()));
         }
-        w.push_str("\nThe run is allowed: its result is marked \"not exact PortWatch\" (PORTWATCH_CLOSEST) and is never ranked as a PortWatch result.");
-        if let Some(steps) = &self.desktop_steps {
-            w.push_str(&format!("\nFor the exact 3840x2160 output:\n{steps}"));
-        }
+        w.push_str("\nThe run is allowed and marked \"not exact\".");
         Some(w)
     }
     /// What run.json records under `portwatch` (and the report under `run.preset`).
@@ -414,13 +421,15 @@ pub fn found_after_run(pw: &Value, events: &[Value], planned: &[Mismatch], seen:
             _ => runtime_name(flag).to_string(),
         };
         out.push(Mismatch { setting: "upscaler".into(), asked, used: "the port's own upscaling".into(),
-            why: format!("{} is unavailable for this port build: {} ({flag})", runtime_name(flag), e["reason"].as_str().unwrap_or("its runtime was not found")) });
+            why: format!("{} is unavailable for this port build: {} ({flag})", runtime_name(flag), e["reason"].as_str().unwrap_or("its runtime was not found")),
+            plain: format!("{} files are missing for this port", runtime_name(flag)) });
     }
     if let Some(seen) = seen {
         let mode = used.and_then(|u| u.get("upscaler_mode")).and_then(|v| v.as_str()).unwrap_or("");
         if let RenderCheck::Wrong { asked, why } = render_check(seen, mode) {
             if !has(&out, "internal_resolution") {
-                out.push(Mismatch { setting: "internal_resolution".into(), asked, used: format!("{} (the port's log)", seen.render_words()), why });
+                let plain = format!("the port rendered at {} instead of {asked}", seen.render_words());
+                out.push(Mismatch { setting: "internal_resolution".into(), asked, used: format!("{} (the port's log)", seen.render_words()), why, plain });
             }
         }
     }
@@ -565,11 +574,11 @@ pub fn resolution_words(seen: Option<&RenderSeen>, window: Option<(u32, u32)>) -
 
 /// The result's warning for a run found not exact after it ran ([`found_after_run`]).
 pub fn after_run_warning(ms: &[Mismatch]) -> String {
-    let mut w = format!("This run was not exact PortWatch: {}.", short_line(ms));
+    let mut w = "This run was not exact PortWatch:".to_string();
     for m in ms {
-        w.push_str(&format!("\n- {}: {}", m.short(), m.why));
+        w.push_str(&format!("\n- {}", m.line()));
     }
-    w.push_str("\nIts result is marked \"not exact PortWatch\" (PORTWATCH_CLOSEST) and is never ranked as a PortWatch result.");
+    w.push_str("\nIts result is marked \"not exact\".");
     w
 }
 
@@ -577,7 +586,7 @@ pub fn after_run_warning(ms: &[Mismatch]) -> String {
 pub fn badge_title(ms: &[Mismatch]) -> String {
     let mut t = "The settings don't exactly match PortWatch:".to_string();
     for m in ms {
-        t.push_str(&format!("\n{} ({})", m.short(), m.why));
+        t.push_str(&format!("\n{}", m.line()));
     }
     t
 }
@@ -723,7 +732,7 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
             _ if desktop == (Some(REQUIRED.0), Some(REQUIRED.1)) => format!("the Windows desktop is 3840x2160 ({} graphics card)", vendor.name()),
             _ => format!("the port draws a 3840x2160 output itself ({} graphics card)", vendor.name()),
         };
-        return Ok(Plan { settings: wanted.clone(), mismatches: vec![], note: format!("PortWatch: {output}; {upn}"), desktop_steps: None });
+        return Ok(Plan { settings: wanted.clone(), mismatches: vec![], note: format!("PortWatch: {output}; {upn}"), desktop_steps: None, desktop_hint: None });
     }
     let u = upscaling(p);
     // a port made for other graphics cards: no setting changes that
@@ -748,6 +757,7 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
     let mut decided: Vec<&str> = vec![];
     let mut mismatches = vec![];
     let mut desktop_steps = None;
+    let mut desktop_hint = None;
     for group in groups {
         if !group.iter().any(|k| wanted.contains_key(*k)) {
             continue;
@@ -806,9 +816,15 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
                 match chosen {
                     Some((v, words)) => {
                         cur.insert(key.into(), json_str(&v));
-                        mismatches.push(Mismatch { setting: key.into(), asked: format!("{}x{}", REQUIRED.0, REQUIRED.1), used: words, why });
+                        let plain = if asked_problems.is_empty() {
+                            format!("your desktop is {}", desk.clone().unwrap_or_else(|| "unknown".into()))
+                        } else {
+                            "this port can't set that output".to_string()
+                        };
+                        mismatches.push(Mismatch { setting: key.into(), asked: format!("{}x{}", REQUIRED.0, REQUIRED.1), used: words, why, plain });
                         if !desk4k {
                             desktop_steps = Some(desktop_steps_text(desktop, Some(vendor), "Click Run"));
+                            desktop_hint = Some(desktop_hint_text(desktop, Some(vendor)));
                         }
                     }
                     None => return Err(format!("This port can't run PortWatch even with the closest settings: no output resolution it can set ({}). \
@@ -869,13 +885,18 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
                 cands.push(pair("none", &want_m));
                 cands.push(vec![("upscaler", None), ("upscaler_mode", None)]);
                 let chosen = cands.into_iter().filter(|c| c.as_slice() != exact.as_slice()).find(|c| accept(c)).expect("the port's own default is always accepted");
+                let runtime_hit = facts.runtime_missing.is_some() && blocked(&with(&exact));
                 let why = match &facts.runtime_missing {
-                    Some((flag, reason)) if blocked(&with(&exact)) => format!("{} is unavailable for this port build: {reason} ({flag})", runtime_name(flag)),
+                    Some((flag, reason)) if runtime_hit => format!("{} is unavailable for this port build: {reason} ({flag})", runtime_name(flag)),
                     _ => upscaler_why(&u, &want_u, &want_m, vendor, &asked_problems),
                 };
                 let asked = upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode"));
                 cur = with(&chosen);
-                mismatches.push(Mismatch { setting: "upscaler".into(), asked, used: upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode")), why });
+                let plain = match &facts.runtime_missing {
+                    Some((flag, _)) if runtime_hit => format!("{} files are missing for this port", runtime_name(flag)),
+                    _ => upscaler_plain(&u, &want_u, &want_m, vendor),
+                };
+                mismatches.push(Mismatch { setting: "upscaler".into(), asked, used: upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode")), why, plain });
             }
             _ => {
                 if !supported || asked_problems.is_empty() {
@@ -895,7 +916,8 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
                     None if key == "framegen" => "the port's default (frame generation may be on)".to_string(),
                     v => value_words(key, v),
                 };
-                mismatches.push(Mismatch { setting: key.into(), asked, used, why: format!("the port can't set it ({})", asked_problems.join("; ")) });
+                mismatches.push(Mismatch { setting: key.into(), asked, used, why: format!("the port can't set it ({})", asked_problems.join("; ")),
+                                           plain: "this port can't set it".into() });
             }
         }
     }
@@ -908,7 +930,7 @@ pub fn plan_with(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, 
     } else {
         format!("{CLOSEST_LABEL}: {}", short_line(&mismatches))
     };
-    Ok(Plan { settings: cur, mismatches, note, desktop_steps })
+    Ok(Plan { settings: cur, mismatches, note, desktop_steps, desktop_hint })
 }
 
 fn desktop_steps_text(desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>, start: &str) -> String {
@@ -928,6 +950,17 @@ fn upscaler_why(u: &Upscaling, up: &str, mode: &str, vendor: Vendor, problems: &
         _ if up == "dlss" && vendor != Vendor::Nvidia => format!("DLSS needs an NVIDIA graphics card, and this computer's main graphics card is {}", vendor.name()),
         _ if !problems.is_empty() => problems.join("; "),
         _ => format!("the tool has no switch to set {un} {mn} on this port"),
+    }
+}
+
+/// The same reason in plain words, for the launcher.
+fn upscaler_plain(u: &Upscaling, up: &str, mode: &str, vendor: Vendor) -> String {
+    let (un, mn) = (upscaler_name(up), mode_name(mode));
+    match u.upscalers.get(up) {
+        None if UPSCALERS.iter().any(|x| x.0 == up) => format!("this port has no {un}"),
+        Some(ms) if !ms.iter().any(|m| m == mode) => format!("this port's {un} has no {mn}"),
+        _ if up == "dlss" && vendor != Vendor::Nvidia => "DLSS needs an NVIDIA card".to_string(),
+        _ => format!("this port can't set {un} {mn}"),
     }
 }
 
@@ -1025,6 +1058,21 @@ pub fn desktop_needed_message(desktop: (Option<u32>, Option<u32>), vendor: Optio
         "PortWatch needs a {}x{} desktop: the Windows desktop is {have}, and this port draws at the desktop's size (its settings \
          cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n{}",
         REQUIRED.0, REQUIRED.1, desktop_steps(desktop, vendor, "Click Run"))
+}
+
+/// The one line to the exact run: "set your desktop to 3840x2160 (NVIDIA DSR 2.25x, then Windows
+/// display settings), then run."
+fn desktop_hint_text(desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>) -> String {
+    let how = match vendor {
+        Some(Vendor::Nvidia) => match desktop {
+            (Some(2560), Some(1440)) => "NVIDIA DSR 2.25x, then Windows display settings",
+            (Some(1920), Some(1080)) => "NVIDIA DSR 4.00x, then Windows display settings",
+            _ => "NVIDIA DSR, then Windows display settings",
+        },
+        Some(Vendor::Amd) => "AMD Virtual Super Resolution, then Windows display settings",
+        _ => "a 3840x2160 screen or your graphics driver's supersampling, then Windows display settings",
+    };
+    format!("set your desktop to {}x{} ({how}), then run.", REQUIRED.0, REQUIRED.1)
 }
 
 /// The numbered steps to a 3840x2160 desktop; `start` is step 3.
@@ -1424,7 +1472,7 @@ mod tests {
         // never silently: every mismatch is listed, in the warning too
         let w = plan.warning().unwrap();
         for m in &plan.mismatches {
-            assert!(w.contains(&m.short()) && w.contains(&m.why), "{w}");
+            assert!(!m.plain.is_empty() && w.contains(&m.line()) && !w.contains(&m.why), "{w}");
         }
         plan
     }
@@ -1462,7 +1510,8 @@ mod tests {
         assert_eq!((plan.settings["upscaler"].as_str(), plan.settings["upscaler_mode"].as_str()), (Some("fsr"), Some("quality")));
         assert_eq!(plan.settings["output_resolution"], "3840x2160");
         assert_eq!(plan.warning().unwrap().lines().next().unwrap(),
-                   "This port can't run PortWatch exactly. Closest settings: DLSS Quality \u{2192} FSR Quality.");
+                   "Not exact PortWatch:");
+        assert_eq!(plan.warning().unwrap().lines().nth(1).unwrap(), "- DLSS Quality → FSR Quality (this port has no DLSS)");
         assert_eq!(plan.record()["match"], "closest");
         assert_eq!(plan.record()["mismatches"][0]["used"], "FSR Quality");
         assert_eq!(plan.record()["settings_used"]["upscaler"], "fsr");
@@ -1512,8 +1561,9 @@ mod tests {
         assert!(m.why.contains("2560x1440") && m.why.contains("never"), "{}", m.why);
         assert_eq!(plan.settings["output_resolution"], "2560x1440");
         let w = plan.warning().unwrap();
-        assert!(w.starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160 \u{2192} 2560x1440 (desktop)."), "{w}");
-        assert!(w.contains("For the exact 3840x2160 output:") && w.contains("DSR"), "the steps to the exact run: {w}");
+        assert_eq!(w, "Not exact PortWatch:\n- output 3840x2160 \u{2192} 2560x1440 (desktop) (your desktop is 2560x1440)\nThe run is allowed and marked \"not exact\".");
+        assert_eq!(plan.desktop_hint.as_deref(), Some("set your desktop to 3840x2160 (NVIDIA DSR 2.25x, then Windows display settings), then run."));
+        assert!(plan.desktop_steps.as_deref().unwrap().contains("DSR"), "the long steps stay for the details");
         // a port that draws a fixed 3840x2160 output itself (victory-xmem's FSR 4K): exact on a smaller desktop
         assert!(fixed_4k(&profile("victory-xmem"), &wanted(Vendor::Amd)));
     }
@@ -1588,7 +1638,7 @@ mod tests {
         let ms = found_after_run(&pw, &ev, &[], None);
         assert_eq!(ms.iter().map(|m| m.short()).collect::<Vec<_>>(), vec!["DLSS Quality \u{2192} the port's own upscaling".to_string()]);
         let w = after_run_warning(&ms);
-        assert!(w.starts_with("This run was not exact PortWatch: ") && w.contains("PORTWATCH_CLOSEST"), "{w}");
+        assert!(w.starts_with("This run was not exact PortWatch:\n- DLSS Quality \u{2192} the port's own upscaling (DLSS files are missing for this port)") && !w.contains("2458x1353") && !w.contains("PORTWATCH_CLOSEST"), "{w}");
         assert!(found_after_run(&pw, &[], &[], None).is_empty(), "a 2458x1353 window, no log line: not closest");
         // a runtime not asked for, a found runtime and a 4K frame: nothing
         let ok = json!({"frame": {"width": 3840, "height": 2160}});
@@ -1606,7 +1656,7 @@ mod tests {
         let perf = RenderSeen { render: (2560, 1440), output: Some((3840, 2160)), mode: Some("performance".into()) };
         assert!(found_after_run(&pw, &[], &[], Some(&perf))[0].why.contains("Performance"), "another mode");
         // what the plan already lists is not listed twice
-        let planned = vec![Mismatch { setting: "upscaler".into(), asked: "DLSS Quality".into(), used: "FSR Quality".into(), why: "x".into() }];
+        let planned = vec![Mismatch { setting: "upscaler".into(), asked: "DLSS Quality".into(), used: "FSR Quality".into(), why: "x".into(), plain: String::new() }];
         assert!(found_after_run(&pw, &ev, &planned, None).is_empty());
     }
 
@@ -1675,10 +1725,10 @@ mod tests {
 
     #[test]
     fn the_badge_title_and_the_report_fields() {
-        let ms = vec![Mismatch { setting: "upscaler".into(), asked: "DLSS Quality".into(), used: "FSR Quality".into(), why: "no DLSS".into() },
-                      Mismatch { setting: "output_resolution".into(), asked: "3840x2160".into(), used: "2560x1440 (desktop)".into(), why: "the desktop".into() }];
+        let ms = vec![Mismatch { setting: "upscaler".into(), asked: "DLSS Quality".into(), used: "FSR Quality".into(), why: "the technical no DLSS".into(), plain: "this port has no DLSS".into() },
+                      Mismatch { setting: "output_resolution".into(), asked: "3840x2160".into(), used: "2560x1440 (desktop)".into(), why: "the technical desktop".into(), plain: "your desktop is 2560x1440".into() }];
         assert_eq!(short_line(&ms), "DLSS Quality \u{2192} FSR Quality; output 3840x2160 \u{2192} 2560x1440 (desktop)");
-        assert_eq!(badge_title(&ms), "The settings don't exactly match PortWatch:\nDLSS Quality \u{2192} FSR Quality (no DLSS)\noutput 3840x2160 \u{2192} 2560x1440 (desktop) (the desktop)");
+        assert_eq!(badge_title(&ms), "The settings don't exactly match PortWatch:\nDLSS Quality \u{2192} FSR Quality (this port has no DLSS)\noutput 3840x2160 \u{2192} 2560x1440 (desktop) (your desktop is 2560x1440)");
         let rep = json!({"run": {"preset": {"id": "portwatch", "match": "closest", "mismatches": ms}}});
         assert_eq!(report_mismatches(&rep), Some(ms));
     }
