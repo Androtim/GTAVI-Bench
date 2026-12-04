@@ -230,3 +230,20 @@ input::placeholder { color: var(--muted); opacity: .8; }
 #result-files { margin-top: 8px; overflow-wrap: anywhere; }
 .layer-name { margin-top: 6px; gap: 8px; align-items: center; }
 .layer-name input { flex: 1; }
+
+/* Loading states: the layer check and the preset switch run in the background; their field is
+   locked and Run greyed out until they answer (app.js renderRunState). */
+.spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 2px solid var(--muted);
+  border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.hint.loading, #settings-line.loading { color: var(--muted); }
+input.busy, input[readonly].busy { opacity: .6; cursor: progress; }
+select:disabled { opacity: .6; cursor: progress; }
+.btn-primary:disabled, .btn-primary:disabled:hover { background: var(--accent); border-color: var(--accent); }
+#run[data-loading="1"] { cursor: progress; }
+.run-reason { color: var(--muted); max-width: 420px; }
+.run-reason.blocked { color: var(--red, #ef4444); }
+.preset-item:disabled { opacity: .6; cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+/* The preset's refusal known before Run (PortWatch: desktop not 3840x2160), steps on their own lines */
+.preset-blocker { white-space: pre-line; margin-top: 6px; }

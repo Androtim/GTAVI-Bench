@@ -45,86 +45,116 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
     state.svc.app_info()
 }
 
-#[tauri::command]
-pub fn detect_layer(state: State<'_, AppState>, path: String) -> ServiceResult<LayerDetection> {
-    state.svc.detect_layer(Path::new(path.trim().trim_matches('"')))
+/// Run service work on a blocking worker thread, never on the main (window) thread: Tauri runs
+/// sync commands on the main thread, so a command that reads an exe, a folder or a config would
+/// freeze the window while it works (owner, 2026-12-04).
+async fn off_main<T, F>(svc: Arc<dyn Service>, f: F) -> ServiceResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&dyn Service) -> ServiceResult<T> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || f(svc.as_ref()))
+        .await
+        .map_err(|e| ServiceError::new("internal", format!("the background task failed: {e}")))?
+}
+
+/// The same for work that returns a plain message as its error.
+async fn off_main_str<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("the background task failed: {e}"))?
+}
+
+fn clean_path(path: &str) -> PathBuf {
+    PathBuf::from(path.trim().trim_matches('"'))
 }
 
 #[tauri::command]
-pub fn validate_game_folder(state: State<'_, AppState>, path: String) -> ServiceResult<GameFolderCheck> {
-    state.svc.validate_game_folder(Path::new(path.trim().trim_matches('"')))
+pub async fn detect_layer(state: State<'_, AppState>, path: String) -> ServiceResult<LayerDetection> {
+    off_main(state.svc.clone(), move |s| s.detect_layer(&clean_path(&path))).await
 }
 
 #[tauri::command]
-pub fn list_presets(state: State<'_, AppState>) -> ServiceResult<Vec<PresetInfo>> {
-    state.svc.list_presets()
+pub async fn validate_game_folder(state: State<'_, AppState>, path: String) -> ServiceResult<GameFolderCheck> {
+    off_main(state.svc.clone(), move |s| s.validate_game_folder(&clean_path(&path))).await
 }
 
 #[tauri::command]
-pub fn create_custom_preset(state: State<'_, AppState>, name: String, from: String) -> ServiceResult<PresetInfo> {
-    state.svc.create_custom_preset(&name, &from)
+pub async fn list_presets(state: State<'_, AppState>) -> ServiceResult<Vec<PresetInfo>> {
+    off_main(state.svc.clone(), |s| s.list_presets()).await
 }
 
 #[tauri::command]
-pub fn edit_custom_preset(state: State<'_, AppState>, name: String, changes: Overrides) -> ServiceResult<PresetInfo> {
-    state.svc.edit_custom_preset(&name, &changes)
+pub async fn create_custom_preset(state: State<'_, AppState>, name: String, from: String) -> ServiceResult<PresetInfo> {
+    off_main(state.svc.clone(), move |s| s.create_custom_preset(&name, &from)).await
 }
 
 #[tauri::command]
-pub fn rename_custom_preset(state: State<'_, AppState>, name: String, new_name: String) -> ServiceResult<PresetInfo> {
-    state.svc.rename_custom_preset(&name, &new_name)
+pub async fn edit_custom_preset(state: State<'_, AppState>, name: String, changes: Overrides) -> ServiceResult<PresetInfo> {
+    off_main(state.svc.clone(), move |s| s.edit_custom_preset(&name, &changes)).await
 }
 
 #[tauri::command]
-pub fn delete_custom_preset(state: State<'_, AppState>, name: String) -> ServiceResult<()> {
-    state.svc.delete_custom_preset(&name)
+pub async fn rename_custom_preset(state: State<'_, AppState>, name: String, new_name: String) -> ServiceResult<PresetInfo> {
+    off_main(state.svc.clone(), move |s| s.rename_custom_preset(&name, &new_name)).await
 }
 
 #[tauri::command]
-pub fn list_settings(state: State<'_, AppState>) -> ServiceResult<Vec<SettingSpec>> {
-    state.svc.list_settings()
+pub async fn delete_custom_preset(state: State<'_, AppState>, name: String) -> ServiceResult<()> {
+    off_main(state.svc.clone(), move |s| s.delete_custom_preset(&name)).await
 }
 
 #[tauri::command]
-pub fn effective_settings(state: State<'_, AppState>, preset_id: String, overrides: Overrides, layer: Option<String>)
+pub async fn list_settings(state: State<'_, AppState>) -> ServiceResult<Vec<SettingSpec>> {
+    off_main(state.svc.clone(), |s| s.list_settings()).await
+}
+
+#[tauri::command]
+pub async fn effective_settings(state: State<'_, AppState>, preset_id: String, overrides: Overrides, layer: Option<String>)
     -> ServiceResult<EffectiveSettings> {
-    state.svc.effective_settings(&preset_id, &overrides, layer.as_deref().filter(|l| !l.trim().is_empty()).map(Path::new))
+    off_main(state.svc.clone(), move |s| {
+        let layer = layer.filter(|l| !l.trim().is_empty()).map(PathBuf::from);
+        s.effective_settings(&preset_id, &overrides, layer.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn check_shader_cache(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides)
+pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides)
     -> ServiceResult<ShaderCacheCheck> {
-    state.svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset_id, &overrides)
+    off_main(state.svc.clone(), move |s| s.check_shader_cache(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
 }
 
 #[tauri::command]
-pub fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
-    state.svc.shots()
+pub async fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
+    off_main(state.svc.clone(), |s| s.shots()).await
 }
 
 #[tauri::command]
-pub fn start_run<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, req: RunRequest) -> ServiceResult<RunHandle> {
-    state.svc.start_run(req, Arc::new(EventSink { app }))
+pub async fn start_run<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, req: RunRequest) -> ServiceResult<RunHandle> {
+    off_main(state.svc.clone(), move |s| s.start_run(req, Arc::new(EventSink { app }))).await
 }
 
 #[tauri::command]
-pub fn cancel_run(state: State<'_, AppState>, run_id: String) -> ServiceResult<()> {
-    state.svc.cancel_run(&run_id)
+pub async fn cancel_run(state: State<'_, AppState>, run_id: String) -> ServiceResult<()> {
+    off_main(state.svc.clone(), move |s| s.cancel_run(&run_id)).await
 }
 
 #[tauri::command]
-pub fn start_now(state: State<'_, AppState>, run_id: String) -> ServiceResult<()> {
-    state.svc.start_now(&run_id)
+pub async fn start_now(state: State<'_, AppState>, run_id: String) -> ServiceResult<()> {
+    off_main(state.svc.clone(), move |s| s.start_now(&run_id)).await
 }
 
 #[tauri::command]
-pub fn open_folder(state: State<'_, AppState>, path: String) -> ServiceResult<()> {
-    state.svc.open_folder(Path::new(&path))
+pub async fn open_folder(state: State<'_, AppState>, path: String) -> ServiceResult<()> {
+    off_main(state.svc.clone(), move |s| s.open_folder(Path::new(&path))).await
 }
 
 #[tauri::command]
-pub fn check_updates(state: State<'_, AppState>, channel: UpdateChannel, repo: String) -> ServiceResult<UpdateInfo> {
-    state.svc.check_updates(channel, &repo)
+pub async fn check_updates(state: State<'_, AppState>, channel: UpdateChannel, repo: String) -> ServiceResult<UpdateInfo> {
+    off_main(state.svc.clone(), move |s| s.check_updates(channel, &repo)).await
 }
 
 #[tauri::command]
@@ -145,13 +175,13 @@ pub fn restart_app<R: Runtime>(app: AppHandle<R>) -> ServiceResult<()> {
 }
 
 #[tauri::command]
-pub fn load_config(state: State<'_, AppState>) -> ServiceResult<UserConfig> {
-    state.svc.load_config()
+pub async fn load_config(state: State<'_, AppState>) -> ServiceResult<UserConfig> {
+    off_main(state.svc.clone(), |s| s.load_config()).await
 }
 
 #[tauri::command]
-pub fn save_config(state: State<'_, AppState>, cfg: UserConfig) -> ServiceResult<()> {
-    state.svc.save_config(&cfg)
+pub async fn save_config(state: State<'_, AppState>, cfg: UserConfig) -> ServiceResult<()> {
+    off_main(state.svc.clone(), move |s| s.save_config(&cfg)).await
 }
 
 /// What the Browse buttons pick.
@@ -186,16 +216,22 @@ pub async fn pick_path<R: Runtime>(window: tauri::Window<R>, kind: PickKind, sta
 
 /// The result image of a run (its PNG, or the image in its HTML) as a data URL for the results screen.
 #[tauri::command]
-pub fn result_image(path: String) -> Result<String, String> {
-    let png = crate::resultfile::image_of(Path::new(&path), &format!("GTAVI-Bench {}", crate::real::VERSION))?;
-    Ok(format!("data:image/png;base64,{}", bench_core::htmlreport::b64_encode(&png)))
+pub async fn result_image(path: String) -> Result<String, String> {
+    off_main_str(move || {
+        let png = crate::resultfile::image_of(Path::new(&path), &format!("GTAVI-Bench {}", crate::real::VERSION))?;
+        Ok(format!("data:image/png;base64,{}", bench_core::htmlreport::b64_encode(&png)))
+    })
+    .await
 }
 
 /// "Copy image": the run's result image on the clipboard (PNG and bitmap). Only on the user's click.
 #[tauri::command]
-pub fn copy_result_image(path: String) -> Result<(), String> {
-    let png = crate::resultfile::image_of(Path::new(&path), &format!("GTAVI-Bench {}", crate::real::VERSION))?;
-    bench_win::clipboard::copy_png(&png).map_err(|e| format!("the image could not be put on the clipboard: {e}"))
+pub async fn copy_result_image(path: String) -> Result<(), String> {
+    off_main_str(move || {
+        let png = crate::resultfile::image_of(Path::new(&path), &format!("GTAVI-Bench {}", crate::real::VERSION))?;
+        bench_win::clipboard::copy_png(&png).map_err(|e| format!("the image could not be put on the clipboard: {e}"))
+    })
+    .await
 }
 
 /// "Save image…": the native save dialog, then the result image written there. None when cancelled.
@@ -203,7 +239,10 @@ pub fn copy_result_image(path: String) -> Result<(), String> {
 pub async fn save_result_image<R: Runtime>(window: tauri::Window<R>, path: String) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let src = PathBuf::from(&path);
-    let png = crate::resultfile::image_of(&src, &format!("GTAVI-Bench {}", crate::real::VERSION))?;
+    let png = {
+        let src = src.clone();
+        off_main_str(move || crate::resultfile::image_of(&src, &format!("GTAVI-Bench {}", crate::real::VERSION))).await?
+    };
     let name = src.file_stem().map(|s| format!("{}.png", s.to_string_lossy())).unwrap_or_else(|| "GTAVI-Bench result.png".into());
     let mut d = window.dialog().file().set_parent(&window).add_filter("PNG image", &["png"]).set_file_name(&name);
     if let Some(dir) = src.parent().filter(|d| d.is_dir()) {
@@ -216,13 +255,16 @@ pub async fn save_result_image<R: Runtime>(window: tauri::Window<R>, path: Strin
 
 /// "Open the HTML report": the run's .html in the default browser (only an existing .html file).
 #[tauri::command]
-pub fn open_report(path: String) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    let is_html = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html"));
-    if !is_html || !p.is_file() {
-        return Err(format!("{} is not a run's HTML report.", p.display()));
-    }
-    std::process::Command::new("explorer.exe").arg(&p).spawn().map(|_| ()).map_err(|e| format!("the report could not be opened: {e}"))
+pub async fn open_report(path: String) -> Result<(), String> {
+    off_main_str(move || {
+        let p = PathBuf::from(&path);
+        let is_html = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html"));
+        if !is_html || !p.is_file() {
+            return Err(format!("{} is not a run's HTML report.", p.display()));
+        }
+        std::process::Command::new("explorer.exe").arg(&p).spawn().map(|_| ()).map_err(|e| format!("the report could not be opened: {e}"))
+    })
+    .await
 }
 
 /// The layer exe's identity for the launcher's "Layer name" field: its sha-256 (the key the

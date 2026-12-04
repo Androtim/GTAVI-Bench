@@ -61,7 +61,7 @@ pub enum Cmd {
     Layers,
     /// The settings a preset maps to on a layer profile
     Settings {
-        #[arg(long, default_value = "series-x-default")]
+        #[arg(long, default_value = crate::real::DEFAULT_PRESET)]
         preset: String,
         #[arg(long)]
         profile: Option<String>,

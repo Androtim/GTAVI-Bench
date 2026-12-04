@@ -73,8 +73,10 @@ test("game folder message only after it is set", () => {
 test("Run explains what is missing, asks about warm-up, then starts", () => {
   const s = base();
   s.layerPath = "C:\v\victory.exe"; s.det = det("unsupported");
-  assert.deepEqual(L.runDecision(s).items, ["The compat layer can't be used: reason one", "Pick the game folder."]);
-  s.det = det("supported"); s.gamePath = "F:\g"; s.game = { ok: false, message: "No game here." };
+  assert.deepEqual(L.runDecision(s), { action: "blocked", reason: "Can't run: reason one" }, "unsupported: Run is greyed out");
+  s.det = det("supported");
+  assert.deepEqual(L.runDecision(s).items, ["Pick the game folder."]);
+  s.gamePath = "F:\g"; s.game = { ok: false, message: "No game here." };
   assert.deepEqual(L.runDecision(s).items, ["No game here."]);
   s.game = { ok: true, message: "found" };
   assert.deepEqual(L.runDecision(s).items, ["The shader cache is still being checked."]);
@@ -169,4 +171,76 @@ test("preset list: base presets locked and first, custom ones editable", () => {
   const cust = L.presetRow(PRESETS[2]);
   assert.deepEqual([cust.locked, cust.editable, cust.actions], [false, true, ["rename", "delete"]]);
   assert.equal(cust.sub, "Custom · revision 3 · from series-x-default 1.0.0");
+});
+
+test("runState: greyed out while checking and for an unsupported layer; clickable otherwise", () => {
+  const s = base();
+  assert.deepEqual(L.runState(s), { enabled: true, loading: false, reason: null }, "nothing picked: Run stays clickable and lists what is missing");
+  assert.equal(L.runDecision(s).action, "missing");
+  s.layerPath = "C:/v/victory.exe"; s.layerBusy = true;
+  assert.deepEqual(L.runState(s), { enabled: false, loading: true, reason: "Checking the compat layer…" });
+  assert.equal(L.runDecision(s).action, "blocked");
+  s.layerBusy = false;
+  assert.equal(L.runState(s).loading, true, "a set path without an answer yet is still being checked");
+  s.det = det("supported"); s.settingsBusy = true;
+  assert.deepEqual(L.runState(s), { enabled: false, loading: true, reason: "Loading the preset…" });
+  s.settingsBusy = false;
+  assert.deepEqual(L.runState(s), { enabled: true, loading: false, reason: null });
+  s.det = det("partial");
+  assert.equal(L.runState(s).enabled, true, "partial support can run");
+  s.det = det("unsupported");
+  assert.deepEqual(L.runState(s), { enabled: false, loading: false, reason: "Can't run: reason one" });
+  s.det = det("unsupported", { support: { level: "unsupported", reasons: [], suggestion: null } });
+  assert.deepEqual(L.runState(s), { enabled: false, loading: false, reason: "Can't run: Unsupported" }, "no reason given: the label");
+  s.det = null; s.detErr = { code: "io", message: "denied" };
+  assert.equal(L.runState(s).enabled, true, "a detection error keeps Run clickable (the click lists it)");
+  s.layerPath = ""; s.detErr = null; s.gamePath = "F:/g";
+  assert.equal(L.runState(s).enabled, true, "no layer yet: clickable");
+});
+
+test("latest(): answers to superseded questions are dropped", async () => {
+  const req = L.latest();
+  const shown = [];
+  const ask = (value, delay) => { const id = req.begin(); return new Promise((r) => setTimeout(r, delay)).then(() => { if (req.isLatest(id)) shown.push(value); }); };
+  await Promise.all([ask("old (slow)", 30), ask("new (fast)", 5)]);
+  assert.deepEqual(shown, ["new (fast)"]);
+  const a = req.begin(), b = req.begin();
+  assert.equal(req.isLatest(a), false);
+  assert.equal(req.isLatest(b), true);
+  const other = L.latest();
+  assert.equal(other.isLatest(other.begin()), true, "each kind of question has its own ids");
+});
+
+test("startup: a saved layer is not filled in, but stays in the config file until one is picked", () => {
+  const saved = { layerPath: "C:/v/victory.exe", gamePath: "F:/GTAVI-Game", presetId: "series-s", overrides: {}, outputDir: "", overlay: true, video: false, advanced: { warmup: "ask" } };
+  const { cfg, keptLayer } = L.startupConfig(saved);
+  assert.equal(cfg.layerPath, "", "the layer field starts empty");
+  assert.equal(cfg.gamePath, "F:/GTAVI-Game", "the game folder is kept");
+  assert.equal(cfg.presetId, "series-s", "the preset is kept");
+  assert.equal(saved.layerPath, "C:/v/victory.exe", "the loaded object is not changed");
+  assert.equal(L.configToSave(cfg, keptLayer).layerPath, "C:/v/victory.exe", "saving before a pick keeps the saved layer for the CLI");
+  cfg.layerPath = "D:/other/victory.exe";
+  assert.equal(L.configToSave(cfg, keptLayer).layerPath, "D:/other/victory.exe");
+  assert.equal(L.startupConfig(null).cfg.layerPath, "");
+  assert.equal(L.startupConfig(undefined).keptLayer, "");
+});
+
+test("PortWatch refusal before Run: shown under the preset, Run greyed out", () => {
+  const s = base();
+  const msg = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this layer draws at the desktop's size. GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n1. In the NVIDIA Control Panel, turn on DSR.\n2. Set the display resolution to 3840x2160.\n3. Click Run.";
+  s.layerPath = "C:/v/victory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: msg };
+  const pb = L.presetBlocker(s);
+  assert.equal(pb.text, msg, "the full message with its steps goes under the preset");
+  assert.equal(pb.short, "PortWatch needs a 3840x2160 desktop (see under the preset)");
+  assert.deepEqual(L.runState(s), { enabled: false, loading: false, reason: "Can't run: PortWatch needs a 3840x2160 desktop (see under the preset)" });
+  assert.equal(L.runDecision(s).action, "blocked");
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: null };
+  assert.equal(L.presetBlocker(s), null);
+  assert.equal(L.runState(s).enabled, true);
+  s.eff = { ...eff(), runBlocker: "PortWatch picks the upscaler by the graphics card's maker, and the tool could not tell which one this computer has." };
+  assert.equal(L.presetBlocker(s).short, "PortWatch picks the upscaler by the graphics card's maker, and the tool could not tell which one this computer has (see under the preset)");
+  s.det = det("unsupported");
+  assert.equal(L.presetBlocker(s), null, "an unsupported layer says its own reason");
+  assert.equal(L.runState(s).reason, "Can't run: reason one");
 });

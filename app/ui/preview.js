@@ -8,7 +8,9 @@
   const q = new URLSearchParams(location.search);
   const mode = q.get("preview");
   if (!mode) return;
-  const layer = { empty: "", source: "C:\\layers\\my-layer\\src", cold: "C:\\layers\\victory\\victory.exe", partial: "C:\\layers\\victory-xmem\\victory.exe" }[mode]
+  // loading: the layer check never answers (field locked, Run greyed out); source/unsupported: an
+  // unsupported layer (Run greyed out with "Can't run: ...")
+  const layer = { empty: "", source: "C:\\layers\\my-layer\\src", unsupported: "C:\\layers\\my-layer\\src", cold: "C:\\layers\\victory\\victory.exe", partial: "C:\\layers\\victory-xmem\\victory.exe" }[mode]
     ?? "C:\\layers\\victory\\victory.exe";
   const game = mode === "empty" ? "" : "D:\\Games\\GTAVI";
   const det = (p) => {
@@ -26,12 +28,17 @@
     ["framegen", "Framegen", ["off", "2x", "3x", "4x"], "off"], ["framegen_type", "Framegen type", ["auto", "dlss", "fsr", "fsr4"], "auto"],
     ["ray_tracing", "Ray tracing", ["off", "software", "hardware"], "off"], ["frame_cap_fps", "Frame cap (fps)", [], "0"], ["window_mode", "Window mode", ["windowed", "borderless"], "windowed"]];
   const overrides = {};
-  const presetList = [{ id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no framegen", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
+  // portwatch: the default preset; ?preview=portwatch shows its refusal before Run (a 2560x1440 desktop)
+  const presetList = [{ id: "portwatch", version: "1.0.0", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen", description: "", default: true, kind: "base", locked: true, settingsHash: "" },
+    { id: "series-x-default", version: "1.0.0", title: "Series X profile, 2560x1440, DLSS quality, no framegen", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
     { id: "series-s", version: "1.0.0", title: "Series S profile, 1920x1080", description: "", default: false, kind: "base", locked: true, settingsHash: "" },
     { id: "fg-2x-borderless", version: "3", title: "Custom", description: "", default: false, kind: "custom", locked: false, settingsHash: "",
       basedOn: { name: "series-x-default", version: "1.0.0", settingsHash: "" } }];
   const customValues = { framegen: "2x", window_mode: "borderless" };
-  const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : "series-x-default";
+  const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : mode === "portwatch" ? "portwatch" : "series-x-default";
+  const portwatchBlocker = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this layer draws at the desktop's size (its settings cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n"
+    + "1. In the NVIDIA Control Panel, Manage 3D settings, turn on DSR - Factors (2.25x DL on a 2560x1440 screen), then Apply.\n"
+    + "2. In Windows Settings, System, Display, set the display resolution to 3840x2160.\n3. Click Run.\n4. When it has finished, set Windows' display resolution back.";
   const shots = [["indoor-static", "indoor", "static"], ["indoor-moving", "indoor", "moving"], ["outdoor-static", "outdoor", "static"], ["outdoor-moving", "outdoor", "moving"]]
     .map(([id, area, camera]) => ({ id, area, camera }));
   const listeners = {};
@@ -50,7 +57,7 @@
         keepRaw: false, stillsMosaic: false, layerNames: {} } }),
     layer_identity: () => ({ name: "kilo-nvidia", name_source: "folder_name", sha256: "2899fece" + "0".repeat(56), sha8: "2899fece" }),
     result_image: () => "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760"><rect width="960" height="760" rx="22" fill="#13151d"/><text x="40" y="80" fill="#a4abbd" font-family="sans-serif" font-size="18">result image (preview stand-in)</text></svg>'),
-    detect_layer: (a) => det(a.path),
+    detect_layer: (a) => mode === "loading" ? new Promise(() => {}) : det(a.path),
     validate_game_folder: (a) => ({ path: a.path, ok: true, exe: a.path + "\\game_scarlett_master.exe", message: "game_scarlett_master.exe found (build 1.0.2.1)." }),
     effective_settings: (a) => {
       const settings = specs.map(([key, label, , pv]) => {
@@ -59,7 +66,8 @@
         return { key, label, presetValue: pv, value, overridden: value !== pv, supportedByLayer: true };
       });
       const p = presetList.find((x) => x.id === a.presetId) || presetList[0];
-      return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "" };
+      return { presetId: p.id, presetVersion: p.version, settings, custom: p.kind !== "base", kind: p.kind, settingsHash: "", basedOn: p.basedOn || null, summary: "",
+        runBlocker: mode === "portwatch" && p.id === "portwatch" && a.layer ? portwatchBlocker : null };
     },
     check_shader_cache: () => mode === "cold" ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
     start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
@@ -71,6 +79,18 @@
   // Drive the views the screenshot wants once the page is up.
   const until = () => new Promise((r) => { const t = setInterval(() => { if (window.__ready) { clearInterval(t); r(); } }, 20); });
   until().then(async () => {
+    // The launcher starts with an empty layer field (a saved layer is not filled in): pick it the
+    // way a user would, then wait for its check (and the preset's) unless it never answers.
+    if (layer) {
+      const input = document.getElementById("layer");
+      input.value = layer;
+      input.dispatchEvent(new Event("change"));
+      const t0 = Date.now();
+      while (mode !== "loading" && Date.now() - t0 < 2000 && (input.readOnly || document.getElementById("run").dataset.loading === "1")) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
     if (mode === "settings" || mode === "custom" || mode === "create") document.getElementById("open-settings").click();
     if (mode === "create") { await new Promise((r) => setTimeout(r, 50)); [...document.querySelectorAll("#preset-head button")].find((b) => b.textContent.startsWith("Create")).click(); }
     if (mode === "details") document.querySelector("#layer-status .link").click();

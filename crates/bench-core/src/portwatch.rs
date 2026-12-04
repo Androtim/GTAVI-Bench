@@ -340,6 +340,26 @@ fn block_message(have: &str, desktop: (Option<u32>, Option<u32>), vendor: Option
         "PortWatch needs the game to draw a {}x{} output, and it cannot here: the Windows desktop is {have}, and this layer draws at the \
          desktop's size (its settings cannot set the resolution). The run was not started. GTAVI-Bench never changes Windows' display \
          settings, so please do this yourself:\n", REQUIRED.0, REQUIRED.1);
+    m.push_str(&desktop_steps(desktop, vendor, "Start the PortWatch run again"));
+    m
+}
+
+/// Before Run (the launcher's line under the preset, Run greyed out): the desktop is not 3840x2160
+/// and the layer cannot set the resolution, with the same steps as the refusal.
+pub fn desktop_needed_message(desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>) -> String {
+    let have = match desktop {
+        (Some(w), Some(h)) => format!("{w}x{h}"),
+        _ => "an unknown size".to_string(),
+    };
+    format!(
+        "PortWatch needs a {}x{} desktop: the Windows desktop is {have}, and this layer draws at the desktop's size (its settings \
+         cannot set the resolution). GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n{}",
+        REQUIRED.0, REQUIRED.1, desktop_steps(desktop, vendor, "Click Run"))
+}
+
+/// The numbered steps to a 3840x2160 desktop; `start` is step 3.
+fn desktop_steps(desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>, start: &str) -> String {
+    let mut m = String::new();
     let factor = match desktop {
         (Some(2560), Some(1440)) => " (2.25x DL on a 2560x1440 screen)",
         (Some(1920), Some(1080)) => " (4.00x on a 1920x1080 screen)",
@@ -358,7 +378,7 @@ fn block_message(have: &str, desktop: (Option<u32>, Option<u32>), vendor: Option
              or use a 3840x2160 display.\n"),
     }
     m.push_str(&format!(
-        "2. In Windows Settings, System, Display, set the display resolution to {}x{}.\n3. Start the PortWatch run again.\n\
+        "2. In Windows Settings, System, Display, set the display resolution to {}x{}.\n3. {start}.\n\
          4. When it has finished, set Windows' display resolution back.", REQUIRED.0, REQUIRED.1));
     m
 }

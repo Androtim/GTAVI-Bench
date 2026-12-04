@@ -94,19 +94,20 @@ struct PresetDef {
     values: [&'static str; 9],
 }
 
+// the default first, as the real service lists it (owner, 2026-12-04: "portwatch should be the default preset")
 const PRESETS: [PresetDef; 5] = [
+    PresetDef { id: "portwatch", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen",
+        description: "The PortWatch criteria: 3840x2160 output, upscaler on Quality, evidence picture of the game window.",
+        default: true, values: ["series-x", "3840x2160", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
     PresetDef { id: "series-x-default", title: "Series X profile, 2560x1440, DLSS quality, no framegen",
         description: "The check settings: Series X profile, 2560x1440 output, DLSS quality, framegen off, uncapped, windowed.",
-        default: true, values: ["series-x", "2560x1440", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
+        default: false, values: ["series-x", "2560x1440", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
     PresetDef { id: "series-x-4k-dlaa", title: "Series X profile, 3840x2160, DLAA (native-resolution anti-aliasing), no framegen",
         description: "Series X profile at 3840x2160 with DLAA: the heaviest preset.",
         default: false, values: ["series-x", "3840x2160", "dlss", "dlaa", "off", "auto", "off", "0", "windowed"] },
     PresetDef { id: "series-x-fg2x", title: "Series X profile, 2560x1440, DLSS quality, DLSS framegen 2x",
         description: "The default settings with DLSS framegen 2x.",
         default: false, values: ["series-x", "2560x1440", "dlss", "quality", "2x", "dlss", "off", "0", "windowed"] },
-    PresetDef { id: "portwatch", title: "PortWatch: 3840x2160 output, upscaler on Quality (DLSS / FSR Quality, XeSS Ultra Quality), no framegen",
-        description: "The PortWatch criteria: 3840x2160 output, upscaler on Quality, evidence picture of the game window.",
-        default: false, values: ["series-x", "3840x2160", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
     PresetDef { id: "series-s", title: "Series S profile, 1920x1080 picture, 1280x720 scene with DLSS quality, no framegen",
         description: "Series S profile: 1920x1080 picture from a 1280x720 scene.",
         default: false, values: ["series-s", "1920x1080", "dlss", "quality", "off", "auto", "off", "0", "windowed"] },
@@ -310,8 +311,12 @@ impl Service for MockService {
         } else {
             changed.join("; ")
         };
+        // PortWatch on a layer under "...1440p...": the mock's stand-in for a 2560x1440 desktop and a
+        // layer that cannot set the resolution (the real check: RealService::portwatch_blocker)
+        let run_blocker = (p.id == "portwatch" && layer.is_some_and(|l| lower(l).contains("1440p")))
+            .then(|| bench_core::portwatch::desktop_needed_message((Some(2560), Some(1440)), Some(bench_core::portwatch::Vendor::Nvidia)));
         Ok(EffectiveSettings { preset_id: p.id.into(), preset_version: "1.0.0".into(), custom: !changed.is_empty(), settings, summary,
-            kind: "base".into(), settings_hash: String::new(), based_on: None })
+            kind: "base".into(), settings_hash: String::new(), based_on: None, run_blocker })
     }
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
