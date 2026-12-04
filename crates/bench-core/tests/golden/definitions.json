@@ -3235,8 +3235,7 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576,
-     "warm_marks": "{home}/warmed"
+     "min_bytes": 1048576
     },
     "map": [
      {
@@ -3590,8 +3589,7 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576,
-     "warm_marks": "{home}/warmed"
+     "min_bytes": 1048576
     },
     "map": [
      {
@@ -3927,8 +3925,7 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576,
-     "warm_marks": "{home}/warmed"
+     "min_bytes": 1048576
     },
     "map": [
      {
@@ -4284,8 +4281,7 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576,
-     "warm_marks": "{home}/warmed"
+     "min_bytes": 1048576
     },
     "map": [
      {

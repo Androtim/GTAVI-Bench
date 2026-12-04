@@ -74,7 +74,8 @@ shader_compile_log = "stats-line-being-made"   # unverified for this lineage
 [shader_cache]                  # same layout as the reference family: unverified for this lineage
 kind = "victory-pipelines"
 min_bytes = 1048576
-warm_marks = "{home}/warmed"    # `{p} preload` (and the first-start preload) leaves one mark per layer build here
+# no warm_marks: with a named cache ({P}_CACHE_DIR, as the tool sets) these layers skip their first-start
+# preload and write no mark, so a mark check would call every tool cache cold; the listing decides
 
 [[map]]
 setting = "console_profile"
