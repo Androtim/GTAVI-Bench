@@ -511,7 +511,7 @@ doesnt try to estimate settling so it just pauses ... make it estimate & count d
 i want the reason mentioned after") `bench_core::countdown` keeps it counting through every wait: the
 quiet PC, the PC measurement, the camera setup (`typical_quiet_s` / `typical_camera_s`, 15/60 s) and
 every streaming gate still ahead in the timeline (planned by the path loop's own rule from the camera
-plan; each at the median of `typical_stream_s`, 30 s, and the gate lengths seen in this run and earlier
+plan; each at the median of `typical_stream_s`, 10 s, and the gate lengths seen in this run and earlier
 passes of the session, never past `[stream] timeout_s`). A wait past its estimate holds at 5 s left
 (never past its timeout); the shown value counts with the clock, catches a lower estimate up at most
 4x and follows a higher one at 0.5 s/s. The wait going on is named after the time: "TOTAL TIME LEFT:

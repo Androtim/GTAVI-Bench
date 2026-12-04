@@ -254,7 +254,8 @@ impl TotalClock {
     /// `stream_limit_s`: the gate's timeout; `learned`: earlier passes of this session.
     pub fn new(cfg: &serde_json::Value, pretest_s: f64, stream_limit_s: f64, learned: &Learned) -> TotalClock {
         let g = |k: &str, def: f64| cfg.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(def);
-        let mut stream = WaitStats::new(g("typical_stream_s", 30.0), stream_limit_s);
+        // 10 s typical (the gate times out at 20 s, the owner, 2026-12-04); never past the gate's timeout
+        let mut stream = WaitStats::new(g("typical_stream_s", 10.0), stream_limit_s);
         // the latest few only: the path or the layer may differ from the earlier pass's
         for s in learned.stream_s.iter().rev().take(5) {
             stream.observe(*s);
@@ -348,7 +349,7 @@ mod tests {
     use super::*;
 
     fn clock() -> TotalClock {
-        TotalClock::new(&serde_json::json!({}), 30.0, 60.0, &Learned::default())
+        TotalClock::new(&serde_json::json!({"typical_stream_s": 30}), 30.0, 60.0, &Learned::default())
     }
 
     #[test]
@@ -446,6 +447,27 @@ mod tests {
         let k2 = TotalClock::new(&serde_json::json!({"typical_stream_s": 40.0}), 0.0, 60.0, &l);
         assert_eq!(k2.stream.estimate(), 12.0);
         assert_eq!(k2.camera.estimate(), 8.0);
+    }
+
+    #[test]
+    fn a_gate_is_never_budgeted_past_its_timeout() {
+        let l = Learned::default();
+        // the default: 10 s a gate
+        assert_eq!(TotalClock::new(&serde_json::json!({}), 0.0, 20.0, &l).stream.estimate(), 10.0);
+        // a typical value or earlier passes longer than the gate's timeout: capped at the timeout
+        assert_eq!(TotalClock::new(&serde_json::json!({"typical_stream_s": 45}), 0.0, 20.0, &l).stream.estimate(), 20.0);
+        let mut old = Learned::default();
+        for _ in 0..5 {
+            old.add_stream(60.0); // a pass with the 60 s timeout
+        }
+        let mut k = TotalClock::new(&serde_json::json!({}), 0.0, 20.0, &old);
+        assert_eq!(k.stream.estimate(), 20.0);
+        k.gates = vec![true; 3];
+        let at = |so_far: f64| At { stage: Stage::Measuring, wait: Some(WaitKind::Stream), so_far_s: so_far, timeline_left_s: Some(0.0) };
+        k.gates_from = 1;
+        // this gate's 20 s and two more at 20 s: never more than the gates can take
+        assert_eq!(k.raw(at(0.0), 0.0).unwrap().0, 60.0);
+        assert_eq!(k.raw(at(19.0), 0.0).unwrap().0, 1.0 + 40.0);
     }
 
     #[test]

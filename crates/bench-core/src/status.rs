@@ -874,7 +874,7 @@ mod tests {
     #[test]
     fn a_stream_gate_counts_down_and_says_why() {
         use crate::countdown::{At, Learned, TotalClock, WaitKind};
-        let mut k = TotalClock::new(&serde_json::json!({}), 0.0, 60.0, &Learned::default());
+        let mut k = TotalClock::new(&serde_json::json!({"typical_stream_s": 30}), 0.0, 60.0, &Learned::default());
         // a gate before segment 2 (now) and one before segment 4 (ahead)
         k.gates = vec![false, false, true, false, true];
         k.gates_from = 3;

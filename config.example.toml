@@ -60,7 +60,7 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # typical_settle_s = 30       # from world entry to settled
 # typical_quiet_s = 15        # the quiet-PC gate
 # typical_camera_s = 60       # ready to the shots' start (camera pin, clock, tools); then as seen in this session
-# typical_stream_s = 30       # one streaming gate; then the median with the gates seen (this run and earlier passes)
+# typical_stream_s = 10       # one streaming gate; then the median with the gates seen (this run and earlier passes), at most [stream] timeout_s
 
 [video]                       # the game window's video (Windows Graphics Capture, Media Foundation H.264 MP4)
 enabled = false               # off by default: the launcher's "Record a video" checkbox (or --video) records one run; true records every run
