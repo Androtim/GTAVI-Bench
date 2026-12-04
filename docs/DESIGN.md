@@ -199,9 +199,45 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   taken in (else the mean of the valid shots), and saves `portwatch-evidence.png` (WIC, lossless).
   The size is read back from the saved file's own PNG header, not assumed. `portwatch.json` in the
   run folder records the stamp, fps, captured and saved sizes and any problem.
+- **Closest PortWatch** (owner, 2026-12-04: "allow those builds to run the closest possible setting
+  to portwatch when the exact portwatch isn't available ... serve a warning and mention which
+  setting doesn't match"; `portwatch::plan`). When the checks above would refuse a port, the run
+  goes on with the closest settings the port supports, decided setting by setting in this fixed
+  order, and every mismatch is listed as `{setting, asked, used, why}`:
+  - *Output* first: a port that can't set the resolution runs at the desktop's size ("2560x1440
+    (desktop)") unless its profile has `[upscaling] fixed_output = "3840x2160"` (with
+    `fixed_output_when`, victory-xmem's FSR 4K profile), which counts as exact; a port that can set
+    it but not 3840x2160 takes the desktop's size, then 2560x1440, then 1920x1080. The warning keeps
+    the steps to the exact output (DSR / VSR, never done by the tool).
+  - *Upscaler and mode*: the same upscaler at the nearest mode by render scale (Quality 0.667,
+    Ultra Quality 1/1.3, Balanced 0.58, Performance 0.5, Ultra Performance 1/3; a tie goes to the
+    sharper mode), then the other upscalers at their nearest mode in the card maker's order (NVIDIA:
+    DLSS, FSR, XeSS; AMD: FSR, XeSS, DLSS; Intel: XeSS, FSR, DLSS; DLSS only on NVIDIA), then DLAA or
+    native, then the game's own upscaling, none, and last the port's own default (left unset).
+  - *Frame generation, its type, ray tracing, the frame cap, the window mode, the console profile*:
+    the preset's value if the port accepts it, else (console profile) the other profile, else the
+    port's own default (left unset: a map rule for a setting left out of the settings is skipped),
+    "the port's default (frame generation may be on)".
+  Hard refusals stay for what can't be mapped at all: an unreadable or bad card maker, a port whose
+  `[upscaling].vendors` excludes the card ("DLSS only, needs an NVIDIA GPU", "is made for ..."),
+  and anything still unsupported after the closest choices ("This port can't run PortWatch even
+  with the closest settings: ..."). The launcher shows an amber **Not exact** badge next to the
+  preset (its hover lists the mismatches) and the warning under it ("This port can't run PortWatch
+  exactly. Closest settings: DLSS Quality → FSR Quality; output 3840x2160 → 2560x1440 (desktop).");
+  Run and "Warm shaders and run" stay allowed (`EffectiveSettings.notExact`; `runBlocker` only for
+  the hard refusals). run.json `portwatch` records `match` ("exact" or "closest"), `mismatches` and
+  `settings_used`; the report's `run.preset` carries `match: "closest"` and `mismatches`, its
+  `settings.resolved` are the settings used (null for those left to the port), and it flags
+  `PORTWATCH_CLOSEST` (warn: the score is shown, marked "not exact PortWatch"). The result image
+  names the preset "PortWatch (closest)" with the amber badge and the mismatches in one line; the
+  HTML report and summary.md list them in full; comparisons of a closest run with an exact one say
+  "not like for like" (the settings hash differs too), so a closest run is never ranked or labelled
+  as an exact PortWatch result. The evidence picture is saved as
+  `portwatch-closest-evidence.png` and its stamp ends with `· PortWatch (closest) · NOT EXACT`.
 - **Flags** (warn): `PORTWATCH_OUTPUT_NOT_4K` (the captured frame is not exactly 3840x2160; the
   report builds it from run.json `portwatch.frame`), `PORTWATCH_NO_EVIDENCE` (no frame could be
-  captured, no fps reading, or the file could not be saved or verified).
+  captured, no fps reading, or the file could not be saved or verified), `PORTWATCH_CLOSEST` (the
+  closest PortWatch, above).
 - **Not verified in game.** The tests cover the preset, the vendor rows, the output check, the
   stamp and the PNG size on synthetic 3840x2160 data and a fake game window; whether a real layer's
   window is 3840x2160 on a given desktop is what the first PortWatch run shows. Profiles whose
@@ -1144,6 +1180,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `VIDEO_COST_HIGH` | warn | the recorder's own CPU was above `[video] cost_high_core_share` of one core (default 0.25), or it dropped over 5 % of its frames |
 | `PORTWATCH_OUTPUT_NOT_4K` | warn | PortWatch: the captured game frame is not 3840x2160 |
 | `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
+| `PORTWATCH_CLOSEST` | warn | PortWatch: the port can't run it exactly; the closest settings were used (not exact PortWatch, never ranked as one) |
 | `GPU_VENDOR_OVERRIDDEN` | invalid | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
@@ -1328,7 +1365,7 @@ The still shows sharp at the top and in the margins. Behind the card it is blurr
 opaque slate (0.9) with a faint violet tint (#1b1530 to #10131c), a 10 % violet glow in one corner
 and a violet-to-teal hairline border. Without stills the card uses the dark design.
 
-**Badges and legend.** The badges on the shot thumbnails (INPUT, HUD, STREAMING, STALL in amber; invalid in red) are half transparent (fill at 55 % opacity over a faint dark underlay, a thin outline in the badge colour, opaque white text with a soft shadow), so the picture shows through; the HTML report and the app's result list use the same style. A legend under the score parts lists only the badges that actually appear on the card, once each, in the order INPUT, HUD, STREAMING, STALL, invalid, each drawn like on the shots with a one-line meaning from the flag table (STALL: a frame of 2 s or more inside the measured window, counted in the shot's numbers; HUD: the game's HUD was visible in the shot's picture; STREAMING: the world was still loading when the shot started; INPUT: keyboard, mouse or controller input reached the game during the shot; invalid: the shot was dropped from the score). No badge, no legend; the card grows to fit. The HTML report repeats the legend under the shot table.
+**Badges and legend.** The badges on the shot thumbnails (INPUT, HUD, STREAMING, STALL in amber; invalid in red) are half transparent (fill at 55 % opacity over a faint dark underlay, a thin outline in the badge colour, opaque white text with a soft shadow), so the picture shows through; the HTML report and the app's result list use the same style. A legend under the score parts lists only the badges that actually appear on the card, once each, in the order INPUT, HUD, STREAMING, STALL, invalid, each drawn like on the shots with a one-line meaning from the flag table (STALL: a frame of 2 s or more inside the measured window, counted in the shot's numbers; HUD: the game's HUD was visible in the shot's picture; STREAMING: the world was still loading when the shot started; INPUT: keyboard, mouse or controller input reached the game during the shot; Invalid: the shot was dropped from the score, followed by each dropped shot's name and reasons, e.g. "— City centre intersection: scene not ready; Swamp: camera moved"). No badge, no legend; the card grows to fit. The HTML report repeats the legend under the shot table.
 
 **Header.**
 
@@ -1351,10 +1388,13 @@ and a violet-to-teal hairline border. Without stills the card uses the dark desi
 - Layout: one row up to 8 shots, two rows up to 16 (10 shots: 2 × 5), three beyond.
 - Each tile: the thumbnail, the shot name and its average fps.
 - A bar coloured on the playable scale: red under 20, amber 20–30, teal 30 and up.
-- A lighting dot (dawn, day, dusk, night).
-- An "invalid" chip on invalid shots (the reason is a tooltip in the HTML).
+- A red "Invalid" chip on invalid shots, the tile and its fps dimmed. The reasons are not on the
+  tile: the legend's Invalid line names each dropped shot and why, from its invalid-severity flags
+  (SHOT_NOT_READY "scene not ready", CAMERA_PATH_UNAVAILABLE "camera path missing",
+  CAMERA_OVERRIDDEN "camera moved", FOCUS_UNAVAILABLE "window lost focus", IMAGE_SOFTENED "image
+  softened", else the code in lowercase words; two at most, then "+N"), fitted to the width.
 - A "no still" placeholder when there is no still.
-- A thin violet outline on the best valid shot.
+- No lighting dot and no best-shot outline (owner, 2026-12-04).
 
 **The five part tiles** carry the judge words, then a footer with the settings, date, tool, run
 and score version.

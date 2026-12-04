@@ -66,12 +66,18 @@ fn ipc_commands_answer_with_camel_case_json() {
     assert_eq!(presets.as_array().unwrap().iter().filter(|p| p["default"] == true).count(), 1);
     // PortWatch is the default (owner, 2026-12-04), listed first
     assert_eq!((presets[0]["id"].as_str(), presets[0]["default"].as_bool()), (Some("portwatch"), Some(true)));
-    // its refusal is known before Run: the line under the preset (the mock's 1440p layer stands for a
-    // 2560x1440 desktop and a port that cannot set the resolution); other presets and layers: none
+    // closest PortWatch is known before Run: the "Not exact" badge and the warning under the preset,
+    // Run allowed (the mock's 1440p port stands for a 2560x1440 desktop and a port that cannot set
+    // the resolution); a port made for another card maker is refused (xmem); others: neither
     let pw = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory-1440p\\victory.exe"})).unwrap();
-    assert!(pw["runBlocker"].as_str().unwrap().starts_with("PortWatch needs a 3840x2160 desktop"), "{pw}");
+    assert!(pw["runBlocker"].is_null(), "{pw}");
+    assert_eq!(pw["notExact"]["badge"], "Not exact", "{pw}");
+    assert!(pw["notExact"]["warning"].as_str().unwrap().starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160"), "{pw}");
+    assert!(pw["notExact"]["title"].as_str().unwrap().contains("2560x1440 (desktop)"), "{pw}");
+    let no = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\xmem\\victory.exe"})).unwrap();
+    assert!(no["runBlocker"].is_string() && no["notExact"].is_null(), "{no}");
     let ok = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory\\victory.exe"})).unwrap();
-    assert!(ok["runBlocker"].is_null(), "{ok}");
+    assert!(ok["runBlocker"].is_null() && ok["notExact"].is_null(), "{ok}");
 
     assert!(presets.as_array().unwrap().iter().all(|p| p["kind"] == "base" && p["locked"] == true));
     let eff = invoke(&w, "effective_settings", json!({"presetId": "series-x-default", "overrides": {}, "layer": null})).unwrap();

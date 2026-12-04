@@ -167,6 +167,11 @@ pub(crate) struct Ctx {
     portwatch: bool,
     /// What the pre-run output check found (logged in the run's events).
     portwatch_note: Option<String>,
+    /// Closest PortWatch: run.json `portwatch.match`, `mismatches` and `settings_used`
+    /// ([`portwatch::Plan::record`]); Null for other presets.
+    portwatch_plan: Value,
+    /// The port can't apply PortWatch exactly: the badge and the mismatches for the result.
+    not_exact: Option<NotExact>,
     /// The graphics card maker the run used and whether a test override set it (run.json `gpu_vendor`).
     gpu_vendor: Value,
     /// The plain-words test-override line, shown as a warning for the whole run (None: no override).
@@ -239,7 +244,21 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let preset = svc.load_preset(&req.preset_id)?;
     svc.refuse_overrides(&preset, &req.overrides)?;
     let overrides = IndexMap::new();
-    let resolved = layers::resolve_for(&preset, &overrides, svc.vendor_key(&preset));
+    let mut resolved = layers::resolve_for(&preset, &overrides, svc.vendor_key(&preset));
+    // PortWatch first: the card maker's row when the port can apply it exactly, else the closest
+    // settings it supports with every difference listed (owner, 2026-12-04: "serve a warning and
+    // mention which setting doesn't match portwatch but still allow the run"); refused only when no
+    // setting can help (an unknown card, a port made for other cards). The tool never changes
+    // Windows' display settings. Decided before the shader cache is checked: the settings key it.
+    let portwatch_run = portwatch::is_portwatch(&preset);
+    let pw_plan = if portwatch_run {
+        Some(svc.portwatch_gate(&profile, &resolved).map_err(|why| err("portwatch-output", why))?)
+    } else {
+        None
+    };
+    if let Some(p) = &pw_plan {
+        resolved.settings = p.settings.clone();
+    }
     let sid = svc.scenario_id();
     let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;
     let path = defs::load_path(scenario.data["path"].as_str().unwrap_or("standard"), &svc.src).map_err(|e| err("io", e.to_string()))?;
@@ -291,15 +310,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word,
                                 crate::prewarmrun::full_preload_asked(&cfg, req.advanced.full_preload)).map(Arc::new)
     };
-    // PortWatch first: the exact upscaler and mode for this graphics card maker (with the reason in
-    // words when the port has not got them), then an output that can be 3840x2160 (the tool never
-    // changes Windows' display settings)
-    let portwatch_run = portwatch::is_portwatch(&preset);
-    let portwatch_note = if portwatch_run {
-        Some(svc.portwatch_gate(&profile, &resolved).map_err(|why| err("portwatch-output", why))?)
-    } else {
-        None
-    };
+    let portwatch_note = pw_plan.as_ref().map(|p| p.note.clone());
     let mapping = layers::map_settings(&profile, &resolved.settings);
     if !mapping.unsupported.is_empty() {
         return Err(err("bad-setting", format!("This port cannot apply: {}.", mapping.unsupported.join(", "))));
@@ -357,6 +368,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         stills_mosaic: req.advanced.stills_mosaic || cfg["output"]["stills_mosaic"].as_bool().unwrap_or(false),
         legacy_layout: svc.opts.legacy_layout,
         portwatch: portwatch_run, portwatch_note,
+        portwatch_plan: pw_plan.as_ref().map(|p| p.record()).unwrap_or(Value::Null),
+        not_exact: pw_plan.as_ref().filter(|p| !p.exact()).map(NotExact::of),
         layer_identity,
         warmup_decision,
         prewarm,
@@ -410,7 +423,7 @@ fn panicked_result(ctl: &RunCtl, msg: &str) -> RunResult {
                           crash-<time>.log in the run folder has the details."),
         run_folder: Some(ctl.run_dir.to_string_lossy().into_owned()), report_path: None, shots: vec![],
         private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["TOOL_ERROR".into()],
-        loading: vec![], loading_cache: None, result: None }
+        loading: vec![], loading_cache: None, result: None, not_exact: None }
 }
 
 /// The run going on (set by its thread): its helper threads report a panic to it.
@@ -477,7 +490,7 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
             report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()],
-            loading: vec![], loading_cache: None, result: None };
+            loading: vec![], loading_cache: None, result: None, not_exact: None };
     }
     let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed, warm_prev);
     finish(ctx, ctl, r, "")
@@ -504,7 +517,7 @@ fn warm_only(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &A
     RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(w.run_dir.to_string_lossy().into_owned()),
         report_path: None, shots: vec![], private_commit_peak_gib: w.commit_peak, working_set_peak_gib: w.ws_peak,
-        flags: if cancelled { vec!["CANCELLED".into()] } else { w.flags }, loading: w.loading, loading_cache: w.loading_cache, result: None,
+        flags: if cancelled { vec!["CANCELLED".into()] } else { w.flags }, loading: w.loading, loading_cache: w.loading_cache, result: None, not_exact: None,
     }
 }
 
@@ -557,7 +570,7 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
         report_path, shots: o.shots,
         private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
-        loading: o.loading, loading_cache: o.loading_cache, result,
+        loading: o.loading, loading_cache: o.loading_cache, result, not_exact: ctx.not_exact.clone(),
     }
 }
 
@@ -1882,6 +1895,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     if let Some(l) = &ctx.gpu_vendor_line {
         pr.warnings.push(l.clone());
         ev.ev(json!({"event": "gpu-vendor-override", "gpu_vendor": ctx.gpu_vendor, "line": l}));
+    }
+    // closest PortWatch: the run goes on with the closest settings, warned for the whole run
+    if let Some(ne) = &ctx.not_exact {
+        pr.warnings.push(ne.warning.lines().next().unwrap_or_default().to_string());
+        ev.ev(json!({"event": "portwatch-closest", "portwatch": ctx.portwatch_plan, "warning": ne.warning}));
     }
     // A runtime the port loads from its home (DLSS for VIctory): the harness's home has none, so
     // the user's own copy is named through the port's switch; none found -> a warning and a flag.
@@ -3729,7 +3747,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         if ctx.portwatch {
             meta["portwatch"] = json!({"required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
-                "frame": pw_frame.map(|(w, h)| json!({"width": w, "height": h})), "error": evidence_error, "evidence_file": portwatch::EVIDENCE_FILE});
+                "frame": pw_frame.map(|(w, h)| json!({"width": w, "height": h})), "error": evidence_error, "evidence_file": evidence_file(ctx)});
+            // closest PortWatch: match "closest", the mismatches and the settings used (report run.preset, PORTWATCH_CLOSEST)
+            if let (Some(m), Some(r)) = (meta["portwatch"].as_object_mut(), ctx.portwatch_plan.as_object()) {
+                m.extend(r.clone());
+            }
         }
         meta
     };
@@ -4011,9 +4033,15 @@ fn add_flag(out: &mut Outcome, code: &str) {
 /// average of the shot it was taken in), save it as `portwatch-evidence.png`, read the saved file's
 /// size back and flag a picture that is not 3840x2160 (`PORTWATCH_OUTPUT_NOT_4K`) or missing
 /// (`PORTWATCH_NO_EVIDENCE`). `portwatch.json` records what was found.
+/// The evidence picture's name: `portwatch-closest-evidence.png` for a closest run, so it can never
+/// pass for an exact PortWatch picture.
+fn evidence_file(ctx: &Ctx) -> &'static str {
+    if ctx.not_exact.is_some() { portwatch::EVIDENCE_FILE_CLOSEST } else { portwatch::EVIDENCE_FILE }
+}
+
 fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::FullFrame>, shot: Option<&str>, error: Option<&str>, out: &mut Outcome) {
-    let png = run_dir.join(portwatch::EVIDENCE_FILE);
-    let mut rec = json!({"file": portwatch::EVIDENCE_FILE, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
+    let png = run_dir.join(evidence_file(ctx));
+    let mut rec = json!({"file": evidence_file(ctx), "match": if ctx.not_exact.is_some() { "closest" } else { "exact" }, "required": format!("{}x{}", portwatch::REQUIRED.0, portwatch::REQUIRED.1), "note": ctx.portwatch_note,
                          "shot": shot, "frame_error": error, "gpu_vendor": ctx.gpu_vendor});
     let mut problem: Option<String> = None;
     match frame {
@@ -4024,6 +4052,10 @@ fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::F
             let mut text = portwatch::stamp_text(fps, &ctx.settings, f.width, f.height);
             if let Some(t) = portwatch::override_stamp(&ctx.gpu_vendor) {
                 text = format!("{text} \u{b7} {t}");
+            }
+            // a closest run's picture says so on its face
+            if ctx.not_exact.is_some() {
+                text = format!("{text} \u{b7} {} \u{b7} NOT EXACT", portwatch::CLOSEST_LABEL);
             }
             rec["stamp"] = json!(text);
             rec["fps_average"] = json!(fps);

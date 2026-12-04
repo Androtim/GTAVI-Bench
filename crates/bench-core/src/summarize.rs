@@ -75,6 +75,7 @@ pub fn summarize(r: &Value) -> String {
     out.push(format!("- Report `{}` ({}), generated {} by gtavi-bench {}", py_str(&r["report_id"]), py_str(&r["schema"]), py_str(&r["generated_utc"]), py_str(&r["generator"]["version"])));
     out.push(format!("- Scenario {} v{}, path {} v{} ({}), preset {} v{}", py_str(&run["scenario"]["id"]), py_str(&run["scenario"]["version"]),
         py_str(&run["path"]["id"]), py_str(&run["path"]["version"]), py_str(&run["path"]["status"]), py_str(&run["preset"]["id"]), py_str(&run["preset"]["version"])) + &preset_note(run));
+    out.extend(closest_lines(run));
     let st = &run["settings"];
     let custom = if truthy(&st["custom"]) {
         format!(" CUSTOM: {}", st["overrides"].as_array().into_iter().flatten()
@@ -350,6 +351,9 @@ pub fn preset_note(run: &Value) -> String {
         return String::new();
     }
     let h: String = py_str(&p["settings_hash"]).chars().take(12).collect();
+    if is_closest(p) {
+        return format!(" ({}, {}: not exact PortWatch, settings {h})", crate::portwatch::CLOSEST_LABEL, crate::portwatch::NOT_EXACT.to_lowercase());
+    }
     if p["kind"] == "base" {
         return format!(" (base, settings {h})");
     }
@@ -357,6 +361,27 @@ pub fn preset_note(run: &Value) -> String {
         Some(b) => format!(" (custom from {} {}, settings {h})", py_str(&b["name"]), py_str(&b["version"])),
         None => format!(" (custom, settings {h})"),
     }
+}
+
+/// A closest-PortWatch run's preset (`match` "closest"): never an exact PortWatch result.
+fn is_closest(p: &Value) -> bool {
+    p.get("match").and_then(|v| v.as_str()) == Some("closest")
+}
+
+/// The full list of a closest-PortWatch run's mismatches, for the summary (empty otherwise).
+pub fn closest_lines(run: &Value) -> Vec<String> {
+    let p = &run["preset"];
+    if !is_closest(p) {
+        return vec![];
+    }
+    let ms: Vec<crate::portwatch::Mismatch> = serde_json::from_value(p["mismatches"].clone()).unwrap_or_default();
+    let mut out = vec![format!("- **{} ({})**: this port can't run PortWatch exactly; the run used the closest settings it supports \
+                               (flag {}), so the score is not a PortWatch result:", crate::portwatch::CLOSEST_LABEL, crate::portwatch::NOT_EXACT,
+                               crate::portwatch::FLAG_CLOSEST)];
+    for m in &ms {
+        out.push(format!("  - {}: {}", m.short(), m.why));
+    }
+    out
 }
 
 /// Setting names before 1.5.0, read as today's.
@@ -370,6 +395,7 @@ fn new_key(k: &str) -> &str {
 
 fn preset_text(p: &Value) -> String {
     let kind = p.get("kind").map(py_str).unwrap_or_else(|| "kind not recorded".into());
+    let kind = if is_closest(p) { format!("{kind} (closest, not exact)") } else { kind };
     let hash = p.get("settings_hash").map(|h| format!(" (settings {})", py_str(h).chars().take(12).collect::<String>())).unwrap_or_default();
     format!("{kind} {} {}{hash}", py_str(&p["id"]), py_str(&p["version"]))
 }
@@ -379,6 +405,10 @@ fn preset_text(p: &Value) -> String {
 pub fn preset_caveats(ra: &Value, rb: &Value) -> Vec<String> {
     let (pa, pb) = (&ra["preset"], &rb["preset"]);
     let (ha, hb) = (pa.get("settings_hash"), pb.get("settings_hash"));
+    // a closest-PortWatch run is never like for like with an exact one (whatever its settings hash)
+    if is_closest(pa) != is_closest(pb) {
+        return vec![format!("not like for like: A {} vs B {} - a closest run is not an exact PortWatch result", preset_text(pa), preset_text(pb))];
+    }
     if let (Some(ha), Some(hb)) = (ha, hb) {
         let same_name = pa["id"] == pb["id"];
         let h12: String = py_str(ha).chars().take(12).collect();

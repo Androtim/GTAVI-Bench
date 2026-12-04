@@ -5083,7 +5083,12 @@
       ],
       "xess": []
      },
-     "note": "FSR 4.1 only (AMD's PC FidelityFX 4.1.2; no FSR 3 fallback), Series X profile, through VICTORY_FSR_4K; no DLSS"
+     "note": "FSR 4.1 only (AMD's PC FidelityFX 4.1.2; no FSR 3 fallback), Series X profile, through VICTORY_FSR_4K; no DLSS",
+     "fixed_output": "3840x2160",
+     "fixed_output_when": {
+      "upscaler": "fsr",
+      "console_profile": "series-x"
+     }
     },
     "map": [
      {

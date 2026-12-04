@@ -292,6 +292,23 @@
     return { text: String(text), short: short + " (see under the preset)" };
   }
 
+  /** A closest-PortWatch preset (EffectiveSettings.notExact: this port can't run PortWatch
+   *  exactly, so Bench runs the closest settings it supports): the amber "Not exact" badge next to
+   *  the preset (title: the mismatches, one per line) and the warning under it. Null for an exact
+   *  PortWatch, another preset, an unusable port or a refusal (the refusal says why instead). The
+   *  run stays allowed. */
+  function presetNotExact(st) {
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    return usableLayer(lv) && !presetBlocker(st) ? notExactBadge(st.eff) : null;
+  }
+
+  /** The "Not exact" badge of an EffectiveSettings or a RunResult (its notExact), or null. */
+  function notExactBadge(x) {
+    const n = x && x.notExact;
+    if (!n) return null;
+    return { label: n.badge || "Not exact", preset: n.label || "PortWatch (closest)", title: n.title || "", line: n.line || "", warning: n.warning || "" };
+  }
+
   /** Request ids for one kind of question: begin() before asking, isLatest(id) when the answer
    *  arrives; an answer to a superseded question is dropped (a slow old answer never overwrites a
    *  newer one). */
@@ -603,6 +620,6 @@
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
-  Object.assign(api, { runState, presetBlocker, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
+  Object.assign(api, { runState, presetBlocker, presetNotExact, notExactBadge, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
 })(typeof self !== "undefined" ? self : this);

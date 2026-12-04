@@ -48,10 +48,12 @@
       <div class="summary">
         <span id="settings-line"></span>
         <span id="custom-badge" class="badge" hidden>custom</span>
+        <span id="notexact-badge" class="badge badge-notexact" hidden>Not exact</span>
         <span id="lock-badge" class="lock" title="Base presets are locked" hidden></span>
         <button id="edit-settings" class="link">Change&hellip;</button>
       </div>
       <div id="preset-blocker" class="inline-msg error preset-blocker" role="status" hidden></div>
+      <div id="preset-notexact" class="inline-msg warn preset-blocker" role="status" hidden></div>
     </div>
 
     <div class="field">
@@ -128,7 +130,8 @@
     <ul id="run-warnings" class="warnings"></ul>
 
     <div id="run-result" class="result" hidden>
-      <div id="result-title" class="h1"></div>
+      <div class="result-head"><span id="result-title" class="h1"></span> <span id="result-notexact" class="badge badge-notexact" hidden>Not exact</span></div>
+      <div id="result-notexact-line" class="muted small" hidden></div>
       <ul id="result-lines" class="result-lines"></ul>
       <figure id="result-figure" class="result-figure" hidden>
         <img id="result-card" decoding="async" alt="The result image: playable score, parts, game RAM and the shots">

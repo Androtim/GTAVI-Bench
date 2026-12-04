@@ -204,6 +204,13 @@
     const pb = st.settingsBusy ? null : L.presetBlocker(st);
     $("preset-blocker").hidden = !pb;
     $("preset-blocker").textContent = pb ? pb.text : "";
+    // closest PortWatch: the amber "Not exact" badge by the preset (hover: the mismatches) and the warning under it
+    const ne = st.settingsBusy ? null : L.presetNotExact(st);
+    $("notexact-badge").hidden = !ne;
+    $("notexact-badge").textContent = ne ? ne.label : "";
+    $("notexact-badge").title = ne ? ne.title : "";
+    $("preset-notexact").hidden = !ne;
+    $("preset-notexact").textContent = ne ? ne.warning : "";
     $("custom-badge").hidden = !s.custom;
     $("lock-badge").hidden = !s.locked;
     const b = L.cacheBanner(L.layerView(st.layerPath, st.det, st.detErr), L.gameView(st.gamePath, st.game, st.gameErr), st.cache,
@@ -669,6 +676,12 @@
     box.hidden = false;
     box.className = `result ${ok ? "ok" : "fail"}`;
     $("result-title").textContent = ok ? "Test complete" : r.status === "cancelled" ? "The test was cancelled" : "The test did not complete";
+    const ne = L.notExactBadge(r);
+    $("result-notexact").hidden = !ne;
+    $("result-notexact").textContent = ne ? ne.label : "";
+    $("result-notexact").title = ne ? ne.title : "";
+    $("result-notexact-line").hidden = !ne;
+    $("result-notexact-line").textContent = ne ? `${ne.preset}: ${ne.line}` : "";
     $("result-lines").replaceChildren(...L.resultLines(r).map((l, i) => {
       const li = el("li", {}, l);
       for (const b of L.shotBadgesAt(r, i)) li.append(" ", el("span", { class: "badge badge-input", title: b.title }, b.label));
@@ -699,6 +712,8 @@
     box.hidden = false;
     box.className = `result ${ok ? "ok" : "fail"}`;
     $("result-title").textContent = card.title;
+    $("result-notexact").hidden = true;
+    $("result-notexact-line").hidden = true;
     $("result-lines").replaceChildren();
     $("run-phase").textContent = card.phase;
     $("run-detail").textContent = "";

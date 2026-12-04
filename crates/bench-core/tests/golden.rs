@@ -1041,3 +1041,49 @@ fn warm_then_measure_is_flagged_and_explained() {
     let s = bench_core::summarize::summarize(&r);
     assert!(s.contains("Measured after a warm-up in the same process"), "{s}");
 }
+
+/// Closest PortWatch (owner, 2026-12-04): run.json `portwatch.match` "closest" gives the report's
+/// `run.preset.match` and `mismatches`, the settings used, the PORTWATCH_CLOSEST warning (the score
+/// stays), the summary's full list and the card/HTML labels; it never compares as an exact run.
+#[test]
+fn a_closest_portwatch_run_is_reported_as_not_exact() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset("portwatch", &Source::embedded()).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let exact = {
+        let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap()
+    };
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["portwatch"] = json!({"evidence_file": "portwatch-closest-evidence.png", "match": "closest",
+        "mismatches": [{"setting": "upscaler", "asked": "DLSS Quality", "used": "FSR Quality", "why": "this port has no DLSS the tool can set"},
+                       {"setting": "framegen", "asked": "off", "used": "the port's default (frame generation may be on)", "why": "the port can't set it"}],
+        "settings_used": {"console_profile": "series-x", "output_resolution": "3840x2160", "upscaler": "fsr", "upscaler_mode": "quality",
+                          "framegen_type": "auto", "ray_tracing": "off", "frame_cap_fps": 0, "window_mode": "windowed"}});
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new(), "schema-valid");
+    let p = &r["run"]["preset"];
+    assert_eq!((p["id"].as_str(), p["match"].as_str()), (Some("portwatch"), Some("closest")));
+    assert_eq!(p["mismatches"].as_array().unwrap().len(), 2);
+    assert_eq!(p["mismatches"][0], json!({"setting": "upscaler", "asked": "DLSS Quality", "used": "FSR Quality", "why": "this port has no DLSS the tool can set"}));
+    assert_eq!(r["run"]["settings"]["resolved"]["upscaler"], "fsr", "the settings used");
+    assert!(r["run"]["settings"]["resolved"]["framegen"].is_null(), "left to the port: {}", r["run"]["settings"]["resolved"]);
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "PORTWATCH_CLOSEST").expect("flagged");
+    assert_eq!(f["severity"], "warn", "not invalid: the score is shown");
+    assert!(f["detail"].as_str().unwrap().contains("not exact PortWatch"), "{f}");
+    assert_eq!(r["validity"]["valid"], exact["validity"]["valid"], "the flag alone never invalidates");
+    assert!(exact["run"]["preset"].get("match").is_none() && !exact["validity"]["flags"].as_array().unwrap().iter().any(|f| f["code"] == "PORTWATCH_CLOSEST"),
+            "the exact case is unchanged");
+    // the summary lists every mismatch; comparing with the exact run is not like for like
+    let md = summarize::summarize(&r);
+    assert!(md.contains("PortWatch (closest)") && md.contains("DLSS Quality \u{2192} FSR Quality: this port has no DLSS the tool can set"), "{md}");
+    assert!(!summarize::summarize(&exact).contains("closest"));
+    let cav = summarize::preset_caveats(&exact["run"], &r["run"]);
+    assert!(cav.iter().any(|c| c.contains("not like for like") && c.contains("not an exact PortWatch result")), "{cav:?}");
+    // the HTML report: the badge with the mismatches as its hover, then the full list
+    let html = htmlreport::render(&r, &htmlreport::Assets::default());
+    assert!(html.contains("class=chip-notexact") && html.contains("Not exact") && html.contains("FSR Quality"), "badge");
+    assert!(!htmlreport::render(&exact, &htmlreport::Assets::default()).contains("class=chip-notexact"));
+}

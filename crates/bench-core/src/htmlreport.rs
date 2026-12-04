@@ -170,7 +170,7 @@ img.cardimg{width:100%;border-radius:18px;display:block}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--grey);font-weight:600;font-size:12px}
 td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;border-radius:6px;display:block}
 .bar{height:8px;background:var(--track);border-radius:4px;position:relative;min-width:140px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--blue))}.bar b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.5)}
-.amber{color:#f5a524}.chip-invalid{background:rgba(239,68,68,.55)!important;border-color:rgba(239,68,68,.95)!important}.chip-input{display:inline-block;background:rgba(245,165,36,.55);border:1px solid rgba(245,165,36,.95);color:#fff;text-shadow:0 1px 1px rgba(15,17,23,.8);border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
+.amber{color:#f5a524}.chip-notexact{display:inline-block;background:rgba(245,165,36,.9);color:#111318;border-radius:999px;padding:0 8px;font-size:11px;font-weight:700;letter-spacing:.04em;margin-left:8px;vertical-align:1px;cursor:help}.chip-invalid{background:rgba(239,68,68,.55)!important;border-color:rgba(239,68,68,.95)!important}.chip-input{display:inline-block;background:rgba(245,165,36,.55);border:1px solid rgba(245,165,36,.95);color:#fff;text-shadow:0 1px 1px rgba(15,17,23,.8);border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
 "#;
 
 fn part_rows(sc: &Value) -> String {
@@ -242,8 +242,8 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
     h += "</table>";
     // the legend: only the badges shown above, each in plain words
     for (label, meaning) in crate::card::legend_of(rep) {
-        let cls = if label == "invalid" { "chip-input chip-invalid" } else { "chip-input" };
-        h += &format!("<p class=dim><span class=\"{cls}\" style=\"margin:0 8px 0 0\">{label}</span>{}</p>", esc(meaning));
+        let cls = if label == crate::card::INVALID { "chip-input chip-invalid" } else { "chip-input" };
+        h += &format!("<p class=dim><span class=\"{cls}\" style=\"margin:0 8px 0 0\">{label}</span>{}</p>", esc(&meaning));
     }
     h
 }
@@ -452,10 +452,25 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         h += &format!("<li{}>{}</li>", if amber { " class=amber" } else { "" }, esc(k));
     }
     h += "</ul><h3>Run</h3><ul>";
+    // closest PortWatch: the "Not exact" badge next to the preset (hover: the mismatches), then each one
+    let closest = crate::portwatch::report_mismatches(&rep);
     for (k, v) in &d.about {
-        h += &format!("<li>{}: <b>{}</b></li>", esc(k), esc(v));
+        let badge = match (&closest, k.as_str()) {
+            (Some(ms), "Settings") => format!(" <span class=chip-notexact title=\"{}\">{}</span>", esc(&crate::portwatch::badge_title(ms)), crate::portwatch::NOT_EXACT),
+            _ => String::new(),
+        };
+        h += &format!("<li>{}: <b>{}</b>{badge}</li>", esc(k), esc(v));
     }
     h += "</ul>";
+    if let Some(ms) = &closest {
+        h += &format!("<h3 class=amber>{} \u{2014} {}</h3><p>This port can't run PortWatch exactly: the run used the closest settings it supports \
+            ({}). The score is shown, but it is not a PortWatch result and is never ranked as one.</p><ul>", crate::portwatch::CLOSEST_LABEL,
+            crate::portwatch::NOT_EXACT.to_lowercase(), crate::portwatch::FLAG_CLOSEST);
+        for m in ms {
+            h += &format!("<li><b>{}</b>: {}</li>", esc(&m.short()), esc(&m.why));
+        }
+        h += "</ul>";
+    }
     if !d.notes.is_empty() {
         h += "<h3>Notes</h3><ul>";
         for n in &d.notes {

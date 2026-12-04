@@ -6,7 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [0.5.18] - Unreleased
 
+### Added
+
+- Closest PortWatch: a port that can't run PortWatch exactly (no DLSS, DLAA only, a 2560x1440 desktop it can't change, frame generation it can't turn off...) now runs the closest settings it supports instead of being refused. The launcher shows an amber "Not exact" badge by the preset and lists each setting that differs; the result is labelled "PortWatch (closest)", flagged `PORTWATCH_CLOSEST` and never ranked as a PortWatch result. Ports made for another graphics card maker are still refused.
+
 ### Changed
+
+- The result image: invalid shots carry a red "Invalid" chip and dimmed fps, and the legend says why each was dropped ("City centre intersection: scene not ready"). The lighting dot and the best-shot outline are gone.
 
 - Everything the tool shows now says "port" instead of "layer" or "compat layer" (launcher, overlay, result image, report, summary, CLI messages). `--layer` still works and `--port` is an alias; `GTAVI-Bench ports` is an alias of `layers`. Saved configs, run folders and file names are unchanged.
 

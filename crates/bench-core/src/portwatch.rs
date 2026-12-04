@@ -262,6 +262,449 @@ pub fn upscaler_check(p: &Profile, mapping: &Mapping, settings: &IndexMap<String
     Ok(format!("upscaler: {want} on the {} card, set by {}", vendor.name(), how.join("; ")))
 }
 
+// ---------------------------------------------------------------- closest PortWatch
+//
+// Owner, 2026-12-04: "allow those builds to run the closest possible setting to portwatch when the
+// exact portwatch isn't available ... serve a warning and mention which setting doesn't match".
+// When a port cannot apply the PortWatch row exactly, the run uses the closest settings the port
+// supports, decided setting by setting in a fixed order (docs/DESIGN.md, "Closest PortWatch"):
+//
+// 1. console profile, 2. output resolution, 3. upscaler and its mode, 4. frame generation,
+// 5. frame generation type, 6. ray tracing, 7. frame cap, 8. window mode. Each step keeps what the
+// earlier ones chose; a profile constraint counts against the step that completes it.
+//
+// - upscaler: the same upscaler at the nearest mode by render scale (Quality 0.667, ties to the
+//   sharper mode); else another upscaler at its nearest mode, in the card maker's order (NVIDIA:
+//   DLSS, FSR, XeSS; AMD: FSR, XeSS, DLSS; Intel: XeSS, FSR, DLSS; DLSS only on NVIDIA); else DLAA
+//   or native AA; else the game's own upscaling, no upscaler, and last the port's own default.
+// - output: 3840x2160 when the port sets it, draws it itself (`[upscaling] fixed_output`) or the
+//   desktop is 3840x2160; else the desktop's resolution (the tool never changes Windows' display
+//   settings); else the largest output the port can set.
+// - every other setting: the asked value; else (console profile only) the other profile; else the
+//   port's own default (the tool leaves it unset).
+//
+// Every difference is listed ({setting, asked, used, why}); the run is flagged PORTWATCH_CLOSEST
+// and is never ranked or labelled as an exact PortWatch result. A port made for other graphics
+// cards, an unknown card and a port that still cannot apply the closest settings stay refused.
+
+/// Report flag: the run used the closest settings, not the exact PortWatch (severity warn).
+pub const FLAG_CLOSEST: &str = "PORTWATCH_CLOSEST";
+/// The evidence file of a closest run: named so it cannot pass for an exact PortWatch picture.
+pub const EVIDENCE_FILE_CLOSEST: &str = "portwatch-closest-evidence.png";
+/// The badge next to the preset's name when the settings are not exactly PortWatch.
+pub const NOT_EXACT: &str = "Not exact";
+/// The preset's name for a closest run.
+pub const CLOSEST_LABEL: &str = "PortWatch (closest)";
+
+/// One setting that differs from the PortWatch criteria, in words.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Mismatch {
+    /// The abstract setting ("upscaler" covers upscaler and upscaler_mode).
+    pub setting: String,
+    pub asked: String,
+    pub used: String,
+    pub why: String,
+}
+
+impl Mismatch {
+    /// "DLSS Quality → FSR Quality", "output 3840x2160 → 2560x1440 (desktop)".
+    pub fn short(&self) -> String {
+        format!("{}{} \u{2192} {}", setting_prefix(&self.setting), self.asked, self.used)
+    }
+}
+
+fn setting_prefix(k: &str) -> &'static str {
+    match k {
+        "output_resolution" => "output ",
+        "console_profile" => "console profile ",
+        "framegen" => "frame generation ",
+        "framegen_type" => "frame generation type ",
+        "ray_tracing" => "ray tracing ",
+        "frame_cap_fps" => "frame cap ",
+        "window_mode" => "window ",
+        _ => "",
+    }
+}
+
+/// What a PortWatch run applies: the settings, and how they differ from the criteria (none: the
+/// exact PortWatch).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    pub settings: IndexMap<String, Value>,
+    pub mismatches: Vec<Mismatch>,
+    /// For the run's events and the plan: what the checks found.
+    pub note: String,
+    /// The desktop steps to the exact 3840x2160 output, when the output is the mismatch.
+    pub desktop_steps: Option<String>,
+}
+
+impl Plan {
+    pub fn exact(&self) -> bool {
+        self.mismatches.is_empty()
+    }
+    /// "exact" or "closest" (run.json and the report: `preset.match`).
+    pub fn match_word(&self) -> &'static str {
+        if self.exact() { "exact" } else { "closest" }
+    }
+    /// The mismatches in one short line: "DLSS Quality → FSR Quality; output 3840x2160 → 2560x1440 (desktop)".
+    pub fn short_line(&self) -> String {
+        short_line(&self.mismatches)
+    }
+    /// The launcher's warning under the preset (None for the exact PortWatch).
+    pub fn warning(&self) -> Option<String> {
+        if self.exact() {
+            return None;
+        }
+        let mut w = format!("This port can't run PortWatch exactly. Closest settings: {}.", self.short_line());
+        for m in &self.mismatches {
+            w.push_str(&format!("\n- {}: {}", m.short(), m.why));
+        }
+        w.push_str("\nThe run is allowed: its result is marked \"not exact PortWatch\" (PORTWATCH_CLOSEST) and is never ranked as a PortWatch result.");
+        if let Some(steps) = &self.desktop_steps {
+            w.push_str(&format!("\nFor the exact 3840x2160 output:\n{steps}"));
+        }
+        Some(w)
+    }
+    /// What run.json records under `portwatch` (and the report under `run.preset`).
+    pub fn record(&self) -> Value {
+        serde_json::json!({"match": self.match_word(), "mismatches": self.mismatches, "settings_used": self.settings})
+    }
+}
+
+/// The mismatches in one short line.
+pub fn short_line(ms: &[Mismatch]) -> String {
+    ms.iter().map(|m| m.short()).collect::<Vec<_>>().join("; ")
+}
+
+/// The mismatches a report records (`run.preset.mismatches`), for a closest run; None otherwise.
+pub fn report_mismatches(rep: &Value) -> Option<Vec<Mismatch>> {
+    let p = rep.pointer("/run/preset")?;
+    if p.get("match").and_then(|v| v.as_str()) != Some("closest") {
+        return None;
+    }
+    Some(serde_json::from_value(p.get("mismatches").cloned().unwrap_or(Value::Null)).unwrap_or_default())
+}
+
+/// The badge's hover text: every mismatch on its own line.
+pub fn badge_title(ms: &[Mismatch]) -> String {
+    let mut t = "The settings don't exactly match PortWatch:".to_string();
+    for m in ms {
+        t.push_str(&format!("\n{} ({})", m.short(), m.why));
+    }
+    t
+}
+
+/// Render scale of an upscaler mode (per axis).
+fn mode_scale(m: &str) -> Option<f64> {
+    Some(match m {
+        "dlaa" | "native" => 1.0,
+        "ultraquality" => 1.0 / 1.3,
+        "quality" => 2.0 / 3.0,
+        "balanced" => 0.58,
+        "performance" => 0.5,
+        "ultraperformance" => 1.0 / 3.0,
+        _ => return None,
+    })
+}
+
+/// A port's upscaling modes (not DLAA or native), nearest to `target`'s render scale first (a tie
+/// goes to the sharper mode).
+fn nearest_modes(modes: &[String], target: &str) -> Vec<String> {
+    let t = mode_scale(target).unwrap_or(2.0 / 3.0);
+    let mut v: Vec<(f64, f64, String)> = modes.iter().filter(|m| !matches!(m.as_str(), "dlaa" | "native"))
+        .filter_map(|m| mode_scale(m).map(|s| ((s - t).abs(), -s, m.clone()))).collect();
+    v.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()));
+    v.into_iter().map(|x| x.2).collect()
+}
+
+/// The upscalers in the card maker's order of preference.
+fn vendor_order(v: Vendor) -> [&'static str; 3] {
+    match v {
+        Vendor::Nvidia => ["dlss", "fsr", "xess"],
+        Vendor::Amd => ["fsr", "xess", "dlss"],
+        Vendor::Intel => ["xess", "fsr", "dlss"],
+    }
+}
+
+/// The upscaler (and mode) as the warning names it; None (unset): the port's own.
+fn upscaler_words(u: Option<&Value>, m: Option<&Value>) -> String {
+    match u.and_then(|v| v.as_str()) {
+        None => "the port's own upscaling".into(),
+        Some("title") => "the game's own upscaling".into(),
+        Some("none") => "no upscaler".into(),
+        Some(up) => match m.and_then(|v| v.as_str()) {
+            Some("dlaa") if up == "dlss" => "DLAA".into(),
+            Some(mode) => format!("{} {}", upscaler_name(up), mode_name(mode)),
+            None => upscaler_name(up),
+        },
+    }
+}
+
+fn value_words(k: &str, v: Option<&Value>) -> String {
+    match v {
+        None => "the port's own default".into(),
+        Some(v) => {
+            let s = crate::pyfmt::py_str(v);
+            match (k, s.as_str()) {
+                ("frame_cap_fps", "0") => "uncapped".into(),
+                ("console_profile", "series-x") => "Series X".into(),
+                ("console_profile", "series-s") => "Series S".into(),
+                _ => s,
+            }
+        }
+    }
+}
+
+/// The problems of `s` that a step deciding `group` must solve: profile constraints and refused
+/// mapping values whose settings are all decided (`decided`, `group` included) and include one
+/// of `group`'s.
+fn step_problems(p: &Profile, s: &IndexMap<String, Value>, group: &[&str], decided: &[&str]) -> Vec<String> {
+    let cons = crate::layers::constraint_violations(p, s);
+    let mut out = vec![];
+    let relevant = |keys: &[String]| keys.iter().any(|k| group.contains(&k.as_str())) && keys.iter().all(|k| decided.contains(&k.as_str()) || !s.contains_key(k));
+    for (keys, msg) in &cons {
+        if relevant(keys) {
+            out.push(msg.clone());
+        }
+    }
+    for u in crate::layers::map_settings(p, s).unsupported {
+        if cons.iter().any(|(_, m)| *m == u) {
+            continue;
+        }
+        let key = u.split('=').next().unwrap_or("").to_string();
+        if relevant(&[key]) {
+            out.push(u);
+        }
+    }
+    out
+}
+
+/// The port draws a 3840x2160 output by itself with these settings (`[upscaling] fixed_output`,
+/// optionally only when `fixed_output_when` matches).
+pub fn fixed_4k(p: &Profile, s: &IndexMap<String, Value>) -> bool {
+    let Some(t) = p.data.get("upscaling") else { return false };
+    t.get("fixed_output").and_then(|v| v.as_str()) == Some("3840x2160") && crate::layers::settings_match(t.get("fixed_output_when"), s)
+}
+
+/// The settings a PortWatch run applies on this port and card: the exact row when the port can
+/// apply it (the same checks as before: [`upscaler_check`], [`output_check`], no refused value),
+/// else the closest settings with every difference listed. Err only for what no setting can fix: a
+/// port made for other graphics cards, or one that still refuses the closest settings.
+pub fn plan(p: &Profile, wanted: &IndexMap<String, Value>, vendor: Vendor, desktop: (Option<u32>, Option<u32>)) -> Result<Plan, String> {
+    use crate::layers::map_settings;
+    let mapping = map_settings(p, wanted);
+    let up = upscaler_check(p, &mapping, wanted, vendor);
+    let out = output_check(desktop, layer_sets_resolution(&mapping) || fixed_4k(p, wanted), Some(vendor));
+    if let (Ok(upn), false, true) = (&up, matches!(out, OutputCheck::Block(_)), mapping.unsupported.is_empty()) {
+        let output = match out {
+            OutputCheck::LayerSets(n) => n,
+            _ if desktop == (Some(REQUIRED.0), Some(REQUIRED.1)) => format!("the Windows desktop is 3840x2160 ({} graphics card)", vendor.name()),
+            _ => format!("the port draws a 3840x2160 output itself ({} graphics card)", vendor.name()),
+        };
+        return Ok(Plan { settings: wanted.clone(), mismatches: vec![], note: format!("PortWatch: {output}; {upn}"), desktop_steps: None });
+    }
+    let u = upscaling(p);
+    // a port made for other graphics cards: no setting changes that
+    if u.known && !u.vendors.is_empty() && !u.vendors.iter().any(|v| v == vendor.key()) {
+        if let Err(e) = &up {
+            if e.contains("needs an NVIDIA GPU") || e.contains("is made for") {
+                return Err(e.clone());
+            }
+        }
+        let named: Vec<String> = u.vendors.iter().filter_map(|v| Vendor::from_key(v).map(|x| x.name().to_string())).collect();
+        return Err(format!("This port ({} profile) is made for {} graphics cards (per its source), and this computer's main graphics card is {}. \
+                            The run was not started.", p.id, words(&named), vendor.name()));
+    }
+    let groups: [&'static [&'static str]; 8] = [&["console_profile"], &["output_resolution"], &["upscaler", "upscaler_mode"], &["framegen"], &["framegen_type"],
+                                &["ray_tracing"], &["frame_cap_fps"], &["window_mode"]];
+    let desk4k = desktop == (Some(REQUIRED.0), Some(REQUIRED.1));
+    let desk = match desktop {
+        (Some(w), Some(h)) => Some(format!("{w}x{h}")),
+        _ => None,
+    };
+    let mut cur = wanted.clone();
+    let mut decided: Vec<&str> = vec![];
+    let mut mismatches = vec![];
+    let mut desktop_steps = None;
+    for group in groups {
+        if !group.iter().any(|k| wanted.contains_key(*k)) {
+            continue;
+        }
+        decided.extend_from_slice(group);
+        let key = group[0];
+        let supported = group.iter().any(|k| p.supports_setting(k));
+        // a candidate: values for the group's keys (None: leave the key unset, the port's default)
+        type Cand = Vec<(&'static str, Option<Value>)>;
+        let with = |c: &Cand| {
+            let mut s = cur.clone();
+            for (k, v) in c {
+                match v {
+                    Some(v) => { s.insert(k.to_string(), v.clone()); }
+                    None => { s.shift_remove(*k); }
+                }
+            }
+            s
+        };
+        let asked_problems = step_problems(p, &cur, group, &decided);
+        match key {
+            "output_resolution" => {
+                let ok4k = |s: &IndexMap<String, Value>| desk4k || layer_sets_resolution(&map_settings(p, s)) || fixed_4k(p, s);
+                if ok4k(&cur) && asked_problems.is_empty() {
+                    continue;
+                }
+                let mut cands: Vec<(String, String)> = vec![];
+                if let Some(d) = desk.as_ref().filter(|d| crate::layers::parse_value(key, &json_str(d)).is_ok()) {
+                    cands.push((d.clone(), format!("{d} (desktop)")));
+                }
+                if supported {
+                    for r in ["2560x1440", "1920x1080"] {
+                        if !cands.iter().any(|c| c.0 == r) {
+                            cands.push((r.to_string(), r.to_string()));
+                        }
+                    }
+                }
+                let why_desktop = format!("the Windows desktop is {}, and this port draws at the desktop's size (it can't set the resolution); \
+                                           GTAVI-Bench never changes Windows' display settings", desk.clone().unwrap_or_else(|| "an unknown size".into()));
+                let why = if !asked_problems.is_empty() { asked_problems.join("; ") } else { why_desktop };
+                let mut chosen = None;
+                if !supported {
+                    // the port can't set it: it draws at the desktop's size, whatever the value says
+                    chosen = Some(cands.first().cloned().unwrap_or_else(|| (crate::pyfmt::py_str(&cur[key]),
+                        format!("{} (desktop)", desk.clone().unwrap_or_else(|| "the desktop's size, unknown".into())))));
+                } else {
+                    for (v, words) in &cands {
+                        let s = with(&vec![(key, Some(json_str(v)))]);
+                        if step_problems(p, &s, group, &decided).is_empty() {
+                            chosen = Some((v.clone(), if desk.as_deref() == Some(v.as_str()) { words.clone() } else { format!("{words} (the largest output the port can set)") }));
+                            break;
+                        }
+                    }
+                }
+                match chosen {
+                    Some((v, words)) => {
+                        cur.insert(key.into(), json_str(&v));
+                        mismatches.push(Mismatch { setting: key.into(), asked: format!("{}x{}", REQUIRED.0, REQUIRED.1), used: words, why });
+                        if !desk4k {
+                            desktop_steps = Some(desktop_steps_text(desktop, Some(vendor), "Click Run"));
+                        }
+                    }
+                    None => return Err(format!("This port can't run PortWatch even with the closest settings: no output resolution it can set ({}). \
+                                                The run was not started.", asked_problems.join("; "))),
+                }
+            }
+            "upscaler" => {
+                if !u.known {
+                    continue; // generic and unknown ports: not checked, as before (SETTINGS_UNCONTROLLED)
+                }
+                let want_u = s(cur.get("upscaler")).to_string();
+                let want_m = s(cur.get("upscaler_mode")).to_string();
+                let accept = |c: &Cand| -> bool {
+                    let st = with(c);
+                    if !step_problems(p, &st, group, &decided).is_empty() {
+                        return false;
+                    }
+                    let m = map_settings(p, &st);
+                    let uncontrolled = m.uncontrolled.iter().any(|k| k == "upscaler" || k == "upscaler_mode");
+                    match st.get("upscaler").and_then(|v| v.as_str()) {
+                        None => true,
+                        Some("title" | "none") => p.supports_setting("upscaler") && !uncontrolled,
+                        Some(up) => {
+                            let carried = ["upscaler", "upscaler_mode"].iter().filter_map(|k| m.applied.get(*k)).any(|a| a != "none");
+                            (up != "dlss" || vendor == Vendor::Nvidia) && carried && !uncontrolled
+                        }
+                    }
+                };
+                let exact: Cand = vec![("upscaler", Some(json_str(&want_u))), ("upscaler_mode", Some(json_str(&want_m)))];
+                let in_table = |up: &str, m: &str| u.upscalers.get(up).is_some_and(|ms| ms.iter().any(|x| x == m));
+                if (!UPSCALERS.iter().any(|x| x.0 == want_u) || in_table(&want_u, &want_m)) && accept(&exact) {
+                    continue;
+                }
+                let mut cands: Vec<Cand> = vec![];
+                let mut order: Vec<&str> = vec![];
+                if let Some(x) = UPSCALERS.iter().find(|x| x.0 == want_u) {
+                    order.push(x.0);
+                }
+                for x in vendor_order(vendor) {
+                    if !order.contains(&x) {
+                        order.push(x);
+                    }
+                }
+                let pair = |up: &str, m: &str| -> Cand { vec![("upscaler", Some(json_str(up))), ("upscaler_mode", Some(json_str(m)))] };
+                for up in &order {
+                    for m in nearest_modes(u.upscalers.get(*up).map(|v| v.as_slice()).unwrap_or(&[]), &want_m) {
+                        cands.push(pair(up, &m));
+                    }
+                }
+                for aa in ["dlaa", "native"] {
+                    for up in &order {
+                        if in_table(up, aa) {
+                            cands.push(pair(up, aa));
+                        }
+                    }
+                }
+                cands.push(pair("title", &want_m));
+                cands.push(pair("none", &want_m));
+                cands.push(vec![("upscaler", None), ("upscaler_mode", None)]);
+                let chosen = cands.into_iter().filter(|c| c.as_slice() != exact.as_slice()).find(|c| accept(c)).expect("the port's own default is always accepted");
+                let why = upscaler_why(&u, &want_u, &want_m, vendor, &asked_problems);
+                let asked = upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode"));
+                cur = with(&chosen);
+                mismatches.push(Mismatch { setting: "upscaler".into(), asked, used: upscaler_words(cur.get("upscaler"), cur.get("upscaler_mode")), why });
+            }
+            _ => {
+                if !supported || asked_problems.is_empty() {
+                    continue; // not settable: left to the port and flagged SETTINGS_UNCONTROLLED, as before
+                }
+                let mut cands: Vec<Cand> = vec![];
+                if key == "console_profile" {
+                    for v in ["series-x", "series-s"].iter().filter(|v| Some(**v) != cur.get(key).and_then(|x| x.as_str())) {
+                        cands.push(vec![(key, Some(json_str(v)))]);
+                    }
+                }
+                cands.push(vec![(key, None)]);
+                let chosen = cands.into_iter().find(|c| step_problems(p, &with(c), group, &decided).is_empty()).unwrap_or_else(|| vec![(key, None)]);
+                let asked = value_words(key, cur.get(key));
+                cur = with(&chosen);
+                let used = match cur.get(key) {
+                    None if key == "framegen" => "the port's default (frame generation may be on)".to_string(),
+                    v => value_words(key, v),
+                };
+                mismatches.push(Mismatch { setting: key.into(), asked, used, why: format!("the port can't set it ({})", asked_problems.join("; ")) });
+            }
+        }
+    }
+    let left = map_settings(p, &cur).unsupported;
+    if !left.is_empty() {
+        return Err(format!("This port can't run PortWatch even with the closest settings: {}. The run was not started.", left.join("; ")));
+    }
+    let note = if mismatches.is_empty() {
+        "PortWatch: the port applies every setting".to_string()
+    } else {
+        format!("{CLOSEST_LABEL}: {}", short_line(&mismatches))
+    };
+    Ok(Plan { settings: cur, mismatches, note, desktop_steps })
+}
+
+fn desktop_steps_text(desktop: (Option<u32>, Option<u32>), vendor: Option<Vendor>, start: &str) -> String {
+    desktop_steps(desktop, vendor, start)
+}
+
+fn json_str(s: &str) -> Value {
+    Value::String(s.to_string())
+}
+
+/// Why the asked upscaler and mode were not used, in words.
+fn upscaler_why(u: &Upscaling, up: &str, mode: &str, vendor: Vendor, problems: &[String]) -> String {
+    let (un, mn) = (upscaler_name(up), mode_name(mode));
+    match u.upscalers.get(up) {
+        None if UPSCALERS.iter().any(|x| x.0 == up) => format!("this port has no {un} the tool can set"),
+        Some(ms) if !ms.iter().any(|m| m == mode) => format!("this port's {un} has {}, not {mn}", words(&ms.iter().map(|m| mode_name(m)).collect::<Vec<_>>())),
+        _ if up == "dlss" && vendor != Vendor::Nvidia => format!("DLSS needs an NVIDIA graphics card, and this computer's main graphics card is {}", vendor.name()),
+        _ if !problems.is_empty() => problems.join("; "),
+        _ => format!("the tool has no switch to set {un} {mn} on this port"),
+    }
+}
+
 /// The vendor named by an adapter's description (`DriverDesc`).
 pub fn vendor_of(model: &str) -> Option<Vendor> {
     let n = model.to_lowercase();
@@ -401,6 +844,7 @@ fn s(v: Option<&Value>) -> &str {
 /// The upscaler as the evidence names it: "DLSS Quality", "FSR Quality", "XeSS Ultra Quality".
 pub fn upscaler_label(settings: &IndexMap<String, Value>) -> String {
     let up = match s(settings.get("upscaler")) {
+        "" => return "the port's own upscaling".into(),
         "dlss" => "DLSS",
         "fsr" => "FSR",
         "xess" => "XeSS",
@@ -737,6 +1181,150 @@ mod tests {
         m.applied.shift_remove("upscaler_mode");
         let e = upscaler_check(&p, &m, &s, Vendor::Amd).unwrap_err();
         assert!(e.contains("the tool has no switch to set it for this port yet"), "{e}");
+    }
+
+    // ---- closest PortWatch (owner, 2026-12-04): the run goes on with the closest settings
+
+    const K4: (Option<u32>, Option<u32>) = (Some(3840), Some(2160));
+    const QHD: (Option<u32>, Option<u32>) = (Some(2560), Some(1440));
+
+    fn wanted(v: Vendor) -> IndexMap<String, Value> {
+        layers::resolve_for(&load(), &IndexMap::new(), Some(v.key())).settings
+    }
+    fn closest(p: &Profile, v: Vendor, desktop: (Option<u32>, Option<u32>)) -> Plan {
+        let plan = plan(p, &wanted(v), v, desktop).unwrap_or_else(|e| panic!("{}: refused: {e}", p.id));
+        assert!(!plan.exact(), "{}: exact: {plan:?}", p.id);
+        // never silently: every mismatch is listed, in the warning too
+        let w = plan.warning().unwrap();
+        for m in &plan.mismatches {
+            assert!(w.contains(&m.short()) && w.contains(&m.why), "{w}");
+        }
+        plan
+    }
+    fn profile(id: &str) -> Profile {
+        layers::get_profile(id, &defs::Source::embedded()).unwrap()
+    }
+
+    #[test]
+    fn the_exact_portwatch_is_unchanged() {
+        // our port on an NVIDIA card with a 4K desktop: DLSS Quality at 3840x2160, nothing listed
+        let p = profile("victory");
+        let plan = plan(&p, &wanted(Vendor::Nvidia), Vendor::Nvidia, K4).unwrap();
+        assert!(plan.exact() && plan.mismatches.is_empty() && plan.warning().is_none(), "{plan:?}");
+        assert_eq!(plan.settings, wanted(Vendor::Nvidia), "the preset's settings, untouched");
+        assert_eq!(plan.match_word(), "exact");
+        assert_eq!(plan.record()["match"], "exact");
+        // a 4K desktop and a port that cannot set the resolution, and the FSR ports on AMD: exact too
+        assert!(plan_ok(&profile("generic"), Vendor::Nvidia, K4).exact());
+        for id in ["revictory", "victory-fsr4k"] {
+            assert!(plan_ok(&profile(id), Vendor::Amd, K4).exact(), "{id}");
+        }
+        assert_eq!(report_mismatches(&json!({"run": {"preset": {"id": "portwatch"}}})), None);
+    }
+    fn plan_ok(p: &Profile, v: Vendor, d: (Option<u32>, Option<u32>)) -> Plan {
+        plan(p, &wanted(v), v, d).unwrap_or_else(|e| panic!("{}: {e}", p.id))
+    }
+
+    #[test]
+    fn an_fsr_only_port_on_an_nvidia_card_runs_fsr_quality() {
+        // ReVIctory-like: FSR only. DLSS Quality -> FSR Quality (the same mode: render scale 0.667)
+        let plan = closest(&profile("revictory"), Vendor::Nvidia, K4);
+        assert_eq!(plan.mismatches.len(), 1, "{plan:?}");
+        let m = &plan.mismatches[0];
+        assert_eq!((m.setting.as_str(), m.asked.as_str(), m.used.as_str()), ("upscaler", "DLSS Quality", "FSR Quality"));
+        assert_eq!((plan.settings["upscaler"].as_str(), plan.settings["upscaler_mode"].as_str()), (Some("fsr"), Some("quality")));
+        assert_eq!(plan.settings["output_resolution"], "3840x2160");
+        assert_eq!(plan.warning().unwrap().lines().next().unwrap(),
+                   "This port can't run PortWatch exactly. Closest settings: DLSS Quality \u{2192} FSR Quality.");
+        assert_eq!(plan.record()["match"], "closest");
+        assert_eq!(plan.record()["mismatches"][0]["used"], "FSR Quality");
+        assert_eq!(plan.record()["settings_used"]["upscaler"], "fsr");
+    }
+
+    #[test]
+    fn a_dlaa_only_port_runs_dlaa() {
+        // made-up port data: DLSS with DLAA only (no Quality, no other upscaler)
+        let mut p = profile("victory");
+        p.data["upscaling"]["upscalers"] = json!({"dlss": ["dlaa"], "fsr": [], "xess": []});
+        let plan = closest(&p, Vendor::Nvidia, K4);
+        let m = &plan.mismatches[0];
+        assert_eq!((m.setting.as_str(), m.asked.as_str(), m.used.as_str()), ("upscaler", "DLSS Quality", "DLAA"), "{plan:?}");
+        assert_eq!((plan.settings["upscaler"].as_str(), plan.settings["upscaler_mode"].as_str()), (Some("dlss"), Some("dlaa")));
+    }
+
+    #[test]
+    fn the_nearest_mode_by_render_scale() {
+        let v = |m: &[&str]| m.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(nearest_modes(&v(&["dlaa", "balanced", "performance"]), "quality")[0], "balanced");
+        assert_eq!(nearest_modes(&v(&["quality", "balanced"]), "ultraquality")[0], "quality");
+        assert_eq!(nearest_modes(&v(&["dlaa", "performance"]), "quality"), v(&["performance"]), "DLAA is tried after every mode");
+        // FSR without Quality on an AMD card: Balanced, the nearest mode
+        let mut p = profile("revictory");
+        p.data["upscaling"]["upscalers"]["fsr"] = json!(["balanced", "performance"]);
+        let plan = closest(&p, Vendor::Amd, K4);
+        assert_eq!(plan.mismatches[0].used, "FSR Balanced", "{plan:?}");
+    }
+
+    #[test]
+    fn a_dlss_less_fork_falls_back_to_what_it_can_set() {
+        // victory-env built without DLSS (its exe has no DLSS strings): the DLSS rules drop out
+        let found = vec!["VICTORY_BVH_BUILDER".to_string()];
+        let (p, _, _) = crate::detect::with_capability_evidence(&profile("victory-env"), Some(&found));
+        let plan = closest(&p, Vendor::Nvidia, K4);
+        let m = plan.mismatches.iter().find(|m| m.setting == "upscaler").expect("the upscaler differs");
+        assert_eq!(m.asked, "DLSS Quality");
+        assert!(!m.used.starts_with("DLSS"), "{plan:?}");
+        assert_ne!(plan.settings.get("upscaler").and_then(|v| v.as_str()), Some("dlss"));
+    }
+
+    #[test]
+    fn no_resolution_switch_and_a_2560x1440_desktop_runs_at_the_desktop_size() {
+        let plan = closest(&profile("generic"), Vendor::Nvidia, QHD);
+        let m = plan.mismatches.iter().find(|m| m.setting == "output_resolution").expect("the output differs");
+        assert_eq!((m.asked.as_str(), m.used.as_str()), ("3840x2160", "2560x1440 (desktop)"));
+        assert!(m.why.contains("2560x1440") && m.why.contains("never"), "{}", m.why);
+        assert_eq!(plan.settings["output_resolution"], "2560x1440");
+        let w = plan.warning().unwrap();
+        assert!(w.starts_with("This port can't run PortWatch exactly. Closest settings: output 3840x2160 \u{2192} 2560x1440 (desktop)."), "{w}");
+        assert!(w.contains("For the exact 3840x2160 output:") && w.contains("DSR"), "the steps to the exact run: {w}");
+        // a port that sets the resolution: exact, whatever the desktop
+        assert!(plan_ok(&profile("victory"), Vendor::Nvidia, QHD).exact());
+        // a port that draws a fixed 3840x2160 output itself (victory-xmem's FSR 4K): exact on a smaller desktop
+        assert!(fixed_4k(&profile("victory-xmem"), &wanted(Vendor::Amd)));
+    }
+
+    #[test]
+    fn a_port_that_forces_frame_generation_keeps_its_default_with_a_warning() {
+        // made-up port data: frame generation can only be set on (2x), never off
+        let mut p = profile("victory");
+        for r in p.data["map"].as_array_mut().unwrap() {
+            if r["setting"] == "framegen" {
+                r["values"] = json!({"2x": "2"});
+            }
+        }
+        let plan = closest(&p, Vendor::Nvidia, K4);
+        let m = plan.mismatches.iter().find(|m| m.setting == "framegen").expect("frame generation differs");
+        assert_eq!(m.asked, "off");
+        assert!(m.used.contains("the port's default"), "{m:?}");
+        assert!(!plan.settings.contains_key("framegen"), "left to the port's own default: {plan:?}");
+        assert!(plan.warning().unwrap().contains("frame generation off \u{2192} "), "{}", plan.warning().unwrap());
+    }
+
+    #[test]
+    fn the_hard_refusals_stay() {
+        // a port made for another card maker: refused, with its reason
+        let e = plan(&profile("victory"), &wanted(Vendor::Amd), Vendor::Amd, K4).unwrap_err();
+        assert!(e.contains("DLSS only, needs an NVIDIA GPU"), "{e}");
+    }
+
+    #[test]
+    fn the_badge_title_and_the_report_fields() {
+        let ms = vec![Mismatch { setting: "upscaler".into(), asked: "DLSS Quality".into(), used: "FSR Quality".into(), why: "no DLSS".into() },
+                      Mismatch { setting: "output_resolution".into(), asked: "3840x2160".into(), used: "2560x1440 (desktop)".into(), why: "the desktop".into() }];
+        assert_eq!(short_line(&ms), "DLSS Quality \u{2192} FSR Quality; output 3840x2160 \u{2192} 2560x1440 (desktop)");
+        assert_eq!(badge_title(&ms), "The settings don't exactly match PortWatch:\nDLSS Quality \u{2192} FSR Quality (no DLSS)\noutput 3840x2160 \u{2192} 2560x1440 (desktop) (the desktop)");
+        let rep = json!({"run": {"preset": {"id": "portwatch", "match": "closest", "mismatches": ms}}});
+        assert_eq!(report_mismatches(&rep), Some(ms));
     }
 
     #[test]

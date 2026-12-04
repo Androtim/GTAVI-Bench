@@ -277,6 +277,37 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
   assert.equal(L.runState(s).reason, "Can't run: reason one");
 });
 
+test("closest PortWatch: the Not exact badge and warning by the preset, Run stays allowed", () => {
+  const s = base();
+  s.layerPath = "C:/v/revictory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
+  const notExact = { label: "PortWatch (closest)", badge: "Not exact", title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS the tool can set)",
+    line: "DLSS Quality \u2192 FSR Quality", warning: "This port can't run PortWatch exactly. Closest settings: DLSS Quality \u2192 FSR Quality.", mismatches: [] };
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: null, notExact };
+  const ne = L.presetNotExact(s);
+  assert.equal(ne.label, "Not exact", "plain words in the chip");
+  assert.match(ne.title, /DLSS Quality \u2192 FSR Quality/, "the hover lists the mismatches");
+  assert.equal(ne.warning, notExact.warning, "the warning goes under the preset");
+  assert.equal(L.presetBlocker(s), null, "not a refusal");
+  assert.equal(L.runState(s).enabled, true, "the run is allowed");
+  assert.notEqual(L.runDecision(s).action, "blocked");
+  // the results screen: the same badge from the run's result
+  const r = L.notExactBadge({ status: "completed", notExact });
+  assert.equal(r.label, "Not exact");
+  assert.equal(r.preset, "PortWatch (closest)");
+  assert.equal(r.line, "DLSS Quality \u2192 FSR Quality");
+  // the exact PortWatch: no badge anywhere
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: null, notExact: null };
+  assert.equal(L.presetNotExact(s), null);
+  assert.equal(L.notExactBadge({ status: "completed" }), null);
+  assert.equal(L.notExactBadge({ status: "completed", notExact: null }), null);
+  // a refusal wins over the badge, and an unusable port shows neither
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: "This port can't run PortWatch even with the closest settings: x.", notExact };
+  assert.equal(L.presetNotExact(s), null);
+  s.eff = { ...eff(), presetId: "portwatch", runBlocker: null, notExact };
+  s.det = det("unsupported");
+  assert.equal(L.presetNotExact(s), null);
+});
+
 test("the shader notice has no action buttons: only informational text, the footer runs", () => {
   const fs = require("node:fs");
   const html = fs.readFileSync(require("node:path").join(__dirname, "..", "ui", "index.html"), "utf8");

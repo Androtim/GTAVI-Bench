@@ -313,12 +313,24 @@ impl Service for MockService {
         } else {
             changed.join("; ")
         };
-        // PortWatch on a port under "...1440p...": the mock's stand-in for a 2560x1440 desktop and a
-        // layer that cannot set the resolution (the real check: RealService::portwatch_blocker)
-        let run_blocker = (p.id == "portwatch" && layer.is_some_and(|l| lower(l).contains("1440p")))
-            .then(|| bench_core::portwatch::desktop_needed_message((Some(2560), Some(1440)), Some(bench_core::portwatch::Vendor::Nvidia)));
+        // PortWatch, decided by the real checks (bench_core::portwatch::plan) on the NVIDIA row: a port
+        // under "...1440p..." stands for a 2560x1440 desktop and a port that cannot set the resolution
+        // (closest PortWatch: the "Not exact" badge and the warning, Run allowed); `xmem` is made for
+        // AMD cards (refused before Run); every other port runs the exact PortWatch
+        let pw = (p.id == "portwatch").then_some(layer).flatten().and_then(|l| {
+            use bench_core::{defs, layers, portwatch};
+            let (id, desktop) = if lower(l).contains("xmem") { ("victory-xmem", (Some(3840), Some(2160))) }
+                else if lower(l).contains("1440p") { ("generic", (Some(2560), Some(1440))) } else { return None };
+            let src = defs::Source::embedded();
+            let prof = layers::get_profile(id, &src).ok()?;
+            let pre = defs::load_preset("portwatch", &src).ok()?;
+            let s = layers::resolve_for(&pre, &indexmap::IndexMap::new(), Some("nvidia")).settings;
+            Some(portwatch::plan(&prof, &s, portwatch::Vendor::Nvidia, desktop))
+        });
+        let run_blocker = pw.as_ref().and_then(|r| r.as_ref().err()).map(|e| e.replace(" The run was not started.", ""));
+        let not_exact = pw.as_ref().and_then(|r| r.as_ref().ok()).filter(|p| !p.exact()).map(NotExact::of);
         Ok(EffectiveSettings { preset_id: p.id.into(), preset_version: "1.0.0".into(), custom: !changed.is_empty(), settings, summary,
-            kind: "base".into(), settings_hash: String::new(), based_on: None, run_blocker })
+            kind: "base".into(), settings_hash: String::new(), based_on: None, run_blocker, not_exact })
     }
 
     fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
@@ -559,7 +571,7 @@ impl RunThread {
                         run_folder: Some(self.run_folder.clone()), report_path: None, shots: vec![],
                         private_commit_peak_gib: (peak_commit > 0.0).then_some(peak_commit),
                         working_set_peak_gib: (peak_ws > 0.0).then_some(peak_ws), flags: vec!["CANCELLED".into()],
-                        loading: vec![], loading_cache: None, result: None,
+                        loading: vec![], loading_cache: None, result: None, not_exact: None,
                     });
                     return;
                 }
@@ -626,7 +638,7 @@ impl RunThread {
                 message: "Shaders warmed - 9 min 24 s".into(),
                 run_folder: Some(format!("{}-warmup", self.run_folder)), report_path: None, shots: vec![],
                 private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
-                loading: vec![], loading_cache: None, result: None,
+                loading: vec![], loading_cache: None, result: None, not_exact: None,
             });
             return;
         }
@@ -649,7 +661,7 @@ impl RunThread {
                 LoadingPhase { label: "Launch to game window".into(), seconds: Some(4.8), detail: "mock".into() },
                 LoadingPhase { label: "Title press to first world frame (the world load)".into(), seconds: Some(35.4), detail: "mock".into() },
             ],
-            loading_cache: Some("warm".into()), result: None,
+            loading_cache: Some("warm".into()), result: None, not_exact: None,
         });
     }
 }
