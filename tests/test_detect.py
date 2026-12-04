@@ -325,3 +325,23 @@ def test_a_rule_counts_only_when_the_exe_has_its_switch():
     m = map_settings(ivlime, dlss | {"console_profile": "series-x", "framegen": "off", "ray_tracing": "off"})
     assert not m.unsupported, m.unsupported
     assert m.channels["env"] == {"VICTORY_DLSS": "1", "VICTORY_DLSS_MODE": "quality", "VICTORY_FRAMEGEN": "0"}
+
+
+def test_no_distinguishing_clue_picks_the_generic_profile_not_a_fork_by_priority():
+    """A bare victory.exe: revictory and victory-xmem have detect priority 4, but nothing in the
+    folder or the executable is theirs, so the generic, best-supported victory-env wins."""
+    with tempfile.TemporaryDirectory() as t:
+        exe = Path(t) / "x" / "victory.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"MZ\0\0\0tail")
+        d = detect(exe, use_cache=False)
+        assert d.profile.id == "victory-env"
+        assert d.profile.status == "partial"
+        # with a clue of its own (a ReVIctory source tree also has fsr_4k.rs and resolution.rs) the fork wins
+        rt = Path(t) / "rev"
+        for f in ("apps/victory/src/launcher/window.rs", "apps/victory/src/launcher.rs", "apps/victory/src/rpf_scan.rs",
+                  "apps/victory/src/fsr_4k.rs", "crates/victory-loader/src/resolution.rs"):
+            (rt / f).parent.mkdir(parents=True, exist_ok=True)
+            (rt / f).write_text("//", encoding="utf-8")
+        (rt / "Cargo.toml").write_text("[workspace]", encoding="utf-8")
+        assert detect(rt, use_cache=False).profile.id == "revictory"

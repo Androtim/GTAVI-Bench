@@ -460,7 +460,7 @@ id = "revictory"
 status = "unverified"
 title = "ReVIctory (VIctory fork with its own launcher window): run + environment, 5 s averages only"
 [variant.detect]
-files = ["apps/victory/src/launcher/window.rs", "apps/victory/src/launcher.rs", "apps/victory/src/rpf_scan.rs"]
+files = ["apps/victory/src/launcher", "apps/victory/src/launcher.rs", "apps/victory/src/rpf_scan.rs"]   # the launcher folder rather than launcher/window.rs: the Rust walk stops at depth 4, so both detections see the mark
 priority = 4                    # above victory-fsr4k (3): a ReVIctory tree also has fsr_4k.rs and resolution.rs
 [variant.detect.exe_strings]
 "launcher.txt" = 3              # its launcher's saved state
@@ -771,3 +771,31 @@ message = "victory-bogdy: ray tracing is not mapped yet (its launcher drops VICT
 repo = "github.com/ByBogdy/victory-bogdy"
 commit = "6da59d2db8ff7de6231bfda7dd43c5fe45fcc69c"
 note = "release v0.2.0-beta.19 read 2026-12-04 (static, never run): scripts/PLAY_AMD.ps1 starts victory-amd.exe run <game_scarlett_master.exe> --execute --console <series-x|series-s> with VICTORY_CACHE_DIR and VICTORY_DATA_DIR set; the exe has VICTORY_KEYS_FILE, VICTORY_HOME, victory-settings.txt, VICTORY_DATA_DIR, no `play` and no VICTORY_OUTPUT"
+
+[[variant]]
+id = "razda4a-xen"
+status = "unverified"
+title = "RAZDA4A XEN (VIctory env-only fork for AMD, release RAZDA4A_XEN.exe): run + environment, 5 s averages only"
+[variant.detect]
+exe_names = ["RAZDA4A_XEN.exe"]
+files = ["RAZDA4A XEN.bat", "WAVE.json", "warm_shaders.bat"]
+priority = 4                       # the release folder has no victory.exe: its own exe name and launcher files only
+[variant.notes]
+launcher = "the release's 'RAZDA4A XEN.bat' clears every VICTORY_* switch, sets its own large set (FidelityFX folder, VICTORY_FSR_PC=1, pacing, streaming, pipeline waits) and starts RAZDA4A_XEN.exe run --console series-s <game> --execute; the tool runs the exe itself with the lineage's switches only, so those tunings are left at the layer's defaults"
+settings = "frame generation off is driven by VICTORY_FIDELITYFX_FRAMEGEN=0 (the .bat's own switch, 0 or 1); its FSR (VICTORY_FSR_PC) is not driven: what the value selects is not readable without the source"
+[variant.capabilities]
+settings = ["console_profile", "framegen", "ray_tracing"]
+[[variant.map]]
+setting = "framegen"
+when = { framegen = "off" }
+channel = "env"
+key = "{P}_FIDELITYFX_FRAMEGEN"
+value = "0"
+[variant.upscaling]
+vendors = ["amd"]                  # its presets and FSR 3.1.6 frame generation are written for AMD cards
+upscalers = { dlss = [], fsr = [], xess = [] }
+note = "the release sets VICTORY_FSR_PC=1 with AMD's FidelityFX 3.1.6 DLLs; the tool does not map it (switch meaning unread), so the game's own upscaling is used"
+[[variant.evidence]]
+repo = "github.com/crossducking/RAZDA4A-XEN"
+commit = "02110f19d79b23f5890cfe6b3d92537de772cc7c"
+note = "release checkout read 2026-12-04 (static, never run; the exe was deleted from the clone): 'RAZDA4A XEN.bat' lines 61-83 (env set, run --console series-s <game> --execute), warm_shaders.bat (warm --used --jobs 6), presets/*.bat; its source sits on branch dev (apps/victory/src/fsr_4k.rs, crates/victory-loader/src/resolution.rs), which detects as victory-fsr4k; the upstream repository is unavailable (DMCA notice of 2026-12-01)"

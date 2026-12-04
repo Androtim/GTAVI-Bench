@@ -406,6 +406,39 @@ def score(profile: Profile, folder: Path, exe: Path | None = None, found: set[st
     return total + content, content, exe, ev, missed
 
 
+# support order when nothing tells profiles apart: the generic, best-supported profile first
+STATUS_RANK = {"supported": 4, "partial": 3, "unverified": 2, "stub": 1}
+
+
+def _positive_clues(ev: list[str]) -> set[str]:
+    """The evidence lines that point towards a profile, other than the executable's name."""
+    bad = ("(against)", "(another lineage)", "(required by this profile)")
+    return {e for e in ev if not e.startswith("executable named ") and not e.startswith("exe lacks ")
+            and not e.endswith(bad) and "(against)" not in e}
+
+
+def _rank(scored: list) -> list:
+    """Sort (total, content, priority, profile, exe, ev, missed) entries best first.
+
+    A profile's detect priority counts only when it has a positive clue that the other profiles
+    of the same total lack: with no distinguishing clue the generic, best-supported profile wins
+    (support status, then profile order), never a fork profile by its priority alone."""
+    groups: dict[int, list] = {}
+    for x in scored:
+        groups.setdefault(x[0], []).append(x)
+
+    def key(x):
+        group = groups[x[0]]
+        prio = x[2]
+        if prio and len(group) > 1:
+            mine = _positive_clues(x[5])
+            others = [_positive_clues(y[5]) for y in group if y is not x]
+            if not any(c not in o for c in mine for o in others):
+                prio = 0
+        return (x[0], prio, STATUS_RANK.get(x[3].status, 0))
+    return sorted(scored, key=key, reverse=True)
+
+
 def _all_needles(profiles) -> set[str]:
     out = set()
     for p in profiles:
@@ -623,7 +656,7 @@ def detect(path: Path, root: Path = ROOT, use_cache: bool = True) -> Detection:
                 continue
         if total >= 1 and (pexe is not None or content >= 3):
             scored.append((total, content, p.data.get("detect", {}).get("priority", 0), p, pexe, ev, missed))
-    scored.sort(key=lambda x: (x[0], x[2]), reverse=True)
+    scored = _rank(scored)
 
     if not scored:
         k = kind if kind in ("source", "no-exe", "helper") else ("unrelated" if exe is not None else "no-exe")

@@ -45,10 +45,10 @@ note = "interface survey 2026-12-03"
 [[variant]]
 id = "leila"
 title = "Leila (F4 launcher around a patched VIctory engine); TODO"
-todo = "the v1.0.0 release is one windowed leila.exe (launcher, auto-updater and engine together) whose strings carry the play front-end (VICTORY_KEYS_FILE, play, 'Log: '); check that 'leila.exe play <game>' starts the engine without its launcher window, then drive it as victory-menu"
+todo = "the v1.0.0 release is one windowed leila.exe (launcher, auto-updater and engine together) whose strings carry the play front-end (VICTORY_KEYS_FILE, play, 'Log: '); check that 'leila.exe play <game>' starts the engine without its launcher window, then drive it as victory-menu. The engine it unpacks into <install>/engine/victory.exe (engine/build.ps1: VIctory-NVIDIA at engine/BASE plus its patches) is a VIctory play build: pick that exe, it is detected as victory"
 [variant.detect]
 exe_names = ["leila.exe"]
-files = ["engine/BASE", "launcher/src-tauri/Cargo.toml"]
+files = ["engine/BASE", "engine/build.ps1", "launcher/src-tauri/Cargo.toml"]   # three marks: with two the source clone scored 2 and was unknown
 [variant.upscaling]
 vendors = ["nvidia"]
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
@@ -77,3 +77,18 @@ note = "no upscaler switch found (README only); recorded from the static survey 
 repo = "github.com/ImperialSpy/Nova"
 commit = "61a5e0b5d3e053500832ba396ce75688d1919f10"
 note = "interface survey 2026-12-03 (README only)"
+
+[[variant]]
+id = "percyscarlett"
+title = "PercyScarlett (Scarlett translation layer; its GTA VI runtime is the VIctory tree runtime/victory): pick runtime/victory"
+todo = "the repository root is not the layer: the GTA VI runtime is runtime/victory, a base-like VIctory tree (run <game> --execute --console, the timed VICTORY_KEYS list; no DLSS, output or key-file switch; scripts/play-prologue.ps1 builds it with cargo and runs target/release/victory.exe). Pick runtime/victory or that exe: it is detected as victory-base"
+[variant.detect]
+files = ["scripts/play-prologue.ps1", "PercyPort/Cargo.toml", "runtime/victory/Cargo.toml"]   # depth 4 at most: the Rust walk stops there
+[variant.upscaling]
+vendors = []
+upscalers = { dlss = [], fsr = [], xess = [] }
+note = "no upscaler switch in runtime/victory; the tool drives that tree as victory-base"
+[[variant.evidence]]
+repo = "github.com/rpatty-dev/PercyScarlett"
+commit = "0c7868b90e224e7a152c8feb5339084fe10573b5"
+note = "static read 2026-12-04: README, scripts/play-prologue.ps1, runtime/victory switch names (VICTORY_DATA_DIR, CACHE_DIR, KEYS, BVH_BUILDER)"

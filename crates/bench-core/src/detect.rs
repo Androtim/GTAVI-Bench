@@ -11,7 +11,7 @@ use crate::layers::{capability_lines, distinct_profiles, get_profile, infer_fork
 use crate::pyfmt::{py_str, truthy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const SOURCE_MARKERS: [&str; 5] = ["Cargo.toml", "Cargo.lock", "CMakeLists.txt", "crates", ".git"];
 pub const HELPER_DIRS: [&str; 5] = ["deps", "build", "examples", "incremental", ".fingerprint"];
@@ -443,6 +443,56 @@ struct Scored {
     missed: Vec<String>,
 }
 
+/// Support order when nothing tells profiles apart: the generic, best-supported profile first.
+fn status_rank(status: &str) -> i64 {
+    match status {
+        "supported" => 4,
+        "partial" => 3,
+        "unverified" => 2,
+        "stub" => 1,
+        _ => 0,
+    }
+}
+
+/// The evidence lines that point towards a profile, other than the executable's name.
+fn positive_clues(ev: &[String]) -> BTreeSet<&str> {
+    ev.iter()
+        .map(|e| e.as_str())
+        .filter(|e| {
+            !e.starts_with("executable named ") && !e.starts_with("exe lacks ") && !e.contains("(against)")
+                && !e.ends_with("(another lineage)") && !e.ends_with("(required by this profile)")
+        })
+        .collect()
+}
+
+/// Sorts the scored profiles best first (as layers._rank). A profile's detect priority counts only
+/// when it has a positive clue that another profile of the same total lacks: with no
+/// distinguishing clue the generic, best-supported profile wins (support status, then profile
+/// order), never a fork profile by its priority alone.
+fn rank(scored: &mut Vec<Scored>) {
+    let keys: Vec<(i64, i64, i64)> = scored
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            let mut prio = x.priority;
+            let group: Vec<&Scored> = scored.iter().enumerate().filter(|(j, y)| *j != i && y.total == x.total).map(|(_, y)| y).collect();
+            if prio != 0 && !group.is_empty() {
+                let mine = positive_clues(&x.ev);
+                let others: Vec<BTreeSet<&str>> = group.iter().map(|y| positive_clues(&y.ev)).collect();
+                if !mine.iter().any(|c| others.iter().any(|o| !o.contains(c))) {
+                    prio = 0;
+                }
+            }
+            (x.total, prio, status_rank(&x.profile.status))
+        })
+        .collect();
+    // Python's sorted(reverse=True) is stable: equal keys keep their order
+    let mut idx: Vec<usize> = (0..scored.len()).collect();
+    idx.sort_by(|&a, &b| keys[b].cmp(&keys[a]));
+    let mut taken: Vec<Option<Scored>> = std::mem::take(scored).into_iter().map(Some).collect();
+    *scored = idx.into_iter().map(|i| taken[i].take().unwrap()).collect();
+}
+
 fn score(p: &Profile, t: &Tree, exe: Option<String>, found: Option<&[String]>, src: &Tree, texts: &BTreeMap<String, String>, folder_parts: &[String]) -> Scored {
     let det = p.detect();
     let names = strs(det.get("exe_names"));
@@ -716,8 +766,7 @@ pub fn detect(c: &Clues, src: &Source) -> Result<Detection> {
             scored.push(s);
         }
     }
-    // Python's sort(reverse=True) is stable: equal keys keep their order
-    scored.sort_by(|a, b| (b.total, b.priority).cmp(&(a.total, a.priority)));
+    rank(&mut scored);
     let mut d;
     if scored.is_empty() {
         let mut k = if ["source", "no-exe", "helper"].contains(&kind.as_str()) { kind.clone() } else if exe.is_some() { "unrelated".into() } else { "no-exe".into() };
