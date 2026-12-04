@@ -51,10 +51,6 @@ fps = 10
 max_width = 1280              # frames wider than this are scaled down (aspect kept)
 # cost_high_core_share = 0.25 # recorder CPU above this share of one core (or > 5 % dropped frames): VIDEO_COST_HIGH
 
-[run]
-allow_launch = false          # Run starts the game only when true
-close_apps = []               # image names closed before a run (normal close, then forced), e.g. ["browser.exe"]; empty: none
-
 [gates]                       # preflight gate overrides (the scenario's [gates] apply otherwise; see docs/DESIGN.md,
                               # "Run sequence"). The same keys under [run] are still read; [gates] wins.
 # min_available_physical_gib = 11.0

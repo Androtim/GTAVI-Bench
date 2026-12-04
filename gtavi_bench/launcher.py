@@ -5,7 +5,7 @@ gtavi_bench/ui (`python -m gtavi_bench launcher`); both share these choices.
 The last choices are remembered in launcher.json in the per-user state folder (appdirs.state_dir).
 The layer profile is never a choice: it is always the detected one (developers can force one with
 the hidden `--force-profile` flag; the report is then flagged PROFILE_FORCED).
-Run starts the game only when config.toml says `[run] allow_launch = true` (see run.launch).
+Run starts the game directly (see run.launch).
 """
 from __future__ import annotations
 

@@ -17,8 +17,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GAME_EXE: &str = "game_scarlett_master.exe";
 pub const SCENARIO: &str = "standard";
-/// Programs closed before a run (normal close, then forced): none by default; `[run] close_apps` lists image names.
-pub const DEFAULT_CLOSE_APPS: [&str; 0] = [];
 
 /// Test seams (never set by the app or the CLI): the end-to-end tests run bench-win's `fake_game`
 /// in place of the layer executable, with test definitions and gates.
@@ -93,7 +91,7 @@ impl RealService {
             "game": {"exe_name": GAME_EXE, "exe_sha256": ""},
             "cache": {"root": ""}, "saves": {"root": ""}, "camera": {"map": ""},
             "video": {"enabled": true, "fps": 10, "max_width": 1280, "cost_high_core_share": 0.25},
-            "run": {"allow_launch": false, "close_apps": DEFAULT_CLOSE_APPS},
+            "run": {},
             "collectors": {"host_state": true, "process_memory": true, "gpu_process_memory": true, "layer_frame_log": true,
                            "nvidia_smi": true, "nvidia_smi_path": "", "presentmon": true, "presentmon_path": "",
                            "gpu_engine": true, "present_etw": "auto",
@@ -109,7 +107,10 @@ impl RealService {
                 eprintln!("GTAVI-Bench: {msg}");
                 cfg["config_error"] = json!(msg);
             }
-            if let Ok(user) = parsed {
+            if let Ok(mut user) = parsed {
+                for k in drop_retired_keys(&mut user) {
+                    eprintln!("GTAVI-Bench: config.toml: [run] {k} no longer exists and is ignored");
+                }
                 for (sec, vals) in user.as_object().into_iter().flatten() {
                     match (cfg.get_mut(sec), vals) {
                         (Some(Value::Object(base)), Value::Object(over)) => {
@@ -1041,26 +1042,40 @@ pub(crate) fn read_json(p: &Path) -> ServiceResult<Value> {
     serde_json::from_str(&t).map_err(|e| err("bad-report", format!("{} is not JSON: {e}", p.display())))
 }
 
-#[cfg(test)]
-mod close_apps_default_tests {
-    /// The published tool closes no user programs unless `[run] close_apps` lists them.
-    #[test]
-    fn close_apps_is_empty_by_default() {
-        assert!(super::DEFAULT_CLOSE_APPS.is_empty());
+/// Settings that no longer exist (the tool starts the game when asked and never closes any
+/// program): removed from a user's config so they can never act. Returns the names found.
+pub(crate) fn drop_retired_keys(user: &mut Value) -> Vec<&'static str> {
+    let mut found = vec![];
+    if let Some(run) = user.get_mut("run").and_then(|r| r.as_object_mut()) {
+        for k in ["allow_launch", "close_apps"] {
+            if run.remove(k).is_some() {
+                found.push(k);
+            }
+        }
     }
+    found
 }
 
-/// The text without a leading UTF-8 byte-order mark.
-pub fn strip_bom(text: &str) -> &str {
-    text.strip_prefix('\u{feff}').unwrap_or(text)
+#[cfg(test)]
+mod retired_key_tests {
+    use serde_json::json;
+    /// An old config that still has the retired keys has them dropped: nothing is closed, and a
+    /// `false` launch switch is not honoured.
+    #[test]
+    fn old_config_with_close_apps_and_allow_launch_is_ignored() {
+        let mut user = json!({"run": {"allow_launch": false, "close_apps": ["firefox.exe"], "other": 1}});
+        assert_eq!(super::drop_retired_keys(&mut user), vec!["allow_launch", "close_apps"]);
+        assert_eq!(user, json!({"run": {"other": 1}}));
+        assert!(super::drop_retired_keys(&mut json!({})).is_empty());
+    }
 }
 
 #[cfg(test)]
 mod bom_tests {
     #[test]
     fn a_config_with_a_bom_parses() {
-        let text = "\u{feff}[run]\nallow_launch = true\n";
+        let text = "\u{feff}[run]\nfoo = true\n";
         let v = bench_core::defs::parse_toml(super::strip_bom(text)).unwrap();
-        assert_eq!(v["run"]["allow_launch"], true);
+        assert_eq!(v["run"]["foo"], true);
     }
 }

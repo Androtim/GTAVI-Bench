@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gtavi_bench import launcher
 from gtavi_bench.layers import detect
-from gtavi_bench.run import DEFAULT_OUTPUT, LAUNCH_OFF, RunRequest, launch, output_root, plan_run, run_folder_name
+from gtavi_bench.run import DEFAULT_OUTPUT, RunRequest, launch, output_root, plan_run, run_folder_name
 
 NOW = 1_780_000_000.0
 
@@ -150,8 +150,7 @@ def test_plan_ready_standard_and_refusal():
         assert sc["launch"]["settings_file"]["entries"]["VICTORY_MENU_FRAMEGEN"] == "2"
         assert p["output"]["root_label"] == "custom"
         assert launch(p, confirmed=False) == (False, "not confirmed")
-        assert launch(p, confirmed=True) == (False, LAUNCH_OFF)               # off unless config says allow_launch
-        assert launch(p, confirmed=True, req=req, cfg={"run": {"allow_launch": False}}) == (False, LAUNCH_OFF)
+        assert launch(p, confirmed=True) == (False, "no run request")
         assert not (d / "out").exists(), "planning must not create folders"
 
 

@@ -106,7 +106,6 @@ no_other_layer_process = false   # the user may be running a real layer: the fak
 
 def config() -> dict:
     cfg = copy.deepcopy(DEFAULTS)
-    cfg["run"]["allow_launch"] = True
     cfg["recording"]["video"] = True
     return cfg
 

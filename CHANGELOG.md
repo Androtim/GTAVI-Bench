@@ -4,6 +4,22 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [0.4.0] - Unreleased
+
+### Changed
+
+- The tool's own present capture (`[collectors] present_etw`) is now automatic: tried on every run,
+  skipped with the reason and how to enable it (run as administrator, or join "Performance Log
+  Users") when Windows refuses. `true` and `false` still override. Nothing extra (PresentMon,
+  `nvidia-smi`) is needed to run; they only add data.
+
+### Removed
+
+- `[run] allow_launch`: Run and `launch --run` start the game directly; pressing them is the
+  consent. An old config that still has the key is ignored (one log line, never honoured, even `false`).
+- `[run] close_apps` and the code behind it: the tool never closes a program it did not start.
+  Old config keys are ignored (one log line). Other heavy programs are only detected, as information.
+
 ## [0.3.0] - Unreleased
 
 First public release. Set the date when the release is published.

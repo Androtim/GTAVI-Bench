@@ -35,7 +35,7 @@ fn run_case(d: &Path, mode: &str) -> Case {
     let home = d.join("home");
     let fwd = |p: &Path| p.to_string_lossy().replace('\\', "/");
     write(&home.join("config.toml"), format!(
-        "[run]\nallow_launch = true\nclose_apps = []\n\n[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
+        "[cache]\nroot = \"{}\"\n\n[saves]\nroot = \"{}\"\n\n[camera]\nmap = \"{}\"\n\n[collectors]\nnvidia_smi_path = \"\"\npresentmon_path = \"\"\n",
         fwd(&d.join("cache")), fwd(&d.join("saves")), fwd(&cmap)));
     let svc = RealService::with(home, TestOptions {
         spawn_prefix: Some(vec![fake_game_exe().to_string_lossy().into_owned()]),

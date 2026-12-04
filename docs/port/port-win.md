@@ -93,7 +93,7 @@ All fallible functions return `bench_win::Result<T>` (`Error(String)`). Data typ
 - `close_gracefully(&Launched, timeout) -> CloseResult { close_via, graceful, graceful_s,
   graceful_skipped, stopped, exit_code }`: WM_CLOSE to its own window, wait, then kill.
 - `windows_of(pid)`, `game_window(pid, require_visible)`, `close_target(pid)`, `send_to_back(hwnd)`,
-  `alive(pid)`, `processes()`, `close_apps(names, wait)` (taskkill by image name, then forced),
+  `alive(pid)`, `processes()`,
   `quote_arg`, `command_line`.
 
 ### `audio`
@@ -240,5 +240,4 @@ low-draw world frames.
 - Shader-compile log counting: pure parsing, bench-core.
 - `toast` and `overlay.show(true)` were never exercised visibly (desktop rule); only their
   construction, styles and off-screen placement are tested.
-- `quiet_gate` with a non-zero window and `close_apps` are not exercised by tests (they wait or
-  close user programs).
+- `quiet_gate` with a non-zero window is not exercised by tests (it waits).

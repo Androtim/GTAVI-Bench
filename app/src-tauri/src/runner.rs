@@ -2,8 +2,7 @@
 //! The launch sequence (port of the Python `run.launch` + `engine.run_once`): one benchmark run,
 //! from preflight to report.
 //!
-//!   preflight  refuse a cold cache without a decision; `[run] allow_launch`; close the apps listed in
-//!              `[run] close_apps` (none by default); gates (RAM
+//!   preflight  refuse a cold cache without a decision; gates (RAM
 //!              and commit headroom, no other layer process, quiet disks and CPU); host state before
 //!              the test; system specs
 //!   start      the layer with the profile's command line, environment and settings file, in the
@@ -36,7 +35,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const START_NOW: &str = "start.now";
-pub const LAUNCH_OFF: &str = "Launching is off: set [run] allow_launch = true in config.toml (beside the remembered settings) to let Run start the game.";
 const GIB: f64 = (1u64 << 30) as f64;
 /// Seconds allowed past `close_graceful_s` for the steps around the close (camera back, unmute,
 /// the forced stop's own wait).
@@ -164,9 +162,6 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let camera_map = cfg["camera"]["map"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from);
     if let Some(why) = pin_impossible(&profile, camera_map.as_deref()) {
         return Err(err("camera-not-pinned", format!("{CAMERA_NOT_PINNED}: {why}. GTAVI-Bench measures only with a pinned camera.")));
-    }
-    if !cfg["run"]["allow_launch"].as_bool().unwrap_or(false) {
-        return Err(err("launch-off", LAUNCH_OFF));
     }
     let mut slot = svc.current.lock().unwrap();
     if slot.is_some() {
@@ -1158,12 +1153,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
     };
 
-    // ---- preflight: the owner's apps, gates, host state before the test, system specs
-    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("closing listed programs and checking the computer is quiet".into()), None, None, None, None,
-        prep("closing listed programs and checking the computer is quiet"));
-    let close: Vec<String> = ctx.cfg["run"]["close_apps"].as_array().into_iter().flatten().map(vstr).filter(|s| !s.is_empty()).collect();
-    let closed = if close.is_empty() { vec![] } else { winproc::close_apps(&close, Duration::from_secs(5)) };
-    ev.ev(json!({"event": "apps-closed", "names": closed}));
+    // ---- preflight: gates, host state before the test, system specs
+    pr.send(RunPhase::Preflight, &format!("Preparing{warm_label}"), Some("checking the computer is quiet".into()), None, None, None, None,
+        prep("checking the computer is quiet"));
     let g = merged_gates(ctx.scenario.data.get("gates"), &ctx.cfg);
     let image_names: Vec<String> = prof.detect()["exe_names"].as_array().map(|a| a.iter().map(vstr).collect())
         .filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| vec![ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]);
@@ -2553,7 +2545,7 @@ mod tests {
         let g = merged_gates(Some(&scen), &json!({}));
         assert_eq!((g.min_available_physical_gib, g.disk_quiet_s), (8.0, 30.0));
         // [run] (older examples) still read
-        let g = merged_gates(Some(&scen), &json!({"run": {"allow_launch": true, "min_available_physical_gib": 11}}));
+        let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}}));
         assert_eq!(g.min_available_physical_gib, 11.0);
         // [gates] wins over [run]
         let g = merged_gates(Some(&scen), &json!({"run": {"min_available_physical_gib": 11}, "gates": {"min_available_physical_gib": 12.5, "disk_quiet_s": 15}}));

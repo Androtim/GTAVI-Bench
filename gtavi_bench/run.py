@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Plan benchmark runs, and start them (only when config.toml says `[run] allow_launch = true`).
+"""Plan benchmark runs, and start them.
 
 `plan_run` resolves everything a launch needs: the layer (detected from its folder, or a profile
 chosen by hand), the game executable, the preset plus per-setting changes, each selected scenario
@@ -7,7 +7,7 @@ with its path, the settings mapping, the launch command, the output folder and t
 shader cache. It returns hard blockers (the run cannot happen), degradations (the run could
 happen, with validity flags) and warnings to show on screen (a cold or unknown shader cache).
 `plan_run` never starts a process and creates no folder. `launch` checks the plan, the warm-up
-choice, the confirmation and `allow_launch`, then hands over to engine.execute.
+choice, the confirmation, then hands over to engine.execute.
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ from .shadercache import banner, classify
 
 DEFAULT_OUTPUT = default_output()
 DEFAULT_GAME_EXE = "game_scarlett_master.exe"
-LAUNCH_OFF = "launching is off: set [run] allow_launch = true in config.toml to let the Run button start the game"
 CAP_MESSAGES = {
     "camera_pin": "camera not controlled: GTAVI-Bench measures only with a pinned camera, so the run is refused (CAMERA_NOT_PINNED)",
     "clock_pin": "game clock not pinned (flagged CLOCK_NOT_PINNED when it moves)",
@@ -232,7 +231,7 @@ def plan_run(req: RunRequest, now: float | None = None) -> dict:
 
 def launch(plan: dict, confirmed: bool = False, req: RunRequest | None = None, cfg: dict | None = None,
            opts=None, progress=print) -> tuple[bool, str]:
-    """The Run button and `launch --run` end here. Starts the game only with `[run] allow_launch = true`."""
+    """The Run button and `launch --run` end here. Starts the game."""
     if not plan["ready"]:
         return False, "not ready: " + "; ".join(plan["blockers"] + [b for s in plan["scenarios"] for b in s["blockers"]])
     if plan["warmup"]["needed"] and plan["warmup"]["requested"] is None:
@@ -240,8 +239,6 @@ def launch(plan: dict, confirmed: bool = False, req: RunRequest | None = None, c
                        + ": choose a warm-up pass first (--warmup) or proceed anyway (--no-warmup)")
     if not confirmed:
         return False, "not confirmed"
-    if not (cfg or {}).get("run", {}).get("allow_launch"):
-        return False, LAUNCH_OFF
     if req is None:
         return False, "no run request"
     from .engine import execute

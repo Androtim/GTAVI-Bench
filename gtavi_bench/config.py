@@ -18,7 +18,7 @@ DEFAULTS = {
     "saves": {"root": ""},
     "camera": {"map": ""},
     "recording": {"video": True, "fps": 10},
-    "run": {"allow_launch": False, "close_apps": []},
+    "run": {},
     "collectors": {"host_state": True, "process_memory": True, "gpu_process_memory": True, "layer_frame_log": True,
                    "nvidia_smi": False, "nvidia_smi_path": "", "presentmon": False, "presentmon_path": "",
                    "pretest_seconds": 12, "sample_interval_s": 1.0},

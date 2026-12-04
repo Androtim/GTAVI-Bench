@@ -11,7 +11,7 @@ comparisons, the sanitiser, the launcher, layer detection, run planning, the col
 updater and the **launch sequence** are implemented. The launch sequence is tested end to end
 against a fake game (`tests/fakegame.py`, a test-only process that imitates the reference layer's
 logs, window, camera and clock); it has not run against the real game yet (see
-`docs/GAME-RUN-PLAN.md`). Run refuses to start anything until the user sets `[run] allow_launch = true`.
+`docs/GAME-RUN-PLAN.md`). Run and `launch --run` start the game directly: pressing them is the consent. The tool never closes a program it did not start.
 
 ## Pieces
 
@@ -35,7 +35,7 @@ adapters/*.toml ──┘          │  preset + per-setting changes ──► r
 | `gtavi_bench/settings.py` | the abstract settings, their allowed values, preset + per-setting changes resolved into one set |
 | `gtavi_bench/layers.py` | layer profiles (`adapters/*.toml`), detection of a layer folder, settings mapping, capability matrix |
 | `gtavi_bench/adapter.py` | a profile as an adapter: launch command, environment and settings file; effective settings read back |
-| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` checks `allow_launch` and hands over to the engine |
+| `gtavi_bench/run.py` | run planner (blockers, degradations, output folders); `launch` hands over to the engine |
 | `gtavi_bench/engine.py` | the launch sequence (below): gates, background start, navigation, pin, fixed timeline, close, report |
 | `gtavi_bench/winproc.py` | background start without focus, window lookup, graceful close of the started PID only, user-listed app closing |
 | `gtavi_bench/audio.py` | per-process mute through Windows Core Audio (no external tool) |
@@ -77,7 +77,7 @@ same choices as flags. Fields:
 - **Record a video of the game window** (on by default; see "Video").
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"); **Run** offers a warm-up pass when
-  needed, asks for confirmation, then runs (only with `[run] allow_launch = true`); **Check for updates** queries
+  needed, asks for confirmation, then runs; **Check for updates** queries
   the configured release repository.
 
 The last choices are saved in `launcher.json` in the user's config folder (`%APPDATA%/gtavi-bench`
@@ -289,9 +289,9 @@ at least one valid shot.
 Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-clock stamp to
 `events.jsonl` (markers to `markers.jsonl`).
 
-1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags. Run then refuses unless `[run] allow_launch = true`.
+1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
 2. **Prepare.** The run folder `<output>/<stamp>-<scenario>-<preset>[-custom]/`; the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`.
-3. **Close listed apps.** Only the image names in `[run] close_apps` (empty by default): a normal close request, then forced.
+3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; any failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
    - available physical memory and commit headroom above the floors;
