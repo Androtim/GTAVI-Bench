@@ -801,3 +801,48 @@ fn host_not_quiet_warns_and_keeps_the_run() {
     assert!(d.contains("600 s") && d.contains("CPU 52 %") && d.contains("C: 14 %"), "{d}");
     assert_eq!(r["validity"]["valid"], base["validity"]["valid"]);
 }
+
+/// int1 (2026-12-04): a 14.9 s frame began inside a shot and was presented after its end; it was
+/// counted nowhere (FRAMES_MISSING, SEGMENT_INCOMPLETE). A frame straddling the end is the shot's hitch.
+#[test]
+fn a_frame_straddling_a_shot_end_is_its_hitch_not_missing_data() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let base = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").unwrap()["t"].as_f64().unwrap();
+    let seg = |r: &Value| r["segments"].as_array().unwrap().iter().find(|s| s["id"] == "kitchen-hold-b").unwrap().clone();
+    let codes = |r: &Value| seg(r)["flags"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let end = t0 + seg(&base)["planned_end_s"].as_f64().unwrap();
+    let frames = run.frames.clone().unwrap();
+    // the last frame presented 2 s before the shot's end; the next one takes 5 s
+    let p = frames.iter().filter(|f| f.0 < end - 2.0).last().unwrap().0;
+    let with = |stall: Option<f64>| {
+        let mut r2 = runfolder::load(&golden("synthetic-run"), true).unwrap();
+        let mut fr: Vec<(f64, f64)> = frames.iter().copied().filter(|f| !(f.0 > p && f.0 <= p + 5.0)).collect();
+        if let Some(ms) = stall {
+            fr.push((p + ms / 1000.0, ms));
+            fr.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap());
+        }
+        r2.log_times = fr.iter().map(|f| f.0).collect();
+        r2.frames = Some(fr);
+        report::build(&r2, &sc, &path, &preset, &fixture, &opt).unwrap()
+    };
+    let r = with(Some(5000.0));
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let ft = &seg(&r)["frame_time"];
+    assert_eq!(ft["max_ms"], json!(5000.0));
+    assert_eq!(ft["hitches"]["ge_1000ms"]["count"], json!(1));
+    let c = codes(&r);
+    assert!(c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
+    assert!(!c.contains(&"FRAMES_MISSING".to_string()) && !c.contains(&"SEGMENT_INCOMPLETE".to_string()), "{c:?}");
+    // the same hole with no frame to explain it is still missing data
+    let r = with(None);
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let c = codes(&r);
+    assert!(c.contains(&"FRAMES_MISSING".to_string()), "{c:?}");
+    assert!(!c.contains(&"SHOT_NOT_READY".to_string()), "{c:?}");
+}

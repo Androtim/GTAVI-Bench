@@ -29,6 +29,7 @@ LOG_GAP_S = 2.0                   # a silence in the layer's per-second records 
 SAMPLE_GAP_FACTOR = 3.0           # a memory sample gap longer than 3x the interval counts as dropped
 CAMERA_DEV_EPS = 1e-4
 TIMING_TOLERANCE_S = 0.05
+TAIL_FRAME_MIN_S = 0.1            # a frame in progress at a window's end with this much inside belongs to it (int1)
 SHOT_STALL_MS = 2000.0            # a frame this long in a measured window: the shot is not ready (defect 30)
 READY_DRAWS = 1000                # a measured window whose stats lines drop below this many draws is not a ready scene
 
@@ -151,12 +152,17 @@ def io_block(run: RunData, a: float, b: float) -> dict:
     return out
 
 
+def frame_in(t: float, ms: float, a: float, b: float) -> bool:
+    """Frame (present time, ms) in [a, b): presented inside it, or in progress at its end with TAIL_FRAME_MIN_S inside."""
+    return a <= t < b or (t >= b and b - max(t - ms / 1000.0, a) >= TAIL_FRAME_MIN_S)
+
+
 def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, float | None, int]:
     """Frame statistics over [a, b): per-frame by present time, or per-second lines fully inside."""
     if run.frames is not None:
-        sel = [(t, ms) for t, ms in run.frames if a <= t < b]
+        sel = [(t, ms) for t, ms in run.frames if frame_in(t, ms, a, b)]
         st = frame_stats([ms for _, ms in sel]) if sel else empty_stats("exact_per_frame")
-        return st, (sel[0][0] if sel else None), (sel[-1][0] if sel else None), 0
+        return st, (sel[0][0] if sel else None), (min(sel[-1][0], b) if sel else None), 0
     lines = run.summary_lines or []
     inside = [l for l in lines if l.t_end - l.span_s >= a and l.t_end <= b]
     straddle = sum(1 for l in lines if l not in inside and l.t_end > a and l.t_end - l.span_s < b)
@@ -169,7 +175,7 @@ def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, f
 def _longest_frame_in(run: RunData, a: float, b: float) -> float | None:
     """The longest frame in [a, b): per frame, else the longest of the summary lines overlapping it."""
     if run.frames is not None:
-        return max((ms for t, ms in run.frames if a <= t < b), default=None)
+        return max((ms for t, ms in run.frames if frame_in(t, ms, a, b)), default=None)
     return max((l.longest_ms for l in (run.summary_lines or []) if l.t_end > a and l.t_end - l.span_s < b), default=None)
 
 
@@ -486,7 +492,10 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
             if any(a <= e["t"] < b for e in live_sets):
                 flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a layer switch was changed live inside a measured segment", seg["id"])
                 sflags.append("SETTING_CHANGED_IN_SEGMENT")
-            gaps = [y - x for x, y in zip(run.log_times, run.log_times[1:]) if a <= x < b and y - x > LOG_GAP_S]
+            if run.frames is not None:  # a gap the next frame's own time explains is a hitch, not missing data
+                gaps = [y - x for (x, _), (y, ms) in zip(run.frames, run.frames[1:]) if a <= x < b and y - x - ms / 1000.0 > LOG_GAP_S]
+            else:
+                gaps = [y - x for x, y in zip(run.log_times, run.log_times[1:]) if a <= x < b and y - x > LOG_GAP_S]
             if gaps:
                 flags.add("FRAMES_MISSING", "warn", f"layer records stop for up to {max(gaps):.1f} s", seg["id"])
                 sflags.append("FRAMES_MISSING")
@@ -538,7 +547,7 @@ def build(run: RunData, scenario: Loaded, path: Loaded, preset: Loaded, layer: s
 
     # --- run summary over all measured segments
     if run.frames is not None:
-        pooled = [ms for t, ms in run.frames if any(a <= t < b for a, b in steady_windows)]
+        pooled = [ms for t, ms in run.frames if any(frame_in(t, ms, a, b) for a, b in steady_windows)]
         run_ft = frame_stats(pooled) if pooled else empty_stats("exact_per_frame")
     else:
         pooled_lines = [l for l in (run.summary_lines or [])

@@ -29,6 +29,16 @@ pub const SHOT_STALL_MS: f64 = 2000.0;
 /// Flags from the title's idle camera (IDLE_CAMERA_ACTIVE, IDLE_CAMERA_NOT_ACTIVE, a map's own):
 /// information only, never on the card, never in the score (owner, 2026-12-04).
 pub const IDLE_CAMERA_PREFIX: &str = "IDLE_CAMERA";
+/// A frame still in progress at a window's end belongs to the window too when at least this much
+/// of it lies inside (a hitch: int1, 2026-12-04, a 14.9 s frame began 7 s before a shot's end and
+/// was counted nowhere).
+pub const TAIL_FRAME_MIN_S: f64 = 0.1;
+
+/// Frame `f` (present time, ms) belongs to [a, b): presented inside it, or still in progress at
+/// its end with at least [`TAIL_FRAME_MIN_S`] of it inside the window.
+pub fn frame_in(f: &(f64, f64), a: f64, b: f64) -> bool {
+    (a <= f.0 && f.0 < b) || (f.0 >= b && b - (f.0 - f.1 / 1000.0).max(a) >= TAIL_FRAME_MIN_S)
+}
 
 /// A report document. It is kept as JSON (its schema is the contract); see `schema/report.schema.json`.
 pub type Report = Value;
@@ -274,9 +284,10 @@ fn io_block(run: &RunData, a: f64, b: f64) -> Value {
 
 fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Option<f64>, u64) {
     if let Some(frames) = &run.frames {
-        let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| a <= f.0 && f.0 < b).collect();
+        let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| frame_in(f, a, b)).collect();
         let st = if sel.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&sel.iter().map(|f| f.1).collect::<Vec<_>>()) };
-        return (st, sel.first().map(|f| f.0), sel.last().map(|f| f.0), 0);
+        // a frame in progress at the end covers the window up to its end
+        return (st, sel.first().map(|f| f.0), sel.last().map(|f| f.0.min(b)), 0);
     }
     let lines = run.summary_lines.as_deref().unwrap_or(&[]);
     let is_inside = |l: &crate::stats::SummaryLine| l.t_end - l.span_s >= a && l.t_end <= b;
@@ -290,7 +301,7 @@ fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Optio
 /// line whose interval overlaps the window (a long frame straddling its start counts).
 fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
     if let Some(frames) = &run.frames {
-        return frames.iter().filter(|f| a <= f.0 && f.0 < b).map(|f| f.1).reduce(f64::max);
+        return frames.iter().filter(|f| frame_in(f, a, b)).map(|f| f.1).reduce(f64::max);
     }
     run.summary_lines.as_deref().unwrap_or(&[]).iter().filter(|l| l.t_end > a && l.t_end - l.span_s < b).map(|l| l.longest_ms).reduce(f64::max)
 }
@@ -1057,7 +1068,12 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a layer switch was changed live inside a measured segment", Some(id));
                 sf.push("SETTING_CHANGED_IN_SEGMENT");
             }
-            let gaps: Vec<f64> = run.log_times.windows(2).filter(|w| a <= w[0] && w[0] < b && w[1] - w[0] > LOG_GAP_S).map(|w| w[1] - w[0]).collect();
+            // records missing: a gap the next record's own frame time does not explain (a long frame
+            // is a hitch, counted in the frame times, not missing data)
+            let gaps: Vec<f64> = match &run.frames {
+                Some(fr) => fr.windows(2).filter(|w| a <= w[0].0 && w[0].0 < b && w[1].0 - w[0].0 - w[1].1 / 1000.0 > LOG_GAP_S).map(|w| w[1].0 - w[0].0).collect(),
+                None => run.log_times.windows(2).filter(|w| a <= w[0] && w[0] < b && w[1] - w[0] > LOG_GAP_S).map(|w| w[1] - w[0]).collect(),
+            };
             if !gaps.is_empty() {
                 flags.add("FRAMES_MISSING", "warn", format!("layer records stop for up to {:.1} s", gaps.iter().copied().fold(f64::MIN, f64::max)), Some(id));
                 sf.push("FRAMES_MISSING");
@@ -1542,7 +1558,7 @@ pub fn semantic_errors(r: &Value) -> Vec<String> {
 /// Frames pooled over measured windows (exact per frame, else the per-second summary lines).
 fn pooled_frame_time(run: &RunData, windows: &[(f64, f64)]) -> Value {
     let st = if let Some(frames) = &run.frames {
-        let pooled: Vec<f64> = frames.iter().filter(|f| windows.iter().any(|(a, b)| *a <= f.0 && f.0 < *b)).map(|f| f.1).collect();
+        let pooled: Vec<f64> = frames.iter().filter(|f| windows.iter().any(|(a, b)| frame_in(f, *a, *b))).map(|f| f.1).collect();
         if pooled.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&pooled) }
     } else {
         let pooled: Vec<crate::stats::SummaryLine> = run.summary_lines.as_deref().unwrap_or(&[]).iter()

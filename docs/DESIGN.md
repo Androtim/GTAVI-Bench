@@ -381,6 +381,7 @@ corrected key needs no code change. Without that entry the tool uses its default
   no letterbox, depth of field or zoom;
 - `display.0x814396ba = 0`: the candidate master HUD key. It is 2 in the saves, with the HUD shown,
   and 0 is a guess for off.
+- every named on/off Display toggle of the bundled save (money and the rest of the player status, HUD notifications, help, tips, GPS route, interaction markers) = `false`: int1 kept the money display with the master key alone (`profset::DEFAULT_SET` lists them).
 
 The `profile-settings` event lists each key with its old and new value, and the checksums before
 and after. Whether the HUD is really off is judged per shot by `HUD_VISIBLE`. If the edit cannot be
