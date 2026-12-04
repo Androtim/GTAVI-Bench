@@ -75,6 +75,73 @@ fn pin_impossible(profile: &layers::Profile, map: Option<&Path>) -> Option<Strin
     }
 }
 
+/// The harness time asked for shot `shot`'s still (stills.json `all`, n 0), else the middle of
+/// its segment from markers.jsonl (a still the worker never got to).
+fn still_time(doc: &Value, run_dir: &Path, seg: &str, shot: &str) -> Option<f64> {
+    let asked = doc["all"].as_array().into_iter().flatten().find(|s| s["shot"] == shot && s["n"] == 0).and_then(|s| s["asked"].as_f64());
+    asked.or_else(|| {
+        let marks: Vec<Value> = std::fs::read_to_string(run_dir.join("markers.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+        let at = |ev: &str| marks.iter().find(|m| m["event"] == ev && m["id"] == seg).and_then(|m| m["t"].as_f64().or_else(|| m["planned"].as_f64()));
+        Some((at("segment-start")? + at("segment-end")?) / 2.0)
+    })
+}
+
+fn has_still(doc: &Value, shot: &str) -> bool {
+    doc["shots"].as_array().into_iter().flatten().any(|r| r["shot"] == shot)
+}
+
+/// Shot stills from the run's video for the measured shots the game window gave none
+/// (stillstall, 2026-12-04): stills.json `shots` gets them with `method` "video" and `video_s`, a
+/// `still-from-video` event (warn) each.
+fn stills_from_video(doc: &mut Value, segs: &[(String, Option<String>)], run_dir: &Path, start_epoch: f64, size: (u32, u32), ev: &EventLog) {
+    let mp4 = run_dir.join("video.mp4");
+    for (seg, shot) in segs {
+        let Some(shot) = shot.as_deref() else { continue };
+        if has_still(doc, shot) {
+            continue;
+        }
+        let Some(t) = still_time(doc, run_dir, seg, shot) else { continue };
+        let vs = ((t - start_epoch) * 1000.0).round() / 1000.0;
+        let grab_error = doc["all"].as_array().into_iter().flatten().find(|s| s["shot"] == shot && s["n"] == 0).map(|s| s["error"].clone()).unwrap_or(json!("the stills worker had not taken it"));
+        match bench_win::stills::still_from_video(run_dir, &mp4, shot, vs, Some(size)) {
+            Ok((file, w, h)) => {
+                if let Some(list) = doc["shots"].as_array_mut() {
+                    list.push(json!({"shot": shot, "segment": seg, "file": file, "width": w, "height": h, "method": "video", "video_s": vs}));
+                }
+                if let Some(s) = doc["all"].as_array_mut().and_then(|a| a.iter_mut().find(|s| s["shot"] == shot && s["n"] == 0)) {
+                    s["method"] = json!("video");
+                    s["file"] = json!(file);
+                }
+                ev.ev(json!({"event": "still-from-video", "severity": "warn", "shot": shot, "segment": seg, "video_s": vs, "file": file,
+                             "grab_error": grab_error, "detail": "the game window gave no picture: the still is the video's frame at the shot's scheduled time"}));
+            }
+            Err(e) => {
+                doc["video_errors"][shot] = json!(e);
+            }
+        }
+    }
+}
+
+/// The measured shots still without a still: a `still-missing` event (warn) each, with why; their
+/// "shot: why" list.
+fn stills_missing(doc: &mut Value, segs: &[(String, Option<String>)], no_video: &str, ev: &EventLog) -> Vec<String> {
+    let mut out = vec![];
+    for (seg, shot) in segs {
+        let Some(shot) = shot.as_deref() else { continue };
+        if has_still(doc, shot) {
+            continue;
+        }
+        let grab = doc["all"].as_array().into_iter().flatten().find(|s| s["shot"] == shot && s["n"] == 0)
+            .map(|s| s["error"].as_str().unwrap_or("no picture").to_string())
+            .unwrap_or_else(|| "the stills worker had not taken it when the run ended".into());
+        let video = doc["video_errors"][shot].as_str().map(String::from).unwrap_or_else(|| no_video.to_string());
+        let why = format!("game window: {grab}; video: {video}");
+        ev.ev(json!({"event": "still-missing", "severity": "warn", "shot": shot, "segment": seg, "reason": why}));
+        out.push(format!("{shot} ({why})"));
+    }
+    out
+}
+
 fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
@@ -2748,7 +2815,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
         }
         if win.visible && !warmup_pass {
-            stills = Some(bench_win::stills::Stills::start(win.hwnd, ctx.video_opt.source, &run_dir));
+            stills = Some(bench_win::stills::Stills::start(win.hwnd, pid, ctx.video_opt.source, &run_dir));
         }
         // the progress overlay on the game window only: never on a hidden, minimised, tiny, helper or
         // preload window, which would leave it on the desktop (owner, 2026-12-04: it sat over
@@ -3929,6 +3996,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     })();
     // picture checks from the shot stills, one image-check event per measured segment that ran,
     // written before the report is built: letterbox bars (the idle camera), softening, the HUD
+    // stills.json, kept for the video fallback once the recorder has stopped
+    let mut stills_doc: Option<Value> = None;
+    if stills.is_none() && !warmup_pass {
+        // no stills worker: no shot gets a picture, and the run says why (never silently)
+        let why = if window_visible { "the stills worker could not start" } else { "the game window was hidden or never shown: Windows Graphics Capture needs a shown window" };
+        ev.ev(json!({"event": "stills", "taken": 0, "errors": 0, "status": "not taken", "severity": "warn", "reason": why}));
+        pr.warnings.push(format!("no shot stills were taken: {why}"));
+    }
     if let Some(st) = stills.take() {
         for (seg, shot) in &still_segs {
             let v = st.verdict(seg, Duration::from_secs(10));
@@ -3957,9 +4032,21 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
         ev.ev(json!({"event": "stills", "taken": all.len() - errors.len(), "errors": errors.len(), "contact_sheet": contact,
                      "hero": doc["hero"]["file"], "grab_ms_median": doc["grab_ms"]["median"], "grab_ms_max": doc["grab_ms"]["max"]}));
-        if !errors.is_empty() {
-            pr.warnings.push(format!("{} shot still(s) could not be taken: {}", errors.len(), errors.join("; ")));
+        // a still that was not a fresh frame at its time is said so (late after a stall, or the
+        // window's held picture), with its delay
+        for s in all.iter().filter(|s| s.method.as_deref().is_some_and(|m| m != "normal")) {
+            ev.ev(json!({"event": "still-not-normal", "severity": "warn", "shot": s.shot, "segment": s.segment, "n": s.n, "method": s.method,
+                         "delay_s": s.delay_s, "attempts": s.attempts, "after_shot_end": s.taken.map(|t| t > s.shot_end),
+                         "detail": match s.method.as_deref() {
+                             Some("late") => "no fresh frame at the scheduled time (a stall): the first one after it",
+                             _ => "no fresh frame until the shot's end: the window's held picture (the last frame the game presented)",
+                         }}));
         }
+        let n1_errors: Vec<&String> = errors.iter().filter(|e| !e.contains(" #0: ")).collect();
+        if !n1_errors.is_empty() {
+            pr.warnings.push(format!("{} picture-check still(s) could not be taken: {}", n1_errors.len(), n1_errors.iter().map(|e| e.as_str()).collect::<Vec<_>>().join("; ")));
+        }
+        stills_doc = Some(doc);
     }
     let body = body.map_err(|e| {
         // the process ended on its own: a crash (NTSTATUS exit code or an "unhandled exception" line) is said so
@@ -4255,10 +4342,29 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let vm = bench_win::video::video_markers(&marks, t, res.duration_s, &shot_names);
             let _ = std::fs::write(run_dir.join("video-markers.json"), serde_json::to_string_pretty(&vm).unwrap_or_default());
         }
+        // a measured shot with no still from the window gets one from the video (the last resort)
+        if let (Some(doc), Some(t), true) = (stills_doc.as_mut(), res.start_epoch, res.status == "recorded") {
+            stills_from_video(doc, &still_segs, &run_dir, t, (res.width, res.height), &ev);
+        }
         video_result = serde_json::to_value(&res).unwrap_or(Value::Null);
         ev.ev(json!({"event": "recorder-stopped", "status": res.status, "error": video_error, "frames_written": res.frames_written,
                      "frames_dropped": res.frames_dropped, "cpu_core_share": res.cpu_core_share, "stills": res.stills.len(),
                      "stop_s": res.stop_s, "stuck": res.stuck, "mp4_finished": res.mp4_finished}));
+    }
+    // every measured shot without a picture is said so, with why (never silently)
+    if let Some(doc) = stills_doc.as_mut() {
+        let no_video = if video_status == "recorded" { "the video has no frame there".to_string() } else {
+            format!("no video to take it from ({}{})", video_status, video_error.as_deref().map(|e| format!(": {e}")).unwrap_or_default())
+        };
+        let missing = stills_missing(doc, &still_segs, &no_video, &ev);
+        let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&*doc).unwrap_or_default());
+        if !missing.is_empty() {
+            pr.warnings.push(format!("{} shot(s) have no still: {}", missing.len(), missing.join("; ")));
+        }
+        let from_video: Vec<String> = doc["shots"].as_array().into_iter().flatten().filter(|r| r["method"] == "video").filter_map(|r| r["shot"].as_str().map(String::from)).collect();
+        if !from_video.is_empty() {
+            pr.warnings.push(format!("{} shot still(s) came from the video (the game window gave no picture): {}", from_video.len(), from_video.join(", ")));
+        }
     }
     if let Some(w) = watch.as_mut() {
         w.poll();
@@ -5013,6 +5119,34 @@ fn clock_pretest_s(pretest_s: f64, warmup_pass: bool) -> f64 {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_shot_without_a_still_is_never_silent() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-stillmiss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("markers.jsonl"), concat!(
+            "{\"event\":\"segment-start\",\"id\":\"c\",\"t\":100.0}
+",
+            "{\"event\":\"segment-end\",\"id\":\"c\",\"t\":116.0}
+")).unwrap();
+        let ev = EventLog { dir: dir.clone(), lock: Arc::new(Mutex::new(())) };
+        // a: taken; b: its grabs failed; c: the worker never got to it
+        let mut doc = json!({"shots": [{"shot": "a", "file": "stills/a-0.jpg"}],
+            "all": [{"shot": "a", "n": 0, "asked": 10.0}, {"shot": "b", "n": 0, "asked": 50.0, "error": "no frame from the game window within 4 s"}]});
+        let segs = vec![("a".to_string(), Some("a".to_string())), ("b".to_string(), Some("b".to_string())),
+                        ("c".to_string(), Some("c".to_string())), ("t".to_string(), None)];
+        assert_eq!(still_time(&doc, &dir, "b", "b"), Some(50.0));
+        assert_eq!(still_time(&doc, &dir, "c", "c"), Some(108.0));
+        // the video could not give b's (an error is kept per shot)
+        doc["video_errors"]["b"] = json!("no video frame at 40.0 s");
+        let missing = stills_missing(&mut doc, &segs, "no video to take it from (failed)", &ev);
+        assert_eq!(missing, vec!["b (game window: no frame from the game window within 4 s; video: no video frame at 40.0 s)".to_string(),
+                                 "c (game window: the stills worker had not taken it when the run ended; video: no video to take it from (failed))".to_string()]);
+        let events = std::fs::read_to_string(dir.join("events.jsonl")).unwrap();
+        assert_eq!(events.matches("\"still-missing\"").count(), 2, "{events}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use super::*;
 
     /// A warm-up's moving shot plays 2x while nothing is made and 1x again as soon as something is

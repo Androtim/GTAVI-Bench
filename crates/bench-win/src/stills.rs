@@ -180,9 +180,25 @@ where
 }
 
 impl Stills {
-    /// Start the worker for the window `hwnd`; stills go to `run_dir/stills`.
-    pub fn start(hwnd: isize, source: Source, run_dir: &Path) -> Stills {
-        Stills::start_with(run_dir, move |timeout| grab_frame(hwnd, source, timeout).map_err(|e| e.to_string()))
+    /// Start the worker for the window `hwnd` of process `pid`; stills go to `run_dir/stills`. A
+    /// game that closes its window and opens another is followed: when the window is gone, the
+    /// process's game window is looked up again (`pid` 0: never).
+    pub fn start(hwnd: isize, pid: u32, source: Source, run_dir: &Path) -> Stills {
+        let cur = Mutex::new(hwnd);
+        Stills::start_with(run_dir, move |timeout| {
+            let mut h = cur.lock().unwrap_or_else(|e| e.into_inner());
+            let r = grab_frame(*h, source, timeout).map_err(|e| e.to_string());
+            match r {
+                Err(e) if e.contains(WINDOW_GONE) && pid != 0 => match crate::winproc::game_window(pid, true).filter(|w| w.hwnd != *h) {
+                    Some(w) => {
+                        *h = w.hwnd;
+                        grab_frame(*h, source, timeout).map_err(|e| e.to_string())
+                    }
+                    None => Err(e),
+                },
+                r => r,
+            }
+        })
     }
 
     /// The same with any picture source (tests).
@@ -313,6 +329,19 @@ impl Stills {
         }
         (g.done.clone(), contact)
     }
+}
+
+/// A shot's still from the run's video (the last resort, after the recorder has finished the
+/// MP4): the frame at `video_s`, saved as `stills/<shot>-0.jpg`; (file relative to the run folder,
+/// width, height). `want`: the recorder's output size.
+pub fn still_from_video(run_dir: &Path, mp4: &Path, shot: &str, video_s: f64, want: Option<(u32, u32)>) -> std::result::Result<(String, u32, u32), String> {
+    let (w, h, bgr) = crate::video::frame_from_mp4(mp4, video_s, want).map_err(|e| e.to_string())?;
+    let dir = run_dir.join("stills");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("stills folder: {e}"))?;
+    let name = format!("{}-0.jpg", safe_name(shot));
+    let _com = ComGuard::init();
+    write_jpeg(&dir.join(&name), &bgr, w, h, 3).map_err(|e| format!("JPEG: {e}"))?;
+    Ok((format!("stills/{name}"), w, h))
 }
 
 impl Drop for Stills {

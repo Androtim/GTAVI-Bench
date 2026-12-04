@@ -40,6 +40,15 @@ pub fn frame_in(f: &(f64, f64), a: f64, b: f64) -> bool {
     (a <= f.0 && f.0 < b) || (f.0 >= b && b - (f.0 - f.1 / 1000.0).max(a) >= TAIL_FRAME_MIN_S)
 }
 
+/// [`frame_in`] where a frame counts in one measured window at most: the tail rule (a frame in
+/// progress at the window's end) does not apply when the frame presents inside one of `measured`
+/// (stillstall, 2026-12-04: a 10 s stall presented 3.3 s into a shot was also the settle before
+/// it's tail frame). A stall that presents in an unmeasured segment or after the last one still
+/// counts in the measured window where it was under way.
+pub fn frame_in_once(f: &(f64, f64), a: f64, b: f64, measured: &[(f64, f64)]) -> bool {
+    (a <= f.0 && f.0 < b) || (frame_in(f, a, b) && !measured.iter().any(|(x, y)| *x <= f.0 && f.0 < *y))
+}
+
 /// A report document. It is kept as JSON (its schema is the contract); see `schema/report.schema.json`.
 pub type Report = Value;
 
@@ -282,9 +291,9 @@ fn io_block(run: &RunData, a: f64, b: f64) -> Value {
     Value::Object(m)
 }
 
-fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Option<f64>, u64) {
+fn frame_block(run: &RunData, a: f64, b: f64, measured: &[(f64, f64)]) -> (FrameStats, Option<f64>, Option<f64>, u64) {
     if let Some(frames) = &run.frames {
-        let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| frame_in(f, a, b)).collect();
+        let sel: Vec<&(f64, f64)> = frames.iter().filter(|f| frame_in_once(f, a, b, measured)).collect();
         let st = if sel.is_empty() { empty_stats("exact_per_frame") } else { frame_stats(&sel.iter().map(|f| f.1).collect::<Vec<_>>()) };
         // a frame in progress at the end covers the window up to its end; a long frame (a stall,
         // at least TAIL_FRAME_MIN_S) under way at the start covers it from the start, as does a
@@ -307,9 +316,9 @@ fn frame_block(run: &RunData, a: f64, b: f64) -> (FrameStats, Option<f64>, Optio
 
 /// The longest frame (ms) in [a, b): per frame by present time, else the longest of every summary
 /// line whose interval overlaps the window (a long frame straddling its start counts).
-fn longest_frame_in(run: &RunData, a: f64, b: f64) -> Option<f64> {
+fn longest_frame_in(run: &RunData, a: f64, b: f64, measured: &[(f64, f64)]) -> Option<f64> {
     if let Some(frames) = &run.frames {
-        return frames.iter().filter(|f| frame_in(f, a, b)).map(|f| f.1).reduce(f64::max);
+        return frames.iter().filter(|f| frame_in_once(f, a, b, measured)).map(|f| f.1).reduce(f64::max);
     }
     run.summary_lines.as_deref().unwrap_or(&[]).iter().filter(|l| l.t_end > a && l.t_end - l.span_s < b).map(|l| l.longest_ms).reduce(f64::max)
 }
@@ -448,9 +457,10 @@ pub fn present_choice(run: &RunData, windows: &[(String, f64, f64)]) -> PresentC
     let (Some(port), Some(pres)) = (&run.frames, &run.present_frames) else {
         return PresentChoice::Fallback("the present capture recorded fewer than 2 presents on the game's main swap chain".into());
     };
+    let mw: Vec<(f64, f64)> = windows.iter().map(|(_, a, b)| (*a, *b)).collect();
     for (id, a, b) in windows {
         let inside = |f: &[(f64, f64)]| -> (usize, f64) {
-            let sel: Vec<&(f64, f64)> = f.iter().filter(|x| frame_in(x, *a, *b)).collect();
+            let sel: Vec<&(f64, f64)> = f.iter().filter(|x| frame_in_once(x, *a, *b, &mw)).collect();
             let span = match (sel.first(), sel.last()) {
                 (Some(f0), Some(f1)) if sel.len() >= 2 => f1.0.min(*b) - (f0.0 - f0.1 / 1000.0).max(*a),
                 _ => 0.0,
@@ -478,11 +488,12 @@ pub fn present_choice(run: &RunData, windows: &[(String, f64, f64)]) -> PresentC
 /// (see [`XCHECK_MEDIAN_MS`]). None when the present events are not the source over a port's log.
 fn frame_cross_check(run: &RunData, windows: &[(String, f64, f64)]) -> Option<(Value, Vec<String>)> {
     let (Some(pres), Some(port)) = (&run.frames, &run.layer_frames) else { return None };
+    let mw: Vec<(f64, f64)> = windows.iter().map(|(_, a, b)| (*a, *b)).collect();
     let mut rows = vec![];
     let mut off = vec![];
     let mut all = true;
     for (id, a, b) in windows {
-        let pick = |f: &[(f64, f64)]| -> Vec<f64> { f.iter().filter(|x| frame_in(x, *a, *b)).map(|x| x.1).collect() };
+        let pick = |f: &[(f64, f64)]| -> Vec<f64> { f.iter().filter(|x| frame_in_once(x, *a, *b, &mw)).map(|x| x.1).collect() };
         let (e, p) = (pick(pres), pick(port));
         if e.is_empty() || p.is_empty() {
             continue;
@@ -1073,6 +1084,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let measured_windows: Vec<(String, f64, f64)> = defs::plan(&path.data).iter().filter(|s| s.measured)
         .map(|s| { let (a, b) = seg_window(run, s, t0); (s.id.clone(), a, b) }).collect();
     let choice = present_choice(run, &measured_windows);
+    // a frame counts in one measured window at most (frame_in_once)
+    let mw: Vec<(f64, f64)> = measured_windows.iter().map(|(_, a, b)| (*a, *b)).collect();
     let promoted: RunData;
     let run: &RunData = if choice == PresentChoice::Use {
         let mut r = run.clone();
@@ -1279,7 +1292,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             flags.add(code, sev, format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
             state_codes.push(code.to_string());
         }
-        let (ft, s_start, s_end, straddle) = frame_block(run, a, b);
+        let (ft, s_start, s_end, straddle) = frame_block(run, a, b, &mw);
         let (mem, mem_notes) = memory_block(run, a, b);
         let cam = camera_block(run, a, b);
         let draws: Vec<f64> = run.host_lines.iter().filter(|h| a <= h.t && h.t < b).map(|h| h.draws).collect();
@@ -1325,7 +1338,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             // statistics and is flagged LONG_STALL (warn). Only a streaming shot, which measures the
             // world arriving, still reads it as the world not being ready. The shot is not ready only
             // by the draws check above or the runner's `shot-check` as it started below.
-            let long_stall = longest_frame_in(run, a, b).filter(|ms| *ms >= SHOT_STALL_MS);
+            let long_stall = longest_frame_in(run, a, b, &mw).filter(|ms| *ms >= SHOT_STALL_MS);
             if let Some(ms) = long_stall.filter(|_| streaming) {
                 not_ready.push(format!("a frame of {:.1} s{}", ms / 1000.0, if run.frames.is_some() { "" } else { " (an interval average)" }));
             }
@@ -2243,13 +2256,18 @@ mod capture_start_tests {
         assert_eq!(present_choice(&run, &w), PresentChoice::Use);
         // the presents as the source keep the stall in the shot
         assert!(crate::runfolder::use_present_frames(&mut run));
-        let (st, s0, s1, _) = frame_block(&run, 1002.0, 1018.0);
+        let (st, s0, s1, _) = frame_block(&run, 1002.0, 1018.0, &[(1002.0, 1018.0)]);
         assert_eq!(st.frames, 260);
         assert_eq!(st.max_ms, Some(10009.153));
         // the stall covers the shot from its start: no SEGMENT_INCOMPLETE
         assert_eq!((s0, s1.map(|v| (v * 1000.0).round() / 1000.0)), (Some(1002.0), Some(1017.98)));
-        // the settle before it, where the stall was in progress at the end: start before end
-        let (st, s0, s1, _) = frame_block(&run, 1000.0, 1002.0);
+        // the settle before it, where the stall was in progress at the end: the stall presents in
+        // the measured shot and counts there only
+        let (st, s0, s1, _) = frame_block(&run, 1000.0, 1002.0, &[(1002.0, 1018.0)]);
+        assert_eq!((st.frames, s0, s1), (0, None, None));
+        // without a measured window holding its present time it is the settle's tail frame: the
+        // settle starts at its start, not after its end
+        let (st, s0, s1, _) = frame_block(&run, 1000.0, 1002.0, &[]);
         assert_eq!(st.frames, 1);
         assert_eq!((s0, s1), (Some(1000.0), Some(1002.0)));
     }

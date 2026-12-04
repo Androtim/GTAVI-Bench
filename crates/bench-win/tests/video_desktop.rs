@@ -95,6 +95,12 @@ fn check(dir: &Path, r: &VideoResult, secs: f64, fps: u32, max_w: u32) {
         assert!((r.ticks as f64 - expected).abs() <= expected * 0.1, "ticks {} vs {expected}", r.ticks);
     }
     assert_eq!((probe.width, probe.height), (r.width, r.height));
+    // a shot's still from the video (the stills' last resort): the frame at a time inside it
+    let (w, h, bgr) = bench_win::video::frame_from_mp4(&mp4, secs * 0.5, Some((r.width, r.height))).expect("a frame from the MP4");
+    assert_eq!((w, h, bgr.len()), (r.width, r.height, (r.width * r.height * 3) as usize));
+    assert!(bgr.iter().any(|v| *v > 16), "the frame is not black");
+    let (sf, _, _) = bench_win::stills::still_from_video(dir, &mp4, "shot-v", secs * 0.5, Some((r.width, r.height))).expect("a still from the MP4");
+    assert!(dir.join(sf).is_file());
     assert_eq!(r.stills.len(), 2, "two stills in the recording, the third after its end: {r:?}");
     for s in &r.stills {
         let p = dir.join(&s.file);

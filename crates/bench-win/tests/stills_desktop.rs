@@ -62,7 +62,7 @@ fn stills_cost_the_fake_game_little_and_are_saved() {
         // the baseline: 4 s of frames without stills
         std::thread::sleep(Duration::from_secs(5));
         let base_end = frames(&log).last().map(|f| f.1).unwrap_or(0.0);
-        let st = Stills::start(win.hwnd, Source::WindowDc, &dir2);
+        let st = Stills::start(win.hwnd, 0, Source::WindowDc, &dir2);
         // two stills a segment, as the run takes them (middle and near the end), 4 segments
         for k in 0..4 {
             let seg = format!("shot-{k}");
