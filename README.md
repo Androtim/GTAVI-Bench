@@ -41,8 +41,8 @@ The benchmark save is built in. The tool copies it into each run. It never touch
 
 ## What a run does
 
-1. It checks the machine (free memory, other heavy programs) and closes only the programs you
-   listed in `close_apps` in the config. The list is empty by default.
+1. It checks the machine (free memory, other heavy programs) and notes what it finds in the report.
+   It never closes any of your programs.
 2. It starts the game through the layer in the background, muted, and presses the button on the
    title screen once.
 3. When the world has loaded, it plays the benchmark: **16 shots**, 226 seconds in all. There are
