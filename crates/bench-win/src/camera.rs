@@ -1767,72 +1767,136 @@ pub const FOCUS_VEL_DT: f64 = 0.05;
 
 /// The path's clock: timeline seconds since `t0`, which the streaming gate can hold at a moment of
 /// the timeline (the player keeps that segment's pose meanwhile) and release, shifting the rest of
-/// the timeline by the time held (docs/DESIGN.md, "Streaming focus"). Shared by the run thread
-/// and the path player.
+/// the timeline by the time held (docs/DESIGN.md, "Streaming focus"). A warm-up pass can also run
+/// it faster than the host clock for a while ([`TimelineClock::set_rate`]: a moving shot played
+/// faster while no shader is being made). Shared by the run thread and the path player.
 pub struct TimelineClock {
     pub t0: f64,
-    offset: std::sync::atomic::AtomicU64,
-    hold: std::sync::atomic::AtomicU64,
+    st: std::sync::Mutex<ClockState>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ClockState {
+    /// At rate 1: timeline = wall - t0 - offset. At another rate, the timeline at `anchor` (wall)
+    /// is `anchor - t0 - offset` and it runs `rate` timeline seconds per host second from there.
+    offset: f64,
+    hold: Option<f64>,
+    rate: f64,
+    anchor: f64,
+}
+
+impl ClockState {
+    fn at(&self, t0: f64, wall: f64) -> f64 {
+        if let Some(h) = self.hold {
+            return h;
+        }
+        if self.rate == 1.0 {
+            wall - t0 - self.offset
+        } else {
+            (self.anchor - t0 - self.offset) + (wall - self.anchor) * self.rate
+        }
+    }
 }
 
 impl TimelineClock {
     pub fn new(t0: f64) -> TimelineClock {
-        use std::sync::atomic::AtomicU64;
-        TimelineClock { t0, offset: AtomicU64::new(0f64.to_bits()), hold: AtomicU64::new(f64::NAN.to_bits()) }
+        TimelineClock { t0, st: std::sync::Mutex::new(ClockState { offset: 0.0, hold: None, rate: 1.0, anchor: t0 }) }
     }
 
-    fn get(a: &std::sync::atomic::AtomicU64) -> f64 {
-        f64::from_bits(a.load(std::sync::atomic::Ordering::SeqCst))
+    fn state(&self) -> std::sync::MutexGuard<'_, ClockState> {
+        self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Timeline seconds at host time `wall` (the held moment while held).
     pub fn at(&self, wall: f64) -> f64 {
-        let h = Self::get(&self.hold);
-        if h.is_nan() { wall - self.t0 - Self::get(&self.offset) } else { h }
+        self.state().at(self.t0, wall)
     }
 
-    /// The host time timeline second `tl` falls on with the shift so far (a moment past a hold
-    /// moves on while held).
+    /// The host time timeline second `tl` falls on with the shift so far and the current rate (a
+    /// moment past a hold moves on while held).
     pub fn wall(&self, tl: f64) -> f64 {
-        self.t0 + Self::get(&self.offset) + tl
+        let s = self.state();
+        if s.rate == 1.0 || s.hold.is_some() {
+            self.t0 + s.offset + tl
+        } else {
+            s.anchor + (tl - (s.anchor - self.t0 - s.offset)) / s.rate
+        }
     }
 
-    /// Seconds the timeline has been held so far (released holds only).
+    /// Seconds the timeline is behind the host clock so far (holds released, less what skips and
+    /// faster play took off); at rate 1 it is constant between changes. Progress and time-left
+    /// figures use it: `wall - t0 - offset()` is the timeline now.
     pub fn offset(&self) -> f64 {
-        Self::get(&self.offset)
+        let s = *self.state();
+        if s.rate == 1.0 || s.hold.is_some() {
+            s.offset
+        } else {
+            let wall = now_epoch();
+            wall - self.t0 - s.at(self.t0, wall)
+        }
     }
 
     pub fn held(&self) -> bool {
-        !Self::get(&self.hold).is_nan()
+        self.state().hold.is_some()
+    }
+
+    /// The timeline's rate now (1: the host clock's).
+    pub fn rate(&self) -> f64 {
+        let s = self.state();
+        if s.hold.is_some() { 0.0 } else { s.rate }
+    }
+
+    /// From host time `wall` on, run the timeline `rate` times as fast as the host clock (1: as
+    /// fast). Not while held (returns false); the timeline keeps the moment it reads at `wall`.
+    pub fn set_rate(&self, wall: f64, rate: f64) -> bool {
+        let rate = if rate.is_finite() && rate > 0.0 { rate } else { 1.0 };
+        let mut s = self.state();
+        if s.hold.is_some() {
+            return false;
+        }
+        let tl = s.at(self.t0, wall);
+        s.offset = wall - self.t0 - tl;
+        s.anchor = wall;
+        s.rate = rate;
+        true
     }
 
     /// Move the timeline forward at host time `wall` so it reads `tl` (a warm-up pass cutting a
     /// settle or a still shot short). Not while held; never backwards. Returns the seconds skipped.
     pub fn skip_to(&self, wall: f64, tl: f64) -> f64 {
-        if self.held() {
+        let mut s = self.state();
+        if s.hold.is_some() {
             return 0.0;
         }
-        let at = self.at(wall);
+        let at = s.at(self.t0, wall);
         if tl <= at {
             return 0.0;
         }
-        self.offset.store((wall - self.t0 - tl).to_bits(), std::sync::atomic::Ordering::SeqCst);
+        s.offset = wall - self.t0 - tl;
+        s.anchor = wall;
         tl - at
     }
 
-    /// Hold the timeline at `tl`.
+    /// Hold the timeline at `tl` (a faster rate ends: the timeline continues at 1 after the release).
     pub fn hold(&self, tl: f64) {
-        self.hold.store(tl.to_bits(), std::sync::atomic::Ordering::SeqCst);
+        let mut s = self.state();
+        s.hold = Some(tl);
+        s.rate = 1.0;
     }
 
     /// Release a hold at host time `wall`: the timeline continues from the held moment.
     pub fn release(&self, wall: f64) {
-        let h = Self::get(&self.hold);
-        if !h.is_nan() {
-            self.offset.store((wall - self.t0 - h).to_bits(), std::sync::atomic::Ordering::SeqCst);
-            self.hold.store(f64::NAN.to_bits(), std::sync::atomic::Ordering::SeqCst);
+        let mut s = self.state();
+        if let Some(h) = s.hold.take() {
+            s.offset = wall - self.t0 - h;
+            s.anchor = wall;
+            s.rate = 1.0;
         }
     }
+}
+
+fn now_epoch() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 /// camera-hold.csv's header when the path player owns the frame: [`HOLD_HEADER`] plus the
@@ -1961,7 +2025,8 @@ pub fn play_path_on(rp: &CameraPin, plan: &bench_core::campath::CameraPlan, tl: 
                 if let Some(SegPlan::Move(m)) = cur.map(|i| &plan.segs[i].plan) {
                     let ts = tl.at(now) - plan.segs[cur.unwrap()].start;
                     if let (Some(a), Some(b)) = (rp.focus_world(&m.at(ts)), rp.focus_world(&m.at(ts + FOCUS_VEL_DT))) {
-                        let k = if tl.held() { 0.0 } else { 1.0 / FOCUS_VEL_DT as f32 }; // held: standing still
+                        // held: standing still; played faster (a warm-up): the camera moves that much faster
+                        let k = (tl.rate() / FOCUS_VEL_DT) as f32;
                         let v = [(b[0] - a[0]) * k, (b[1] - a[1]) * k, (b[2] - a[2]) * k];
                         if rp.move_focus(a, v).is_ok() {
                             focus_writes += 1;
@@ -2239,6 +2304,37 @@ mod tests {
         assert_eq!(c.offset(), 25.0);
         assert_eq!(c.at(131.0), 6.0);
         assert_eq!(c.wall(10.0), 135.0);
+    }
+
+    #[test]
+    fn timeline_clock_runs_faster_and_back() {
+        let c = TimelineClock::new(100.0);
+        assert_eq!(c.rate(), 1.0);
+        // at 102 (timeline 2) the path plays 2x: 4 host seconds later the timeline reads 10
+        assert!(c.set_rate(102.0, 2.0));
+        assert_eq!(c.at(102.0), 2.0);
+        assert_eq!(c.at(106.0), 10.0);
+        assert_eq!(c.wall(10.0), 106.0, "the end of a segment moves closer");
+        assert_eq!(c.wall(14.0), 108.0);
+        // back to 1x at 106: it runs on from 10 at the host's pace
+        assert!(c.set_rate(106.0, 1.0));
+        assert_eq!(c.at(107.0), 11.0);
+        assert_eq!(c.offset(), -4.0, "4 s of the timeline were played in 2 s... ahead by 4");
+        assert_eq!(c.wall(20.0), 116.0);
+        // a hold ends a faster rate and is not changed by one
+        c.set_rate(107.0, 3.0);
+        c.hold(12.0);
+        assert_eq!(c.rate(), 0.0);
+        assert!(!c.set_rate(108.0, 2.0));
+        c.release(110.0);
+        assert_eq!((c.rate(), c.at(111.0)), (1.0, 13.0));
+        // a skip while faster keeps the rate
+        c.set_rate(111.0, 2.0);
+        assert_eq!(c.skip_to(111.0, 20.0), 7.0);
+        assert_eq!(c.at(112.0), 22.0);
+        // nonsense rates are 1
+        c.set_rate(112.0, f64::NAN);
+        assert_eq!(c.at(113.0), 23.0);
     }
 
     #[test]
