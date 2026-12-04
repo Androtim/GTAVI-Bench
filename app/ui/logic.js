@@ -12,7 +12,7 @@
   };
   const VALUE_LABELS = {
     "series-x": "Series X", "series-s": "Series S", dlss: "DLSS", title: "Game's own", none: "None", dlaa: "DLAA",
-    ultraperformance: "Ultra performance", fsr: "FSR", fsr4: "FSR 4", off: "Off", software: "Software",
+    ultraperformance: "Ultra performance", ultraquality: "Ultra quality", fsr: "FSR", xess: "XeSS", fsr4: "FSR 4", off: "Off", software: "Software",
     hardware: "Hardware", windowed: "Windowed", borderless: "Borderless", auto: "Auto", native: "Native",
   };
 
@@ -118,9 +118,9 @@
     for (let i = 2; ; i++) if (!taken.has(`${stem}-${i}`.toLowerCase())) return `${stem}-${i}`;
   }
 
-  /** Dropdown groups: base presets (locked) first, then custom ones, then definitions-folder ones. */
+  /** Dropdown groups: base presets first, then custom ones, then definitions-folder ones. */
   function presetGroups(presets) {
-    const groups = [["base", "Base presets (locked)"], ["custom", "Custom presets"], ["local", "Definitions folder"]];
+    const groups = [["base", "Base presets"], ["custom", "Custom presets"], ["local", "Definitions folder"]];
     return groups.map(([kind, label]) => ({
       kind, label,
       items: (presets || []).filter((p) => (p.kind || "base") === kind).map((p) => ({

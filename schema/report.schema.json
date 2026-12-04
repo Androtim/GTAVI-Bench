@@ -2170,7 +2170,9 @@
             "TITLE_PRESS_RETRIED",
             "TITLE_GATE_MANUAL",
             "IDLE_CAMERA_ACTIVE",
-            "IMAGE_SOFTENED"
+            "IMAGE_SOFTENED",
+            "PORTWATCH_OUTPUT_NOT_4K",
+            "PORTWATCH_NO_EVIDENCE"
           ]
         },
         "severity": {

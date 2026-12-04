@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/media/darner-run.gif" alt="A full GTAVI-Bench run (16 shots) on the Darner layer, 20x speed" width="560"></p>
+
 # GTAVI-Bench
 
 GTAVI-Bench is an offline benchmark for compatibility layers that run the Xbox Series build of
@@ -6,15 +8,12 @@ house and street every time, and writes a report with frame times, memory use an
 runs of the same preset can then be compared fairly.
 
 The program contains no game files and does not download any. You bring your own copy of the
-game and your own compatibility layer. It has nothing to do with online play.
+game and your own compatibility layer.
 
 ## What you need
 
 - Windows 10 or 11, 64-bit.
-- Microsoft Edge WebView2 Runtime. It is already part of Windows 11 and of current Windows 10.
 - Your own copy of the game and a compatibility layer to test.
-- A GPU that the layer supports. Optional: `nvidia-smi` (it comes with the NVIDIA driver) for GPU
-  counters, and your own PresentMon for frame generation counts.
 
 ## Quick start
 
@@ -35,15 +34,12 @@ game and your own compatibility layer. It has nothing to do with online play.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 
-Starting the game is off until you allow it once. If **Run** says launching is off, open
-`%LOCALAPPDATA%\GTAVI-Bench\app\config.toml`, and under `[run]` set `allow_launch = true`.
-
-The benchmark save is built in. The tool copies it into each run. It never touches your own saves.
+The benchmark game save is built in. The tool copies it into each run. It never touches your own saves.
 
 ## What a run does
 
-1. It checks the machine (free memory, other heavy programs) and closes only the programs you
-   listed in `close_apps` in the config. The list is empty by default.
+1. It checks the machine (free memory, other heavy programs) and notes what it finds in the report.
+   It never closes any of your programs.
 2. It starts the game through the layer in the background, muted, and presses the button on the
    title screen once.
 3. When the world has loaded, it plays the benchmark: **16 shots**, 226 seconds in all. There are
@@ -52,7 +48,26 @@ The benchmark save is built in. The tool copies it into each run. It never touch
    to load. The benchmark itself takes about 4 minutes.
 4. It closes the game, builds the report and prints where it is.
 
-The player never moves. Only the camera does.
+## The PortWatch preset
+
+The **PortWatch** preset follows the PortWatch test criteria: the game draws a **3840x2160**
+output with the upscaler on **Quality** (DLSS Quality on NVIDIA, FSR Quality on AMD, XeSS
+Ultra Quality on Intel; the tool picks the row from your main graphics card), and the evidence is a
+3840x2160 picture of the game in the world with the fps on it.
+
+- **Before the run** the tool checks that the game can draw at 3840x2160. Most layers draw at the
+  size of your Windows desktop. If your desktop is smaller, the run does not start and the message
+  tells you what to do: turn on your driver's supersampling (NVIDIA DSR 2.25x DL on a 1440p screen,
+  4.00x on a 1080p screen; AMD Virtual Super Resolution), set Windows' display resolution to
+  3840x2160, run, then set it back. **GTAVI-Bench never changes your display settings.**
+- **After the run** the run folder holds `portwatch-evidence.png`: the game window at full
+  resolution (not the desktop, not the video), with a stamp in the top-left corner such as
+  `GTAVI-Bench · 33.6 fps average · DLSS Quality · 3840×2160`. The tool checks the saved file is
+  3840x2160; if it is not, the report has the flag `PORTWATCH_OUTPUT_NOT_4K`. Check the file's size
+  in Explorer (Properties, Details) and post it yourself: the tool posts nothing anywhere.
+- Today only the NVIDIA row (DLSS) can be applied by a layer. On AMD or Intel the run is refused
+  with "This layer cannot apply: upscaler=fsr" (or `xess`) until a layer profile maps those
+  upscalers.
 
 ## Where the results go
 
@@ -105,8 +120,7 @@ is installed without your answer.
 ## Privacy
 
 Nothing is uploaded. The tool has no accounts and no telemetry. The only network use is the
-update check, and it talks to GitHub only. Reports hold no user name and no computer name. Check a
-report before you share it anyway.
+update check, and it talks to GitHub only. Reports hold no user name and no computer name.
 
 ## Command line
 

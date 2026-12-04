@@ -869,6 +869,21 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("VIDEO_COST_HIGH", "warn", format!("the video recorder used {} % of one core and dropped {} of {} frames; its cost may have affected the measurement",
             fixed(rec["cpu_core_share"].as_f64().unwrap_or(0.0) * 100.0, 1), py_str(&rec["frames_dropped"]), py_str(&rec["ticks"])), None);
     }
+    // PortWatch: the criteria ask for a 3840x2160 game frame (the run records the size it captured)
+    if let Some(pw) = meta.get("portwatch").filter(|v| v.is_object()) {
+        match (pw.pointer("/frame/width").and_then(|v| v.as_u64()), pw.pointer("/frame/height").and_then(|v| v.as_u64())) {
+            (Some(w), Some(h)) => {
+                if !crate::portwatch::frame_is_4k(w as u32, h as u32) {
+                    flags.add(crate::portwatch::FLAG_NOT_4K, "warn", format!("the captured game frame is {w}x{h}, not {}x{}: the PortWatch evidence does not meet the criteria",
+                        crate::portwatch::REQUIRED.0, crate::portwatch::REQUIRED.1), None);
+                }
+            }
+            _ => {
+                let why = pw.get("error").and_then(|v| v.as_str()).unwrap_or("not captured");
+                flags.add(crate::portwatch::FLAG_NO_EVIDENCE, "warn", format!("no full-resolution picture of the game window was captured ({why})"), None);
+            }
+        }
+    }
     let collectors = collectors_report(run);
     let enabled: Vec<String> = meta.get("collectors_enabled").and_then(|v| v.as_array()).into_iter().flatten().map(py_str).collect();
     let dropped: Vec<String> = collectors.iter().filter(|c| enabled.contains(&py_str(&c["name"])) && c["status"] != "measured").map(|c| py_str(&c["name"])).collect();
