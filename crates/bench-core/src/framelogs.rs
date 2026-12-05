@@ -138,8 +138,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// A finite number ("NaN", "inf" and the like are not: one would poison every sort and mean).
 fn pyfloat(s: &str) -> Option<f64> {
-    s.trim().parse().ok()
+    s.trim().parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 /// Milliseconds per unit of a CSV's elapsed-time column, told by its header name: a name ending in
@@ -150,8 +151,18 @@ pub fn elapsed_ms_per_unit(col: &str) -> f64 {
 
 /// `csv-header`: frame time from `columns.frame_ms`; time from `columns.epoch_us` (exact) or
 /// `columns.elapsed_ms` + `origin_s` (that column in seconds when its name ends in `_s`).
+/// Unreadable rows are skipped (see [`read_csv_header_counted`]).
 pub fn read_csv_header(text: &str, frame_ms_col: &str, epoch_us_col: Option<&str>, elapsed_col: &str, origin_s: Option<f64>)
     -> Result<Vec<(f64, f64)>, String> {
+    read_csv_header_counted(text, frame_ms_col, epoch_us_col, elapsed_col, origin_s).map(|(rows, _)| rows)
+}
+
+/// [`read_csv_header`] and the number of rows it skipped (1.0.19): a row whose frame time is not a
+/// finite number above 0 ("NaN", "inf", 0, text) or whose time cannot be read is left out and
+/// counted; one bad row no longer aborts reading the whole run. Only a log with no way to place its
+/// rows on the clock (no epoch column and no origin) is an error.
+pub fn read_csv_header_counted(text: &str, frame_ms_col: &str, epoch_us_col: Option<&str>, elapsed_col: &str, origin_s: Option<f64>)
+    -> Result<(Vec<(f64, f64)>, u64), String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(text.as_bytes());
     let headers = rdr.headers().map_err(|e| e.to_string())?.clone();
@@ -159,21 +170,40 @@ pub fn read_csv_header(text: &str, frame_ms_col: &str, epoch_us_col: Option<&str
     let (ms_i, ep_i, el_i) = (idx(frame_ms_col), epoch_us_col.and_then(idx), idx(elapsed_col));
     let per_unit = elapsed_ms_per_unit(elapsed_col);
     let mut out = vec![];
+    let mut skipped = 0u64;
     for r in rdr.records() {
-        let r = r.map_err(|e| e.to_string())?;
+        let Ok(r) = r else {
+            skipped += 1;
+            continue;
+        };
         let get = |i: Option<usize>| i.and_then(|i| r.get(i)).filter(|s| !s.is_empty());
         let Some(ms) = get(ms_i) else { continue };
-        let ms = pyfloat(ms).ok_or("bad frame_ms")?;
+        let Some(ms) = pyfloat(ms).filter(|v| *v > 0.0) else {
+            skipped += 1;
+            continue;
+        };
         let t = if let Some(e) = get(ep_i) {
-            e.trim().parse::<i64>().map_err(|e| e.to_string())? as f64 / 1e6
+            match e.trim().parse::<i64>() {
+                Ok(us) => us as f64 / 1e6,
+                Err(_) => {
+                    skipped += 1;
+                    continue;
+                }
+            }
         } else if let (Some(o), Some(el)) = (origin_s, get(el_i)) {
-            o + pyfloat(el).ok_or("bad elapsed_ms")? * per_unit / 1000.0
+            match pyfloat(el) {
+                Some(v) => o + v * per_unit / 1000.0,
+                None => {
+                    skipped += 1;
+                    continue;
+                }
+            }
         } else {
             return Err(format!("no {} column and no frames_epoch_origin_s to place {elapsed_col}", epoch_us_col.unwrap_or("epoch")));
         };
         out.push((t, ms));
     }
-    Ok(out)
+    Ok((out, skipped))
 }
 
 /// `frame-epoch-us`: lines `<frame> <microseconds since 1970>`.
@@ -218,14 +248,20 @@ pub fn read_present_trace(text: &str, origin_s: f64, column: usize) -> Vec<(f64,
 
 /// Dispatch on the profile's `[frame_log]` kind; `spec` is that table (columns, column).
 pub fn read(kind: &str, text: &str, spec: &serde_json::Value, origin_s: Option<f64>) -> Result<Vec<(f64, f64)>, String> {
+    read_counted(kind, text, spec, origin_s).map(|(rows, _)| rows)
+}
+
+/// [`read`] and the number of unreadable rows it skipped (only `csv-header` counts them; the other
+/// kinds' readers skip any line that is not integer columns, such as a header).
+pub fn read_counted(kind: &str, text: &str, spec: &serde_json::Value, origin_s: Option<f64>) -> Result<(Vec<(f64, f64)>, u64), String> {
     let cols = spec.get("columns");
     let col = |k: &str| cols.and_then(|c| c.get(k)).and_then(|v| v.as_str());
     match kind {
-        "csv-header" => read_csv_header(text, col("frame_ms").unwrap_or("frame_ms"), col("epoch_us"), col("elapsed_ms").unwrap_or("elapsed_ms"), origin_s),
-        "frame-epoch-us" => Ok(read_frame_epoch_us(text)),
+        "csv-header" => read_csv_header_counted(text, col("frame_ms").unwrap_or("frame_ms"), col("epoch_us"), col("elapsed_ms").unwrap_or("elapsed_ms"), origin_s),
+        "frame-epoch-us" => Ok((read_frame_epoch_us(text), 0)),
         "present-trace" => {
             let o = origin_s.ok_or("present-trace needs frames_epoch_origin_s")?;
-            Ok(read_present_trace(text, o, spec.get("column").and_then(|v| v.as_u64()).unwrap_or(4) as usize))
+            Ok((read_present_trace(text, o, spec.get("column").and_then(|v| v.as_u64()).unwrap_or(4) as usize), 0))
         }
         k => Err(format!("no per-frame reader for frame log kind '{k}'")),
     }
@@ -301,7 +337,7 @@ pub fn read_presentmon(text: &str) -> Result<PresentMonTimes, String> {
             _ => r.0,
         }
     }).collect();
-    displayed.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    displayed.sort_by(|a, b| a.total_cmp(b));
     Ok(PresentMonTimes { unit: unit.into(), displayed, rows: n, rows_all, frame_types })
 }
 
@@ -459,5 +495,26 @@ mod elapsed_unit_tests {
         // through the profile's [frame_log] table
         let spec = serde_json::json!({"columns": {"frame_ms": "dt_ms", "elapsed_ms": "elapsed_s", "draws": "draws"}});
         assert_eq!(read("csv-header", jaxe, &spec, Some(1000.0)).unwrap(), rows);
+    }
+
+    /// 1.0.19: one unreadable row no longer aborts the whole run; NaN, inf, 0 and negative frame
+    /// times are left out and counted, like rows whose time cannot be read.
+    #[test]
+    fn bad_rows_are_skipped_and_counted_not_fatal() {
+        let csv = "elapsed_ms,frame_ms\n10000,16.7\n10017,NaN\n10034,inf\n10051,abc\n10068,0\n10085,-3\nxx,16.7\n10102,16.6\n10119,\n";
+        let (rows, bad) = read_csv_header_counted(csv, "frame_ms", None, "elapsed_ms", Some(1000.0)).unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows.iter().all(|r| r.1.is_finite() && r.1 > 0.0 && r.0.is_finite()));
+        // the empty frame time is not a row (as before); the six bad values and the bad time are
+        assert_eq!(bad, 6);
+        let spec = serde_json::json!({});
+        assert_eq!(read_counted("csv-header", csv, &spec, Some(1000.0)).unwrap(), (rows.clone(), 6));
+        assert_eq!(read("csv-header", csv, &spec, Some(1000.0)).unwrap(), rows);
+        // an epoch column that is not a number is a bad row too
+        let ep = "epoch_us,frame_ms\n1000000000,16.7\nlater,16.7\n";
+        let (rows, bad) = read_csv_header_counted(ep, "frame_ms", Some("epoch_us"), "elapsed_ms", None).unwrap();
+        assert_eq!((rows.len(), bad), (1, 1));
+        // nothing to place the rows on the clock with is still an error
+        assert!(read_csv_header_counted("frame_ms\n16.7\n", "frame_ms", None, "elapsed_ms", None).is_err());
     }
 }

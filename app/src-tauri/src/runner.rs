@@ -5907,7 +5907,7 @@ fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::F
     match frame {
         None => problem = Some(error.unwrap_or("no picture was captured").to_string()),
         Some(mut f) => {
-            let shots: Vec<(String, bool, f64)> = out.shots.iter().map(|s| (s.name.clone(), s.valid, s.fps_mean)).collect();
+            let shots: Vec<(String, bool, f64)> = out.shots.iter().map(|s| (s.name.clone(), s.valid, s.fps_mean.unwrap_or(0.0))).collect();
             let fps = portwatch::evidence_fps(shot, &shots);
             // the upscaler the run really had: not DLSS when the report found its runtime missing
             let mut used = ctx.settings.clone();
@@ -6010,8 +6010,8 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
                 let ft = &s["frame_time"];
                 ShotResult {
                     name: vstr(&s["id"]), valid: s["valid"].as_bool().unwrap_or(false),
-                    frame_time_median_ms: ft["median_ms"].as_f64().unwrap_or(0.0), frame_time_p95_ms: ft["p95_ms"].as_f64().unwrap_or(0.0),
-                    frame_time_p99_ms: ft["p99_ms"].as_f64().unwrap_or(0.0), fps_mean: ft["mean_fps"].as_f64().unwrap_or(0.0),
+                    frame_time_median_ms: ft["median_ms"].as_f64(), frame_time_p95_ms: ft["p95_ms"].as_f64(),
+                    frame_time_p99_ms: ft["p99_ms"].as_f64(), fps_mean: ft["mean_fps"].as_f64(),
                     flags: s["flags"].as_array().into_iter().flatten().map(|f| f.as_str().map(String::from).unwrap_or_else(|| vstr(&f["code"]))).collect(),
                 }
             }).collect();

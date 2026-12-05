@@ -824,8 +824,8 @@ To run it exactly: ${ne.hint}` : ""),
     const f = r.result;
     if (!f) return;
     const src = resultPath("image");
-    // with the result image shown, only a short note stays above it (a failed run's reason);
-    // everything else is in the image
+    // with the result image shown, a failed run's reason and every warning with its reason stay
+    // above it (1.0.19: the reasons were replaced by the image); everything else is in the image
     const setLines = (lines) => $("result-lines").replaceChildren(...lines.map((l) => el("li", {}, l)));
     if (src) setLines(L.resultNote(r));
     const files = [];

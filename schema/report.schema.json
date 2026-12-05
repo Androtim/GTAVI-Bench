@@ -2883,6 +2883,8 @@
                 "FSR_UNAVAILABLE",
                 "XESS_UNAVAILABLE",
                 "NV_SHADER_HEAP_DEFAULT",
+                "FRAMES_FROM_SUMMARY",
+                "FRAME_ROWS_SKIPPED",
                 "NO_VALID_SHOTS"
               ]
             },

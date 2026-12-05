@@ -620,10 +620,14 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let r = rx.recv()?;
     writeln!(out, "{:?}: {}", r.status, r.message)?;
     for s in &r.shots {
-        writeln!(out, "  {:16} median {:.1} ms  p95 {:.1} ms  p99 {:.1} ms{}", s.name, s.frame_time_median_ms, s.frame_time_p95_ms,
-            s.frame_time_p99_ms, if s.valid { "" } else { "  NOT VALID" })?;
+        writeln!(out, "{}", shot_line(s))?;
     }
-    if !r.flags.is_empty() {
+    // every warning with its reason (1.0.19), else the bare codes of an older result
+    if !r.flag_details.is_empty() {
+        for d in &r.flag_details {
+            writeln!(out, "  warning: {d}")?;
+        }
+    } else if !r.flags.is_empty() {
         writeln!(out, "  flags: {}", r.flags.join(", "))?;
     }
     if let Some(f) = &r.result {
@@ -715,10 +719,37 @@ fn report_cmd(a: ReportArgs, out: &mut dyn Write) -> Result<i32, Box<dyn std::er
     Ok(0)
 }
 
+/// One shot's line in `launch --run`'s output (1.0.19): a number the report does not have is "not
+/// measured" (it printed 0.0), and a shot is never called "NOT VALID" (Bench warns, it does not
+/// invalidate; a shot without frames is "not measured").
+pub fn shot_line(s: &crate::dto::ShotResult) -> String {
+    let ms = |v: Option<f64>| v.map(|x| format!("{x:.1} ms")).unwrap_or_else(|| "not measured".into());
+    if s.frame_time_median_ms.is_none() && s.frame_time_p95_ms.is_none() && s.frame_time_p99_ms.is_none() {
+        return format!("  {:16} not measured (no frame times in its window)", s.name);
+    }
+    format!("  {:16} median {}  p95 {}  p99 {}", s.name, ms(s.frame_time_median_ms), ms(s.frame_time_p95_ms), ms(s.frame_time_p99_ms))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use clap::CommandFactory;
+
+    /// 1.0.19: a shot without frame times printed "median 0.0 ms ... NOT VALID".
+    #[test]
+    fn a_shot_without_frame_times_is_not_measured_never_not_valid() {
+        let shot = |m: Option<f64>, valid: bool| ShotResult { name: "kitchen".into(), valid, frame_time_median_ms: m, frame_time_p95_ms: m.map(|x| x * 1.5),
+            frame_time_p99_ms: m.map(|x| x * 2.0), fps_mean: m.map(|x| 1000.0 / x), flags: vec![] };
+        let none = shot_line(&shot(None, false));
+        assert!(none.contains("not measured") && !none.contains("0.0") && !none.to_lowercase().contains("valid"), "{none}");
+        let some = shot_line(&shot(Some(20.0), true));
+        assert!(some.contains("median 20.0 ms") && some.contains("p95 30.0 ms") && some.contains("p99 40.0 ms"), "{some}");
+        // a measured shot with warnings is printed the same (no verdict)
+        assert_eq!(shot_line(&shot(Some(20.0), false)), some);
+        let mut part = shot(Some(20.0), true);
+        part.frame_time_p99_ms = None;
+        assert!(shot_line(&part).contains("p99 not measured"));
+    }
 
     #[test]
     fn gpu_vendor_is_a_hidden_test_option_of_every_command_limited_to_three_makers() {

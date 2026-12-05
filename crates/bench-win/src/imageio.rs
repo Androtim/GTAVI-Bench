@@ -82,7 +82,8 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Rgb, String> {
 /// (bench_core::card::backdrop_candidates). None when the run has no usable still.
 pub fn backdrop(rep: &serde_json::Value, raw: &Path) -> Option<Rgb> {
     let cands: Vec<(bool, Rgb)> = bench_core::card::backdrop_candidates(rep).into_iter().take(24)
-        .filter_map(|(rel, hero)| decode(&raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).ok().map(|img| (hero, img)))
+        // 1.0.19: only stills inside `raw` (bench_core::runfolder::still_under)
+        .filter_map(|(rel, hero)| decode(&bench_core::runfolder::still_under(raw, &rel)?).ok().map(|img| (hero, img)))
         .collect();
     bench_core::card::pick_backdrop(cands)
 }
@@ -94,7 +95,7 @@ pub fn shot_stills(rep: &serde_json::Value, raw: &Path, width: u32) -> Vec<(Stri
         .filter_map(|v| v.as_str())
         .filter_map(|rel| {
             let id = bench_core::runfolder::still_shot_id(rel)?;
-            let img = decode(&raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).ok()?;
+            let img = decode(&bench_core::runfolder::still_under(raw, rel)?).ok()?;
             Some((id, scaled(&img, width)))
         })
         .collect()

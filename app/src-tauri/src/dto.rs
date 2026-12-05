@@ -577,12 +577,14 @@ pub enum RunStatus {
 #[serde(rename_all = "camelCase")]
 pub struct ShotResult {
     pub name: String,
-    /// False when a shot is not valid (scene not ready, hitches beyond the limit, ...).
+    /// True when the shot was measured (it has frames); every flag is a warning, never a verdict.
     pub valid: bool,
-    pub frame_time_median_ms: f64,
-    pub frame_time_p95_ms: f64,
-    pub frame_time_p99_ms: f64,
-    pub fps_mean: f64,
+    /// 1.0.19: None when the report has no such number (a shot without frames: "not measured");
+    /// it was 0.0 before, shown as "median 0.0 ms".
+    pub frame_time_median_ms: Option<f64>,
+    pub frame_time_p95_ms: Option<f64>,
+    pub frame_time_p99_ms: Option<f64>,
+    pub fps_mean: Option<f64>,
     pub flags: Vec<String>,
 }
 

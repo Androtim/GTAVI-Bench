@@ -338,7 +338,7 @@ pub fn parts_in_order(sc: &Value) -> Vec<&Value> {
 pub fn compute(rep: &Value) -> Value {
     let sets = shot_sets(rep);
     let fps = fps_of(&sets.steady);
-    let no_shot = "no valid measured shot (outside the streaming category) with frame times";
+    let no_shot = "no measured shot (outside the streaming category) with frame times";
 
     let (fid, flabel, fw) = PARTS[0];
     let frame_rate = part(fid, flabel, fw, &[

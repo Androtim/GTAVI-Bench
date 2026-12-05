@@ -1560,6 +1560,8 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `GPU_VENDOR_OVERRIDDEN` | warn | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
 | `PORT_SWITCHES_SET` | warn | the run set some of the port's own switches (`launch --port-env`), named in the detail: the port did not run as it ships |
 | `NV_SHADER_HEAP_DEFAULT` | warn | NVIDIA's shader heap for the port's executable (driver setting `0x001ABC0F`, read before Run, never changed) was below what its profile asks for (`[launch] nv_shader_heap_min_mb`; larp: 1024 MB) |
+| `FRAMES_FROM_SUMMARY` | warn (shot) | 1.0.19: the port's per-frame log has no frame in a shot (the log is empty or stopped before it), so that shot's frame times come from the port's summary lines (its stats-line averages or per-second summaries): approximate; the shot keeps its numbers and its place in the score; the run's pooled frame times count only the shots with per-frame data |
+| `FRAME_ROWS_SKIPPED` | warn | 1.0.19: rows of the port's per-frame log that could not be read (a frame time that is not a finite number above 0, such as NaN or inf, or a time that is not a number) were skipped and counted; before, one such row stopped the whole report |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | warn | the run was a shader warm-up pass: discarded by design |
