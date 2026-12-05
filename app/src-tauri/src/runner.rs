@@ -5397,6 +5397,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     pr.warnings.push(w);
                 }
             }
+            // Bench's own present capture: why it gave no frame times (a start refused on this
+            // PC's event layouts included), or what its frame times lack (lost events)
+            if let Some(w) = external_tool_warning("Windows present events (per-frame times)", &e["present_etw"]) {
+                pr.warnings.push(w);
+            } else if let Some(w) = e["present_etw"]["warning"].as_str() {
+                pr.warnings.push(format!("Windows present events (per-frame times) measured with a gap: {w}"));
+            }
             (e, t)
         }
         None => (Value::Null, Value::Null),
