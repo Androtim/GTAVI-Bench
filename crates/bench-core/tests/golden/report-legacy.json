@@ -650,7 +650,7 @@
  "frame_time_source": {
   "kind": "per_second_log_summary",
   "clock": "port log lines stamped in UTC; segment boundaries on the same wall clock (about 1 s resolution)",
-  "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment",
+  "boundary_rule": "a summary line counts when the second it covers lies wholly inside the segment; when no second does, the lines overlapping it count by their part inside (1.0.17)",
   "exact": false,
   "by": "layer",
   "label": "from the port's log (per-second summaries: approximate)"
@@ -878,7 +878,9 @@
      "peak": 8380.0,
      "samples": 2
     },
-    "boundary_units_excluded": 2
+    "boundary_units_excluded": 2,
+    "summary_lines": 9,
+    "boundary_units_weighted": 0
    },
    "flags": []
   },
@@ -1098,7 +1100,9 @@
      "peak": 8028.0,
      "samples": 4
     },
-    "boundary_units_excluded": 2
+    "boundary_units_excluded": 2,
+    "summary_lines": 18,
+    "boundary_units_weighted": 0
    },
    "flags": []
   },
@@ -1318,7 +1322,9 @@
      "peak": 8156.0,
      "samples": 9
     },
-    "boundary_units_excluded": 2
+    "boundary_units_excluded": 2,
+    "summary_lines": 43,
+    "boundary_units_weighted": 0
    },
    "flags": []
   },
@@ -1538,7 +1544,9 @@
      "peak": 8146.0,
      "samples": 9
     },
-    "boundary_units_excluded": 2
+    "boundary_units_excluded": 2,
+    "summary_lines": 43,
+    "boundary_units_weighted": 0
    },
    "flags": []
   }

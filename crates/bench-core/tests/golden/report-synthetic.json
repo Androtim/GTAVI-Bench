@@ -675,7 +675,9 @@
      "peak": null,
      "samples": 0
     },
-    "boundary_units_excluded": 0
+    "boundary_units_excluded": 0,
+    "summary_lines": null,
+    "boundary_units_weighted": null
    },
    "flags": []
   },
@@ -876,7 +878,9 @@
      "peak": null,
      "samples": 0
     },
-    "boundary_units_excluded": 0
+    "boundary_units_excluded": 0,
+    "summary_lines": null,
+    "boundary_units_weighted": null
    },
    "flags": []
   },
@@ -1077,7 +1081,9 @@
      "peak": null,
      "samples": 0
     },
-    "boundary_units_excluded": 0
+    "boundary_units_excluded": 0,
+    "summary_lines": null,
+    "boundary_units_weighted": null
    },
    "flags": []
   },
@@ -1278,7 +1284,9 @@
      "peak": null,
      "samples": 0
     },
-    "boundary_units_excluded": 0
+    "boundary_units_excluded": 0,
+    "summary_lines": null,
+    "boundary_units_weighted": null
    },
    "flags": []
   }
