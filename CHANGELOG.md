@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.20] - 2026-12-06
+
+**Nothing in this version has been run in game.**
+
+### Fixed
+
+- **Lower scores on runs without per-frame times.** When Bench has no per-frame times for a shot (it was not run as administrator, and the port logs only its 5 s averages, as HITMAN-V7 does), each shot's numbers come from the averages that overlap it (since 1.0.17). An average that straddled a shot's end or start also covered the teleport or load next to the shot, and its stall was counted inside the shot by the part that overlapped it. A shot then showed a longest frame of up to 838 ms that was never in it, and lower frame rates; on one HITMAN-V7 run the score fell from 879 to 501, mostly from these stalls. Now an average that straddles a shot's edge counts only when more than half of it lies inside the shot; one mostly outside is left out, and the per-shot note says how many were. A shot that no average lies mostly inside still takes the one that overlaps it most, so every rendered shot still gets numbers. Runs with per-frame times or per-second summaries are unchanged. Unverified in game; checked by rebuilding the reports of earlier runs.
+
 ## [1.0.19] - 2026-12-05
 
 **Nothing in this version has been run in game.** It is checked by unit, report and end-to-end tests with a fake game, and by a plan-only `launch` (no `--run`) for larp.

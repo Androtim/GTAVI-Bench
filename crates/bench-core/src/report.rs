@@ -336,7 +336,8 @@ fn frame_block(run: &RunData, a: f64, b: f64, measured: &[(f64, f64)]) -> (Frame
     let lines = run.summary_lines.as_deref().unwrap_or(&[]);
     let picked = lines_for_window(run, lines, a, b, measured);
     let st = if picked.lines.is_empty() { empty_stats("approx_per_second_summary") } else { averaged_stats(run, &picked.lines) };
-    (st, picked.lines.first().map(|l| l.t_end - l.span_s), picked.lines.last().map(|l| l.t_end), picked.excluded)
+    let (s0, s1) = picked.covered.map_or((None, None), |(s0, s1)| (Some(s0), Some(s1)));
+    (st, s0, s1, picked.excluded)
 }
 
 /// The summary lines one window [a, b) takes, and how its boundary lines were handled.
@@ -347,15 +348,35 @@ struct WindowLines {
     excluded: u64,
     /// lines straddling a boundary that count by their part inside the window
     weighted: u64,
+    /// the part of the window the lines that overlap it observed (first start, last end, clipped to
+    /// the window): the data's coverage, whether or not an edge average counts in the numbers
+    covered: Option<(f64, f64)>,
 }
 
-/// 1.0.19: the window among `owners` that holds the slow-frame marks of summary line `l`: the one
-/// whose overlap with the line is largest (ties to the earlier window). None when no owner overlaps it.
+/// The middle of summary line `l`'s interval.
+fn line_mid(l: &crate::stats::SummaryLine) -> f64 {
+    l.t_end - l.span_s / 2.0
+}
+
+/// 1.0.20: whether window [a, b) holds the middle of line `l`: more than half of an average that
+/// straddles one of its edges lies inside it (exactly half goes to the window that starts there).
+fn holds_mid(l: &crate::stats::SummaryLine, a: f64, b: f64) -> bool {
+    let m = line_mid(l);
+    a <= m && m < b
+}
+
+/// 1.0.19: the window among `owners` that holds the slow-frame marks of summary line `l`: 1.0.20, the
+/// one holding the line's middle (the window that counts the average, see [`lines_for_window`]), else
+/// the one whose overlap with the line is largest (ties to the earlier window). None when no owner
+/// overlaps it.
 fn marks_owner(l: &crate::stats::SummaryLine, owners: &[(f64, f64)]) -> Option<(f64, f64)> {
     let (l0, l1) = (l.t_end - l.span_s, l.t_end);
-    let mut best: Option<(f64, (f64, f64))> = None;
     let mut sorted: Vec<(f64, f64)> = owners.to_vec();
     sorted.sort_by(|x, y| x.0.total_cmp(&y.0));
+    if let Some(w) = sorted.iter().find(|(a, b)| holds_mid(l, *a, *b)) {
+        return Some(*w);
+    }
+    let mut best: Option<(f64, (f64, f64))> = None;
     for (a, b) in sorted {
         let ov = l1.min(b) - l0.max(a);
         if ov > 0.0 && best.is_none_or(|(bo, _)| ov > bo) {
@@ -407,16 +428,43 @@ fn clip_line(l: &crate::stats::SummaryLine, a: f64, b: f64, average: bool, owner
 /// fall back to the overlapping parts only when no second lies wholly inside the window.
 /// `owners`: the run's measured windows, which decide the one part of a straddling average that
 /// keeps its slow-frame marks (see [`clip_line`]).
+///
+/// 1.0.20: an average straddling a shot's start or end counts only when more than half of it lies
+/// inside the shot (the window holds its middle). One that lies mostly outside covers the teleport or
+/// load next to the shot: its mean is mostly that stall's, and counting it by its part inside put the
+/// stall in the shot (HITMAN-V7 on 1.0.17: a 838 ms average over the load after a shot set the shot's
+/// longest frame and pulled the score from 879 to 501). An average can't be split, so it is the shot's
+/// or it is not. A window no average's middle falls in (shorter than an average) takes the one that
+/// overlaps it most: a rendered shot is never "not measured" while any average overlaps it.
 fn lines_for_window(run: &RunData, lines: &[crate::stats::SummaryLine], a: f64, b: f64, owners: &[(f64, f64)]) -> WindowLines {
     let is_inside = |l: &crate::stats::SummaryLine| l.t_end - l.span_s >= a && l.t_end <= b;
-    let straddling = |l: &crate::stats::SummaryLine| !is_inside(l) && l.t_end > a && l.t_end - l.span_s < b;
+    let overlaps = |l: &crate::stats::SummaryLine| l.t_end > a && l.t_end - l.span_s < b;
+    let straddling = |l: &crate::stats::SummaryLine| !is_inside(l) && overlaps(l);
     let inside: Vec<crate::stats::SummaryLine> = lines.iter().filter(|l| is_inside(l)).cloned().collect();
     let straddle = lines.iter().filter(|l| straddling(l)).count() as u64;
     if !run.summary_from_stats && !inside.is_empty() {
-        return WindowLines { lines: inside, excluded: straddle, weighted: 0 };
+        let covered = inside.first().map(|l| l.t_end - l.span_s).zip(inside.last().map(|l| l.t_end));
+        return WindowLines { lines: inside, excluded: straddle, weighted: 0, covered };
     }
+    // the stats-line averages this window counts: whole ones inside, edge ones whose middle it holds;
+    // with none, the one overlapping it most (ties to the earlier). Per-second summaries: every
+    // overlapping part (only when no whole second lies inside, above).
+    let counted: Vec<&crate::stats::SummaryLine> = if run.summary_from_stats {
+        let held: Vec<&crate::stats::SummaryLine> = lines.iter().filter(|l| overlaps(l) && (is_inside(l) || holds_mid(l, a, b))).collect();
+        if held.is_empty() {
+            let ov = |l: &crate::stats::SummaryLine| l.t_end.min(b) - (l.t_end - l.span_s).max(a);
+            lines.iter().filter(|l| overlaps(l)).fold(None, |best: Option<&crate::stats::SummaryLine>, l| match best {
+                Some(x) if ov(x) >= ov(l) => Some(x),
+                _ => Some(l),
+            }).into_iter().collect()
+        } else {
+            held
+        }
+    } else {
+        lines.iter().collect()
+    };
     // (part, whether it is only part of its line)
-    let mut clipped: Vec<(crate::stats::SummaryLine, bool)> = lines.iter()
+    let mut clipped: Vec<(crate::stats::SummaryLine, bool)> = counted.into_iter()
         .filter_map(|l| clip_line(l, a, b, run.summary_from_stats, owners).map(|c| (c, straddling(l)))).collect();
     // a sliver under half a frame at an edge adds no frame (and no time: it would raise the mean
     // fps); only when nothing else overlaps does each part count as at least one frame
@@ -426,7 +474,15 @@ fn lines_for_window(run: &RunData, lines: &[crate::stats::SummaryLine], a: f64, 
         clipped.iter_mut().for_each(|(l, _)| l.frames = 1);
     }
     let weighted = clipped.iter().filter(|(_, part)| *part).count() as u64;
-    WindowLines { lines: clipped.into_iter().map(|(l, _)| l).collect(), excluded: straddle - weighted, weighted }
+    // the data's coverage of the window: the counted parts and, for averages, the parts inside it of
+    // edge averages left out (they observed the shot too; leaving their stall out is no gap in the data)
+    let mut spans: Vec<(f64, f64)> = clipped.iter().map(|(l, _)| (l.t_end - l.span_s, l.t_end)).collect();
+    if run.summary_from_stats {
+        spans.extend(lines.iter().filter(|l| straddling(l))
+            .filter_map(|l| clip_line(l, a, b, true, &[]).filter(|c| c.frames > 0)).map(|c| (c.t_end - c.span_s, c.t_end)));
+    }
+    let covered = spans.iter().map(|p| p.0).reduce(f64::min).zip(spans.iter().map(|p| p.1).reduce(f64::max));
+    WindowLines { lines: clipped.into_iter().map(|(l, _)| l).collect(), excluded: straddle - weighted, weighted, covered }
 }
 
 /// The typical interval (s) of the port's stats-line averages (their median span), rounded to 0.1 s.
@@ -443,11 +499,16 @@ fn secs_words(s: f64) -> String {
     if (s - s.round()).abs() < 0.05 { format!("{:.0} s", s) } else { format!("{:.1} s", s) }
 }
 
-/// The longest frame (ms) in [a, b): per frame by present time, else the longest of every summary
-/// line whose interval overlaps the window (a long frame straddling its start counts).
+/// The longest frame (ms) in [a, b): per frame by present time; from stats-line averages, the longest
+/// of the averages the window counts; else the longest of every per-second summary line whose
+/// interval overlaps the window (a long frame straddling its start counts).
 fn longest_frame_in(run: &RunData, a: f64, b: f64, measured: &[(f64, f64)]) -> Option<f64> {
     if let Some(frames) = run.frames.as_ref().filter(|_| !frames_from_summary(run, a, b, measured)) {
         return frames.iter().filter(|f| frame_in_once(f, a, b, measured)).map(|f| f.1).reduce(f64::max);
+    }
+    // 1.0.20: the averages the window counts (an edge average mostly outside it is the stall next to it)
+    if run.summary_from_stats {
+        return lines_for_window(run, run.summary_lines.as_deref().unwrap_or(&[]), a, b, measured).lines.iter().map(|l| l.longest_ms).reduce(f64::max);
     }
     run.summary_lines.as_deref().unwrap_or(&[]).iter().filter(|l| l.t_end > a && l.t_end - l.span_s < b).map(|l| l.longest_ms).reduce(f64::max)
 }
@@ -522,8 +583,9 @@ pub fn frame_time_line(rep: &Value) -> Option<String> {
 
 /// 1.0.17: where a run's per-shot numbers come from when the source is the port's stats-line
 /// averages, one clause per measured shot: "Approximate: each shot's numbers come from the port's 5 s
-/// averages overlapping it, each weighted by the part inside the shot (kitchen-dolly: 4 averages, 2 in
-/// part; ...)". None for any other source and for reports older than 1.0.17 (no `average_s`).
+/// averages overlapping it, each weighted by the part inside the shot; an average more than half
+/// outside the shot ... is left out (kitchen-dolly: 3 averages, 1 in part, 1 mostly outside left
+/// out; ...)". None for any other source and for reports older than 1.0.17 (no `average_s`).
 pub fn averages_note(rep: &Value) -> Option<String> {
     let src = rep.get("frame_time_source").filter(|v| v["kind"] == "stats_line_average")?;
     let every = src["average_s"].as_f64()?;
@@ -533,12 +595,15 @@ pub fn averages_note(rep: &Value) -> Option<String> {
         let ctx = &segs?.iter().find(|s| s["id"] == mid)?["context"];
         let n = ctx["summary_lines"].as_u64()?;
         let part = ctx["boundary_units_weighted"].as_u64().unwrap_or(0);
+        // 1.0.20: edge averages mostly outside the shot (the load or teleport next to it), left out
+        let out = ctx["boundary_units_excluded"].as_u64().unwrap_or(0);
         let id = sh["id"].as_str().unwrap_or(mid);
         Some(if n == 0 { format!("{id}: no average overlaps it") } else {
-            format!("{id}: {n} average{}{}", if n == 1 { "" } else { "s" }, if part > 0 { format!(", {part} in part") } else { String::new() })
+            format!("{id}: {n} average{}{}{}", if n == 1 { "" } else { "s" }, if part > 0 { format!(", {part} in part") } else { String::new() },
+                if out > 0 { format!(", {out} mostly outside left out") } else { String::new() })
         })
     }).collect();
-    Some(format!("Approximate: each shot's numbers come from the port's {} averages overlapping it, each weighted by the part of its interval inside the shot{}",
+    Some(format!("Approximate: each shot's numbers come from the port's {} averages overlapping it, each weighted by the part of its interval inside the shot; an average more than half outside the shot (the load or teleport next to it) is left out{}",
         secs_words(every), if per.is_empty() { String::new() } else { format!(" ({})", per.join("; ")) }))
 }
 
@@ -1390,9 +1455,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     } else if run.summary_from_stats {
         let every = average_interval_s(run);
         let n = every.map(secs_words).unwrap_or_else(|| "few-second".into());
-        flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from the port's stats lines (one average every {n}; it logs no per-frame or per-second times): each shot's numbers come from the {n} averages overlapping it, each weighted by the part of its interval inside the shot, and every frame of an average counts at its mean, so percentiles, lows, the longest frame and hitch counts are estimates{no_capture}"), None);
+        flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from the port's stats lines (one average every {n}; it logs no per-frame or per-second times): each shot's numbers come from the {n} averages overlapping it, each weighted by the part of its interval inside the shot (an average more than half outside a shot covers the teleport or load next to it and is left out, unless no other average covers the shot), and every frame of an average counts at its mean, so percentiles, lows, the longest frame and hitch counts are estimates{no_capture}"), None);
         json!({"kind": "stats_line_average", "clock": "port stats lines stamped in UTC, one every few seconds; segment boundaries on the same wall clock",
-               "boundary_rule": "every stats line whose interval overlaps the segment counts, its frames scaled by the share of its interval inside the segment (1.0.17; before, only lines wholly inside counted)", "exact": false,
+               "boundary_rule": "every stats line whose interval overlaps the segment counts, its frames scaled by the share of its interval inside the segment (1.0.17; before, only lines wholly inside counted); 1.0.20: a line straddling a segment edge counts only when its middle lies inside the segment, else the line overlapping it most", "exact": false,
                "by": "layer", "label": FRAMES_LABEL_LAYER_AVERAGES, "average_s": every})
     } else {
         flags.add("APPROXIMATE_FRAME_TIMES", "info", format!("frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds{no_capture}"), None);
@@ -2709,27 +2774,28 @@ mod overlap_tests {
     fn a_shot_takes_every_average_overlapping_it_weighted_by_the_part_inside() {
         let run = averages();
         // averages [1000, 1005) 20 fps, [1005, 1010) 10 fps, [1010, 1015) and [1015, 1020) 30 fps. A 10 s
-        // shot from 1007 to 1017: 3 s of the 10 fps average, all of [1010, 1015), 2 s of the last one
-        // (before 1.0.17: [1010, 1015) alone, 150 frames over 5 s)
+        // shot from 1007 to 1017: 3 s of the 10 fps average (more than half of it inside), all of
+        // [1010, 1015); [1015, 1020) has only 2 s inside and is left out (1.0.20; 1.0.17 counted its
+        // 2 s; before 1.0.17: [1010, 1015) alone, 150 frames over 5 s)
         let (st, s0, s1, excluded) = frame_block(&run, 1007.0, 1017.0, &[(1007.0, 1017.0)]);
-        assert_eq!((st.frames, st.duration_s), (30 + 150 + 60, Some(10.0)));
+        assert_eq!((st.frames, st.duration_s), (30 + 150, Some(8.0)));
         assert_eq!(st.method, crate::stats::AVERAGED_METHOD);
-        assert_eq!((s0, s1, excluded), (Some(1007.0), Some(1017.0), 0), "the data cover the whole shot; nothing left out");
+        assert_eq!((s0, s1, excluded), (Some(1007.0), Some(1017.0), 1), "the data cover the whole shot; one edge average left out");
         let wl = lines_for_window(&run, run.summary_lines.as_deref().unwrap(), 1007.0, 1017.0, &[]);
-        assert_eq!((wl.lines.len(), wl.weighted), (3, 2));
+        assert_eq!((wl.lines.len(), wl.weighted), (2, 1));
         // a shot inside one average (shorter than its interval) is measured, never "not measured"
         let (st, ..) = frame_block(&run, 1006.0, 1009.0, &[(1006.0, 1009.0)]);
         assert_eq!((st.frames, st.median_ms), (30, Some(100.0)));
         // a sliver under half a frame at an edge adds nothing; alone, it still measures the window
         assert_eq!(frame_block(&run, 1007.0, 1015.01, &[]).0.frames, 30 + 150);
         assert_eq!(frame_block(&run, 1009.99, 1010.0, &[]).0.frames, 1);
-        // adjacent windows share an average without counting a frame twice
+        // adjacent windows share an average: it counts in the one holding its middle only (never twice)
         let a = frame_block(&run, 1000.0, 1007.0, &[]).0.frames;
         let b = frame_block(&run, 1007.0, 1020.0, &[]).0.frames;
-        assert_eq!((a, b), (100 + 20, 30 + 150 + 150), "every frame of the four averages once");
+        assert_eq!((a, b), (100, 30 + 150 + 150), "[1005, 1010) counts in the second window only");
         // the run's pool over two shots takes the same parts
         let pooled = pooled_frame_time(&run, &[(1007.0, 1017.0)], &[(1007.0, 1017.0)]);
-        assert_eq!(pooled["frames"], json!(240));
+        assert_eq!(pooled["frames"], json!(180));
         assert_eq!(average_interval_s(&run), Some(5.0));
     }
 
@@ -2738,7 +2804,8 @@ mod overlap_tests {
     }
 
     /// 1.0.19: a slow average straddling two shots counts its marks once: with the shot that has the
-    /// larger part of it (ties to the earlier), in the shots, in the run's pool and so in the score.
+    /// larger part of it (1.0.20: the shot holding its middle, which alone counts it), in the shots, in
+    /// the run's pool and so in the score.
     #[test]
     fn a_slow_average_counts_once_with_the_shot_that_has_most_of_it() {
         // [1000, 1005) 30 fps, [1005, 1010) 150 ms (over 50 and 100), [1010, 1015) 30 fps
@@ -2752,12 +2819,12 @@ mod overlap_tests {
         assert_eq!((hitch(&two, "ge_50ms"), hitch(&two, "ge_100ms")), (1, 1), "{two}");
         let pooled = pooled_frame_time(&run, &shots, &shots);
         assert_eq!((hitch(&pooled, "ge_50ms"), hitch(&pooled, "ge_100ms")), (1, 1), "once in the run: {pooled}");
-        // the frames still split by time (nothing else changes)
-        assert_eq!(one["frames"].as_u64().unwrap() + two["frames"].as_u64().unwrap(), 150 + 33 + 150);
-        // a tie goes to the earlier shot
+        // 1.0.20: the slow average counts only in the second shot (its middle), by its 3 s part there
+        assert_eq!((one["frames"].as_u64().unwrap(), two["frames"].as_u64().unwrap()), (150, 20 + 150));
+        // exactly half each side: the average goes to the shot that starts at its middle, marks too
         let tie = [(1000.0, 1007.5), (1007.5, 1015.0)];
         let (a, b) = (ser(&frame_block(&run, tie[0].0, tie[0].1, &tie).0), ser(&frame_block(&run, tie[1].0, tie[1].1, &tie).0));
-        assert_eq!((hitch(&a, "ge_100ms"), hitch(&b, "ge_100ms")), (1, 0));
+        assert_eq!((hitch(&a, "ge_100ms"), hitch(&b, "ge_100ms")), (0, 1));
         // without the run's windows (a lone window) the part keeps the marks, as before
         assert_eq!(hitch(&ser(&frame_block(&run, 1007.0, 1015.0, &[]).0), "ge_100ms"), 1);
     }
@@ -2776,6 +2843,81 @@ mod overlap_tests {
         let two = ser(&frame_block(&run, shots[1].0, shots[1].1, &shots).0);
         assert_eq!(hitch(&one, "ge_1000ms") + hitch(&two, "ge_1000ms"), 2, "{one} {two}");
         assert_eq!(hitch(&pooled_frame_time(&run, &shots, &shots), "ge_1000ms"), 2);
+    }
+
+    /// 1.0.20: the HITMAN-V7 shape. Three 15 fps averages, then one over the teleport after the shot
+    /// (838 ms), then 15 fps again in the next shot.
+    fn stall_after() -> RunData {
+        let pts = [(995.0, 15.0, 66.7), (1000.0, 15.0, 66.7), (1005.0, 15.0, 66.7), (1010.0, 15.0, 66.7), (1015.0, 15.0, 66.7),
+                   (1020.0, 1.193, 838.0), (1025.0, 15.0, 66.7)];
+        RunData { summary_lines: Some(crate::stats::summary_from_averages(&pts)), summary_from_stats: true, ..Default::default() }
+    }
+
+    /// 1.0.20: an average straddling a shot's end with less than half of it inside covers the load
+    /// after the shot: it is left out, with its longest frame; more than half inside, it counts.
+    #[test]
+    fn an_average_mostly_after_the_shots_end_is_left_out() {
+        let run = stall_after();
+        let shots = [(1003.0, 1016.0)];
+        // [1015, 1020) has 1 s inside: left out; [1000, 1005) has 2 s inside (start straddle): left out too
+        let (st, s0, s1, excluded) = frame_block(&run, 1003.0, 1016.0, &shots);
+        assert_eq!((st.frames, st.duration_s, st.max_ms), (150, Some(10.0), Some(66.7)), "the stall stays out");
+        assert_eq!(excluded, 2);
+        // the averages still cover the whole shot: no gap in the data (no SEGMENT_INCOMPLETE)
+        assert_eq!((s0, s1), (Some(1003.0), Some(1016.0)));
+        assert_eq!(longest_frame_in(&run, 1003.0, 1016.0, &shots), Some(66.7));
+        // (1.0.19 counted the stall's 1 s part: 1 frame at 838 ms, the shot's longest frame)
+        // more than half inside: the end average counts by its part (3 s of 6 frames: 4 at 838 ms)
+        let (st, ..) = frame_block(&run, 1005.0, 1018.0, &[(1005.0, 1018.0)]);
+        assert_eq!((st.frames, st.max_ms), (150 + 4, Some(838.0)));
+        assert_eq!(longest_frame_in(&run, 1005.0, 1018.0, &[(1005.0, 1018.0)]), Some(838.0));
+        // the run's pool takes the same averages
+        assert_eq!(pooled_frame_time(&run, &shots, &shots)["frames"], json!(150));
+    }
+
+    /// 1.0.20: the same at a shot's start: an average mostly before the start is left out, one mostly
+    /// after it counts by its part inside.
+    #[test]
+    fn an_average_mostly_before_the_shots_start_is_left_out() {
+        let run = stall_after();
+        // the stall [1015, 1020) straddles the start of a shot from 1018: 2 s inside, left out
+        let (st, s0, _, excluded) = frame_block(&run, 1018.0, 1025.0, &[(1018.0, 1025.0)]);
+        assert_eq!((st.frames, st.max_ms, excluded), (75, Some(66.7), 1));
+        assert_eq!(s0, Some(1018.0));
+        // from 1016: 4 s inside, it counts (5 of its 6 frames)
+        let (st, ..) = frame_block(&run, 1016.0, 1025.0, &[(1016.0, 1025.0)]);
+        assert_eq!((st.frames, st.max_ms), (5 + 75, Some(838.0)));
+    }
+
+    /// 1.0.20: a shot no average's middle falls in still takes the average overlapping it most: a
+    /// rendered shot is never "not measured" while any average overlaps it.
+    #[test]
+    fn a_shot_without_a_held_average_takes_the_one_overlapping_it_most() {
+        let run = stall_after();
+        // inside the stall, away from its middle (1017.5): the stall is all there is, so it counts
+        let (st, ..) = frame_block(&run, 1015.5, 1017.0, &[(1015.5, 1017.0)]);
+        assert_eq!((st.frames, st.max_ms), (2, Some(838.0)));
+        // across [1010, 1015) (0.5 s) and the stall (0.4 s), neither middle inside: the larger part
+        let (st, ..) = frame_block(&run, 1014.5, 1015.4, &[(1014.5, 1015.4)]);
+        assert_eq!((st.frames, st.max_ms), (8, Some(66.7)));
+        assert_eq!(longest_frame_in(&run, 1014.5, 1015.4, &[]), Some(66.7));
+        // a per-frame log with no row there: the shot still takes the average (FRAMES_FROM_SUMMARY)
+        assert!(frames_from_summary(&RunData { frames: Some(vec![]), ..stall_after() }, 1015.5, 1017.0, &[]));
+    }
+
+    /// 1.0.20: two shots sharing one average: it counts in the shot holding its middle only, by its
+    /// part there, marks included; the other shot leaves it out. Once in the run's pool.
+    #[test]
+    fn two_shots_sharing_an_average_count_it_once() {
+        let run = stall_after();
+        let shots = [(1005.0, 1016.0), (1016.0, 1025.0)];
+        let one = ser(&frame_block(&run, shots[0].0, shots[0].1, &shots).0);
+        let two = ser(&frame_block(&run, shots[1].0, shots[1].1, &shots).0);
+        assert_eq!((one["frames"].as_u64(), one["max_ms"].as_f64()), (Some(150), Some(66.7)), "{one}");
+        assert_eq!((two["frames"].as_u64(), two["max_ms"].as_f64()), (Some(5 + 75), Some(838.0)), "{two}");
+        assert_eq!((hitch(&one, "ge_100ms"), hitch(&two, "ge_100ms")), (0, 1));
+        let pooled = pooled_frame_time(&run, &shots, &shots);
+        assert_eq!((pooled["frames"].as_u64(), hitch(&pooled, "ge_100ms")), (Some(150 + 80), 1));
     }
 
     /// 1.0.19: a per-frame log with no row in a shot (empty, or it stopped mid-run) no longer makes
@@ -2816,11 +2958,12 @@ mod overlap_tests {
         let rep = json!({
             "frame_time_source": {"kind": "stats_line_average", "average_s": 5.0},
             "segments": [{"id": "a", "context": {"summary_lines": 3, "boundary_units_weighted": 2}},
-                         {"id": "b", "context": {"summary_lines": 1, "boundary_units_weighted": 0}}],
+                         {"id": "b", "context": {"summary_lines": 1, "boundary_units_weighted": 0, "boundary_units_excluded": 1}}],
             "shots": [{"id": "a", "measured_segment": "a"}, {"id": "b", "measured_segment": "b"}],
         });
         assert_eq!(averages_note(&rep).as_deref(), Some("Approximate: each shot's numbers come from the port's 5 s averages overlapping it, \
-            each weighted by the part of its interval inside the shot (a: 3 averages, 2 in part; b: 1 average)"));
+            each weighted by the part of its interval inside the shot; an average more than half outside the shot (the load or teleport \
+            next to it) is left out (a: 3 averages, 2 in part; b: 1 average, 1 mostly outside left out)"));
         // a report from before 1.0.17 (no average_s), or another source: no note
         assert_eq!(averages_note(&json!({"frame_time_source": {"kind": "stats_line_average"}})), None);
         assert_eq!(averages_note(&json!({"frame_time_source": {"kind": "per_frame_csv", "average_s": 5.0}})), None);

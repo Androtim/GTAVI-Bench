@@ -985,7 +985,7 @@
             "number",
             "null"
           ],
-          "description": "1.0.17, kind stats_line_average: the typical interval of the port's averages (their median span, s); each segment takes every average overlapping it, weighted by the part inside it. Absent in older reports, whose segments took only averages wholly inside them."
+          "description": "1.0.17, kind stats_line_average: the typical interval of the port's averages (their median span, s); each segment takes every average overlapping it, weighted by the part inside it (1.0.20: an average straddling a segment edge only when the segment holds its middle; with none, the one overlapping it most). Absent in older reports, whose segments took only averages wholly inside them."
         },
         "fallback_reason": {
           "type": "string",
@@ -2742,7 +2742,7 @@
                 "integer",
                 "null"
               ],
-              "description": "Summary lines straddling a boundary, left out."
+              "description": "Summary lines straddling a boundary, left out (per-second summaries with whole seconds inside; 1.0.20: stats-line averages mostly outside the segment)."
             },
             "summary_lines": {
               "type": [
