@@ -746,6 +746,15 @@ pub struct Scan {
     /// Signature places from earlier runs of the same game and layer builds.
     pub cache: Option<SigCache>,
     pub report: ScanReport,
+    /// Set (by the run's Stop) to end the lookups early: checked before each signature and between
+    /// the regions of a whole-process scan; the resolve then fails and nothing is written.
+    pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl Scan {
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|s| s.load(std::sync::atomic::Ordering::SeqCst))
+    }
 }
 
 /// What the pin's signature lookups did (the `camera-pin` event's `scan`).
@@ -928,6 +937,10 @@ fn find_cached(mem: &ProcessMemory, text: &str, scan: &mut Scan) -> crate::Resul
             return Ok(h);
         }
     }
+    let cancelled = || crate::Error("the camera setup was cancelled".into());
+    if scan.stopped() {
+        return Err(cancelled());
+    }
     let t = std::time::Instant::now();
     let mut hits = vec![];
     if let (None, Some((b, n))) = (scan.module.as_deref(), scan.image) {
@@ -937,7 +950,21 @@ fn find_cached(mem: &ProcessMemory, text: &str, scan: &mut Scan) -> crate::Resul
         if scan.module.is_none() {
             scan.report.whole_process += 1;
         }
-        hits = mem.find(&sig, scan.module.as_deref(), 4);
+        if scan.module.is_none() && scan.stop.is_some() {
+            // the whole process, region by region, so Stop ends it between regions
+            for r in mem.regions(true) {
+                if scan.stopped() {
+                    scan.report.scan_s += t.elapsed().as_secs_f64();
+                    return Err(cancelled());
+                }
+                hits.extend(mem.scan_range(r.base, r.size, &sig, 4 - hits.len()));
+                if hits.len() >= 4 {
+                    break;
+                }
+            }
+        } else {
+            hits = mem.find(&sig, scan.module.as_deref(), 4);
+        }
     }
     scan.report.scanned += 1;
     scan.report.scan_s += t.elapsed().as_secs_f64();

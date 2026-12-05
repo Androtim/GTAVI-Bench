@@ -6,7 +6,7 @@
 //! run it once, then let the process die as it would have. The kill-on-close Job stays the last
 //! resort for anything that never reaches these handlers.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
 
 use windows::core::BOOL;
@@ -15,8 +15,10 @@ use windows::Win32::System::Diagnostics::Debug::{SetUnhandledExceptionFilter, EX
 
 type Cleanup = Box<dyn FnMut(&str) + Send>;
 
-static ARMED: Mutex<Option<Cleanup>> = Mutex::new(None);
+/// The armed cleanup with the token `arm` gave its run.
+static ARMED: Mutex<Option<(u64, Cleanup)>> = Mutex::new(None);
 static RAN: AtomicBool = AtomicBool::new(false);
+static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 static INSTALL: Once = Once::new();
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
@@ -38,15 +40,32 @@ pub fn install() {
     });
 }
 
-/// Arm the cleanup for the current run (replaces any earlier one). Disarm when the run's own
-/// close path has done the work.
-pub fn arm(f: impl FnMut(&str) + Send + 'static) {
+/// Arm the cleanup for the current run (replaces any earlier one) and return its token. Disarm
+/// with [`disarm_if`] and that token when the run's own close path has done the work: a run thread
+/// that outlived its run (its watchdog answered and a new run started) then leaves the new run's
+/// cleanup armed.
+pub fn arm(f: impl FnMut(&str) + Send + 'static) -> u64 {
+    let token = NEXT_TOKEN.fetch_add(1, Ordering::SeqCst);
+    let mut g = ARMED.lock().unwrap_or_else(|e| e.into_inner());
     RAN.store(false, Ordering::SeqCst);
-    *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    *g = Some((token, Box::new(f)));
+    token
 }
 
+/// Disarm whatever is armed.
 pub fn disarm() {
     *ARMED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Disarm the cleanup armed with `token` only; another run's cleanup stays armed. True when it was
+/// this one.
+pub fn disarm_if(token: u64) -> bool {
+    let mut g = ARMED.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_ref().is_some_and(|(t, _)| *t == token) {
+        *g = None;
+        return true;
+    }
+    false
 }
 
 pub fn is_armed() -> bool {
@@ -56,13 +75,24 @@ pub fn is_armed() -> bool {
 /// Run the armed cleanup once (no-op when none is armed or it already ran). Public for tests and
 /// for callers that detect a fatal condition themselves.
 pub fn run(reason: &str) -> bool {
+    run_matching(None, reason)
+}
+
+/// [`run`], only when the cleanup armed now is the one armed with `token` (a late run thread's
+/// panic never runs another run's cleanup).
+pub fn run_if(token: u64, reason: &str) -> bool {
+    run_matching(Some(token), reason)
+}
+
+fn run_matching(token: Option<u64>, reason: &str) -> bool {
     if RAN.swap(true, Ordering::SeqCst) {
         return false;
     }
+    let pick = |g: &mut Option<(u64, Cleanup)>| if token.is_none() || g.as_ref().map(|(t, _)| *t) == token { g.take().map(|(_, f)| f) } else { None };
     // try_lock: a thread that died while holding the lock must not deadlock the handler
     let taken = match ARMED.try_lock() {
-        Ok(mut g) => g.take(),
-        Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner().take(),
+        Ok(mut g) => pick(&mut *g),
+        Err(std::sync::TryLockError::Poisoned(p)) => pick(&mut *p.into_inner()),
         Err(std::sync::TryLockError::WouldBlock) => None,
     };
     match taken {
@@ -123,5 +153,19 @@ mod tests {
         // a panicking cleanup does not escape
         arm(|_| panic!("cleanup failed"));
         assert!(run("panics"));
+        // a late run thread (its run already ended, a new run armed) neither disarms nor runs the
+        // new run's cleanup; the new run's own token does
+        let old = arm(|_| {});
+        let h = hits.clone();
+        let new = arm(move |r| h.lock().unwrap().push(r.to_string()));
+        assert_ne!(old, new);
+        assert!(!disarm_if(old));
+        assert!(!run_if(old, "late panic"));
+        assert!(is_armed());
+        assert!(run_if(new, "new run's fatal error"));
+        assert_eq!(hits.lock().unwrap().last().map(String::as_str), Some("new run's fatal error"));
+        let new = arm(|_| {});
+        assert!(disarm_if(new));
+        assert!(!is_armed());
     }
 }
