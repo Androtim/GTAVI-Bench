@@ -1314,7 +1314,7 @@
     "end_s": 75.0
    },
    "measured_segment": "kitchen-hold-a",
-   "valid": false,
+   "valid": true,
    "flags": [],
    "frame_time": {
     "definitions": "gtavi-bench/stats/1",
@@ -1498,7 +1498,7 @@
     "end_s": 120.0
    },
    "measured_segment": "kitchen-hold-b",
-   "valid": false,
+   "valid": true,
    "flags": [],
    "frame_time": {
     "definitions": "gtavi-bench/stats/1",
@@ -1672,7 +1672,7 @@
   "segments_measured": 2,
   "window_s": 90.0,
   "shots_total": 2,
-  "shots_valid": 0,
+  "shots_valid": 2,
   "fixed_length_s": null,
   "timeline_s": 120.0,
   "frame_time": {
@@ -2166,7 +2166,7 @@
   }
  },
  "validity": {
-  "valid": false,
+  "valid": true,
   "flags": [
    {
     "code": "CUSTOM_SETTINGS",
@@ -2175,7 +2175,7 @@
    },
    {
     "code": "PRESET_MISMATCH",
-    "severity": "invalid",
+    "severity": "warn",
     "detail": "framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'"
    },
    {

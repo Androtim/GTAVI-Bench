@@ -4,7 +4,6 @@
 
 - different preset settings: A base series-x-default 1.1.0 (settings 7ce6b8d3c38e) vs B custom fg-test 2 (settings 53dc42f10f9a) - not like for like
 - effective settings differ: matches_requested True vs False
-- B is flagged INVALID: PRESET_MISMATCH
 - one run per side: a 'candidate' difference needs repeated alternating runs (A B B A) before it is established
 
 ## kitchen-hold-a

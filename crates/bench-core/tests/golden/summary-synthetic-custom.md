@@ -10,9 +10,9 @@
 - Launch to first 3D frame 97.0 s; exit graceful (1.5 s)
 - Frame times: from the port's log (per_frame_csv, exact)
 - Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
-- Validity: **INVALID**
+- Validity: **valid**
   - info CUSTOM_SETTINGS: settings changed from the preset: framegen off -> 2x, window_mode windowed -> borderless
-  - invalid PRESET_MISMATCH: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'
+  - warn PRESET_MISMATCH: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'
   - info LOAD_CACHE_NOT_WARM: the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state
 
 ## Loading (load times and loading performance, not the shots' frame times)
@@ -44,14 +44,14 @@ Not measured: Game window to title screen shown: no title_detected event (no tit
 | indoor moving | 0 | 0 | 0.0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | - |
 | outdoor static | 0 | 0 | 0.0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | - |
 | outdoor moving | 0 | 0 | 0.0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | - |
-| **run** | 2 | 0 | 90.0 | 5530 | 16.00 | 16.00 | 16.00 | 61.45 | 23.22 | 4 | 3 | - |
+| **run** | 2 | 2 | 90.0 | 5530 | 16.00 | 16.00 | 16.00 | 61.45 | 23.22 | 4 | 3 | - |
 
 ## Shots
 
 | # | shot | category | valid | median ms | p95 | p99 | fps | 1% low | flags | note |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | kitchen-hold-a (`kitchen-hold-a`) | indoor static | NO | 16.00 | 16.00 | 16.00 | 60.40 | 14.26 | - |  |
-| 2 | kitchen-hold-b (`kitchen-hold-b`) | indoor static | NO | 16.00 | 16.00 | 16.00 | 62.50 | 62.50 | - |  |
+| 1 | kitchen-hold-a (`kitchen-hold-a`) | indoor static | yes | 16.00 | 16.00 | 16.00 | 60.40 | 14.26 | - |  |
+| 2 | kitchen-hold-b (`kitchen-hold-b`) | indoor static | yes | 16.00 | 16.00 | 16.00 | 62.50 | 62.50 | - |  |
 
 ## Process memory: pid 4242 victory.exe, combined game+port (the title runs inside the port's process)
 

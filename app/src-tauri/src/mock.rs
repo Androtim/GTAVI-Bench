@@ -601,7 +601,7 @@ impl RunThread {
                         run_id: self.run_id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled; the game was closed.".into(),
                         run_folder: Some(self.run_folder.clone()), report_path: None, shots: vec![],
                         private_commit_peak_gib: (peak_commit > 0.0).then_some(peak_commit),
-                        working_set_peak_gib: (peak_ws > 0.0).then_some(peak_ws), flags: vec!["CANCELLED".into()],
+                        working_set_peak_gib: (peak_ws > 0.0).then_some(peak_ws), flags: vec!["CANCELLED".into()], flag_details: vec![],
                         loading: vec![], loading_cache: None, result: None, not_exact: None,
                     });
                     return;
@@ -665,7 +665,7 @@ impl RunThread {
                 run_id: self.run_id.clone(), status: RunStatus::Completed,
                 message: "Shaders warmed - 9 min 24 s".into(),
                 run_folder: Some(format!("{}-warmup", self.run_folder)), report_path: None, shots: vec![],
-                private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
+                private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(), flag_details: vec![],
                 loading: vec![], loading_cache: None, result: None, not_exact: None,
             });
             return;
@@ -684,7 +684,7 @@ impl RunThread {
             message: "Mock run: no game was started and no files were written.".into(),
             run_folder: Some(self.run_folder.clone()),
             report_path: Some(Path::new(&self.run_folder).join("report.json").to_string_lossy().into_owned()),
-            shots, private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(),
+            shots, private_commit_peak_gib: Some(peak_commit), working_set_peak_gib: Some(peak_ws), flags: self.flags.clone(), flag_details: vec![],
             loading: vec![
                 LoadingPhase { label: "Launch to game window".into(), seconds: Some(4.8), detail: "mock".into() },
                 LoadingPhase { label: "Title press to first world frame (the world load)".into(), seconds: Some(35.4), detail: "mock".into() },

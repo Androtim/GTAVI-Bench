@@ -365,19 +365,16 @@ pub fn compute(rep: &Value) -> Value {
 
     // provisional: the run is invalid (its run-wide invalid flags); an invalid shot is only dropped
     // (shots_left_out), it does not make the run's score provisional (owner, 2026-12-04)
+    // Bench warns; it does not invalidate (owner, 2026-12-05): no flag makes the score provisional,
+    // not even an "invalid" one in a report made before 1.0.11 (it is a note, like a warning). Only a
+    // report with no validity block at all (missing data) is provisional.
     let mut prov = vec![];
-    if rep.pointer("/validity/valid").and_then(Value::as_bool) == Some(false) {
-        let codes: Vec<String> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
-            .filter(|f| f.get("severity").and_then(Value::as_str) == Some("invalid"))
-            .filter(|f| f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()))
-            .filter_map(|f| f.get("code").and_then(Value::as_str).map(String::from)).collect();
-        prov.push(if codes.is_empty() { "the run is invalid".to_string() } else { format!("the run is invalid ({})", codes.join(", ")) });
-    } else if rep.pointer("/validity/valid").is_none() {
+    if rep.pointer("/validity/valid").is_none() {
         prov.push("the report has no validity verdict".to_string());
     }
-    // comparability notes: the run's warnings
+    // comparability notes: the run's warnings (and an older report's invalid flags)
     let notes: Vec<String> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
-        .filter(|f| f.get("severity").and_then(Value::as_str) == Some("warn"))
+        .filter(|f| matches!(f.get("severity").and_then(Value::as_str), Some("warn" | "invalid")))
         .map(|f| format!("{}: {}", f.get("code").and_then(Value::as_str).unwrap_or("?"), f.get("detail").and_then(Value::as_str).unwrap_or(""))).collect();
 
     let status = match (total, not_scored.is_empty()) {
@@ -694,16 +691,17 @@ fn label_of(id: &str) -> &str {
     PARTS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id)
 }
 
-/// Shots tagged invalid by their own flags in a valid run (`validity.dropped_shots`; older
-/// reports: the shots not valid); 0 for an invalid run, where the run's own reason says it. Since
-/// 1.0.10 they still count in the score (Invalid is only a tag).
+/// Shots tagged invalid by their own flags (`validity.dropped_shots`, only in reports made before
+/// 1.0.11; 1.0.11 never invalidates); 0 for a run invalid as a whole. They still count in the score.
 pub fn dropped_count(rep: &Value) -> usize {
     if rep.pointer("/validity/valid").and_then(Value::as_bool) == Some(false) {
         return 0;
     }
     match rep.pointer("/validity/dropped_shots").and_then(Value::as_array) {
         Some(d) => d.len(),
-        None => rep.get("shots").and_then(Value::as_array).into_iter().flatten().filter(|s| s.get("valid").and_then(Value::as_bool) == Some(false)).count(),
+        // older reports: the measured shots not valid (a shot without frames is "not measured", not invalid)
+        None => rep.get("shots").and_then(Value::as_array).into_iter().flatten()
+            .filter(|s| s.get("valid").and_then(Value::as_bool) == Some(false) && f(s, "/frame_time/mean_fps").is_some()).count(),
     }
 }
 
@@ -1016,18 +1014,20 @@ mod tests {
     }
 
     #[test]
-    fn invalid_run_and_shots_make_it_provisional() {
+    fn an_older_invalid_run_is_not_provisional_its_flags_are_notes() {
+        // 1.0.11 (owner, 2026-12-05): "Bench warns; it does not invalidate"
         let mut r = at_anchor();
         r["validity"] = json!({"valid": false, "flags": [{"code": "WRONG_BUILD", "severity": "invalid", "detail": "x"}, {"code": "HOST_LOAD", "severity": "warn", "detail": "busy"}]});
         let sc = compute(&r);
-        assert_eq!(sc["provisional"], true);
-        let reasons: Vec<&str> = sc["provisional_reasons"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(reasons, vec!["the run is invalid (WRONG_BUILD)"]);
-        assert_eq!(sc["notes"][0], "HOST_LOAD: busy");
-        // the invalid shot is out of the frame rate
+        assert_eq!(sc["provisional"], false);
+        assert_eq!(sc["provisional_reasons"], json!([]));
+        assert_eq!(sc["notes"], json!(["WRONG_BUILD: x", "HOST_LOAD: busy"]));
         assert_eq!(sc["mean_fps"], json!(30.0));
-        assert_eq!(display(&r).qualifier, "(provisional: the run is invalid (WRONG_BUILD))");
-        assert_eq!(display(&r).dropped, 0, "an invalid run drops no single shot");
+        assert_eq!(display(&r).qualifier, "");
+        assert_eq!(display(&r).dropped, 0);
+        // no validity block at all: missing data, still provisional
+        r.as_object_mut().unwrap().remove("validity");
+        assert_eq!(compute(&r)["provisional"], true);
     }
 
     #[test]
@@ -1046,10 +1046,6 @@ mod tests {
         let d = display(&r);
         assert_eq!((d.dropped, d.qualifier.as_str()), (1, "(1 shot flagged invalid)"));
         assert!(!d.notes.iter().any(|n| n.contains("left out: invalid")), "{:?}", d.notes);
-        // an invalid run flag on a segment only (a 1.6.0 report's shot flag) is not a run-wide reason
-        r["validity"]["valid"] = json!(false);
-        r["validity"]["flags"] = json!([{"code": "STREAM_NOT_SETTLED", "severity": "invalid", "detail": "x", "segments": ["jump"]}]);
-        assert_eq!(compute(&r)["provisional_reasons"], json!(["the run is invalid"]));
     }
 
     #[test]
@@ -1084,7 +1080,8 @@ mod tests {
         assert!(sc["total"].is_number());
         let d = display(&r);
         assert_eq!(d.total, display(&at_anchor()).total);
-        assert_eq!(d.qualifier, "(provisional: the run is invalid (PRESET_MISMATCH))");
+        assert_eq!(d.qualifier, "", "an older report's invalid verdict is not provisional");
+        assert!(d.notes.iter().any(|n| n.starts_with("PRESET_MISMATCH: upscaler")), "{:?}", d.notes);
     }
 
     #[test]

@@ -753,7 +753,7 @@ fn panicked_result(ctl: &RunCtl, msg: &str) -> RunResult {
         message: format!("The test failed: the tool hit an internal error ({msg}). The game the run started was asked to close; \
                           crash-<time>.log in the run folder has the details."),
         run_folder: Some(ctl.run_dir.to_string_lossy().into_owned()), report_path: None, shots: vec![],
-        private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["TOOL_ERROR".into()],
+        private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["TOOL_ERROR".into()], flag_details: vec![],
         loading: vec![], loading_cache: None, result: None, not_exact: None }
 }
 
@@ -820,7 +820,7 @@ fn execute(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Arc
     }
     if ctl.cancel.load(Ordering::SeqCst) {
         return RunResult { run_id: ctl.id.clone(), status: RunStatus::Cancelled, message: "The test was cancelled.".into(), run_folder: None,
-            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()],
+            report_path: None, shots: vec![], private_commit_peak_gib: None, working_set_peak_gib: None, flags: vec!["CANCELLED".into()], flag_details: vec![],
             loading: vec![], loading_cache: None, result: None, not_exact: None };
     }
     let r = run_once(ctx, ctl, sink, delivery, folder, false, warmed, warm_prev);
@@ -848,7 +848,7 @@ fn warm_only(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &A
     RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(w.run_dir.to_string_lossy().into_owned()),
         report_path: None, shots: vec![], private_commit_peak_gib: w.commit_peak, working_set_peak_gib: w.ws_peak,
-        flags: if cancelled { vec!["CANCELLED".into()] } else { w.flags }, loading: w.loading, loading_cache: w.loading_cache, result: None, not_exact: None,
+        flags: if cancelled { vec!["CANCELLED".into()] } else { w.flags }, flag_details: if cancelled { vec![] } else { w.flag_details }, loading: w.loading, loading_cache: w.loading_cache, result: None, not_exact: None,
     }
 }
 
@@ -906,7 +906,7 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
     RunResult {
         run_id: ctl.id.clone(), status, message, run_folder: Some(o.run_dir.to_string_lossy().into_owned()),
         report_path, shots: o.shots,
-        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags,
+        private_commit_peak_gib: o.commit_peak, working_set_peak_gib: o.ws_peak, flags: o.flags, flag_details: o.flag_details,
         loading: o.loading, loading_cache: o.loading_cache, result,
         // closest PortWatch planned before the launch, and what the report found after the run
         not_exact: match (&ctx.not_exact, &o.pw_closest) {
@@ -1068,6 +1068,8 @@ struct Outcome {
     shots_valid: u64,
     shots_total: u64,
     flags: Vec<String>,
+    /// each report flag with its reason ("CODE: detail"), for the results screen
+    flag_details: Vec<String>,
     commit_peak: Option<f64>,
     ws_peak: Option<f64>,
     /// A warm-up pass that reached its end without a failure but did not close gracefully, whose
@@ -5276,6 +5278,14 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             let _ = std::fs::write(run_dir.join("summary.md"), summarize::summarize(&rep));
             out.report = Some(run_dir.join("report.json"));
             out.flags = rep["validity"]["flags"].as_array().into_iter().flatten().filter_map(|f| f["code"].as_str().map(String::from)).collect();
+            // each warning with its reason (owner, 2026-12-05: no stealth): "CODE: detail"; info flags are
+            // left to the report
+            out.flag_details = rep["validity"]["flags"].as_array().into_iter().flatten()
+                .filter(|f| f["severity"] != "info")
+                .filter_map(|f| f["code"].as_str().map(|c| match f["detail"].as_str().filter(|d| !d.is_empty()) {
+                    Some(d) => format!("{c}: {d}"),
+                    None => c.to_string(),
+                })).collect();
             out.flags.sort();
             out.flags.dedup();
             out.loading = loading_phases(&rep["run"]["loading"]);
@@ -5296,7 +5306,7 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             // go to report-problems.txt and the result's message, and never fail a run that
             // completed (a value the schema did not know yet is the tool's fault, not the run's)
             out.ok = failure.is_none() && (warmup_pass || out.shots_valid > 0);
-            out.reason = failure.or_else(|| (!out.ok).then(|| format!("no valid shot: {}", out.flags.join(", "))));
+            out.reason = failure.or_else(|| (!out.ok).then(|| format!("no shot was measured: {}", out.flags.join(", "))));
             if !problems.is_empty() {
                 let _ = std::fs::write(run_dir.join("report-problems.txt"), problems.join("\n"));
             }

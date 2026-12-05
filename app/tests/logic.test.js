@@ -143,7 +143,7 @@ test("formatting", () => {
   assert.equal(L.fmt.ms(null), "–");
   const lines = L.resultLines({ shots: [{ name: "a", valid: true, frameTimeMedianMs: 10, frameTimeP95Ms: 13, frameTimeP99Ms: 17 }],
     privateCommitPeakGib: 20.5, workingSetPeakGib: 12, flags: ["X"], message: "done" });
-  assert.deepEqual(lines, ["1/1 shots valid", "a: median 10.0 ms, p95 13.0 ms, p99 17.0 ms", "Peak private commit 20.50 GiB, peak working set 12.00 GiB", "Flags: X", "done"]);
+  assert.deepEqual(lines, ["1/1 shots measured", "a: median 10.0 ms, p95 13.0 ms, p99 17.0 ms", "Peak private commit 20.50 GiB, peak working set 12.00 GiB", "Warning: X", "done"]);
   // input during a shot: a warning badge on that shot's line, never "invalid"
   const r = { shots: [{ name: "a", valid: true, flags: [] }, { name: "b", valid: true, flags: ["USER_INPUT_DURING_SHOT"] }] };
   assert.equal(L.inputShotAt(r, 0), null, "the tally line");

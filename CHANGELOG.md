@@ -6,6 +6,21 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.11] - 2026-12-05
+
+### Changed
+
+- **Bench warns; it does not invalidate. Only missing data is "not measured"** (owner, 2026-12-05: "not cause for invalidation, just cause for a warning", "i don't want any stealth invalidation"). No flag can make a run or a shot invalid any more, drop a shot from the score or the averages, or make the score provisional. A shot is valid when it has frame times; a shot without any is "not measured". Every flag that was invalid is now a warning (old → new severity):
+  - `PRESET_MISMATCH` (effective settings differ from the preset, on any port): invalid → warn
+  - `CAMERA_NOT_PINNED`, `CAMERA_DRIFT`, `CAMERA_UNCONTROLLED`, `CAMERA_PATH_UNAVAILABLE`, `CAMERA_STATE_DRIFT` and a camera map's other "invalid" watches: invalid → warn
+  - `SHOT_NOT_READY`, `SHOT_UNSCOUTED`, `SHOT_FOV_NOT_SET`, `PATH_UNSCOUTED`: invalid → warn
+  - `FOCUS_UNAVAILABLE`: invalid → warn; the shot is no longer left out of the run's, the categories' and the lighting's pooled frames
+  - `WINDOW_MINIMIZED` (run and shot), `SETTING_CHANGED_IN_SEGMENT`, `SEGMENT_INCOMPLETE`: invalid → warn
+  - `WARMUP_PASS`, `GPU_VENDOR_OVERRIDDEN`: invalid → warn
+  - `NO_VALID_SHOTS`: invalid → warn, now raised only when no shot has frame times
+- Every warning shows its reason, run-wide ones included. The result image gives a shot with warnings an amber WARNING badge, and its legend lists each run-wide warning with its code and detail ("whole run: preset mismatch (PRESET_MISMATCH): upscaler: run 'dlss', wanted 'fsr'") and each shot's warnings. The app's result lines list each warning with its reason ("Warning: PRESET_MISMATCH: ...") instead of bare codes, and count "N/M shots measured".
+- Reports made before 1.0.11 keep their recorded verdicts, but an "invalid" flag in them is read as a note: the score is no longer marked provisional for it.
+
 ## [1.0.10] - 2026-12-05
 
 ### Fixed

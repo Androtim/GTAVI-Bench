@@ -1416,12 +1416,19 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 
 ## Validity flags
 
+**Bench warns; it does not invalidate. Only missing data is "not measured"** (owner, 2026-12-05;
+1.0.11). No flag has the `invalid` severity: every former invalid flag is a warning, shown with its
+reason on the result image (a WARNING badge and legend rows, run-wide ones included), in the app
+and in the HTML. No flag drops a shot or a run from the score or the averages; a shot is `valid`
+when it has frame times, and the run is always `valid`. Reports made before 1.0.11 may still carry
+`invalid` flags: they are read as warnings (notes), never as a reason to withhold a number.
+
 | Code | Severity | Raised when |
 |---|---|---|
-| `PATH_UNSCOUTED` | invalid | the whole path is unscouted (a `partial` path flags its shots instead) |
-| `SHOT_UNSCOUTED` | invalid (shot) | the shot's poses are placeholders |
-| `CAMERA_PATH_UNAVAILABLE` | invalid (shot) | a moving shot was not played (no pin and no layer player, or the tool's player refused it: a keyframe without bytes, keyframes in different sectors) |
-| `SHOT_NOT_READY` | invalid (shot) | a stats line inside the measured window shows under 1,000 draws a frame, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
+| `PATH_UNSCOUTED` | warn | the whole path is unscouted (a `partial` path flags its shots instead) |
+| `SHOT_UNSCOUTED` | warn (shot) | the shot's poses are placeholders |
+| `CAMERA_PATH_UNAVAILABLE` | warn (shot) | a moving shot was not played (no pin and no layer player, or the tool's player refused it: a keyframe without bytes, keyframes in different sectors) |
+| `SHOT_NOT_READY` | warn (shot) | a stats line inside the measured window shows under 1,000 draws a frame, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
 | `LONG_STALL` | warn (shot) | a frame of 2 s or more falls in the measured window of a shot that was ready at its start (not a streaming shot): a real stall of the layer or game, counted in the shot's frame-time, smoothness and stutter statistics (a frame straddling the window end counts too); the shot stays valid and its card shows a STALL chip |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
 | `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
@@ -1432,15 +1439,15 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `READY_FROM_WINDOW_TITLE` | warn | the port's log gave no draw count within `world_signal_fallback_s` of the world wait: world entry and readiness were judged by the draw counts in the game window's title |
 | `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
 | `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |
-| `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
+| `PRESET_MISMATCH` | warn | effective settings differ from the preset |
 | `SETTINGS_SKIPPED` | warn | settings the port cannot apply were left to its own default and the run went ahead (`run.warnings[].skipped` names them) |
 | `PORTWATCH_NOT_MATCHED` | warn | the PortWatch checks found no settings for this port and card (an unknown card, a port made for other cards, no usable closest setting): the run used the preset's own settings and is marked closest, never exact |
-| `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
-| `SETTING_CHANGED_IN_SEGMENT` | invalid | a live switch changed inside a measured segment |
+| `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | warn | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
+| `SETTING_CHANGED_IN_SEGMENT` | warn | a live switch changed inside a measured segment |
 | `USER_INPUT_DURING_SHOT` | warn (shot) | the input guard saw the PC's own input reach the game inside a measured segment: a key, mouse or touch input while the game window was in front, or an XInput controller that moved (layers read controllers even in the background). See [Input guard](#input-guard) |
 | `WINDOW_FOCUSED_DURING_SHOT` | warn (shot) | the game window was in front at some point inside a measured segment (keys and mouse could reach the game) |
-| `SEGMENT_INCOMPLETE` | invalid / warn | no frames in a measured segment / under 90 % covered |
-| `WINDOW_MINIMIZED` | invalid | the game window was minimized at launch (run), or minimized during a measured shot and never put back (shot): presents may be throttled |
+| `SEGMENT_INCOMPLETE` | warn | no frames in a measured segment / under 90 % covered |
+| `WINDOW_MINIMIZED` | warn | the game window was minimized at launch (run), or minimized during a measured shot and never put back (shot): presents may be throttled |
 | `WINDOW_MINIMIZED_RESTORED` | warn (shot) | the game window was minimized during a measured shot and the window guard put it back behind the other windows without activation (see [Window guard](#window-guard-pictures-even-if-the-game-window-gets-minimized)); its stills and video frames from that time may be stale |
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | warn (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` (20 s); the shot counts and its card shows a STREAMING badge |
@@ -1448,10 +1455,10 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `HUD_VISIBLE` (warn, no badge: owner 2026-12-04, listed with the flags only), `IDLE_CAMERA_ACTIVE` and `IDLE_CAMERA_NOT_ACTIVE` (info, never on the card; the map expects the idle camera off because the profile settings turn it off) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
 | `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
-| `SHOT_FOV_NOT_SET` | invalid (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
-| `CAMERA_STATE_DRIFT` and the map's own state flags | as the map entry says (default invalid) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
+| `SHOT_FOV_NOT_SET` | warn (shot) | the shot asks for its own FOV (`fov_deg`) but the camera map has no `fov` entry, or the write failed (`shot-fov` event) |
+| `CAMERA_STATE_DRIFT` and the map's own state flags | warn (a map entry's "invalid" is read as a warning since 1.0.11; "info" stays info) | a held camera-state value changed (rewritten), or a watch's condition held, inside a measured segment |
 | `CLOCK_NOT_HELD` | warn | a shot's time of day was set but the clock read at the start or end of its window is more than 5 game minutes off the request (or start and end differ by that much); a time that could not be set is recorded in the shot's `time_of_day`, not flagged |
-| `FOCUS_UNAVAILABLE` | invalid | a shot with `requires: ["focus"]` (a far view whose world must stream around the camera) ran without the streaming focus (no `stream-focus` event that set it), so it measured the player's surroundings; its window is left out of the run's, the categories' and the lighting's pooled frames |
+| `FOCUS_UNAVAILABLE` | warn | a shot with `requires: ["focus"]` (a far view whose world must stream around the camera) ran without the streaming focus (no `stream-focus` event that set it), so it measured the player's surroundings; its window is left out of the run's, the categories' and the lighting's pooled frames |
 | `SEGMENT_TIMING_DEVIATION` | warn | a segment marker is more than 50 ms off its planned time |
 | `FRAMES_MISSING` | warn | the layer's records stop for over 2 s inside a segment |
 | `FRAME_SOURCES_DISAGREE` | warn | the Windows present events (the frame-time source) and the port's own per-frame log disagree in a measured segment: medians over max(1 ms, 5 %) or p95s over max(2 ms, 10 %) apart (`frame_time_source.cross_check`) |
@@ -1465,23 +1472,23 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PORTWATCH_OUTPUT_NOT_4K` | info | PortWatch: the evidence picture (the game window) is not 3840x2160; never makes a run closest by itself |
 | `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
 | `PORTWATCH_CLOSEST` | warn | PortWatch: the port can't run it exactly; the closest settings were used (not exact PortWatch, never ranked as one) |
-| `GPU_VENDOR_OVERRIDDEN` | invalid | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
+| `GPU_VENDOR_OVERRIDDEN` | warn | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
-| `WARMUP_PASS` | invalid | the run was a shader warm-up pass: discarded by design |
+| `WARMUP_PASS` | warn | the run was a shader warm-up pass: discarded by design |
 | `SHADERS_COMPILED_DURING_MEASUREMENT` | warn | the layer reported pipelines being compiled inside a measured segment |
 | `SHADER_CACHE_NOT_WARM` | warn | the cache was cold, stale or unknown before the run and no warm-up pass ran |
 | `WARM_THEN_MEASURE` | info | "Warm shaders and run": the measured pass followed a shader warm-up in the same game process; its commit and working set include the warm-up's residue (`shader_cache.warm_then_measure`) |
 | `SHADER_CACHE_PRELOADED` | info | the cache was not warm and no warm-up pass ran, but the layer precompiled its shaders and listed pipelines before the game started (`shader_cache.prewarm`); pipelines outside its list may still compile in the world |
 | `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
-| `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are refused before the launch) |
+| `CAMERA_UNCONTROLLED` | warn | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are refused before the launch) |
 | `LAYER_UNKNOWN`, `CAPABILITY_MISSING`, `COLLECTOR_DROPPED` | warn | no profile matched / the path needs a capability the profile lacks / an enabled collector delivered nothing |
 | `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |
 
-A report is `valid` when no run-wide flag is `invalid`: an invalid shot flag drops only that shot
-(`validity.dropped_shots`, owner 2026-12-04), and `NO_VALID_SHOTS` (run-wide) when every shot was dropped. A shot is valid when none of its segments carries an
-invalid flag and no run-wide flag is invalid.
+Since 1.0.11 a report is always `valid`, and a shot is valid when it has frame times; `NO_VALID_SHOTS`
+(a warning) says no shot was measured. (Before: a run-wide invalid flag made the run invalid and an
+invalid shot flag dropped that shot, `validity.dropped_shots`.)
 
 ### Input guard
 
@@ -1558,11 +1565,10 @@ card may let a layer keep more resident, so compare VRAM across cards with care.
 depend on the machine's RAM in the same way.
 
 **Missing and invalid input.** A component without input is *not measured*, never 0. A part
-with no measured component is not scored and makes the total *partial*. An invalid run makes the total *provisional*.
-Invalid is only a tag (owner, 2026-12-05; 1.0.10): every measured shot counts in every part, valid or not, whatever its
-flags; an invalid shot is counted in the label ("1 shot flagged invalid") without making the total provisional, and
-only a shot without frame times stays out. The
-labels are plain words: "partial: streaming not measured", "provisional: the run is invalid".
+with no measured component is not scored and makes the total *partial*. No flag makes the total
+*provisional* (1.0.11): only a report without a validity block is. Every measured shot counts in every
+part whatever its flags; only a shot without frame times stays out. The labels are plain words:
+"partial: streaming not measured".
 Without the frame-rate part, the total of the other parts (loading and memory alone, say) would
 read like a real result, so the results screen, the HTML and the card withhold it: the headline
 is "Score – (not enough measured: no frame rate)" and the card's score tile shows "–" with "not

@@ -575,6 +575,10 @@ pub struct RunResult {
     pub private_commit_peak_gib: Option<f64>,
     pub working_set_peak_gib: Option<f64>,
     pub flags: Vec<String>,
+    /// Every warning with its reason, "CODE: detail" (owner, 2026-12-05: no stealth invalidation),
+    /// for the results screen; `flags` keeps the bare codes.
+    #[serde(default)]
+    pub flag_details: Vec<String>,
     /// Loading, apart from the shots: each phase's time and its main figures (report `run.loading`).
     #[serde(default)]
     pub loading: Vec<LoadingPhase>,

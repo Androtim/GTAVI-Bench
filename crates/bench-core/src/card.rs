@@ -779,6 +779,9 @@ fn chip_colour(label: &str) -> u32 {
     if label == INVALID { RED } else { AMBER }
 }
 
+/// The amber badge of a shot with other warnings (1.0.11: every former invalid flag is a warning).
+pub const WARNING: &str = "WARNING";
+
 /// The red badge of an invalid shot (owner, 2026-12-04: "Invalid", one word); a tag only, the
 /// shot still counts in the score (owner, 2026-12-05).
 pub const INVALID: &str = "Invalid";
@@ -834,6 +837,28 @@ pub fn run_wide_invalid(rep: &Value) -> Vec<(String, String)> {
         .filter_map(|f| Some((f["code"].as_str()?.to_string(), f["detail"].as_str().unwrap_or("").to_string()))).collect()
 }
 
+/// The run-wide warnings (severity warn, no segment): (code, detail), for the legend's WARNING rows.
+pub fn run_wide_warnings(rep: &Value) -> Vec<(String, String)> {
+    rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+        .filter(|f| f["severity"] == "warn")
+        .filter(|f| f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()))
+        .filter_map(|f| Some((f["code"].as_str()?.to_string(), f["detail"].as_str().unwrap_or("").to_string()))).collect()
+}
+
+/// A shot's warnings that get the WARNING badge: its warn-severity flags, except those with their own
+/// badge (INPUT, STREAMING, STALL), the HUD and the idle camera (never a badge, owner 2026-12-04).
+pub fn shot_warnings(rep: &Value, shot: &Value) -> Vec<String> {
+    let warn: Vec<&str> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+        .filter(|f| f["severity"] == "warn").filter_map(|f| f["code"].as_str()).collect();
+    let own = ["USER_INPUT_DURING_SHOT", "STREAM_NOT_SETTLED", "LONG_STALL", "HUD_VISIBLE"];
+    let mut out: Vec<String> = shot["flags"].as_array().into_iter().flatten()
+        .filter_map(|f| f.as_str().or(f["code"].as_str()))
+        .filter(|c| warn.contains(c) && !own.contains(c) && !c.starts_with(crate::report::IDLE_CAMERA_PREFIX))
+        .map(String::from).collect();
+    out.dedup();
+    out
+}
+
 /// The plain-words meaning of a badge (from the flag table in DESIGN.md).
 pub fn chip_meaning(label: &str) -> &'static str {
     match label {
@@ -841,6 +866,7 @@ pub fn chip_meaning(label: &str) -> &'static str {
         "STREAMING" => "the world was still loading when the shot started",
         "INPUT" => "keyboard, mouse or controller input reached the game during the shot",
         INVALID => "a tag only: the shot's numbers are shown and still count in the score",
+        WARNING => "a warning: the numbers are shown and count in the score",
         _ => "",
     }
 }
@@ -860,6 +886,9 @@ struct Strip {
     /// the run's own invalid reasons in plain words ("preset mismatch (PRESET_MISMATCH): ..."),
     /// shown on the legend's Invalid line
     run_wide: Vec<String>,
+    /// the run's own warnings (no shot) in plain words, each a legend row (owner, 2026-12-05: "i
+    /// don't want any stealth invalidation"): "settings uncontrolled (SETTINGS_UNCONTROLLED): ..."
+    run_warn: Vec<String>,
 }
 
 struct StripShot {
@@ -870,8 +899,11 @@ struct StripShot {
     /// why an invalid shot was left out, in plain words (the legend's Invalid line)
     reasons: String,
     hero: bool,
-    /// small amber warning chips on the thumbnail (INPUT, STREAMING, STALL; [`shot_chips`])
+    /// small amber warning chips on the thumbnail (INPUT, STREAMING, STALL; [`shot_chips`]; WARNING
+    /// for the shot's other warnings)
     chips: Vec<&'static str>,
+    /// the shot's other warnings in plain words (the legend's WARNING row)
+    warns: String,
 }
 
 const STRIP_W: f32 = 828.0; // the card's inner width
@@ -895,17 +927,25 @@ impl Strip {
             valid: s["valid"] == true,
             reasons: if s["valid"] == true { String::new() } else { invalid_reasons(rep, s) },
             hero: is_hero(s),
-            chips: shot_chips(s),
+            chips: {
+                let mut c = shot_chips(s);
+                if !shot_warnings(rep, s).is_empty() {
+                    c.push(WARNING);
+                }
+                c
+            },
+            warns: shot_warnings(rep, s).iter().map(|c| invalid_reason(c)).collect::<Vec<_>>().join(", "),
         }).collect();
-        let run_wide = run_wide_invalid(rep).into_iter()
-            .map(|(c, d)| if d.is_empty() { format!("{} ({c})", invalid_reason(&c)) } else { format!("{} ({c}): {d}", invalid_reason(&c)) }).collect();
+        let words = |(c, d): (String, String)| if d.is_empty() { format!("{} ({c})", invalid_reason(&c)) } else { format!("{} ({c}): {d}", invalid_reason(&c)) };
+        let run_wide = run_wide_invalid(rep).into_iter().map(words).collect();
+        let run_warn = run_wide_warnings(rep).into_iter().map(words).collect();
         if shots.is_empty() {
             return None;
         }
         // 10-12 shots: two rows of 5-6; 16: two rows of 8
         let rows = shots.len().div_ceil(8).clamp(1, 3);
         let cols = shots.len().div_ceil(rows);
-        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some(), run_wide })
+        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some(), run_wide, run_warn })
     }
 
     /// The legend: only the badges that appear on this card (deduplicated, in a fixed order:
@@ -917,8 +957,21 @@ impl Strip {
         if self.preview {
             return vec![];
         }
-        ["INPUT", "STREAMING", "STALL", INVALID].into_iter()
-            .filter(|k| if *k == INVALID { !self.run_wide.is_empty() || self.shots.iter().any(|s| !s.valid) } else { self.shots.iter().any(|s| s.chips.contains(k)) })
+        let mut out: Vec<(&'static str, String)> = ["INPUT", "STREAMING", "STALL"].into_iter()
+            .filter(|k| self.shots.iter().any(|s| s.chips.contains(k)))
+            .map(|k| (k, chip_meaning(k).to_string())).collect();
+        // every warning with its reason (owner, 2026-12-05: no stealth): one row per run-wide
+        // warning, then the shots' own; the first row carries the badge's meaning
+        let mut warn_rows: Vec<String> = self.run_warn.iter().map(|r| format!("whole run: {r}")).collect();
+        let shot_warns: Vec<String> = self.shots.iter().filter(|s| !s.warns.is_empty()).map(|s| format!("{}: {}", s.name, s.warns)).collect();
+        if !shot_warns.is_empty() {
+            warn_rows.push(shot_warns.join("; "));
+        }
+        for (i, r) in warn_rows.into_iter().enumerate() {
+            out.push((WARNING, if i == 0 { format!("{} \u{2014} {r}", chip_meaning(WARNING)) } else { r }));
+        }
+        let invalid: Vec<(&'static str, String)> = [INVALID].into_iter()
+            .filter(|_| !self.run_wide.is_empty() || self.shots.iter().any(|s| !s.valid && s.fps.is_some()))
             .map(|k| {
                 let mut m = chip_meaning(k).to_string();
                 if k == INVALID {
@@ -926,14 +979,16 @@ impl Strip {
                     // then each shot's own
                     let mut why: Vec<String> = self.run_wide.iter().map(|r| format!("whole run: {r}")).collect();
                     let run_words: Vec<String> = self.run_wide.iter().map(|r| r.split(" (").next().unwrap_or("").to_string()).collect();
-                    why.extend(self.shots.iter().filter(|s| !s.valid && !s.reasons.is_empty() && !run_words.contains(&s.reasons))
+                    why.extend(self.shots.iter().filter(|s| !s.valid && s.fps.is_some() && !s.reasons.is_empty() && !run_words.contains(&s.reasons))
                         .map(|s| format!("{}: {}", s.name, s.reasons)));
                     if !why.is_empty() {
                         m = format!("{m} \u{2014} {}", why.join("; "));
                     }
                 }
                 (k, m)
-            }).collect()
+            }).collect();
+        out.extend(invalid);
+        out
     }
 
     fn tile_w(&self) -> f32 {
@@ -1001,8 +1056,8 @@ impl Strip {
                     cx += cw + 4.0;
                 }
             }
-            if !sh.valid && !self.preview {
-                // the red Invalid chip only, the numbers undimmed (a tag: owner, 2026-12-05); the
+            if !sh.valid && sh.fps.is_some() && !self.preview {
+                // (a report made before 1.0.11, when flags could still invalidate) the red Invalid chip only, the numbers undimmed (a tag: owner, 2026-12-05); the
                 // reason is in the legend
                 chip_draw(c, fonts, x + 5.0, y + 5.0, INVALID, RED);
             }

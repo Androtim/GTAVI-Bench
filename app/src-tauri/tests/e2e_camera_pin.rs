@@ -149,7 +149,9 @@ fn a_refused_pin_measures_nothing_and_says_why() {
         assert_eq!(sh["frame_time"]["frames"].as_u64().unwrap_or(0), 0, "{}: {}", sh["id"], sh["frame_time"]);
     }
     let flag = rep["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "CAMERA_NOT_PINNED").expect("CAMERA_NOT_PINNED");
-    assert_eq!(flag["severity"], "invalid", "{flag}");
+    // a warning since 1.0.11 (owner: "Bench warns; it does not invalidate"); the shots are "not
+    // measured" because they have no frames, not because of the flag
+    assert_eq!(flag["severity"], "warn", "{flag}");
     assert!(flag["detail"].as_str().unwrap().contains("nothing was measured") && flag["detail"].as_str().unwrap().contains("unexpected bytes"), "{flag}");
     let summary = std::fs::read_to_string(run.join("summary.md")).unwrap();
     assert!(summary.contains("CAMERA_NOT_PINNED"), "{summary}");
@@ -185,13 +187,16 @@ fn a_pin_lost_during_the_path_stops_the_run() {
     if let Some(shot) = lost["shot"].as_str() {
         assert_eq!(shots[k]["id"], shot, "the shot in progress is the first one flagged");
     }
+    // since 1.0.11 the flag is a warning: a shot is valid exactly when it has frames (the one in
+    // progress keeps its frames from before the loss); the later ones are "not measured"
     for sh in &shots[k..] {
-        assert_eq!(sh["valid"], false, "{sh}");
+        let frames = sh["frame_time"]["frames"].as_u64().unwrap_or(0);
+        assert_eq!(sh["valid"], frames > 0, "{sh}");
         assert!(sh["flags"].to_string().contains("CAMERA_NOT_PINNED"), "{}: {}", sh["id"], sh["flags"]);
     }
     for sh in &shots[k + 1..] {
         assert_eq!(sh["frame_time"]["frames"].as_u64().unwrap_or(0), 0, "not reached: {}: {}", sh["id"], sh["frame_time"]);
     }
-    assert!(k < shots.len() && rep["run_summary"]["shots_valid"].as_u64().unwrap() <= k as u64, "{}", rep["run_summary"]);
+    assert!(k < shots.len() && rep["run_summary"]["shots_valid"].as_u64().unwrap() <= k as u64 + 1, "{}", rep["run_summary"]);
     println!("{} of {} shots measured before the pin was lost in {}", k, shots.len(), lost["segment"]);
 }

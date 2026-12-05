@@ -627,11 +627,12 @@ fn gpu_vendor_override_makes_the_report_invalid_and_runtimes_name_their_upscaler
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let f = flag(&r, "GPU_VENDOR_OVERRIDDEN").expect("flag");
-    assert_eq!(f["severity"], "invalid");
+    // a warning since 1.0.11 (owner: "Bench warns; it does not invalidate")
+    assert_eq!(f["severity"], "warn");
     let d = f["detail"].as_str().unwrap();
     assert!(d.contains("taken as AMD (--gpu-vendor)") && d.contains("main card is NVIDIA") && d.contains("not a result"), "{d}");
-    assert_eq!(r["validity"]["valid"], false);
-    assert!(summarize::summarize(&r).contains("invalid GPU_VENDOR_OVERRIDDEN"));
+    assert_eq!(r["validity"]["valid"], true);
+    assert!(summarize::summarize(&r).contains("warn GPU_VENDOR_OVERRIDDEN"), "{}", summarize::summarize(&r));
 
     // recorded but not overridden: no flag
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
@@ -718,20 +719,16 @@ fn streaming_gate_and_camera_state() {
         assert!(c.iter().any(|x| x == want), "{want} missing from {c:?}");
     }
     let s0 = shot_of(&r, &m0.id);
-    assert_eq!(s0["valid"], false);
+    // 1.0.11 (owner, 2026-12-05: "Bench warns; it does not invalidate"): a map's "invalid" watch is a
+    // warning, the shot stays valid and nothing is dropped
+    assert_eq!(s0["valid"], true);
     assert!(s0["flags"].as_array().unwrap().iter().any(|f| f == "CAMERA_STATE_DRIFT"), "{}", s0["flags"]);
-    // owner, 2026-12-04: the HUD is a warning, the idle camera information only; an invalid shot
-    // drops only that shot, so the run stays valid and names it in dropped_shots
     let sev = |r: &Value, code: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).unwrap()["severity"].clone();
-    assert_eq!((sev(&r, "HUD_VISIBLE"), sev(&r, "IDLE_CAMERA_ACTIVE")), (json!("warn"), json!("info")));
+    assert_eq!((sev(&r, "HUD_VISIBLE"), sev(&r, "IDLE_CAMERA_ACTIVE"), sev(&r, "CAMERA_STATE_DRIFT")), (json!("warn"), json!("info"), json!("warn")));
     assert_eq!(r["validity"]["valid"], true, "{}", r["validity"]);
-    let dropped = r["validity"]["dropped_shots"].as_array().unwrap();
-    assert_eq!(dropped.len(), 1, "{dropped:?}");
-    assert_eq!(dropped[0]["id"], s0["id"]);
-    assert!(dropped[0]["codes"].as_array().unwrap().iter().any(|c| c == "CAMERA_STATE_DRIFT"), "{dropped:?}");
-    assert!(!dropped[0]["codes"].as_array().unwrap().iter().any(|c| c == "HUD_VISIBLE"), "{dropped:?}");
+    assert!(r["validity"].get("dropped_shots").is_none());
     assert!(!codes(&r).iter().any(|c| c == "NO_VALID_SHOTS"));
-    assert_eq!(r["run_summary"]["shots_valid"], json!(r["shots"].as_array().unwrap().len() - 1));
+    assert_eq!(r["run_summary"]["shots_valid"], json!(r["shots"].as_array().unwrap().len()));
     // a map's idle-camera state entry is information only, whatever severity it carries
     let mut run2 = runfolder::load(&golden("synthetic-run"), true).unwrap();
     run2.events.push(json!({"t": t0 + (m0.start + m0.end) / 2.0, "event": "camera-state", "name": "idle_camera", "flag": "IDLE_CAMERA_NOT_ACTIVE",
@@ -741,24 +738,23 @@ fn streaming_gate_and_camera_state() {
     assert_eq!(sev(&r2, "IDLE_CAMERA_NOT_ACTIVE"), json!("info"));
     assert_eq!(r2["validity"]["valid"], true);
     assert!(r2["validity"].get("dropped_shots").is_none());
-    // every shot dropped: the run is invalid, NO_VALID_SHOTS (run-wide) says why
+    // every shot flagged: still valid, every shot counted (no flag drops a shot)
     for m in plan.iter().filter(|s| s.measured) {
         run.events.push(json!({"t": t0 + (m.start + m.end) / 2.0, "event": "camera-state", "name": "fov", "flag": "CAMERA_STATE_DRIFT", "severity": "invalid",
                                "detail": "changed", "segment": null}));
     }
     let r3 = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     assert_eq!(report::validate(&r3), Vec::<String>::new());
-    assert_eq!(r3["validity"]["valid"], false);
-    let nv = r3["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "NO_VALID_SHOTS").expect("NO_VALID_SHOTS");
-    assert_eq!(nv["severity"], "invalid");
-    assert!(nv.get("segments").is_none());
-    assert_eq!(r3["validity"]["dropped_shots"].as_array().unwrap().len(), r3["shots"].as_array().unwrap().len());
-    // a report that calls itself valid with a run-wide invalid flag, or names a valid shot as dropped, is wrong
+    assert_eq!(r3["validity"]["valid"], true);
+    assert!(!codes(&r3).iter().any(|c| c == "NO_VALID_SHOTS"));
+    assert_eq!(r3["run_summary"]["shots_valid"], r3["run_summary"]["shots_total"]);
+    // an older report that calls itself valid with a run-wide invalid flag, or names a valid shot as
+    // dropped, is still inconsistent
     let mut bad = r.clone();
-    bad["validity"]["dropped_shots"][0]["id"] = json!("no-such-shot");
+    bad["validity"]["dropped_shots"] = json!([{"id": "no-such-shot", "codes": ["X"]}]);
     assert!(!report::validate(&bad).is_empty());
     let mut bad = r3.clone();
-    bad["validity"]["valid"] = json!(true);
+    bad["validity"]["flags"] = json!([{"code": "PRESET_MISMATCH", "severity": "invalid", "detail": "x"}]);
     assert!(!report::validate(&bad).is_empty());
 
     // a gate shifted the timeline: the measured window follows the segment marker's `planned`
@@ -847,7 +843,7 @@ fn shot_time_of_day_lighting_and_clock_not_held() {
 /// 0.6.0: a shot with requires ["focus"] in a run without the streaming focus is FOCUS_UNAVAILABLE (invalid) and
 /// left out of the run's and its category's pooled frames; a run that set the focus has no flag.
 #[test]
-fn focus_unavailable_invalidates_and_leaves_the_pools() {
+fn focus_unavailable_is_a_warning_and_the_shot_stays_in_the_pools() {
     let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
     let sc = defs::load_scenario("indoor", &fixture).unwrap();
     let mut path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
@@ -868,14 +864,15 @@ fn focus_unavailable_invalidates_and_leaves_the_pools() {
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let (a, b) = (&r["shots"][0], &r["shots"][1]);
     let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "FOCUS_UNAVAILABLE").unwrap();
-    assert_eq!((&f["severity"], &f["segments"]), (&json!("invalid"), &json!([b["measured_segment"]])));
+    // 1.0.11 (owner, 2026-12-05): a warning; the shot stays valid and in every pool
+    assert_eq!((&f["severity"], &f["segments"]), (&json!("warn"), &json!([b["measured_segment"]])));
     assert!(f["detail"].as_str().unwrap().contains("no streaming focus"), "{f}");
-    assert_eq!(b["valid"], json!(false));
+    assert_eq!(b["valid"], json!(true));
     assert!(b["flags"].as_array().unwrap().contains(&json!("FOCUS_UNAVAILABLE")) && !a["flags"].as_array().unwrap().contains(&json!("FOCUS_UNAVAILABLE")));
     let frames = |r: &Value, p: &str| r.pointer(p).and_then(|v| v.as_u64()).unwrap();
-    assert!(frames(&r, "/run_summary/frame_time/frames") < frames(&base, "/run_summary/frame_time/frames"));
+    assert_eq!(frames(&r, "/run_summary/frame_time/frames"), frames(&base, "/run_summary/frame_time/frames"));
     let cat = format!("/run_summary/categories/{}/frame_time/frames", b["category"].as_str().unwrap());
-    assert!(frames(&r, &cat) < frames(&base, &cat));
+    assert_eq!(frames(&r, &cat), frames(&base, &cat));
     let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
     run.events.push(json!({"event": "stream-focus", "set": true, "world": [0.0, 0.0, 0.0]}));
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
@@ -1266,9 +1263,10 @@ fn a_locked_build_is_never_judged_against_settings_it_cannot_set() {
     let preset = defs::load_preset(&golden("custom-preset-fg-test.toml").to_string_lossy(), &fixture).unwrap();
     let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
     let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| (f["code"].as_str().unwrap().to_string(), f["severity"].as_str().unwrap().to_string())).collect::<Vec<_>>();
-    // the reference profile can set framegen and window_mode: the mismatch stays invalid
+    // the reference profile can set framegen and window_mode: a mismatch, a warning since 1.0.11
+    // (owner: "not cause for invalidation, just cause for a warning")
     let mut reference = report::build(&run, &sc, &path, &preset, &fixture, &BuildOptions { generated_at: Some(1767225600.0), ..Default::default() }).unwrap();
-    assert!(codes(&reference).contains(&("PRESET_MISMATCH".into(), "invalid".into())), "{:?}", codes(&reference));
+    assert!(codes(&reference).contains(&("PRESET_MISMATCH".into(), "warn".into())), "{:?}", codes(&reference));
     // the same run read as a locked build: no mismatch, the settings it cannot set are a warning
     let opt = BuildOptions { generated_at: Some(1767225600.0), layer: Some("victory-locked".into()), ..Default::default() };
     let mut locked = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
@@ -1279,15 +1277,19 @@ fn a_locked_build_is_never_judged_against_settings_it_cannot_set() {
     // shots measured, and a score
     score::attach(&mut reference);
     score::attach(&mut locked);
-    assert_eq!(reference["validity"]["valid"], json!(false));
+    assert_eq!(reference["validity"]["valid"], json!(true));
+    assert_eq!(reference["score"]["provisional"], json!(false));
     assert!(reference["score"]["total"].is_number(), "{}", reference["score"]);
+    assert_eq!(reference["score"]["total"], locked["score"]["total"]);
     assert_eq!(reference["score"]["playable_pct"], locked["score"]["playable_pct"]);
     assert_eq!(reference["score"]["mean_fps"], locked["score"]["mean_fps"]);
-    assert!(reference["score"]["shots_scored"].as_array().unwrap().len() >= locked["score"]["shots_scored"].as_array().unwrap().len());
-    // the card names the run's reason and keeps the numbers
+    assert_eq!(reference["score"]["shots_scored"], locked["score"]["shots_scored"]);
+    assert!(reference["shots"].as_array().unwrap().iter().all(|s| s["valid"] == json!(true)));
+    // the card names the warning with its reason, no Invalid anywhere
     let leg = card::legend_of(&reference);
-    let inv = leg.iter().find(|(k, _)| *k == card::INVALID).expect("an Invalid line");
-    assert!(inv.1.contains("whole run: preset mismatch (PRESET_MISMATCH): "), "{}", inv.1);
+    assert!(!leg.iter().any(|(k, _)| *k == card::INVALID), "{leg:?}");
+    let w: Vec<&String> = leg.iter().filter(|(k, _)| *k == card::WARNING).map(|(_, m)| m).collect();
+    assert!(w.iter().any(|m| m.contains("whole run: preset mismatch (PRESET_MISMATCH): framegen: run 'off', wanted '2x'")), "{w:?}");
     let png = card::render(&reference, None, &[], "t").unwrap();
     if let Some(out) = std::env::var_os("GTAVI_BENCH_CARD_OUT") {
         std::fs::write(out, &png).unwrap();

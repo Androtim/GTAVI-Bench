@@ -638,8 +638,8 @@
   function resultLines(r) {
     const lines = [];
     if (r.shots && r.shots.length) {
-      const valid = r.shots.filter((s) => s.valid).length;
-      lines.push(`${valid}/${r.shots.length} shots valid`);
+      const measured = r.shots.filter((s) => s.valid).length;
+      lines.push(`${measured}/${r.shots.length} shots measured`);
       for (const s of r.shots) {
         lines.push(`${s.name}: median ${s.frameTimeMedianMs.toFixed(1)} ms, p95 ${s.frameTimeP95Ms.toFixed(1)} ms, p99 ${s.frameTimeP99Ms.toFixed(1)} ms`);
       }
@@ -655,7 +655,8 @@
     if (r.privateCommitPeakGib !== null && r.privateCommitPeakGib !== undefined) {
       lines.push(`Peak private commit ${fmt.gib(r.privateCommitPeakGib)}, peak working set ${fmt.gib(r.workingSetPeakGib)}`);
     }
-    if (r.flags && r.flags.length) lines.push("Flags: " + r.flags.join(", "));
+    // every flag with its reason, one per line (owner, 2026-12-05: no stealth invalidation)
+    for (const f of (r.flagDetails && r.flagDetails.length ? r.flagDetails : r.flags) || []) lines.push(`Warning: ${f}`);
     if (r.message) lines.push(r.message);
     return lines;
   }

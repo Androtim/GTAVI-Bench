@@ -82,6 +82,10 @@ struct Flags {
 
 impl Flags {
     fn add(&mut self, code: &str, severity: &str, detail: impl Into<String>, segment: Option<&str>) {
+        // Bench warns; it does not invalidate (owner, 2026-12-05: "DO NOT FUCKING INVALIDATE OVER YOUR
+        // FUCKING RETARDED STANDARDS / you are TOO STRICT"). Only missing data is "not measured" (a
+        // shot without frames). Any "invalid" severity (a camera map's watch, an event) is a warning.
+        let severity = if severity == "invalid" { "warn" } else { severity };
         let order = |s: &str| match s { "info" => 0, "warn" => 1, _ => 2 };
         let detail = detail.into();
         let f = self.items.entry(code.to_string()).or_insert_with(|| (severity.to_string(), detail.clone(), vec![]));
@@ -1093,7 +1097,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         }
     }
     if meta.get("warmup_pass").map(truthy).unwrap_or(false) {
-        flags.add("WARMUP_PASS", "invalid", "this run was a shader warm-up pass: its results are discarded by design", None);
+        flags.add("WARMUP_PASS", "warn", "this run was a shader warm-up pass, not a regular measured run", None);
     }
     if warm_then_measure(meta) {
         flags.add("WARM_THEN_MEASURE", "info", WTM_NOTE, None);
@@ -1122,7 +1126,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let shot_of: IndexMap<String, &Value> = shots.iter().map(|s| (py_str(&s["id"]), s)).collect();
     let pstatus = path.data.get("status").and_then(|v| v.as_str()).unwrap_or("");
     if !["scouted", "partial"].contains(&pstatus) {
-        flags.add("PATH_UNSCOUTED", "invalid", format!("path {} is {pstatus}: its poses are placeholders", path.id), None);
+        flags.add("PATH_UNSCOUTED", "warn", format!("path {} is {pstatus}: its poses are placeholders", path.id), None);
     }
 
     // --- frame-time source: the game's present events over the port's own log when they cover the
@@ -1237,7 +1241,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let pin_failed = run.event("camera-pin", &[("pinned", json!(false))]).map(why);
     let pin_lost = run.event("camera-pin-lost", &[]).map(|e| (e["t"].as_f64().unwrap_or(t0), py_str(&e["segment"]), why(e)));
     if let Some(w) = &pin_failed {
-        flags.add("CAMERA_NOT_PINNED", "invalid", format!("the camera could not be pinned, so nothing was measured: {w}"), None);
+        flags.add("CAMERA_NOT_PINNED", "warn", format!("the camera could not be pinned, so nothing was measured: {w}"), None);
     }
     let pin_cut = if pin_failed.is_some() { Some(t0) } else { pin_lost.as_ref().map(|l| l.0) };
     // what a run started with despite it (owner, 2026-12-04: "Yes, warnings"): PortWatch not
@@ -1329,7 +1333,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
             // the shot's own FOV could not be set: the view is not the one the path asks for
             for e in run.events.iter().filter(|e| e.get("event").and_then(|v| v.as_str()) == Some("shot-fov") && e["segment"] == json!(id) && e["set"] == json!(false)) {
-                flags.add("SHOT_FOV_NOT_SET", "invalid", format!("the shot's FOV ({} degrees) was not set: {}",
+                flags.add("SHOT_FOV_NOT_SET", "warn", format!("the shot's FOV ({} degrees) was not set: {}",
                     e["fov_deg"].as_f64().map(|v| format!("{v}")).unwrap_or_else(|| "map default".into()), e["reason"].as_str().unwrap_or("no reason recorded")), Some(id));
                 sf.push("SHOT_FOV_NOT_SET");
             }
@@ -1341,7 +1345,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             && e["t"].as_f64().map(|t| a <= t && t < b).unwrap_or(false)) {
             let code = e["flag"].as_str().unwrap_or("CAMERA_STATE_DRIFT");
             // the idle camera's flags are information only, whatever the map says (owner, 2026-12-04)
-            let sev = if code.starts_with(IDLE_CAMERA_PREFIX) { "info" } else { e["severity"].as_str().unwrap_or("invalid") };
+            let sev = if code.starts_with(IDLE_CAMERA_PREFIX) { "info" } else { e["severity"].as_str().unwrap_or("warn") };
             flags.add(code, sev, format!("{}: {}", e["name"].as_str().unwrap_or("?"), e["detail"].as_str().unwrap_or("")), Some(id));
             state_codes.push(code.to_string());
         }
@@ -1364,7 +1368,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         if seg.measured {
             if let Some(sh) = shot {
                 if sh.get("status").and_then(|v| v.as_str()) != Some("scouted") && !sh.get("implicit").map(truthy).unwrap_or(false) {
-                    flags.add("SHOT_UNSCOUTED", "invalid", "the shot's poses are placeholders: it ran its time slot unmeasurable", Some(id));
+                    flags.add("SHOT_UNSCOUTED", "warn", "the shot's poses are placeholders: it ran its time slot unmeasurable", Some(id));
                     sf.push("SHOT_UNSCOUTED");
                 }
             }
@@ -1376,7 +1380,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 let why = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-path") && e["segment"] == json!(id))
                     .and_then(|e| e["reason"].as_str()).map(|r| format!("the path player could not play it ({r}): the camera held still"))
                     .unwrap_or_else(|| "no path player in the port: the moving shot held its first keyframe instead of moving".into());
-                flags.add("CAMERA_PATH_UNAVAILABLE", "invalid", why, Some(id));
+                flags.add("CAMERA_PATH_UNAVAILABLE", "warn", why, Some(id));
                 sf.push("CAMERA_PATH_UNAVAILABLE");
             }
             let mut not_ready: Vec<String> = vec![];
@@ -1404,7 +1408,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 flags.add("STREAMING_NOT_READY", "warn", format!("the world was not ready during the streaming run ({}): what a streaming shot measures, not a fault", not_ready.join("; ")), Some(id));
                 sf.push("STREAMING_NOT_READY");
             } else if !not_ready.is_empty() {
-                flags.add("SHOT_NOT_READY", "invalid", format!("the scene was not ready in the measured window ({}); the harness never extends a shot", not_ready.join("; ")), Some(id));
+                flags.add("SHOT_NOT_READY", "warn", format!("the scene was not ready in the measured window ({}); the harness never extends a shot", not_ready.join("; ")), Some(id));
                 sf.push("SHOT_NOT_READY");
             }
             if let Some(ms) = long_stall.filter(|_| !streaming) {
@@ -1418,19 +1422,20 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 sf.push("SHADERS_COMPILED_DURING_MEASUREMENT");
             }
             // a shot that needs the streaming focus (`requires: ["focus"]`, a far view whose world must stream around
-            // the camera) in a run without it measured the player's surroundings: invalid, and left out of the pools
+            // the camera) in a run without it measured the player's surroundings: a warning (1.0.11), still pooled
             let no_focus = shot.map(|s| needs_focus(s)).unwrap_or(false) && !focus_set;
             if no_focus {
-                flags.add("FOCUS_UNAVAILABLE", "invalid", format!("the shot needs the world streamed around the camera and the run had no streaming focus: {focus_why}"), Some(id));
+                flags.add("FOCUS_UNAVAILABLE", "warn", format!("the shot needs the world streamed around the camera and the run had no streaming focus: {focus_why}"), Some(id));
                 sf.push("FOCUS_UNAVAILABLE");
             }
             windows.push((a, b));
             xcheck_windows.push((id.to_string(), a, b));
-            if !streaming && !no_focus {
+            // a flag never takes a shot out of the pools (owner, 2026-12-05): FOCUS_UNAVAILABLE is a warning
+            if !streaming {
                 steady.push((a, b));
             }
             if ft.frames == 0 {
-                flags.add("SEGMENT_INCOMPLETE", "invalid", "a measured segment has no frame data", Some(id));
+                flags.add("SEGMENT_INCOMPLETE", "warn", "a measured segment has no frame data", Some(id));
                 sf.push("SEGMENT_INCOMPLETE");
             } else if let (Some(s0), Some(s1)) = (s_start, s_end) {
                 if s1 - s0 < (b - a) * 0.9 {
@@ -1461,17 +1466,17 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                     (None, Some((_, sid, w))) => format!("the run stopped before this segment: the camera pin was lost in {sid}: {w}"),
                     (None, None) => "the camera was not pinned".into(),
                 };
-                flags.add("CAMERA_NOT_PINNED", "invalid", msg, Some(id));
+                flags.add("CAMERA_NOT_PINNED", "warn", msg, Some(id));
                 sf.push("CAMERA_NOT_PINNED");
             } else if pinned_needed && !profile.has("camera_pin") {
-                flags.add("CAMERA_UNCONTROLLED", "invalid", format!("the {} adapter cannot pin the camera: segments ran with the game's own camera", profile.id), Some(id));
+                flags.add("CAMERA_UNCONTROLLED", "warn", format!("the {} adapter cannot pin the camera: segments ran with the game's own camera", profile.id), Some(id));
                 sf.push("CAMERA_UNCONTROLLED");
             } else if pinned_needed {
                 if samples == 0 && run.event("camfreeze", &[("action", json!("patch"))]).is_none() && run.event("camera-pinned", &[]).is_none() {
-                    flags.add("CAMERA_NOT_PINNED", "invalid", "the path needs a pinned camera and the run has no pin", Some(id));
+                    flags.add("CAMERA_NOT_PINNED", "warn", "the path needs a pinned camera and the run has no pin", Some(id));
                     sf.push("CAMERA_NOT_PINNED");
                 } else if samples > 0 && cam["max_abs_dev"].as_f64().unwrap_or(0.0) > CAMERA_DEV_EPS {
-                    flags.add("CAMERA_DRIFT", "invalid", format!("camera moved {} from its pose", py_str(&cam["max_abs_dev"])), Some(id));
+                    flags.add("CAMERA_DRIFT", "warn", format!("camera moved {} from its pose", py_str(&cam["max_abs_dev"])), Some(id));
                     sf.push("CAMERA_DRIFT");
                 }
             }
@@ -1506,14 +1511,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                         sf.push("WINDOW_MINIMIZED_RESTORED");
                     }
                     None if !sf.contains(&"WINDOW_MINIMIZED") => {
-                        flags.add("WINDOW_MINIMIZED", "invalid", "the game window was minimized during this shot and stayed minimized (presents may be throttled, no pictures)", Some(id));
+                        flags.add("WINDOW_MINIMIZED", "warn", "the game window was minimized during this shot and stayed minimized (presents may be throttled, no pictures)", Some(id));
                         sf.push("WINDOW_MINIMIZED");
                     }
                     _ => {}
                 }
             }
             if live_sets.iter().any(|t| a <= *t && *t < b) {
-                flags.add("SETTING_CHANGED_IN_SEGMENT", "invalid", "a port switch was changed live inside a measured segment", Some(id));
+                flags.add("SETTING_CHANGED_IN_SEGMENT", "warn", "a port switch was changed live inside a measured segment", Some(id));
                 sf.push("SETTING_CHANGED_IN_SEGMENT");
             }
             // records missing: a gap the next record's own frame time does not explain (a long frame
@@ -1619,7 +1624,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 "end_s": if mine.is_empty() { num(0.0) } else { num(round(mine.iter().map(|x| x.end).fold(f64::MIN, f64::max), 3)) },
             },
             "measured_segment": meas.map(|x| json!(x.id)).unwrap_or(Value::Null),
-            "valid": m.is_some() && !bad && !rwi, "flags": codes,
+            // a shot is valid when it was measured (frames in its window): flags are warnings, never a
+            // verdict (owner, 2026-12-05); `bad`/`rwi` stay false since no flag is invalid
+            "valid": m.is_some_and(|s| s["frame_time"]["frames"].as_f64().unwrap_or(0.0) > 0.0) && !bad && !rwi, "flags": codes,
             "frame_time": ser_or("frame_time", &|| ser(&empty_stats("exact_per_frame"))),
             "framegen": ser_or("framegen", &|| framegen_block(run, &[])),
             "memory": ser_or("memory", &|| memory_block(run, t0, t0).0),
@@ -1705,7 +1712,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     eff.insert("matches_requested".into(), if any_known { json!(mism.is_empty()) } else { Value::Null });
     eff.insert("mismatches".into(), json!(mism));
     if !mism.is_empty() {
-        flags.add("PRESET_MISMATCH", "invalid", mism.join("; "), None);
+        flags.add("PRESET_MISMATCH", "warn", mism.join("; "), None);
     }
     let commit = run.provenance.get("layer_commit").filter(|v| truthy(v)).cloned()
         .or_else(|| meta.pointer("/layer/version/commit").filter(|v| truthy(v)).cloned());
@@ -1761,7 +1768,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     let info = win.and_then(|w| w.get("info")).cloned().unwrap_or(json!({}));
     if info.get("minimized").map(truthy).unwrap_or(false) {
-        flags.add("WINDOW_MINIMIZED", "invalid", "the game window was minimised (presents may be throttled)", None);
+        flags.add("WINDOW_MINIMIZED", "warn", "the game window was minimised (presents may be throttled)", None);
     }
     if info.get("foreground").map(truthy).unwrap_or(false) {
         flags.add("WINDOW_FOREGROUND", "info", "the game window had focus at launch", None);
@@ -1804,7 +1811,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     // the tool's AMD or Intel path, not that card, so its figures are not a result
     if let Some(gv) = meta.get("gpu_vendor").filter(|g| g["overridden"] == json!(true)) {
         let name = |k: &str| crate::portwatch::Vendor::from_key(gv[k].as_str().unwrap_or("")).map(|v| v.name()).unwrap_or("unknown");
-        flags.add(crate::portwatch::FLAG_VENDOR_OVERRIDDEN, "invalid",
+        flags.add(crate::portwatch::FLAG_VENDOR_OVERRIDDEN, "warn",
             format!("TEST OVERRIDE: the graphics card maker was taken as {} ({}), but this computer's main card is {}: the settings followed the {} row, \
                      so this run is a test of the tool, not a result", name("used"), gv["override_source"].as_str().unwrap_or("override"), name("detected"), name("used")), None);
     }
@@ -1832,11 +1839,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if !dropped.is_empty() {
         flags.add("COLLECTOR_DROPPED", "warn", format!("enabled collectors delivered no data: {}", dropped.join(", ")), None);
     }
-    // an invalid shot drops that shot only (owner, 2026-12-04: "Only drop that shot"): the run is
-    // invalid for a run-wide invalid flag, or when no shot is left
+    // no flag drops a shot or invalidates the run (owner, 2026-12-05); a run where no shot has
+    // frames says so, as a warning: its numbers are "not measured"
     let dropped = dropped_shots(&flags, &shot_rows, &shot_segs);
-    if !shot_rows.is_empty() && !flags.run_wide_invalid() && dropped.len() == shot_rows.len() {
-        flags.add("NO_VALID_SHOTS", "invalid", format!("every shot is flagged invalid ({} of {}); their numbers are still shown and counted", dropped.len(), shot_rows.len()), None);
+    if !shot_rows.is_empty() && !shot_rows.iter().any(|r| r["valid"] == json!(true)) {
+        flags.add("NO_VALID_SHOTS", "warn", format!("no shot was measured (no frame times in any of the {} shots)", shot_rows.len()), None);
     }
     let rwi = flags.run_wide_invalid();
     for row in shot_rows.iter_mut() {
@@ -1969,12 +1976,12 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     Ok(report)
 }
 
-/// The shots dropped by their own invalid flags (`validity.dropped_shots`): id and the invalid
-/// codes on its segments (a shot without a measured window is dropped with what it has).
+/// The shots tagged by their own invalid flags (`validity.dropped_shots`): id and the invalid
+/// codes on its segments. Since 1.0.11 no flag is invalid, so this is empty (and left out).
 fn dropped_shots(flags: &Flags, rows: &[Value], segs: &[(String, Vec<String>)]) -> Vec<Value> {
     rows.iter().zip(segs).filter_map(|(r, (_, ids))| {
         let codes: Vec<&String> = flags.items.iter().filter(|(_, f)| f.0 == "invalid" && f.2.iter().any(|s| ids.contains(s))).map(|(c, _)| c).collect();
-        (!codes.is_empty() || r["measured_segment"].is_null()).then(|| json!({"id": r["id"], "codes": codes}))
+        (!codes.is_empty()).then(|| json!({"id": r["id"], "codes": codes}))
     }).collect()
 }
 
@@ -2126,8 +2133,10 @@ pub fn minimized_spans(events: &[Value]) -> Vec<(f64, Option<f64>)> {
 }
 
 /// A shot row flagged FOCUS_UNAVAILABLE: left out of the pooled frames (categories, lighting).
-fn no_focus_row(r: &Value) -> bool {
-    r["flags"].as_array().map(|f| f.contains(&json!("FOCUS_UNAVAILABLE"))).unwrap_or(false)
+/// Never true since 1.0.11: FOCUS_UNAVAILABLE is a warning and the shot stays in every pool
+/// (owner, 2026-12-05: no flag drops a shot from the averages).
+fn no_focus_row(_r: &Value) -> bool {
+    false
 }
 
 /// 0.6.0: the lighting conditions in run order, and how far (game minutes) a held clock may move
