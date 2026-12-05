@@ -169,9 +169,29 @@ fn press_a_warning(profile: &layers::Profile, scenario: &Value) -> Option<Value>
         return None;
     }
     if !profile.has("key_file_input") {
+        // larp: no key file, but its own timed pad script (written by Bench before the launch)
+        // presses; said as that, not as "press A yourself" beside "the port presses A itself"
+        if let Some(how) = self_title_press(profile) {
+            return Some(json!({"code": PORT_PRESSES_A, "text": port_presses_a_text(&how)}));
+        }
         return Some(json!({"code": PRESS_A_YOURSELF, "text": press_a_text("this port takes no key file")}));
     }
     keys_taken_marker(profile).map(|_| json!({"code": KEY_FILE_UNCONFIRMED, "text": key_file_unconfirmed_text()}))
+}
+
+/// A port with no key file whose own automation presses A on the title screen (`[launch]
+/// self_title_press`, larp's timed pad script): said before Run and shown while the title screen is
+/// waited for, in place of [`PRESS_A_YOURSELF`].
+pub const PORT_PRESSES_A: &str = "PORT_PRESSES_A";
+
+/// How the port presses A itself (`[launch] self_title_press`), when it does.
+fn self_title_press(profile: &layers::Profile) -> Option<String> {
+    profile.data.pointer("/launch/self_title_press").map(vstr).filter(|s| !s.is_empty())
+}
+
+pub(crate) fn port_presses_a_text(how: &str) -> String {
+    let how = how.split(':').next().unwrap_or(how).trim();
+    format!("The port presses A on the title screen itself ({how}; unverified in game): if the game stays on the title screen, press A yourself")
 }
 
 /// How long presses wait for the port's play log to show the key file taken, from the first press
@@ -268,6 +288,54 @@ fn read_head(p: &Path, max: u64) -> String {
         let _ = std::io::Read::read_to_end(&mut std::io::Read::take(f, max), &mut b);
         String::from_utf8_lossy(&b).into_owned()
     }).unwrap_or_default()
+}
+
+/// Bench's own title press (bench_win::mempress) for a port with no live input channel: the camera
+/// map's measured `title_press` entry, enabled by the profile (`[title_press] memory`), after the
+/// port's own input gate (`[title_press] after_log`: larp holds all pad input while it makes the
+/// title's pipelines, and a write into the title's memory would get past that hold). Pressed when
+/// the title gate asks for a press (as with a key file), at most its `max_presses`; the port's own
+/// channel (larp's timed pad script) stays in place as the fallback. Any failure: nothing stays
+/// written, one warning with its reason ([`bench_win::mempress::MEMORY_PRESS_FAILED`]), no more
+/// memory presses.
+struct MemPress {
+    entry: bench_win::mempress::MapTitlePress,
+    preferred: u64,
+    pid: u32,
+    gate: Option<bench_win::mempress::LogGate>,
+    gate_told: bool,
+    press: Option<bench_win::mempress::TitlePress>,
+    done: bool,
+}
+
+impl MemPress {
+    /// The memory press this run may use: None when the profile does not enable it or the camera
+    /// map has no measured entry (nothing changes); Err(why) when it is enabled and measured but
+    /// can't be used (its gate needs a play log there is none of).
+    fn plan(profile: &layers::Profile, map: Option<&bench_win::camera::CameraMap>, play_log: Option<&Path>, pid: u32)
+        -> Option<Result<MemPress, String>> {
+        if profile.data.pointer("/title_press/memory").and_then(|v| v.as_bool()) != Some(true) {
+            return None;
+        }
+        let map = map?;
+        let entry = map.title_press.clone()?;
+        let preferred = match map.preferred_base.as_deref().map(bench_win::camera::parse_hex_u64).transpose() {
+            Ok(p) => p.unwrap_or(0),
+            Err(e) => return Some(Err(format!("the camera map's preferred base: {e}"))),
+        };
+        let after = profile.data.pointer("/title_press/after_log").map(vstr).filter(|s| !s.is_empty());
+        let gate = match (after, play_log) {
+            (None, _) => None,
+            (Some(m), Some(p)) => Some(bench_win::mempress::LogGate::new(p, &m)),
+            (Some(m), None) => return Some(Err(format!("no play log to see the port's input gate ({m:?}) in"))),
+        };
+        Some(Ok(MemPress { entry, preferred, pid, gate, gate_told: false, press: None, done: false }))
+    }
+
+    /// The port's input gate is open (no gate: always).
+    fn gate_open(&mut self) -> bool {
+        self.gate.as_mut().is_none_or(|g| g.open())
+    }
 }
 
 /// What the frame times will lack without the right to read present events (Windows lets only
@@ -3031,7 +3099,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     for w in &ctx.start_warnings {
         let code = w["code"].as_str().unwrap_or("");
         // KEY_FILE_UNCONFIRMED is settled in the run by the port's play log (KEY_FILE_NOT_TAKEN)
-        if code == PRESS_A_YOURSELF || code == KEY_FILE_UNCONFIRMED {
+        if code == PRESS_A_YOURSELF || code == KEY_FILE_UNCONFIRMED || code == PORT_PRESSES_A {
             continue;
         }
         pr.warnings.push(vstr(&w["text"]));
@@ -4001,7 +4069,34 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             _ => None,
         };
         let boot: Vec<String> = nav["boot_press"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
+        // Bench's own memory press (bench_win::mempress) for a port with no live channel, when the
+        // profile enables it and the camera map has a measured entry (none shipped yet)
+        let mut mem_press: Option<MemPress> = None;
         if keys.is_none() && !boot.is_empty() {
+            match MemPress::plan(prof, cmap.as_ref(), play_log.as_deref(), pid) {
+                None => {}
+                Some(Ok(m)) => {
+                    ev.ev(json!({"event": "title-press-memory-planned", "measured": m.entry.measured, "gate": m.gate.as_ref().map(|g| g.marker().to_string()),
+                                 "sites": m.entry.sites.len(), "hold_ms": m.entry.hold_ms,
+                                 "note": "Bench presses A by writing the title's pad field once the port takes input; the port's own presses stay the fallback"}));
+                    mem_press = Some(m);
+                }
+                Some(Err(why)) => {
+                    ev.ev(json!({"event": "title-press-memory-failed", "reason": why, "presses": 0,
+                                 "note": "no memory press; the port's own channel presses"}));
+                    pr.warnings.push(format!("Bench's own title press can't be used ({why}): the port's own presses pass the title screen ({})",
+                                             bench_win::mempress::MEMORY_PRESS_FAILED));
+                }
+            }
+        }
+        if keys.is_none() && !boot.is_empty() && self_title_press(prof).is_some() {
+            // the port presses A itself (larp: the timed pad script Bench wrote before the launch;
+            // Bench's memory press, when planned, goes first); the user is told only to press if
+            // the game stays on the title screen
+            let how = self_title_press(prof).unwrap_or_default();
+            ev.ev(json!({"event": "title-press-port", "how": how, "note": "the port's own automation presses A; Bench waits for the world"}));
+            *pr.press_note.borrow_mut() = Some(port_presses_a_text(&how));
+        } else if keys.is_none() && !boot.is_empty() && mem_press.is_none() {
             // nothing can press A for this port: say so plainly until the world is reached
             let why = if keys_dropped {
                 "the port ignores Bench's key file"
@@ -4261,6 +4356,84 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
                 if let Some((Some(wt), _, _, _)) = w.source() {
                     break Some((wt, false));
+                }
+                if let Some(mp) = mem_press.as_mut().filter(|m| !m.done) {
+                    // Bench's own title press: when the title gate asks for one and the port takes input
+                    let t = now();
+                    let first = *title_first_frame.get_or_insert(w.first_seen().unwrap_or(wait_began));
+                    use bench_core::title::Action;
+                    match w.nav.title.next(t, first, &title_presses) {
+                        Action::Wait => {}
+                        Action::Press => 'press: {
+                            // the port still holds its input (larp: making the title's pipelines): wait
+                            if !mp.gate_open() {
+                                break 'press;
+                            }
+                            if !mp.gate_told {
+                                mp.gate_told = true;
+                                ev.ev(json!({"event": "title-input-open", "line": mp.gate.as_ref().map(|g| g.marker().to_string()),
+                                             "after_first_frame_s": ((t - first) * 10.0).round() / 10.0}));
+                            }
+                            if mp.press.is_none() {
+                                let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
+                                let resolved = cmap.as_ref().ok_or_else(|| "no camera map".to_string())
+                                    .and_then(|m| image_base(m, mp.pid, play_log.as_deref(), &regex, &ev, &cancelled))
+                                    .and_then(|base| bench_win::mempress::TitlePress::resolve(&mp.entry, mp.pid, base, mp.preferred).map_err(|e| e.to_string()));
+                                match resolved {
+                                    Ok(p) => mp.press = Some(p),
+                                    Err(why) => {
+                                        mp.done = true;
+                                        ev.ev(json!({"event": "title-press-memory-failed", "reason": why, "presses": title_presses.len(),
+                                                     "note": "nothing was written; the port's own channel presses"}));
+                                        pr.warnings.push(format!("Bench's own title press failed ({why}): the port's own presses pass the title screen ({})",
+                                                                 bench_win::mempress::MEMORY_PRESS_FAILED));
+                                    }
+                                }
+                            }
+                            if let Some(p) = mp.press.as_mut() {
+                                let stop = AtomicBool::new(cancelled());
+                                match p.press(&stop) {
+                                    Ok(r) => {
+                                        title_presses.push(t);
+                                        ev.ev(json!({"event": "key", "key": "A", "channel": "memory", "press": title_presses.len(),
+                                                     "why": format!("title screen press {} of at most {} (Bench's own, in the title's memory)", title_presses.len(), w.nav.title.crit.max_presses),
+                                                     "addr": format!("{:#x}", r.addr), "writes": r.writes, "held_reads": r.held_reads, "reads": r.reads,
+                                                     "sites": r.sites, "held_ms": r.held_ms,
+                                                     "after_first_frame_s": ((t - first) * 1000.0).round() / 1000.0,
+                                                     "after_title_detected_s": w.nav.title.detected_t.map(|d| ((t - d) * 1000.0).round() / 1000.0)}));
+                                    }
+                                    Err(e) if e == "cancelled" => mp.done = true,
+                                    Err(why) => {
+                                        mp.done = true;
+                                        mp.press = None;
+                                        ev.ev(json!({"event": "title-press-memory-failed", "reason": why, "presses": title_presses.len(),
+                                                     "note": "nothing stays written (unless the reason says otherwise); the port's own channel presses"}));
+                                        pr.warnings.push(format!("Bench's own title press failed ({why}): the port's own presses pass the title screen ({})",
+                                                                 bench_win::mempress::MEMORY_PRESS_FAILED));
+                                    }
+                                }
+                            }
+                        }
+                        Action::Passed => {
+                            mp.done = true;
+                            let by = w.nav.title.passed_by(&title_presses);
+                            let channel = match by {
+                                Some("tool press") => "Bench's memory press",
+                                Some("world first") => "no press needed",
+                                _ => "the port's own presses (or the user's)",
+                            };
+                            ev.ev(json!({"event": "title-passed", "t": w.nav.title.left_t, "passed_by": by, "channel": channel, "draws": w.nav.title.left_draws}));
+                        }
+                        Action::Exhausted => {
+                            mp.done = true;
+                            ev.ev(json!({"event": "title-presses-exhausted", "presses": title_presses.len(), "channel": "memory",
+                                         "note": "still on the title screen after Bench's memory presses; the port's own presses go on"}));
+                        }
+                        Action::NotReached => {
+                            mp.done = true;
+                            ev.ev(json!({"event": "title-press-memory-unused", "note": "no title screen seen in the draw counts; the port's own presses go on"}));
+                        }
+                    }
                 }
                 let fb = w.nav.world_fallback(&nav_crit, now() - wait_began);
                 if fb != fallback && fb != bench_core::nav::WorldFallback::Wait {
@@ -6569,6 +6742,42 @@ mod plan_tests {
         assert!(press_a_warning(&profile("victory-locked"), &json!({"navigation": {"boot_press": []}})).is_none());
     }
 
+    /// larp (no key file): its own timed pad script presses; the plan says so, never "press A
+    /// yourself" beside "the port presses A itself" (1.0.19's plan showed both)
+    #[test]
+    fn a_port_that_presses_a_itself_is_not_told_to_press_a_yourself() {
+        let w = press_a_warning(&profile("larp"), &scenario()).expect("the port's own press, said before Run");
+        assert_eq!(w["code"], PORT_PRESSES_A);
+        let t = vstr(&w["text"]);
+        assert!(t.starts_with("The port presses A on the title screen itself (LARP_INPUT_SCRIPT timed pad script; unverified in game)"), "{t}");
+        assert!(t.ends_with("press A yourself"), "{t}");
+    }
+
+    /// Bench's own memory press is planned only when the profile enables it and the camera map has
+    /// a measured entry; a gate line with no play log is said, never a silent press without it.
+    #[test]
+    fn the_memory_press_needs_the_profile_and_a_measured_map_entry() {
+        let shipped: bench_win::camera::CameraMap = serde_json::from_str(include_str!("../../../maps/camera-map-1.0.2.1-worldfocus.json")).unwrap();
+        assert!(shipped.title_press.is_none(), "no title_press entry is shipped until one is measured in game");
+        let larp = profile("larp");
+        assert_eq!(larp.data.pointer("/title_press/memory"), Some(&json!(true)));
+        assert!(MemPress::plan(&larp, Some(&shipped), None, 1).is_none(), "no entry: nothing changes");
+        let mut measured = shipped.clone();
+        measured.title_press = Some(serde_json::from_value(json!({"field": {"va": "0x140001000"}, "size": 1, "value": "04", "measured": "test"})).unwrap());
+        measured.validate().unwrap();
+        let e = MemPress::plan(&larp, Some(&measured), None, 1).expect("enabled").err().expect("no play log for larp's gate");
+        assert!(e.contains("the title gets its input"), "{e}");
+        let log = std::env::temp_dir().join("gtavi-bench-mempress-plan.txt");
+        let m = MemPress::plan(&larp, Some(&measured), Some(&log), 7).expect("enabled").expect("planned");
+        assert_eq!((m.pid, m.preferred), (7, 0x1_4000_0000));
+        assert_eq!(m.gate.as_ref().map(|g| g.marker()), Some("pipelines: every queued one is made, the title gets its input"));
+        assert!(MemPress::plan(&profile("victory"), Some(&measured), Some(&log), 7).is_none(), "a port that does not enable it");
+        // an unmeasured entry is refused by the map itself
+        let mut guessed = measured.clone();
+        guessed.title_press.as_mut().unwrap().measured = String::new();
+        assert!(guessed.validate().is_err());
+    }
+
     /// 1.0.15: presses wait for the play log's "taken" line; without it within the grace, the key
     /// file is not taken (the user presses); a profile without the marker is taken at once.
     #[test]
@@ -6660,7 +6869,7 @@ mod plan_tests {
             assert!(["SETTINGS_SKIPPED", "PORTWATCH_NOT_MATCHED", NV_SHADER_HEAP_DEFAULT].contains(&c));
         }
         // a run that cannot pin the camera is refused, never warned (owner, 2026-12-05)
-        for c in [CAMERA_NOT_PINNED, PRESS_A_YOURSELF, KEY_FILE_UNCONFIRMED, "NO_FRAME_TIMES", "NO_FRAME_TIME_LOG", "CACHE_NOT_WARM", "PORTWATCH_CLOSEST", "PORTWATCH_AFTER_RUN", "GPU_VENDOR_OVERRIDE"] {
+        for c in [CAMERA_NOT_PINNED, PRESS_A_YOURSELF, KEY_FILE_UNCONFIRMED, PORT_PRESSES_A, bench_win::mempress::MEMORY_PRESS_FAILED, "NO_FRAME_TIMES", "NO_FRAME_TIME_LOG", "CACHE_NOT_WARM", "PORTWATCH_CLOSEST", "PORTWATCH_AFTER_RUN", "GPU_VENDOR_OVERRIDE"] {
             assert!(!REPORTED_WARNINGS.contains(&c), "{c}");
         }
     }

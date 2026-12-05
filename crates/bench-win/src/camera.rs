@@ -411,6 +411,10 @@ pub struct CameraMap {
     /// none.
     #[serde(default)]
     pub profile_settings: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Bench's own title press (docs/DESIGN.md, "Bench's own title press"): the title's pad field
+    /// and the bits that are A, measured for this game build. Absent: the port's own channel only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_press: Option<crate::mempress::MapTitlePress>,
 }
 
 /// The streaming focus (a RAGE focus manager: GTA V's CFocusEntityMgr), located through the title's
@@ -771,6 +775,11 @@ impl CameraMap {
         for st in &self.state {
             if let Err(e) = st.check() {
                 p.push(format!("camera state {}: {e}", st.name));
+            }
+        }
+        if let Some(t) = &self.title_press {
+            if let Err(e) = t.check() {
+                p.push(format!("title_press: {e}"));
             }
         }
         if p.is_empty() {

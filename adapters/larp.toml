@@ -184,6 +184,12 @@ search = ["{parent_env}", "{layer}/dlss", "{layer}"]
 flag = "DLSS_UNAVAILABLE"
 wanted_when = [{ upscaler = "dlss" }, { framegen = ["2x", "3x", "4x"], framegen_type = ["auto", "dlss"] }]
 
+[title_press]                   # Bench's own press (docs/DESIGN.md, "Bench's own title press"): A written into the title's pad field in larp's process, used only when the camera map has a measured title_press entry (none yet: until then nothing changes, the timed pad script above presses). The pad script stays written either way: it is the fallback
+memory = true
+# larp holds all pad input while it makes the title's pipelines (larp-gpu pipeline/make.rs:889-905, 969-973) on the host side, before the title's own pad state;
+# a write into the title's memory would get past that hold, so Bench presses only after larp's info line saying the hold is over
+after_log = "pipelines: every queued one is made, the title gets its input"
+
 [capabilities]
 settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen",
             "framegen_type", "frame_cap_fps", "window_mode"]

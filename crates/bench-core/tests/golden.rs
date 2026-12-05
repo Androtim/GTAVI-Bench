@@ -879,17 +879,21 @@ fn streaming_gate_and_camera_state() {
     run.events.push(json!({"event": "shot-fov", "segment": m0.id, "shot": null, "fov_deg": 67.0, "set": false, "reason": "the camera map has no FOV entry"}));
     // 1.0.15: a locked build that never showed it took the key file: the user pressed A (a warning)
     run.events.push(json!({"event": "key-file-not-taken", "reason": "its play log never said \"keys are read from a file as it grows\"", "waited_s": 10.0}));
+    run.events.push(json!({"event": "title-press-memory-failed", "reason": "pad field: signature not found in the title image"}));
     let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
     assert_eq!(report::validate(&r), Vec::<String>::new());
     let c = codes(&r);
     assert!(!c.iter().any(|x| x == "IMAGE_SOFTENED"), "{c:?}");
     for want in ["STREAM_NOT_SETTLED", "STREAM_FOCUS_NOT_SET", "CAMERA_STATE_DRIFT", "HUD_VISIBLE", "IDLE_CAMERA_ACTIVE", "SHOT_FOV_NOT_SET", "PROFILE_SETTINGS_NOT_SET",
-                 "KEY_FILE_NOT_TAKEN"] {
+                 "KEY_FILE_NOT_TAKEN", "MEMORY_PRESS_FAILED"] {
         assert!(c.iter().any(|x| x == want), "{want} missing from {c:?}");
     }
     let kf = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "KEY_FILE_NOT_TAKEN").unwrap().clone();
     assert_eq!(kf["severity"], json!("warn"), "a warning, never invalid: {kf}");
     assert!(kf["detail"].as_str().unwrap_or("").contains("keys are read from a file as it grows"), "its reason: {kf}");
+    let mp = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "MEMORY_PRESS_FAILED").unwrap().clone();
+    assert_eq!(mp["severity"], json!("warn"), "a warning, never invalid: {mp}");
+    assert!(mp["detail"].as_str().unwrap_or("").contains("signature not found"), "its reason: {mp}");
     let s0 = shot_of(&r, &m0.id);
     // 1.0.11 (owner, 2026-12-05: "Bench warns; it does not invalidate"): a map's "invalid" watch is a
     // warning, the shot stays valid and nothing is dropped
