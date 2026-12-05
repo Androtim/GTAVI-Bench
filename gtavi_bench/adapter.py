@@ -79,8 +79,11 @@ class ProfileAdapter:
         """home_dir: the layer's home, kept across runs (the layer keeps its warm-up marks there) but owned
         by the harness, never the user's own. argv_override: the generic profile's argument list."""
         launch = self.profile.data.get("launch", {})
-        # {layer}: the port executable's folder, separators kept as given (same as bench_core::layers::launch_plan)
-        vals = {"layer_exe": layer_exe, "layer": os.path.dirname(str(layer_exe)), "game_exe": game_exe, "run": run_dir, "cache": cache_dir,
+        # {layer}: the port executable's folder, backslashes only on Windows (same as bench_core::layers::layer_dir)
+        layer = os.path.dirname(str(layer_exe))
+        if os.name == "nt":
+            layer = layer.replace("/", "\\")
+        vals = {"layer_exe": layer_exe, "layer": layer, "game_exe": game_exe, "run": run_dir, "cache": cache_dir,
                 "save": save_dir if save_dir is not None else "",
                 "home": home_dir if home_dir is not None else Path(run_dir) / "home"}
         mapping = map_settings(self.profile, settings)
@@ -93,7 +96,8 @@ class ProfileAdapter:
             argv += [flag, f"{k}={v}"] if flag else [f"{k}={v}"]
         for k, v in mapping.channels["cli"].items():
             argv += [k, v] if v != "" else [k]
-        argv += [expand(a, vals) for a in launch.get("argv_tail", [])]  # after the mapped switches (larp: -- -skipToIIS)
+        if argv_override is None:   # after the mapped switches, last (larp: -- -skipToIIS); never with an override
+            argv += [expand(a, vals) for a in launch.get("argv_tail", [])]
         env = {k: expand(v, vals) for k, v in launch.get("env", {}).items() if expand(v, vals)}
         env |= mapping.channels["env"]
         sf = {}

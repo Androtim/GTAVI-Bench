@@ -2869,6 +2869,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let (le, ge, rd, cd, sd, hd) = (s(&ctx.layer_exe), s(&ctx.game_exe), s(&run_dir), s(&ctx.cache_dir), s(&save_dir), s(&ctx.home));
     let mut lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
         save_dir: Some(&sd), home_dir: Some(&hd) }, None);
+    // the profile's argv_tail (larp: `-- -skipToIIS`) stays last: taken off here, put back after the
+    // switches below are added (through a set flag they would otherwise go after `--`, to the title)
+    let argv_tail = layers::take_argv_tail(prof, &mut lp.argv);
     // the port's own preload is capped (1.0.12): its jobs switch, set again after the scrub
     ctx.preload_cap.apply(&mut lp.env);
     ev.ev(json!({"event": "preload-cap", "cap": ctx.preload_cap.record(), "line": ctx.preload_cap.line()}));
@@ -2966,6 +2969,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         ev.ev(json!({"event": "prewarm-launch", "cache_state": svc_state["state"], "change": adj}));
         *pw_rec.borrow_mut() = json!({"plan": record, "seed": seed, "launch": adj, "preload": null, "commands": []});
     }
+    // every switch is in: the profile's argv_tail goes last again
+    lp.argv.extend(argv_tail);
 
     // ---- files the port reads
     for fl in launch_spec["clear_files"].as_array().into_iter().flatten() {

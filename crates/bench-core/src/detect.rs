@@ -1163,8 +1163,24 @@ mod release_tests {
             game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") }, None);
         // 1.0.19: `-- -skipToIIS` after the mapped switches (none here), as larp's release launcher passes it
         assert_eq!(plan.argv, vec!["C:/Users/Alex/larp/bin/larp.exe", "run", "G/game.exe", "--execute", "--", "-skipToIIS"]);
-        assert_eq!(plan.env["LARP_FSR_PATH"], "C:/Users/Alex/larp/bin\\fsr");   // a backslash: LoadLibraryExW joins it
+        // `{layer}` with backslashes only on Windows: LoadLibraryExW joins it (LOAD_WITH_ALTERED_SEARCH_PATH)
+        let fsr = if cfg!(windows) { r"C:\Users\Alex\larp\bin\fsr" } else { "C:/Users/Alex/larp/bin\\fsr" };
+        assert_eq!(plan.env["LARP_FSR_PATH"], fsr);
         assert_eq!(plan.env["LARP_INPUT_SCRIPT"], "R/input-script.txt");
+        // switches added after the plan (--port-env through a set flag, the pre-warm's) go before the tail
+        let mut argv = plan.argv.clone();
+        let tail = crate::layers::take_argv_tail(&d.profile, &mut argv);
+        assert_eq!(tail, vec!["--", "-skipToIIS"]);
+        argv.extend(["--set".to_string(), "LARP_X=1".to_string()]);
+        argv.extend(tail);
+        assert_eq!(&argv[4..], ["--set", "LARP_X=1", "--", "-skipToIIS"]);
+        // an argv override (the generic profile's list) gets no tail, and nothing is taken off it
+        let over = vec!["{layer_exe}".to_string(), "go".to_string()];
+        let plan = crate::layers::launch_plan(&d.profile, &indexmap::IndexMap::new(), &crate::layers::LaunchPaths { layer_exe: "L/larp.exe",
+            game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") }, Some(&over));
+        assert_eq!(plan.argv, vec!["L/larp.exe", "go"]);
+        let mut argv = plan.argv.clone();
+        assert!(crate::layers::take_argv_tail(&d.profile, &mut argv).is_empty() && argv == plan.argv);
     }
 
     /// What Arbor-mix's exe carries of the needles (0Arbor0/Arbor-mix 350fbe0, read from source):

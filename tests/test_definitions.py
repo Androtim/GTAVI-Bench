@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Presets, camera paths, scenarios and layer profiles load; the reference profile maps presets correctly."""
+import os
 from pathlib import Path
 
 import pytest
@@ -268,6 +269,11 @@ def test_larp_maps_every_preset_and_flags_what_it_cannot_set():
     lp = get("larp").launch_plan(resolve(load_preset("portwatch")).settings, "L/larp.exe", "G/game.exe", "R", "C", "S", "H")
     # the title's own arguments after the mapped switches, as its release launcher passes them (1.0.19)
     assert lp.argv == ["L/larp.exe", "run", "G/game.exe", "--execute", "--console", "series-x", "--", "-skipToIIS"]
+    over = get("larp").launch_plan({}, "L/larp.exe", "G/game.exe", "R", "C", "S", "H", argv_override=["{layer_exe}", "go"])
+    assert over.argv == ["L/larp.exe", "go"]   # an argv override gets no tail
+    if os.name == "nt":   # {layer} with backslashes only (larp joins it into a LoadLibraryExW path)
+        sub = get("larp").launch_plan({}, "C:\\Users\\Alex\\larp/bin/larp.exe", "G/game.exe", "R", "C", "S", "H")
+        assert sub.env["LARP_FSR_PATH"] == "C:\\Users\\Alex\\larp\\bin\\fsr"
     # 1.0.19: the shader heap larp's authors advise, read from the driver before Run (never set)
     assert p.data["launch"]["nv_shader_heap_min_mb"] == 1024
     assert lp.env["LARP_FSR_PATH"] == "L\\fsr" and lp.env["LARP_CACHE_DIR"] == "C" and lp.env["LARP_DATA_DIR"] == "S"

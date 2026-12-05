@@ -583,13 +583,36 @@ pub struct LaunchPaths<'a> {
     pub home_dir: Option<&'a str>,
 }
 
+/// `{layer}`: the port executable's folder. On Windows with backslashes only: a folder picked
+/// above the exe gives `C:\...\larp/bin`, and larp joins `{layer}\fsr` into a LoadLibraryExW path
+/// with LOAD_WITH_ALTERED_SEARCH_PATH, which wants backslashes.
+pub fn layer_dir(layer_exe: &str) -> String {
+    let d = std::path::Path::new(layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    if cfg!(windows) { d.replace('/', "\\") } else { d }
+}
+
+/// 1.0.19 `argv_tail` taken back off a plan's argv (what [`launch_plan`] put last), so that
+/// arguments added after the plan (`--port-env` through a set flag, the pre-warm's `--set` pairs)
+/// go before it; put it back with `argv.extend(tail)`. Empty when the argv does not end with it
+/// (an argv override gets no tail).
+pub fn take_argv_tail(profile: &Profile, argv: &mut Vec<String>) -> Vec<String> {
+    let tail: Vec<String> = profile.data.pointer("/launch/argv_tail").and_then(|a| a.as_array()).into_iter().flatten().map(py_str).collect();
+    let n = tail.len();
+    if n == 0 || argv.len() <= n {
+        return vec![];
+    }
+    // a templated entry (`{...}`) was expanded: only plain ones are compared
+    let ends = argv[argv.len() - n..].iter().zip(&tail).all(|(a, t)| a == t || t.contains('{'));
+    if ends { argv.split_off(argv.len() - n) } else { vec![] }
+}
+
 pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &LaunchPaths, argv_override: Option<&[String]>) -> LaunchPlan {
     let empty = json!({});
     let launch = profile.data.get("launch").unwrap_or(&empty);
     let mut vals = IndexMap::new();
     vals.insert("layer_exe".to_string(), p.layer_exe.to_string());
     // `{layer}`: the port executable's folder (larp's LARP_FSR_PATH names the FSR folder its release ships beside it)
-    vals.insert("layer".into(), std::path::Path::new(p.layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
+    vals.insert("layer".into(), layer_dir(p.layer_exe));
     vals.insert("game_exe".into(), p.game_exe.to_string());
     vals.insert("run".into(), p.run_dir.to_string());
     vals.insert("cache".into(), p.cache_dir.to_string());
@@ -624,8 +647,11 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
             argv.push(v);
         }
     }
-    // 1.0.19 `argv_tail`: arguments after the mapped switches (larp: `-- -skipToIIS`, the title's own)
-    argv.extend(strs(launch.get("argv_tail")).iter().map(|a| expand(a, &vals)));
+    // 1.0.19 `argv_tail`: arguments after the mapped switches (larp: `-- -skipToIIS`, the title's
+    // own), always last ([`take_argv_tail`]); not with an argv override (the generic profile's list)
+    if argv_override.is_none() {
+        argv.extend(strs(launch.get("argv_tail")).iter().map(|a| expand(a, &vals)));
+    }
     let mut env: IndexMap<String, String> = launch.get("env").and_then(|s| s.as_object()).into_iter().flatten()
         .map(|(k, v)| (k.clone(), expand(&py_str(v), &vals))).filter(|(_, v)| !v.is_empty()).collect();
     for (k, v) in &mapping.channels["env"] {
@@ -671,7 +697,7 @@ pub fn launch_extras(profile: &Profile, p: &LaunchPaths) -> LaunchExtras {
     let launch = profile.data.get("launch").unwrap_or(&empty);
     let mut vals = IndexMap::new();
     vals.insert("layer_exe".to_string(), p.layer_exe.to_string());
-    vals.insert("layer".into(), std::path::Path::new(p.layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
+    vals.insert("layer".into(), layer_dir(p.layer_exe));
     vals.insert("game_exe".into(), p.game_exe.to_string());
     vals.insert("run".into(), p.run_dir.to_string());
     vals.insert("cache".into(), p.cache_dir.to_string());
