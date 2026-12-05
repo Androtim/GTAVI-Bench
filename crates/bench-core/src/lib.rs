@@ -46,6 +46,7 @@ pub mod stream;
 pub mod summarize;
 pub mod warmprog;
 pub mod warmskip;
+pub mod loadstats;
 pub mod warmstats;
 
 pub use defs::{Loaded, Source, TimelineEntry};
