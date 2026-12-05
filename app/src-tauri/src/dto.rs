@@ -699,6 +699,11 @@ pub struct AdvancedSettings {
     /// shaders only and the warm-up route makes the pipelines it uses (owner, 2026-12-04).
     #[serde(default)]
     pub full_preload: bool,
+    /// "Preload jobs" (`[prewarm] preload_jobs`, `--preload-jobs`): threads and processes for the
+    /// port's own shader preload (its switch, e.g. VICTORY_PRELOAD_JOBS). 0: automatic (your own
+    /// variable if set, else half the logical processors, at least 2; bench_core::preloadcap).
+    #[serde(default)]
+    pub preload_jobs: u32,
     /// "Don't show again" on the soft administrator banner (a port with its own frame log):
     /// the launcher stops offering it. The strong banner (no frame log) can't be hidden.
     #[serde(default)]
@@ -722,6 +727,7 @@ impl Default for AdvancedSettings {
             keep_raw: false,
             stills_mosaic: false,
             full_preload: false,
+            preload_jobs: 0,
             hide_elevate_offer: false,
             layer_names: Default::default(),
         }

@@ -28,6 +28,7 @@ pub mod presets;
 pub mod portwatch;
 pub mod portdirs;
 pub mod prewarm;
+pub mod preloadcap;
 pub mod profset;
 pub mod pyfmt;
 pub mod ready;

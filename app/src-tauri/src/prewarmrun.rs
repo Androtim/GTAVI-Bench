@@ -490,12 +490,17 @@ fn totals_path() -> PathBuf {
 /// The shader total of this game build (and the port's earlier curve): the app cache, then the
 /// seed; with the whole translation's expected length for a cache holding `cached` shader files
 /// ([`precompile_prior`]).
-pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str, cached: u64) -> Option<bench_core::shadertotals::Expect> {
+/// `jobs`: the preload jobs Bench caps this launch to (1.0.12, bench_core::preloadcap): the
+/// pipeline sub-step's expected length scales from the jobs of the earlier preload to these.
+pub(crate) fn load_expect(game_sha: Option<&str>, layer: &str, cached: u64, jobs: Option<u32>) -> Option<bench_core::shadertotals::Expect> {
     let sha = game_sha?;
     let text = std::fs::read_to_string(totals_path()).unwrap_or_default();
     let store = bench_core::shadertotals::Store::parse(&text);
     let mut e = store.expect(sha, layer)?;
     e.prior_s = Some(store.prior(sha, layer, e.translatable().saturating_sub(cached)).seconds);
+    if let Some(j) = jobs {
+        e.scale_pipelines_to(j, bench_core::preloadcap::logical_processors());
+    }
     Some(e)
 }
 
@@ -522,7 +527,8 @@ pub(crate) fn remember_totals(game_sha: Option<&str>, layer: &str, watches: &[&V
         let untranslated = w["shaders_untranslated"].as_u64().filter(|_| w["translate_s"].as_f64().is_some());
         let (pipes_s, pipes) = (w["warm_s"].as_f64(), w["pipelines_made"].as_u64());
         if untranslated.is_some() || pipes_s.is_some() || w["library_s"].as_f64().is_some() {
-            store.record_steps(sha, layer, untranslated, pipes_s, pipes.filter(|_| pipes_s.is_some()), w["library_s"].as_f64());
+            store.record_steps_jobs(sha, layer, untranslated, pipes_s, pipes.filter(|_| pipes_s.is_some()),
+                                    w["pipeline_jobs"].as_u64().map(|j| j as u32).filter(|_| pipes_s.is_some()), w["library_s"].as_f64());
             changed = true;
         }
         let (Some(total), Some(secs)) = (w["translate_total"].as_u64(), w["translate_s"].as_f64()) else { continue };
@@ -598,7 +604,8 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         let count_now = || if ce.reusable { count_shader_files(cache_dir) } else { count_shader_files_since(cache_dir, since) };
         let t0 = now();
         ev(json!({"event": "prewarm-command-start", "name": c.name, "args": args, "t": t0, "files": at_start, "files_reusable": ce.reusable}));
-        let p = match winproc::launch(&spec) {
+        // below normal, children included (1.0.12): a precompile can't starve the PC
+        let p = match winproc::launch_at(&spec, winproc::Priority::BelowNormal) {
             Ok(p) => p,
             Err(e) => {
                 let r = json!({"name": c.name, "args": args, "outcome": "not_started", "error": e.to_string()});

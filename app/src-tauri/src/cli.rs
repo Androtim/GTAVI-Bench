@@ -219,6 +219,11 @@ pub struct LaunchArgs {
     /// needed for free play). Off by default ([prewarm] full_preload)
     #[arg(long)]
     pub full_preload: bool,
+    /// Jobs for the port's own shader preload (threads and processes; its switch, e.g.
+    /// VICTORY_PRELOAD_JOBS). 0 or absent: Advanced settings, else your own variable, else half the
+    /// logical processors (at least 2) ([prewarm] preload_jobs)
+    #[arg(long, value_name = "N")]
+    pub preload_jobs: Option<u32>,
     /// Start the run (otherwise only the plan is printed)
     #[arg(long)]
     pub run: bool,
@@ -525,6 +530,11 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         if !pv.lines.is_empty() {
             writeln!(out, "launch plan:")?;
             for l in &pv.lines {
+                // --preload-jobs wins over the saved setting the preview read
+                let l = match (a.preload_jobs.filter(|n| *n > 0), l.strip_prefix("preload jobs: ").and_then(|r| r.split_once('='))) {
+                    (Some(n), Some((k, _))) => format!("preload jobs: {k}={n} (--preload-jobs)"),
+                    _ => l.clone(),
+                };
                 writeln!(out, "  {l}")?;
             }
         }
@@ -546,6 +556,9 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     advanced.keep_raw |= a.keep_raw;
     advanced.stills_mosaic |= a.stills_mosaic;
     advanced.full_preload |= a.full_preload;
+    if let Some(n) = a.preload_jobs.filter(|n| *n > 0) {
+        advanced.preload_jobs = n;
+    }
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(ConsoleSink { out: Mutex::new(Box::new(std::io::stdout())), done: Mutex::new(Some(tx)), last_phase: Mutex::new(None) });
     let h = svc.start_run(RunRequest {

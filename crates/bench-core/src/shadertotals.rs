@@ -32,6 +32,10 @@ pub struct Run {
     pub pipelines_s: Option<f64>,
     #[serde(default)]
     pub pipelines: Option<u64>,
+    /// The processes it made them in (its plan line's "J processes"; None: not recorded, a preload
+    /// before 1.0.12 with the port's own default).
+    #[serde(default)]
+    pub pipelines_jobs: Option<u32>,
     #[serde(default)]
     pub library_s: Option<f64>,
     /// The translation started from an empty (or nearly empty) cache: its length is a cold
@@ -126,6 +130,9 @@ pub struct Expect {
     pub pipelines_s: Option<f64>,
     #[serde(default)]
     pub pipelines: Option<u64>,
+    /// The processes that sub-step ran in (None: not recorded; [`Expect::scale_pipelines_to`]).
+    #[serde(default)]
+    pub pipelines_jobs: Option<u32>,
     #[serde(default)]
     pub library_s: Option<f64>,
     /// What the whole translation is expected to take before it starts ([`Store::prior`]): the
@@ -163,6 +170,7 @@ impl Store {
         Some(Expect { total, untranslated, curve: run.map(|r| r.curve.clone()).unwrap_or_default(), seconds: run.map(|r| r.seconds),
                       layer_untranslated: any.and_then(|r| r.untranslated).map(|u| u.min(total)),
                       pipelines_s: any.and_then(|r| r.pipelines_s).filter(|s| *s > 0.0), pipelines: any.and_then(|r| r.pipelines),
+                      pipelines_jobs: any.and_then(|r| r.pipelines_jobs),
                       library_s: any.and_then(|r| r.library_s), prior_s: None })
     }
 
@@ -221,6 +229,13 @@ impl Store {
     /// values given change.
     pub fn record_steps(&mut self, game_sha: &str, layer: &str, untranslated: Option<u64>, pipelines_s: Option<f64>, pipelines: Option<u64>,
                         library_s: Option<f64>) {
+        self.record_steps_jobs(game_sha, layer, untranslated, pipelines_s, pipelines, None, library_s);
+    }
+
+    /// [`Store::record_steps`] with the processes the pipelines were made in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_steps_jobs(&mut self, game_sha: &str, layer: &str, untranslated: Option<u64>, pipelines_s: Option<f64>, pipelines: Option<u64>,
+                             pipelines_jobs: Option<u32>, library_s: Option<f64>) {
         if game_sha.trim().is_empty() || (untranslated.is_none() && pipelines_s.is_none() && library_s.is_none()) {
             return;
         }
@@ -231,6 +246,7 @@ impl Store {
         if pipelines_s.is_some() {
             r.pipelines_s = pipelines_s;
             r.pipelines = pipelines;
+            r.pipelines_jobs = pipelines_jobs;
         }
         if library_s.is_some() {
             r.library_s = library_s;
@@ -239,6 +255,15 @@ impl Store {
 }
 
 impl Expect {
+    /// The pipeline sub-step's expected length for a preload capped to `now` jobs (1.0.12): the
+    /// earlier one scaled by its jobs over these ([`crate::preloadcap::pipeline_scale`]).
+    pub fn scale_pipelines_to(&mut self, now: u32, logical: u32) {
+        if let Some(s) = self.pipelines_s {
+            self.pipelines_s = Some(s * crate::preloadcap::pipeline_scale(self.pipelines_jobs, now, logical));
+            self.pipelines_jobs = Some(now);
+        }
+    }
+
     /// The shaders that write a file into the cache (the whole total less those that never
     /// translate: this port's own count where known, else the build's).
     pub fn translatable(&self) -> u64 {
@@ -402,5 +427,22 @@ mod tests {
         assert_eq!(curve_time(&c, 500), Some(38.5));
         assert_eq!(curve_time(&c, 30000), Some(172.0));
         assert_eq!(curve_time(&[], 5), None);
+    }
+
+    #[test]
+    fn the_pipeline_step_is_expected_to_take_longer_with_fewer_jobs() {
+        let sha = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993";
+        let mut st = Store::default();
+        // a preload before 1.0.12: 23 processes on 24 threads (no jobs recorded), 1200 s of pipelines
+        st.record_steps(sha, "victory-locked", None, Some(1200.0), Some(88825), None);
+        let mut e = st.expect(sha, "victory-locked").unwrap();
+        assert_eq!(e.pipelines_jobs, None);
+        e.scale_pipelines_to(12, 24);
+        assert!((e.pipelines_s.unwrap() - 1200.0 * 23.0 / 12.0).abs() < 1e-6);
+        // recorded with its jobs: the same jobs keep the same length
+        st.record_steps_jobs(sha, "victory-locked", None, Some(2300.0), Some(88825), Some(12), None);
+        let mut e = st.expect(sha, "victory-locked").unwrap();
+        e.scale_pipelines_to(12, 24);
+        assert!((e.pipelines_s.unwrap() - 2300.0).abs() < 1e-6);
     }
 }

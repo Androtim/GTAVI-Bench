@@ -47,6 +47,7 @@ settings_file_format = "name=value"
 play_log_stdout = "Log: "      # `play` prints its play log's path first thing on stdout
 cwd = "{run}"                   # never the port's folder: its config (./victory.toml, kilo-nvidia victory-core config.rs) is read from the current folder; `play` uses it only for the F1 menu's restart (VICTORY_MENU_CWD)
 scrub_env = ["{P}_"]            # the user's own {P}_* switches stay out (play keeps {P}_CONFIG, _ADAPTER, _LOG ... from its parent); every variable below is set again after the scrub
+preload_jobs_env = "{P}_PRELOAD_JOBS"   # 1.0.12: threads (translation) and processes (pipelines) of play's preload (kilo-nvidia and Arbor-mix main.rs Preload; default: the logical processors less one, warm.rs). Bench sets half the logical processors (bench_core::preloadcap); builds without it ignore it
 make_dirs = ["{home}/localappdata/{p}"]
 [launch.env]                    # `play` keeps these from the parent environment (LOCALAPPDATA is not a {P}_ variable: never cleared)
 # A private LOCALAPPDATA with the home inside it: {P}_HOME and %LOCALAPPDATA%\{p} are the same folder,
@@ -450,6 +451,8 @@ message = "MiniVI's --fg-type offers auto, dlss and fsr"
 # value outside them is ignored without a word (the run would take play's --dlss quality)
 forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
 message = "MiniVI offers no DLSS ultraperformance mode"
+[variant.launch]
+preload_jobs_env = ""             # MiniVI's `preload` takes no jobs switch (main.rs Preload: --jobs only, play.rs preload passes none): only the priority limits it
 [variant.launch.set]
 # MiniVI's source (714cf5f, apps/victory/src/play.rs) has none of these three: the family's
 # switches are dropped here ("" = not in this build), not passed to a build that ignores them

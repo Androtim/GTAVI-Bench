@@ -509,6 +509,9 @@ pub(crate) struct Ctx {
     warmup_decision: Value,
     /// The shader pre-warm (docs/DESIGN.md, "Shader pre-warm"); None: the profile has none.
     prewarm: Option<Arc<crate::prewarmrun::Plan>>,
+    /// The cap on the port's own preload (1.0.12, bench_core::preloadcap): its jobs switch, set in
+    /// the launch's variables; the port itself starts below normal until the measured pass.
+    preload_cap: bench_core::preloadcap::Cap,
 }
 
 /// Whether a separate warm-up pass runs, and the record of why (event `warmup-decision`).
@@ -671,7 +674,10 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
                               helper_failure: Default::default() });
     *slot = Some(ctl.clone());
     drop(slot);
+    let preload_cap = bench_core::preloadcap::plan(&profile, preload_jobs_setting(req.advanced.preload_jobs, &cfg),
+        bench_core::preloadcap::logical_processors(), &|k| std::env::var(k).ok());
     let ctx = Ctx {
+        preload_cap,
         warm_only: warmup_only,
         warm_then_measure: req.warmup == WarmupMode::WarmThenMeasure,
         detection: det.record(),
@@ -762,6 +768,18 @@ static ACTIVE_RUN: Mutex<Option<Arc<RunCtl>>> = Mutex::new(None);
 
 /// Spawn one of the run's helper threads: a panic in it stops the run (as a failure, through the
 /// cancel flag, so the game is closed the ordinary way) and still reaches `join` as before.
+/// The Advanced setting "Preload jobs" (0: automatic), else `[prewarm] preload_jobs` in config.toml.
+pub(crate) fn preload_jobs_setting(advanced: u32, cfg: &Value) -> u32 {
+    if advanced > 0 { advanced } else { cfg["prewarm"]["preload_jobs"].as_u64().map(|n| n.min(1024) as u32).unwrap_or(0) }
+}
+
+/// The port back at normal priority for the measured pass (it starts below normal, 1.0.12), so the
+/// measurement is as before. Its preload's processes, if any still run, keep below normal.
+fn to_normal_priority(proc: &winproc::Launched, ev: &EventLog, when: &str) {
+    let ok = proc.set_priority(winproc::Priority::Normal);
+    ev.ev(json!({"event": "priority", "priority": "normal", "ok": ok, "when": when, "t": now()}));
+}
+
 fn spawn_helper<T: Send + 'static>(name: String, f: impl FnOnce() -> T + Send + 'static) -> std::io::Result<std::thread::JoinHandle<T>> {
     let tname = name.clone();
     std::thread::Builder::new().name(name).spawn(move || match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
@@ -1499,6 +1517,8 @@ fn video_wanted(requested: bool, cfg: &Value) -> bool {
 fn ticker<F: FnMut() -> bool>(name: &'static str, stop: Arc<AtomicBool>, game: Option<Arc<winproc::ProcessWatch>>, interval: f64,
                               init: impl FnOnce() -> Option<F> + Send + 'static) -> Option<std::thread::JoinHandle<Value>> {
     spawn_helper(format!("sampler-{name}"), move || {
+        // above normal (1.0.12): a port's preload on every core must not stretch the 1 s samples
+        let _ = bench_win::winproc::raise_current_thread();
         let Some(mut f) = init() else { return json!({"ticks": 0, "samples": 0, "error": "the collector could not open"}) };
         let step = Duration::from_secs_f64(interval);
         let mut next = Instant::now();
@@ -2471,6 +2491,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let (le, ge, rd, cd, sd, hd) = (s(&ctx.layer_exe), s(&ctx.game_exe), s(&run_dir), s(&ctx.cache_dir), s(&save_dir), s(&ctx.home));
     let mut lp = layers::launch_plan(prof, &ctx.settings, &layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd,
         save_dir: Some(&sd), home_dir: Some(&hd) }, None);
+    // the port's own preload is capped (1.0.12): its jobs switch, set again after the scrub
+    ctx.preload_cap.apply(&mut lp.env);
+    ev.ev(json!({"event": "preload-cap", "cap": ctx.preload_cap.record(), "line": ctx.preload_cap.line()}));
     // what the run starts with despite it (owner, 2026-12-04: "Yes, warnings"): every warning of
     // the plan (the launcher's list before Run), in its order, on the run screen from the start;
     // the press-A note waits for the title screen. The report's flags and picture read the
@@ -2731,7 +2754,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
                 env, env_clear, desktop: ctx.desktop.clone(), vals: cvals,
                 expect: crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
-                    crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state)),
+                    crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state), None),
                 reusable: bench_core::prewarm::shader_files_reusable(&svc_state).0,
                 set_pairs: bench_core::prewarm::set_pairs(&lp.argv, launch_spec["set_flag"].as_str()),
             };
@@ -2846,7 +2869,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
         env, env_clear, stdout_path: Some(run_dir.join("stdout.txt")), desktop: ctx.desktop.clone(),
     };
-    let proc = match winproc::launch(&spec) {
+    // below normal until the measured pass (1.0.12): the port's preload and its warm-up (children
+    // included) can't starve the PC; [`to_normal_priority`] puts it back before anything is measured
+    let proc = match winproc::launch_at(&spec, winproc::Priority::BelowNormal) {
         Ok(p) => p,
         Err(e) => {
             out.reason = Some(format!("the port could not be started: {e}"));
@@ -2862,7 +2887,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     ev.ev(json!({"event": "launch", "t": t_launch, "pid": pid, "argv": lp.argv.iter().map(|a| rel.apply(a)).collect::<Vec<_>>(),
                  "env": lp.env.iter().map(|(k, v)| (k.clone(), json!(rel.apply(v)))).collect::<serde_json::Map<_, _>>(),
                  "settings_file": settings_entries, "cwd": spec.cwd.as_ref().map(|c| rel.apply(&c.to_string_lossy())),
-                 "scrubbed_env_prefixes": extras.scrub_env}));
+                 "scrubbed_env_prefixes": extras.scrub_env, "priority": "below-normal", "preload_cap": ctx.preload_cap.record()}));
 
     let mute_stop = Arc::new(AtomicBool::new(false));
     let mute_state = Arc::new(Mutex::new((0usize, 0u64, None::<String>)));
@@ -3078,7 +3103,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let mk_tail = |steps: Vec<bench_core::prewarm::Phase>| {
             let mut t = crate::prewarmrun::Tail::new(run_dir.join("stdout.txt")).with_pipelines(&ctx.cache_dir);
             t.watch.expect = crate::prewarmrun::load_expect(crate::maps::game_exe_sha256(&ctx.game_exe).as_deref(), &prof.id,
-                crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state));
+                crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state), ctx.preload_cap.jobs_applied());
+            // the jobs Bench capped the port's preload to (1.0.12); its own plan line replaces it
+            t.watch.pipeline_jobs = ctx.preload_cap.jobs_applied();
             // the preload's sub-steps (translating, making pipelines, the library): the bar's
             // shares and the step shown (never "0 s left" while a later one runs)
             t.watch.steps = steps;
@@ -4015,6 +4042,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                          "note": "Warm shaders and run: the warm-up route (not measured), then the measured pass in this same game process"}));
         } else {
             t0 = Some(tz);
+            if !warmup_pass {
+                to_normal_priority(&proc, &ev, "measured pass start");
+            }
             ev.marker(json!({"event": "t0", "t": tz, "source": if pin.is_some() { "camera pin" } else if detectable { "world entry plus the path's pin offset" } else { "fixed wait" }}));
             input_guard = Some(start_input_guard(ctx, pid, &ev, &live));
         }
@@ -4145,6 +4175,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 ns.presents = Some(c.live());
             }
             wd.step("the measured pass, after the warm-up in the same process", measured_cap);
+            to_normal_priority(&proc, &ev, "measured pass start, after the warm-up in the same process");
             tlc.release(now());
             let tz_m = tlc.wall(0.0);
             t0 = Some(tz_m);

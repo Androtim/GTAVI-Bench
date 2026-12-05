@@ -32,6 +32,7 @@ clear_files = ["{home}/{p}-settings.txt"]   # a saved menu file would override p
 play_log_stdout = "Log: "      # `play` prints its play log's path on stdout (read from source: play.rs)
 cwd = "{run}"                   # never the user's port folder
 scrub_env = ["VICTORY_", "{P}_"]   # the user's own switches (Darner also copies VICTORY_* into DARNER_*) stay out
+preload_jobs_env = "{P}_PRELOAD_JOBS"   # 1.0.12: threads and processes of the port's preload (Darner main.rs, longroad main.rs Preload); Bench sets half the logical processors (bench_core::preloadcap)
 make_dirs = ["{home}/localappdata"]
 [launch.env]
 "{P}_HOME" = "{home}"

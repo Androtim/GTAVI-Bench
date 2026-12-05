@@ -310,3 +310,24 @@ fn path_player_on_fake_game_smooth_untorn_and_restored() {
     assert!(worst_excess <= 1e-3, "a jump of {worst_excess} m beyond the elapsed time between reads");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 1.0.12: a port starts below normal (its preload can't starve the PC) and goes back to normal
+/// for the measured pass.
+#[test]
+fn below_normal_start_then_normal() {
+    use bench_win::winproc::{launch_at, Priority};
+    let dir = tmp("priority");
+    let spec = LaunchSpec {
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_fake_game")),
+        args: vec!["--ready-file".into(), dir.join("ready.txt").to_string_lossy().into_owned(), "--exit-after".into(), "20".into()],
+        cwd: Some(dir.clone()),
+        env: [("GTAVI_BENCH_FAKE".to_string(), "1".to_string())].into(),
+        ..Default::default()
+    };
+    let p = launch_at(&spec, Priority::BelowNormal).unwrap();
+    assert_eq!(p.priority(), Some(Priority::BelowNormal));
+    assert!(p.set_priority(Priority::Normal));
+    assert_eq!(p.priority(), Some(Priority::Normal));
+    p.kill();
+    let _ = std::fs::remove_dir_all(&dir);
+}

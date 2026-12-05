@@ -89,6 +89,21 @@ fn short_run_end_to_end_against_the_fake_game() {
     // the estimate from the start counts the short timeline, not the full one
     let ev = std::fs::read_to_string(mdir.join("events.jsonl")).unwrap();
     let evs: Vec<Value> = ev.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect();
+    // 1.0.12: the port's preload capped (VICTORY_PRELOAD_JOBS, half the logical processors, at
+    // least 2), the port started below normal, back to normal for the measured pass only
+    let want_jobs = bench_core::preloadcap::auto_jobs(bench_core::preloadcap::logical_processors()).to_string();
+    let launch = evs.iter().find(|e| e["event"] == "launch").unwrap_or_else(|| panic!("launch: {ev}"));
+    assert_eq!(launch["env"]["VICTORY_PRELOAD_JOBS"].as_str(), Some(want_jobs.as_str()), "{launch}");
+    assert_eq!(launch["priority"], "below-normal", "{launch}");
+    assert!(evs.iter().any(|e| e["event"] == "preload-cap" && e["cap"]["env"] == "VICTORY_PRELOAD_JOBS"), "{ev}");
+    let normal: Vec<&Value> = evs.iter().filter(|e| e["event"] == "priority").collect();
+    assert_eq!(normal.len(), 1, "back to normal once, for the measured pass: {normal:?}");
+    assert!(normal[0]["priority"] == "normal" && normal[0]["ok"] == true, "{:?}", normal[0]);
+    let measured_start = evs.iter().find(|e| e["event"] == "warm-then-measure" && e["phase"] == "measured pass start").expect("measured pass start");
+    let warm_start = evs.iter().find(|e| e["event"] == "warm-then-measure" && e["phase"] == "warm-up route start").expect("warm-up start");
+    let t_normal = normal[0]["t"].as_f64().unwrap();
+    assert!(t_normal > warm_start["t"].as_f64().unwrap() && t_normal <= measured_start["t"].as_f64().unwrap() + 0.5,
+            "normal priority only after the warm-up: {t_normal} vs {measured_start}");
     let plan = evs.iter().find(|e| e["event"] == "eta-plan" && e["phase"] == "start").unwrap_or_else(|| panic!("eta-plan: {ev}"));
     let full_len = path["fixed_length_s"].as_f64().unwrap();
     assert!(short_len < full_len / 2.0, "{short_len} vs {full_len}");

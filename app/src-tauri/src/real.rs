@@ -1095,6 +1095,11 @@ impl Service for RealService {
         let paths = layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd, save_dir: Some(&sd), home_dir: Some(&hd) };
         let mut lp = layers::launch_plan(&prof, &resolved.settings, &paths, None);
         let extras = layers::launch_extras(&prof, &paths);
+        // the port's own preload is capped (1.0.12): its jobs switch and below-normal priority
+        let adv_jobs = self.load_config().map(|c| c.advanced.preload_jobs).unwrap_or(0);
+        let cap = bench_core::preloadcap::plan(&prof, crate::runner::preload_jobs_setting(adv_jobs, &cfg),
+            bench_core::preloadcap::logical_processors(), &|k| std::env::var(k).ok());
+        cap.apply(&mut lp.env);
         let mut rt_line = None;
         if let Some(rt) = layers::find_runtime(&prof, &resolved.settings, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
             match &rt.dir {
@@ -1134,6 +1139,8 @@ impl Service for RealService {
         if let Some(l) = rt_line {
             out.lines.push(l);
         }
+        out.lines.push(cap.line());
+        out.lines.push(bench_core::preloadcap::PRIORITY_NOTE.to_string());
         out.lines.push(format!("play log: {}", if extras.play_log_is_stdout { "<run folder>\\stdout.txt (the port's stderr)".to_string() }
             else if let Some(p) = prof.data["launch"]["play_log_stdout"].as_str() { format!("the path after {p:?} on its stdout") } else { "none".into() }));
         out.lines.push(format!("title press: {}", match lp.files.keys().find(|k| k.ends_with("_keys_file")) {

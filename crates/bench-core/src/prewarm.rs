@@ -605,6 +605,7 @@ struct Patterns {
     translate_count: Regex,
     make_plan: Regex,
     made_before: Regex,
+    processes: Regex,
     warm_plan: Regex,
     warm: Regex,
     warm_done: Regex,
@@ -628,6 +629,8 @@ fn patterns() -> &'static Patterns {
         // Darner/kilo-nvidia "83559 pipelines known, 83559 to warm, named in 2.1 s (...); ... 3 bad; 62500 to make, 10 processes"
         make_plan: Regex::new(r"(\d+) pipelines known\b.*;\s*(\d+) to make\b").unwrap(),
         made_before: Regex::new(r"(\d+) made before\b").unwrap(),
+        // its plan line's process count ("...; 83553 to make, 16 processes"): the jobs it makes them in
+        processes: Regex::new(r"to make, (\d+) process").unwrap(),
         warm_plan: Regex::new(r"(\d+) pipelines known, (\d+) to warm").unwrap(),
         warm: Regex::new(r"(\d+) of (\d+), (\d+(?:\.\d+)?) s").unwrap(),
         warm_done: Regex::new(r"(\d+) made in (\d+(?:\.\d+)?) s").unwrap(),
@@ -764,6 +767,10 @@ pub struct PreloadWatch {
     /// The port numbers its steps itself ("step 2 of 3: ..."): its plan is known.
     #[serde(default)]
     pub port_steps: bool,
+    /// The processes its pipeline step runs in: its plan line's "J processes", else the cap Bench
+    /// set (1.0.12, [`crate::preloadcap`]); kept for the next preload's time left.
+    #[serde(default)]
+    pub pipeline_jobs: Option<u32>,
 }
 
 fn idx(p: Phase) -> usize {
@@ -915,6 +922,7 @@ impl PreloadWatch {
             self.pipelines_known = num(&c, 1).map(|x| x as u64);
             self.pipelines_to_warm = num(&c, 2).map(|x| x as u64);
             self.pipelines_before = p.made_before.captures(l).and_then(|m| num(&m, 1)).map(|x| x as u64);
+            self.pipeline_jobs = p.processes.captures(l).and_then(|m| num(&m, 1)).map(|x| x as u32).or(self.pipeline_jobs);
             if self.pipelines_to_warm == Some(0) {
                 self.done[1] = 1.0;
             }
@@ -1450,6 +1458,7 @@ impl PreloadWatch {
                "pipelines_known": self.pipelines_known, "pipelines_before": self.pipelines_before,
                "pipelines_to_warm": self.pipelines_to_warm, "pipelines_made": self.pipelines_made, "pipelines_now": self.pipelines_now(),
                "warm_s": self.warm_s, "library_s": self.library_s, "translate_total": self.translate_total(), "curve": self.curve,
+               "pipeline_jobs": self.pipeline_jobs,
                "files_before": self.files_base, "files_after": self.files, "files_at_start": self.files_at_start,
                "steps": self.plan(), "step_seconds": {"translate": span(Phase::Translate), "warm": span(Phase::Warm), "library": span(Phase::Library)}})
     }
@@ -1812,6 +1821,9 @@ mod tests {
         assert!(w.feed("Pipeline warm-up: reading the book", 52.0).is_none());
         w.feed("9000 pipelines known, 6000 to warm, named in early-pipelines.txt; 6000 to make, 8 processes", 52.0);
         assert_eq!((w.pipelines_known, w.pipelines_to_warm), (Some(9000), Some(6000)));
+        // the processes it makes them in (1.0.12: the next preload's time left scales with them)
+        assert_eq!(w.pipeline_jobs, Some(8));
+        assert_eq!(w.record()["pipeline_jobs"], 8);
         w.feed("3000 of 6000, 30 s", 82.0);
         assert!((w.fraction() - (0.25 + 0.75 * (0.65 / 0.75) * 0.5)).abs() < 1e-9, "{}", w.fraction());
         assert_eq!(w.step(), "making pipelines: 3,000 of 6,000");
@@ -2019,7 +2031,7 @@ mod tests {
         let mut w = PreloadWatch { steps: three_steps(), ..Default::default() };
         // this port's previous preload: 156 s translating, 2240 s for 83,553 pipelines, 40 s library
         w.expect = Some(crate::shadertotals::Expect { total: 25985, untranslated: 216, layer_untranslated: Some(209), seconds: Some(156.0),
-            curve: vec![(7.0, 1000), (152.0, 25000)], pipelines_s: Some(2240.0), pipelines: Some(83553), library_s: Some(40.0), prior_s: None });
+            curve: vec![(7.0, 1000), (152.0, 25000)], pipelines_s: Some(2240.0), pipelines: Some(83553), library_s: Some(40.0), prior_s: None, pipelines_jobs: None });
         w.origin_s = Some(0.0);
         // the port's own total: 25,776 files, not the 25,769 another port left
         assert_eq!(w.counting_to_total(), Some(25776));

@@ -6,6 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.12] - 2026-12-05
+
+### Fixed
+
+- **A shader warm-up started from Bench could freeze the PC.** On a 24-thread PC, Arbor-mix's own preload (started by "Warm shaders and run") translated on every thread, then made 88,825 pipelines in 23 processes, each running the graphics driver's compiler threads, all at normal priority: the desktop drew one frame every 30 s and nothing could be closed. Bench set no limit. Now:
+  - **Preload jobs are capped.** Bench sets the port's own preload jobs switch (`VICTORY_PRELOAD_JOBS` for kilo-nvidia, NVIctory, Arbor-mix and the rest of the `play` family; `DARNER_PRELOAD_JOBS`; `LONGROAD_PRELOAD_JOBS`; profile key `[launch] preload_jobs_env`) to half the logical processors, at least 2. Your own value of that variable is kept (the profile's scrub used to drop it). Advanced settings → **Preload jobs** (`[prewarm] preload_jobs`, CLI `--preload-jobs N`) sets it; 0 is automatic. MiniVI's preload has no such switch: only the priority limits it.
+  - **The port starts below normal priority**, and so do its children (the preload and its pipeline processes) and the pre-launch precompile commands. The port goes back to normal priority when the measured pass begins, so the measured shots run as before; a "Warm up shaders" pass stays below normal.
+  - **Bench's 1 s samplers run above normal**, so their samples keep their pace while a preload fills the cores (they had slowed to one per 7-9 s).
+  - The preload's time left follows the cap: the pipeline step is expected to take longer by the earlier preload's processes over the capped ones (a preload before 1.0.12 counts as the logical processors less one). The processes a preload used are now recorded.
+  - The launch plan (`launch` without `--run`, and the launcher's plan) shows the cap and the priority rule; run events record them (`preload-cap`, `priority`).
+- Verified by unit and end-to-end tests (fake game: started below normal, back to normal); **not run in game**.
+
 ## [1.0.11] - 2026-12-05
 
 ### Changed

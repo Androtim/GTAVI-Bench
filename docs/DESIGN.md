@@ -1159,6 +1159,12 @@ The owner approved the recommendations of the GTAVI research note `analysis/gtav
 - **Choice.** The newest stamp wins; ties go to the longer used list.
 - **Records.** The copy goes to temporary names first and never overwrites or deletes anything. It writes `.gtavi-bench-seed.json` (source, files, the source stamp's provenance) at the cache root. The run's events record `prewarm-plan` (every candidate and why it was taken or not) and `prewarm-seed` (files, bytes, seconds, or the error). The same records go into run.json `prewarm` and the report's `shader_cache.prewarm`.
 
+**Preload limits (1.0.12).** A port's own preload must never take the whole PC (2026-12-05: Arbor-mix's preload, 23 pipeline processes on a 24-thread PC at normal priority, froze the desktop). Every launch (bench-core `preloadcap`):
+
+- **Jobs.** The profile's `[launch] preload_jobs_env` (`{P}_PRELOAD_JOBS` for the `play` family and the renamed forks; empty for MiniVI, whose preload has no switch) is set to half the logical processors, at least 2, after the scrub. Advanced settings "Preload jobs" (`[prewarm] preload_jobs`, `--preload-jobs`) wins; else the user's own value of that variable in Bench's environment is kept; else the automatic value. The ports' switches that also act in game (`{P}_PIPELINE_WORKERS`, `{P}_TRANSLATE_JOBS`) are never touched: they would change the measurement.
+- **Priority.** The port starts below normal (its children inherit it: the preload and its worker processes), and the pre-launch commands run below normal. The port goes back to normal at the measured pass's t0 (the measured part of "Warm shaders and run", or a plain measured run), so measured shots run at normal priority as before; a "Warm up shaders" pass stays below normal. Bench's sampler threads run above normal.
+- **Time left.** The pipeline step's expected length is scaled by the earlier preload's processes over the capped ones (`shadertotals::Expect::scale_pipelines_to`; a record without them counts as the logical processors less one, the ports' default).
+
 **Letting the layer preload (A, D).** These launch changes apply only to a cache that is not warm; a warm cache keeps the old launch.
 
 | Profile | Mode | Launch change | Why |

@@ -298,6 +298,21 @@ impl Launched {
         self.process.0
     }
 
+    /// Changes this process's priority class (its running children keep theirs). True when done.
+    pub fn set_priority(&self, priority: Priority) -> bool {
+        unsafe { windows::Win32::System::Threading::SetPriorityClass(self.process.0, priority.class()) }.is_ok()
+    }
+
+    /// This process's priority class now (None: not readable).
+    pub fn priority(&self) -> Option<Priority> {
+        use windows::Win32::System::Threading::{GetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
+        match unsafe { GetPriorityClass(self.process.0) } {
+            c if c == BELOW_NORMAL_PRIORITY_CLASS.0 => Some(Priority::BelowNormal),
+            c if c == NORMAL_PRIORITY_CLASS.0 => Some(Priority::Normal),
+            _ => None,
+        }
+    }
+
     /// Exit code, or None while running.
     pub fn exit_code(&self) -> Option<u32> {
         let mut code = 0u32;
@@ -347,6 +362,32 @@ impl Launched {
 /// Start without a console window, stdin closed, the first window shown without activation, in a
 /// kill-on-close Job object.
 pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
+    launch_at(spec, Priority::Normal)
+}
+
+/// The priority class a process is started at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Priority {
+    Normal,
+    /// Below normal (1.0.12): a port's preload or a pre-launch command can't starve the PC. Its
+    /// children inherit it (a child of a below-normal process starts below normal unless it asks
+    /// otherwise), so the preload's worker processes stay below normal too.
+    BelowNormal,
+}
+
+impl Priority {
+    fn class(self) -> windows::Win32::System::Threading::PROCESS_CREATION_FLAGS {
+        use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS};
+        match self {
+            Priority::Normal => NORMAL_PRIORITY_CLASS,
+            Priority::BelowNormal => BELOW_NORMAL_PRIORITY_CLASS,
+        }
+    }
+}
+
+/// [`launch`] at a priority class.
+pub fn launch_at(spec: &LaunchSpec, priority: Priority) -> crate::Result<Launched> {
     unsafe {
         let job = OwnedHandle(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
         let mut lim = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
@@ -391,7 +432,7 @@ pub fn launch(spec: &LaunchSpec) -> crate::Result<Launched> {
             None,
             None,
             out_handle.is_some(),
-            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | priority.class(),
             Some(envb.as_ptr() as *const _),
             match &cwd {
                 Some(c) => crate::util::pcwstr(c),
@@ -623,6 +664,14 @@ pub fn processes() -> Vec<(u32, String)> {
     out
 }
 
+/// The calling thread above normal priority (1.0.12): Bench's 1 s samplers keep their pace while a
+/// port's preload fills every core (they slowed to one sample per 7-9 s on 2026-12-05). They are
+/// cheap (a few reads a second), so this takes nothing measurable from the game. True when set.
+pub fn raise_current_thread() -> bool {
+    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) }.is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,3 +736,4 @@ mod tests {
         assert_eq!(not_the_game_picture(&win("VictoryWindow", [1280, 720], true), &classes), None);
     }
 }
+

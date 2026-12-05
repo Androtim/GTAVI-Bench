@@ -6369,6 +6369,7 @@
       "VICTORY_",
       "DARNER_"
      ],
+     "preload_jobs_env": "DARNER_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata"
      ],
@@ -6786,6 +6787,7 @@
       "VICTORY_",
       "SIXMOON_"
      ],
+     "preload_jobs_env": "SIXMOON_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata"
      ],
@@ -7157,6 +7159,7 @@
       "VICTORY_",
       "LONGROAD_"
      ],
+     "preload_jobs_env": "LONGROAD_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata"
      ],
@@ -7570,6 +7573,7 @@
       "VICTORY_",
       "BLACKBEBE_"
      ],
+     "preload_jobs_env": "BLACKBEBE_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata"
      ],
@@ -7958,6 +7962,7 @@
      "scrub_env": [
       "VICTORY_"
      ],
+     "preload_jobs_env": "VICTORY_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata/victory"
      ],
@@ -8418,6 +8423,7 @@
      "scrub_env": [
       "VICTORY_"
      ],
+     "preload_jobs_env": "VICTORY_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata/victory"
      ],
@@ -8846,6 +8852,7 @@
      "scrub_env": [
       "VICTORY_"
      ],
+     "preload_jobs_env": "VICTORY_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata/victory"
      ],
@@ -9312,6 +9319,7 @@
      "scrub_env": [
       "VICTORY_"
      ],
+     "preload_jobs_env": "VICTORY_PRELOAD_JOBS",
      "make_dirs": [
       "{home}/localappdata/victory"
      ],
@@ -9734,6 +9742,7 @@
      "scrub_env": [
       "VICTORY_"
      ],
+     "preload_jobs_env": "",
      "make_dirs": [
       "{home}/localappdata/victory"
      ],
