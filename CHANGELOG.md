@@ -16,6 +16,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Fixed
 
+- `victory-locked`'s second source gave Arbor-mix's commit as `fddcfab`: it is now the full id (`fddcfab951ca1280f3ed3af478efd98597b70192`), as `test_profiles_are_data_with_sources` asks of every source (the short id came with 1.0.15; master's Python tests have failed on it alone since 1.0.16's push).
 - longroad with ray tracing on (pull request #2 by Lesloo): the family's `{P}_BVH_BUILDER=1` is, in longroad, an early software builder its menu calls "slow, broken" that also reserves 3.2 GB up front, while longroad's real ray tracing is the card's own (`LONGROAD_HW_RT=1`, already set). The longroad variant now sets `BVH_BUILDER=0` and turns the stand-in ambient light off (`AMBIENT=0`), as longroad's own launcher does, so its RT runs measure what longroad actually runs (checked against longroad's source at 87feabe; unverified in game through Bench). longroad ray-tracing results from earlier versions are not comparable with later ones. `ray_tracing=software` is skipped for longroad, with a warning. No shipped preset turns ray tracing on.
 
 ## [1.0.16] - 2026-12-05
