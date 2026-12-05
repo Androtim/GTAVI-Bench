@@ -16,6 +16,10 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 fn run_case(d: &Path, keep_raw: bool) -> (RunResult, PathBuf) {
+    run_case_with(d, AdvancedSettings { keep_raw, ..AdvancedSettings::default() })
+}
+
+fn run_case_with(d: &Path, advanced: AdvancedSettings) -> (RunResult, PathBuf) {
     let layer = fake_victory(d);
     let game = d.join("game");
     write(&game.join("game_scarlett_master.exe"), b"MZ fake game: never run");
@@ -40,7 +44,6 @@ fn run_case(d: &Path, keep_raw: bool) -> (RunResult, PathBuf) {
         pretest_seconds: Some(1.0),
         ..Default::default()
     });
-    let advanced = AdvancedSettings { keep_raw, ..AdvancedSettings::default() };
     let req = RunRequest { short_run: false, layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: false, video: false, evidence_screenshot: true, warmup: WarmupMode::Proceed, advanced };
@@ -99,4 +102,30 @@ fn keep_raw_keeps_data_and_the_folder_still_loads() {
     // the run folder (not data/) is enough to load it again
     assert_eq!(bench_core::runfolder::raw_folder(&dir), dir.join("data"));
     assert!(bench_core::runfolder::load(&dir, false).is_ok());
+}
+
+fn mosaic_files(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().ends_with("-mosaic.jpg")).collect()
+}
+
+fn notes_of(run: &RunResult) -> String {
+    let f = run.result.as_ref().unwrap_or_else(|| panic!("no result files: {run:?}"));
+    let (rep, _) = gtavi_bench_app::resultfile::read_any(Path::new(f.html_path.as_deref().unwrap())).unwrap();
+    rep["notes"].to_string()
+}
+
+/// The fake game's window is hidden, so the run takes no stills: the mosaic is asked for by
+/// default (a "not made, the run captured no stills" note, never a failed run), and not asked for
+/// when switched off. The file itself, with stills, is checked by resultfile's unit tests.
+#[test]
+fn the_mosaic_is_asked_for_by_default_and_not_when_switched_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (run, dir) = run_case_with(tmp.path(), AdvancedSettings::default());
+    assert!(notes_of(&run).contains("stills mosaic: not made, the run captured no stills"), "{}", notes_of(&run));
+    assert!(mosaic_files(&dir).is_empty(), "no stills, so no file");
+    assert!(run.result.as_ref().is_some_and(|f| f.html_path.is_some()), "the run still has its result files");
+    let tmp = tempfile::tempdir().unwrap();
+    let (run, dir) = run_case_with(tmp.path(), AdvancedSettings { mosaic: false, ..AdvancedSettings::default() });
+    assert!(!notes_of(&run).contains("stills mosaic"), "{}", notes_of(&run));
+    assert!(mosaic_files(&dir).is_empty());
 }
