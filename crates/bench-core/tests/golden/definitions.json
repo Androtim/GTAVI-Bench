@@ -10143,6 +10143,9 @@
      "make_dirs": [
       "{home}/localappdata"
      ],
+     "read_only_env": [
+      "LARP_FSR_PATH"
+     ],
      "self_title_press": "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1200 s after the start",
      "env": {
       "LOCALAPPDATA": "{home}/localappdata",

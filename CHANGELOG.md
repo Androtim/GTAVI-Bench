@@ -31,6 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
   - **Shader cache:** larp's list (`pipelines/created-pipelines.bin`) and its one-file-per-pipeline folder (`pipelines/blobs/`) are read; new profile key `[shader_cache] compiled_dir`. Nothing is built before the game: larp's only such step translates every shader of the game, and is never used. A cold cache is warmed in game.
   - **Closing:** larp is closed with the window's close message, as larp ends the game on it.
 - Profiles may name the port executable's folder as `{layer}` in their launch variables.
+- Profiles may list `[launch] read_only_env`: variables that name a folder of the port's own program files, which the port only loads from, such as larp's `LARP_FSR_PATH`. The plan's check that no variable names the user's own layer data skips them, as it already skips the profile's runtime folder.
 
 ## [1.0.17] - 2026-12-05
 

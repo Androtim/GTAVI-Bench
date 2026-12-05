@@ -36,6 +36,7 @@ cwd = "{run}"                   # its release starts it from the package folder;
 play_log = "stdout"             # tracing to stderr (larp-core logging.rs), settings lines on stdout: stdout.txt holds both
 scrub_env = ["{P}_"]            # the user's own LARP_* switches stay out (its launch.ps1 clears them too)
 make_dirs = ["{home}/localappdata"]
+read_only_env = ["{P}_FSR_PATH"]   # a folder of the port's own program files (AMD's DLLs beside larp.exe), only loaded from: not the user's layer data
 self_title_press = "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1200 s after the start"
 [launch.env]
 "LOCALAPPDATA" = "{home}/localappdata"   # its default %LOCALAPPDATA%\larp\{cache,data} land in the tool's home if a switch is ever missed

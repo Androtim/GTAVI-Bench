@@ -30,6 +30,8 @@ argv = []                      # e.g. ["{layer_exe}", "run", "{game_exe}", "--ex
 # layer that logs to stderr only) or play_log_stdout = "Log: " (the line that names its log file);
 # [launch.runtime] env/file/search/flag for NVIDIA runtime folders. {layer} = the port exe's folder.
 # self_title_press = "...": no key file, but the port's own automation presses A on the title.
+# read_only_env = ["{P}_..."]: variables naming a folder of the port's own program files, only loaded
+# from (a second runtime beside [launch.runtime]); the plan's "user's own layer data" check skips them.
 # The title image for the camera pin is found by the camera map's bytes; [camera] base_log_regex
 # (e.g. 'image mapped base=(0x[0-9a-f]+) .*{p}-image-[0-9a-f]+\.dll') is only a cross-check.
 

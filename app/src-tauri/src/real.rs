@@ -1270,7 +1270,12 @@ impl Service for RealService {
         let owner_victory = format!("{}\\", Path::new(&lad).join("victory").to_string_lossy().to_lowercase());
         // the upscaler runtime the profile names (AMD's FidelityFX, Intel's XeSS, NVIDIA's DLSS files) is only loaded as well
         let runtime_env = prof.data.pointer("/launch/runtime/env").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let touches_owner = lp.env.iter().filter(|(k, _)| runtime_env.is_empty() || **k != runtime_env).map(|(_, v)| v).chain(extras.cwd.iter()).any(|v| {
+        // `[launch] read_only_env`: variables naming a folder of the port's own program files, only
+        // loaded from (larp's LARP_FSR_PATH = <port folder>\fsr, AMD's FidelityFX DLLs), like the runtime above
+        let read_only: Vec<String> = prof.data.pointer("/launch/read_only_env").and_then(|v| v.as_array()).into_iter().flatten()
+            .filter_map(|v| v.as_str().map(String::from)).collect();
+        let touches_owner = lp.env.iter().filter(|(k, _)| (runtime_env.is_empty() || **k != runtime_env) && !read_only.iter().any(|r| r.eq_ignore_ascii_case(k)))
+            .map(|(_, v)| v).chain(extras.cwd.iter()).any(|v| {
             let v = format!("{}\\", v.replace('/', "\\").to_lowercase());
             let runtime = v.contains("\\nvidia-sdk\\") || v.contains("\\streamline\\");
             !runtime && ((!lad.is_empty() && v.starts_with(&owner_victory)) || v.contains("\\gtavi-owner-layers\\"))

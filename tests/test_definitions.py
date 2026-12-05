@@ -268,6 +268,9 @@ def test_larp_maps_every_preset_and_flags_what_it_cannot_set():
     lp = get("larp").launch_plan(resolve(load_preset("portwatch")).settings, "L/larp.exe", "G/game.exe", "R", "C", "S", "H")
     assert lp.argv == ["L/larp.exe", "run", "G/game.exe", "--execute", "--console", "series-x"]
     assert lp.env["LARP_FSR_PATH"] == "L\\fsr" and lp.env["LARP_CACHE_DIR"] == "C" and lp.env["LARP_DATA_DIR"] == "S"
+    # only the program-files folder is exempt from the plan's "user's own layer data" check: never a data folder
+    assert p.data["launch"]["read_only_env"] == ["LARP_FSR_PATH"]
+    assert p.data["launch"]["env"]["LARP_FSR_PATH"].startswith("{layer}")
 
 @pytest.mark.parametrize("name", ["benchmark-save-v1.0", "first"])
 def test_bundled_save_matches_its_hash_list(name):
