@@ -980,6 +980,13 @@
           "type": "string",
           "description": "The source in words, e.g. 'Windows present events, measured by Bench' or 'from the port's log'."
         },
+        "average_s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "1.0.17, kind stats_line_average: the typical interval of the port's averages (their median span, s); each segment takes every average overlapping it, weighted by the part inside it. Absent in older reports, whose segments took only averages wholly inside them."
+        },
         "fallback_reason": {
           "type": "string",
           "description": "Why the game's present events (Bench's own capture) are not the source: not elevated, capture off or failed, too sparse in a measured segment, or more presents than the port's frames. Absent when they are the source, or when the run recorded nothing about the capture."
@@ -2736,6 +2743,20 @@
                 "null"
               ],
               "description": "Summary lines straddling a boundary, left out."
+            },
+            "summary_lines": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "1.0.17: the summary lines (per-second summaries or the port's stats-line averages) behind the segment's frame times, whole or in part; null with a per-frame source."
+            },
+            "boundary_units_weighted": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "1.0.17: summary lines straddling a boundary that count by the part of their interval inside the segment (the port's stats-line averages always; per-second summaries only when no second lies wholly inside); null with a per-frame source."
             }
           }
         },

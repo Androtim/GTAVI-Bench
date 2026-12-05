@@ -339,9 +339,16 @@ pub fn does_whole_game_translation(s: &Spec) -> Option<String> {
 /// The plan's line on what runs before the game (1.0.17), in plain words, for a cache that is not
 /// warm, from the profile's specs and what the cache holds now.
 pub fn before_game_line(base: &Spec, used: Option<&Spec>, facts: &CacheFacts) -> String {
+    before_game_line_seeded(base, used, facts, false)
+}
+
+/// [`before_game_line`] with `facts` read after the run's seed (1.0.17): `seeded_book` says the
+/// book comes from the seed ("the seed brings one: it runs"), not from the cache as it is now.
+pub fn before_game_line_seeded(base: &Spec, used: Option<&Spec>, facts: &CacheFacts, seeded_book: bool) -> String {
     let cmd = |c: &Command| format!("`{}`", c.args.join(" "));
     let mut parts: Vec<String> = base.commands.iter().map(|c| if c.needs_book {
-        format!("{} (only with a pipeline book in the cache; {})", cmd(c), if facts.book { "there is one" } else { "there is none yet: skipped" })
+        format!("{} (only with a pipeline book in the cache; {})", cmd(c),
+                if seeded_book { "the seed brings one: it runs" } else if facts.book { "there is one" } else { "there is none yet: skipped" })
     } else {
         cmd(c)
     }).collect();

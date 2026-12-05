@@ -284,6 +284,22 @@ fn copy_one(from: &Path, to: &Path, out: &mut SeedCopy) -> crate::Result<()> {
     Ok(())
 }
 
+/// What [`copy_seed`] would copy into `to` now (files not already there, and their bytes), read
+/// only: for the plan before a run (1.0.17). `seconds` stays 0.
+pub fn seed_size(from: &Path, to: &Path, files: &[String], shaders: bool) -> SeedCopy {
+    let mut out = SeedCopy::default();
+    for rel in seed_list(from, files, shaders) {
+        if to.join(&rel).exists() {
+            continue;
+        }
+        if let Ok(m) = std::fs::metadata(from.join(&rel)) {
+            out.files += 1;
+            out.bytes += m.len();
+        }
+    }
+    out
+}
+
 /// Copies the seed's files (`files`: relative paths) and, with `shaders`, its `shaders/` folder
 /// from `from` into `to`, then writes `record` as `SEED_RECORD`. Never deletes anything; a file
 /// already in `to` is left as it is.
@@ -291,6 +307,21 @@ pub fn copy_seed(from: &Path, to: &Path, files: &[String], shaders: bool, record
     let t0 = std::time::Instant::now();
     let mut out = SeedCopy::default();
     std::fs::create_dir_all(to)?;
+    for rel in &seed_list(from, files, shaders) {
+        let dest = to.join(rel);
+        if dest.exists() {
+            continue;
+        }
+        copy_one(&from.join(rel), &dest, &mut out)?;
+    }
+    std::fs::write(to.join(bench_core::prewarm::SEED_RECORD), serde_json::to_string_pretty(record).map_err(|e| e.to_string())?)?;
+    out.seconds = t0.elapsed().as_secs_f64();
+    Ok(out)
+}
+
+/// The files a seed copy takes from `from` (relative, '/'): the named files, then every file under
+/// its `shaders` folder when `shaders`.
+pub fn seed_list(from: &Path, files: &[String], shaders: bool) -> Vec<String> {
     let mut list: Vec<String> = files.to_vec();
     if shaders {
         let mut stack = vec![from.join("shaders")];
@@ -310,16 +341,7 @@ pub fn copy_seed(from: &Path, to: &Path, files: &[String], shaders: bool, record
             }
         }
     }
-    for rel in &list {
-        let dest = to.join(rel);
-        if dest.exists() {
-            continue;
-        }
-        copy_one(&from.join(rel), &dest, &mut out)?;
-    }
-    std::fs::write(to.join(bench_core::prewarm::SEED_RECORD), serde_json::to_string_pretty(record).map_err(|e| e.to_string())?)?;
-    out.seconds = t0.elapsed().as_secs_f64();
-    Ok(out)
+    list
 }
 
 // ---- seed from the owner's play cache (bench_core::playseed) --------------------------------------

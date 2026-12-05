@@ -317,6 +317,24 @@ pub struct ShaderCacheCheck {
     /// The cache reads warm because it was copied from the play cache (no run has used it yet).
     #[serde(default)]
     pub from_play: bool,
+    /// 1.0.17: the seed "Warm shaders and run" copies first into this cache (not warm) from another
+    /// GTAVI-Bench cache of the port; None: none, the cache is warm, or the play cache comes first.
+    #[serde(default)]
+    pub seed: Option<SeedOffer>,
+}
+
+/// A seed from another GTAVI-Bench cache of the same profile, as the run would copy it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SeedOffer {
+    pub from: String,
+    /// files and bytes the copy would write now
+    pub files: u64,
+    pub bytes: u64,
+    /// the step that then runs before the game because the seed brings a pipeline book ("`warm --used`")
+    pub then: Option<String>,
+    /// the plan's whole line in words
+    pub line: String,
 }
 
 /// A play cache a cold, stale or partial Bench cache can be seeded from (read only).

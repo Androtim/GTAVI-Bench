@@ -5591,9 +5591,10 @@ fn write_report(ctx: &Ctx, run_dir: &Path, out: &mut Outcome, failure: Option<St
             out.report = Some(run_dir.join("report.json"));
             out.flags = rep["validity"]["flags"].as_array().into_iter().flatten().filter_map(|f| f["code"].as_str().map(String::from)).collect();
             // each warning with its reason (owner, 2026-12-05: no stealth): "CODE: detail"; info flags are
-            // left to the report
+            // left to the report, except where the frame times came from when they are approximate
+            // (1.0.17: the port's averages overlapping each shot)
             out.flag_details = rep["validity"]["flags"].as_array().into_iter().flatten()
-                .filter(|f| f["severity"] != "info")
+                .filter(|f| f["severity"] != "info" || f["code"] == "APPROXIMATE_FRAME_TIMES")
                 .filter_map(|f| f["code"].as_str().map(|c| match f["detail"].as_str().filter(|d| !d.is_empty()) {
                     Some(d) => format!("{c}: {d}"),
                     None => c.to_string(),

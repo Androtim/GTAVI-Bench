@@ -350,7 +350,7 @@ impl Service for MockService {
         } else {
             (CacheState::Warm, "The shader cache is warm for this port build and these settings.", vec![])
         };
-        Ok(ShaderCacheCheck { state, message: message.into(), notes: notes.into_iter().map(String::from).collect(), play: None, from_play: false })
+        Ok(ShaderCacheCheck { state, message: message.into(), notes: notes.into_iter().map(String::from).collect(), play: None, from_play: false, seed: None })
     }
 
     /// The warnings before Run, in the real service's order and words: a refusal for a "...nomap..."

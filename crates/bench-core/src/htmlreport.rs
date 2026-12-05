@@ -539,6 +539,9 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         h += &format!("<section class=card>{disp}</section>");
     }
     h += &format!("<section class=card><h2>Frame time per shot</h2>{}", shots_svg(&rep));
+    if let Some(note) = crate::report::averages_note(&rep) {
+        h += &format!("<p class=muted>{}</p>", esc(&note));
+    }
     if let Some(fr) = &assets.frames {
         h += &format!("<h3>Every frame of the measured shots</h3>{}", frames_svg(fr));
     }

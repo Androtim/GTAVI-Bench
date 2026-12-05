@@ -126,6 +126,21 @@ impl RealService {
         crate::prewarmrun::play_offer(&self.tool_config(), profile, layer_exe, cache_dir, croot, state, &getenv)
     }
 
+    /// 1.0.17: what a "Warm shaders and run" would copy into a cache that is not warm from another
+    /// GTAVI-Bench cache of the profile (the run's own seed choice, `prewarmrun::plan`), read only;
+    /// None for a warm cache, one the play cache would be copied into first, or no seed.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn seed_preview(&self, profile: &layers::Profile, layer_exe: &Path, game_exe: &Path, settings: &Value, croot: &Path,
+                               cache_dir: &Path, home: &Path) -> Option<crate::prewarmrun::SeedPreview> {
+        let state = self.cache_state(profile, Some(layer_exe), settings, cache_dir, home, Some(game_exe), None);
+        let word = state["state"].as_str().unwrap_or("unknown").to_string();
+        if word == "warm" || self.play_offer(profile, layer_exe, cache_dir, croot, &word).is_ok() {
+            return None;
+        }
+        let plan = crate::prewarmrun::plan(&self.tool_config(), &self.home, profile, layer_exe, game_exe, croot, cache_dir, &word, false)?;
+        plan.seed_preview(cache_dir)
+    }
+
     pub fn with(home: PathBuf, opts: TestOptions) -> Self {
         let src = match &opts.definitions {
             Some(d) => Source::dir(d.clone()),
@@ -983,7 +998,7 @@ impl Service for RealService {
     fn check_shader_cache_in(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool, output: Option<&str>)
         -> ServiceResult<ShaderCacheCheck> {
         if !layer.exists() {
-            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the port first.".into(), notes: vec![], play: None, from_play: false });
+            return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the port first.".into(), notes: vec![], play: None, from_play: false, seed: None });
         }
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
@@ -1002,6 +1017,13 @@ impl Service for RealService {
         // a cache that is not warm: the owner's play cache it can be copied from
         if let (Some(exe), false) = (exe.as_deref(), check.state == CacheState::Warm) {
             check.play = self.play_offer(&det.profile, exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).ok().map(|o| o.dto());
+            // 1.0.17: the seed Warm shaders and run copies first, said before Run
+            if check.play.is_none() {
+                if let (Some(game_exe), Some(base)) = (game_exe.as_deref(), bench_core::prewarm::Spec::from_profile(&det.profile.data)) {
+                    check.seed = self.seed_preview(&det.profile, exe, game_exe, &json!(resolved.settings), &croot, &cache_dir, &dirs.home)
+                        .map(|sp| crate::prewarmrun::seed_offer(&sp, &base));
+                }
+            }
         }
         Ok(check)
     }
@@ -1198,7 +1220,16 @@ impl Service for RealService {
                         (a port with a list of the pipelines earlier runs drew with makes only those first)".into());
         if let Some(base) = bench_core::prewarm::Spec::from_profile(&prof.data) {
             let used = bench_core::prewarm::Spec::used_from_profile(&prof.data);
-            out.lines.push(bench_core::prewarm::before_game_line(&base, used.as_ref(), &crate::prewarmrun::cache_facts(&cache_dir)));
+            let now = crate::prewarmrun::cache_facts(&cache_dir);
+            // 1.0.17: the seed another GTAVI-Bench cache of this profile would give a cache that is
+            // not warm, said before Run (it was found out only in the run: 25,774 files, 1.25 GB)
+            match self.seed_preview(&prof, &layer_exe, &game_exe, &json!(resolved.settings), &croot, &cache_dir, &home) {
+                Some(sp) => {
+                    out.lines.push(sp.line(&base));
+                    out.lines.push(bench_core::prewarm::before_game_line_seeded(&base, used.as_ref(), &sp.facts_after(&now), sp.brings_book && !now.book));
+                }
+                None => out.lines.push(bench_core::prewarm::before_game_line(&base, used.as_ref(), &now)),
+            }
         }
         if let Some(l) = crate::prewarmrun::full_preload_retired_line(&cfg, self.load_config().map(|c| c.advanced.full_preload).unwrap_or(false)) {
             out.lines.push(l);
@@ -1531,17 +1562,17 @@ pub(crate) fn cache_check(state: &Value) -> ShaderCacheCheck {
             if !what.is_empty() {
                 let mut m = what.join("; ");
                 m[..1].make_ascii_uppercase();
-                return ShaderCacheCheck { state: CacheState::Stale, notes, message: format!("{m}: the shaders must be rebuilt by this build."), play: None, from_play: false };
+                return ShaderCacheCheck { state: CacheState::Stale, notes, message: format!("{m}: the shaders must be rebuilt by this build."), play: None, from_play: false, seed: None };
             }
             (CacheState::Stale, "The shader cache was made by another port build or with other settings.")
         }
         "partial" => {
             let w = &state["evidence"]["partial"];
-            return ShaderCacheCheck { state: CacheState::Partial, notes, message: shadercache::partial_message(w), play: None, from_play: false };
+            return ShaderCacheCheck { state: CacheState::Partial, notes, message: shadercache::partial_message(w), play: None, from_play: false, seed: None };
         }
         _ => (CacheState::Unknown, "The shader cache state is unknown."),
     };
-    ShaderCacheCheck { state: s, message: message.into(), notes, play: None, from_play }
+    ShaderCacheCheck { state: s, message: message.into(), notes, play: None, from_play, seed: None }
 }
 
 pub(crate) fn read_json(p: &Path) -> ServiceResult<Value> {

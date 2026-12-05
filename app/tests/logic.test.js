@@ -71,6 +71,13 @@ test("no cache banner until a usable port, a valid game folder and a finished ch
   assert.equal(u.forced, false);
   assert.equal(u.choice, "ask");
   assert.ok(L.cacheBanner(L.layerView("x", det("partial"), null), g, { state: "cold", message: "" }, "warm"));
+  // 1.0.17: the seed from another Bench cache is said before Run, with its size and the step it enables
+  const seed = { from: "C:\Users\Alex\Documents\GTAVI-Bench\cache\standard-hitman-v7", files: 25774, bytes: 1245349162, then: "`warm --used`" };
+  const sb = L.cacheBanner(ok, g, { state: "cold", message: "m", seed }, "ask");
+  assert.equal(sb.choiceText, "Use Warm shaders and run (not measured warm-up first, can take 10+ minutes). Run asks first. " +
+    "Warm shaders and run first copies 25,774 files (1.25 GB) from another GTAVI-Bench cache of this port " +
+    "(C:\Users\Alex\Documents\GTAVI-Bench\cache\standard-hitman-v7), then runs `warm --used` before the game.");
+  assert.equal(L.seedText({ from: "D", files: 12, bytes: 3e6, then: null }), "Warm shaders and run first copies 12 files (3 MB) from another GTAVI-Bench cache of this port (D).");
 });
 
 test("cache notice shows with a usable port and an empty or invalid game folder", () => {

@@ -257,6 +257,71 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
                 translator_tokens: exe_tokens.filter(|_| kind_victory), seed: Mutex::new(seed), seed_result: Mutex::new(None) })
 }
 
+/// What a run's seed would copy (1.0.17: said in the plan before Run, not found out in the run).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SeedPreview {
+    pub from: String,
+    /// files and bytes not in the cache yet (what the copy would write now)
+    pub files: u64,
+    pub bytes: u64,
+    /// the seed brings the pipeline book (`pipelines/known-pipelines.bin`)
+    pub brings_book: bool,
+    /// lines of the used list it brings (0: none)
+    pub used_lines: u64,
+    /// when the seed's cache was written (its stamp), when known
+    pub written_utc: Option<String>,
+}
+
+impl SeedPreview {
+    /// The cache facts after the seed: what the launch's choice then reads.
+    pub(crate) fn facts_after(&self, now: &prewarm::CacheFacts) -> prewarm::CacheFacts {
+        prewarm::CacheFacts { book: now.book || self.brings_book, used_lines: now.used_lines.max(self.used_lines), made_pipelines: now.made_pipelines }
+    }
+
+    /// The plan's line: "seed (Warm shaders and run only; Run anyway copies nothing): before the game,
+    /// copies about 25,774 files (1.25 GB) from <dir> (another GTAVI-Bench cache of this profile,
+    /// written 2026-12-04T16:39:48Z) into this cache; it brings a pipeline book, so `warm --used`
+    /// then runs before the game".
+    pub(crate) fn line(&self, base: &prewarm::Spec) -> String {
+        let book_cmds: Vec<String> = base.commands.iter().filter(|c| c.needs_book).map(|c| format!("`{}`", c.args.join(" "))).collect();
+        let then = if self.brings_book && !book_cmds.is_empty() {
+            format!("; it brings a pipeline book, so {} then runs before the game", book_cmds.join(", "))
+        } else if self.brings_book {
+            "; it brings a pipeline book".into()
+        } else {
+            String::new()
+        };
+        format!("seed (Warm shaders and run only; Run anyway copies nothing): before the game, copies about {} files ({}) from {} (another GTAVI-Bench cache of this profile{}) into this cache{then}",
+                thousands(self.files), size_words(self.bytes), self.from,
+                self.written_utc.as_deref().map(|w| format!(", written {w}")).unwrap_or_default())
+    }
+}
+
+/// The launcher's form of a seed preview (`ShaderCacheCheck.seed`).
+pub(crate) fn seed_offer(sp: &SeedPreview, base: &prewarm::Spec) -> crate::dto::SeedOffer {
+    let then: Vec<String> = base.commands.iter().filter(|c| c.needs_book).map(|c| format!("`{}`", c.args.join(" "))).collect();
+    crate::dto::SeedOffer { from: sp.from.clone(), files: sp.files, bytes: sp.bytes,
+                            then: (sp.brings_book && !then.is_empty()).then(|| then.join(", ")), line: sp.line(base) }
+}
+
+/// 25774 -> "25,774".
+pub(crate) fn thousands(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Bytes in words: "1.25 GB", "37 MB" (decimal units, at least 1 MB).
+pub(crate) fn size_words(b: u64) -> String {
+    if b >= 1_000_000_000 { format!("{:.2} GB", b as f64 / 1e9) } else { format!("{} MB", (b as f64 / 1e6).round().max(1.0)) }
+}
+
 /// What the cache holds for the launch's choice (bench_core::prewarm::choose_path): its book, its
 /// used list and whether compiled pipelines are there (the VIctory family's `needs_pipelines`).
 pub(crate) fn cache_facts(cache_dir: &Path) -> prewarm::CacheFacts {
@@ -282,6 +347,22 @@ impl Plan {
 
     pub(crate) fn seed_result(&self) -> Option<Value> {
         self.seed_result.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// What the seed would copy into `cache_dir` now (read only), or None without a seed.
+    pub(crate) fn seed_preview(&self, cache_dir: &Path) -> Option<SeedPreview> {
+        let g = self.seed.lock().unwrap_or_else(|e| e.into_inner());
+        let s = g.as_ref()?;
+        let size = bench_win::shadercache::seed_size(&s.from, cache_dir, &s.files, s.shaders);
+        let rel = |f: &str| format!("{}/{f}", prewarm::PIPELINES);
+        let has = |f: &str| s.files.iter().any(|x| x.replace('\\', "/") == rel(f));
+        let used_lines = if has(prewarm::EARLY) {
+            std::fs::read_to_string(s.from.join(prewarm::PIPELINES).join(prewarm::EARLY)).map(|t| t.lines().filter(|l| !l.trim().is_empty()).count() as u64).unwrap_or(0)
+        } else {
+            0
+        };
+        Some(SeedPreview { from: s.from.to_string_lossy().into_owned(), files: size.files, bytes: size.bytes, brings_book: has(prewarm::BOOK), used_lines,
+                           written_utc: self.record["seed"]["written_utc"].as_str().map(String::from) })
     }
 
     /// Where the cache's list came from (`seeded_from` of the stamp's `book` block).
@@ -1029,5 +1110,49 @@ mod precount_tests {
         let other = json!({"state": "stale", "evidence": {"translator_match": "mismatch", "build_match": "mismatch"}});
         let settings = json!({"state": "stale", "evidence": {"translator_match": "unknown", "build_match": "match", "settings_match": "mismatch"}});
         assert_eq!((reusable_shader_files(d.path(), &other), reusable_shader_files(d.path(), &settings)), (0, 7));
+    }
+}
+
+#[cfg(test)]
+mod seed_preview_tests {
+    use super::*;
+
+    #[test]
+    fn the_plan_names_the_seed_its_size_and_what_then_runs() {
+        let base = prewarm::Spec::from_profile(&json!({"prewarm": {"mode": "commands", "commands": [
+            {"name": "warm", "args": ["warm", "--used"], "needs_book": true}]}})).unwrap();
+        let sp = SeedPreview { from: r"C:\Users\Alex\Documents\GTAVI-Bench\cache\standard-hitman-v7".into(), files: 25774, bytes: 1_245_349_162,
+                               brings_book: true, used_lines: 0, written_utc: Some("2026-12-04T16:39:48.586Z".into()) };
+        assert_eq!(sp.line(&base), "seed (Warm shaders and run only; Run anyway copies nothing): before the game, copies about 25,774 files (1.25 GB) \
+            from C:\\Users\\Alex\\Documents\\GTAVI-Bench\\cache\\standard-hitman-v7 (another GTAVI-Bench cache of this profile, written 2026-12-04T16:39:48.586Z) \
+            into this cache; it brings a pipeline book, so `warm --used` then runs before the game");
+        let now = prewarm::CacheFacts::default();
+        let after = sp.facts_after(&now);
+        assert!(after.book);
+        assert_eq!(prewarm::before_game_line_seeded(&base, None, &after, true),
+                   "before the game (cache not warm): `warm --used` (only with a pipeline book in the cache; the seed brings one: it runs)");
+        let offer = seed_offer(&sp, &base);
+        assert_eq!((offer.files, offer.then.as_deref()), (25774, Some("`warm --used`")));
+        assert_eq!((thousands(7), thousands(1234), thousands(1_234_567)), ("7".into(), "1,234".into(), "1,234,567".into()));
+        assert_eq!((size_words(3_000_000), size_words(10)), ("3 MB".to_string(), "1 MB".to_string()));
+    }
+
+    #[test]
+    fn a_seed_folder_is_measured_without_copying() {
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("from"), d.path().join("to"));
+        std::fs::create_dir_all(from.join("pipelines")).unwrap();
+        std::fs::create_dir_all(from.join("shaders").join("a")).unwrap();
+        std::fs::write(from.join("pipelines").join(prewarm::BOOK), [0u8; 100]).unwrap();
+        std::fs::write(from.join("shaders").join("a").join("x.bin"), [0u8; 50]).unwrap();
+        std::fs::write(from.join("shaders").join("y.bin"), [0u8; 7]).unwrap();
+        let files = vec![format!("{}/{}", prewarm::PIPELINES, prewarm::BOOK)];
+        let s = bench_win::shadercache::seed_size(&from, &to, &files, true);
+        assert_eq!((s.files, s.bytes), (3, 157));
+        assert!(!to.exists(), "read only");
+        // what is already in the cache is not copied again
+        std::fs::create_dir_all(to.join("shaders")).unwrap();
+        std::fs::write(to.join("shaders").join("y.bin"), [1u8; 7]).unwrap();
+        assert_eq!(bench_win::shadercache::seed_size(&from, &to, &files, true).files, 2);
     }
 }

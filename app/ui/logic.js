@@ -154,8 +154,18 @@
     }
     return {
       state: cache.state, ok: false, message: cacheText(cache), detail: cache.message, forced: false,
-      choice: "ask", choiceText: NOT_WARM_CHOICE,
+      choice: "ask", choiceText: cache.seed ? `${NOT_WARM_CHOICE} ${seedText(cache.seed)}` : NOT_WARM_CHOICE,
     };
+  }
+
+  /** 1.0.17: the seed Warm shaders and run copies first (cache.seed: SeedOffer), said before Run:
+   *  "Warm shaders and run first copies 25,774 files (1.25 GB) from another GTAVI-Bench cache of this
+   *  port (C:\...\standard-hitman-v7), then runs `warm --used` before the game." */
+  function seedText(seed) {
+    const n = (seed.files || 0).toLocaleString("en-US");
+    const size = (seed.bytes || 0) >= 1e9 ? `${((seed.bytes || 0) / 1e9).toFixed(2)} GB` : mb(seed.bytes);
+    const then = seed.then ? `, then runs ${seed.then} before the game` : "";
+    return `Warm shaders and run first copies ${n} files (${size}) from another GTAVI-Bench cache of this port (${seed.from})${then}.`;
   }
 
   /** The one-line settings summary under the preset. eff: EffectiveSettings or null.
@@ -695,7 +705,7 @@
     return !!(imageResult && typeof imageResult.ok === "string" && imageResult.ok.startsWith("data:image/"));
   }
 
-  const api = { copyImageVisible, LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, settingsLine, checkPresetName, suggestPresetName,
+  const api = { copyImageVisible, LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, seedText, settingsLine, checkPresetName, suggestPresetName,
     presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, inputShotAt, streamShotAt, shotBadgesAt, shotBars };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
