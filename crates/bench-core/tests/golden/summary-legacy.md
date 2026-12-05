@@ -9,7 +9,8 @@
 - System specs: not recorded for this run
 - Launch to first 3D frame 77.8 s; exit graceful (0.5 s)
 - Frame times: from the port's log (per-second summaries: approximate) (per_second_log_summary, approximate)
-- Validity: **valid**
+- Measured: 2 of 2 shots have frame times
+- Warnings and notes (3):
   - info APPROXIMATE_FRAME_TIMES: frame times come from per-second summaries: percentiles and lows are reconstructed, p1/p5, jitter and stutter are unavailable, >=250/1000 ms counts are lower bounds
   - info LAYER_COMMIT_UNKNOWN: the run folder does not record the port's source commit
   - info LOAD_CACHE_NOT_WARM: the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state

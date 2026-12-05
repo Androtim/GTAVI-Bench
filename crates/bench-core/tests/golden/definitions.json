@@ -10134,6 +10134,10 @@
       "{game_exe}",
       "--execute"
      ],
+     "argv_tail": [
+      "--",
+      "-skipToIIS"
+     ],
      "cwd": "{run}",
      "play_log": "stdout",
      "scrub_env": [
@@ -10145,7 +10149,8 @@
      "read_only_env": [
       "LARP_FSR_PATH"
      ],
-     "self_title_press": "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1200 s after the start",
+     "nv_shader_heap_min_mb": 1024,
+     "self_title_press": "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1800 s after the start (as long as Bench waits for the world on a warm-up pass)",
      "env": {
       "LOCALAPPDATA": "{home}/localappdata",
       "NO_COLOR": "1",
@@ -10158,7 +10163,7 @@
      "write_file": [
       {
        "path": "{run}/input-script.txt",
-       "text": "# written by GTAVI-Bench: pad A on slot 0 until the title is passed (larp holds input while its pipeline queue drains)\n10s press A\n15s press A\n20s press A\n25s press A\n30s press A\n35s press A\n40s press A\n45s press A\n50s press A\n55s press A\n60s press A\n65s press A\n70s press A\n75s press A\n80s press A\n85s press A\n90s press A\n95s press A\n100s press A\n105s press A\n110s press A\n115s press A\n120s press A\n125s press A\n130s press A\n135s press A\n140s press A\n145s press A\n150s press A\n155s press A\n160s press A\n165s press A\n170s press A\n175s press A\n180s press A\n185s press A\n190s press A\n195s press A\n200s press A\n205s press A\n210s press A\n215s press A\n220s press A\n225s press A\n230s press A\n235s press A\n240s press A\n250s press A\n260s press A\n270s press A\n280s press A\n290s press A\n300s press A\n310s press A\n320s press A\n330s press A\n340s press A\n350s press A\n360s press A\n370s press A\n380s press A\n390s press A\n400s press A\n410s press A\n420s press A\n430s press A\n440s press A\n450s press A\n460s press A\n470s press A\n480s press A\n490s press A\n500s press A\n510s press A\n520s press A\n530s press A\n540s press A\n550s press A\n560s press A\n570s press A\n580s press A\n590s press A\n600s press A\n630s press A\n660s press A\n690s press A\n720s press A\n750s press A\n780s press A\n810s press A\n840s press A\n870s press A\n900s press A\n930s press A\n960s press A\n990s press A\n1020s press A\n1050s press A\n1080s press A\n1110s press A\n1140s press A\n1170s press A\n1200s press A\n"
+       "text": "# written by GTAVI-Bench: pad A on slot 0 until the title is passed (larp holds input while its pipeline queue drains)\n10s press A\n15s press A\n20s press A\n25s press A\n30s press A\n35s press A\n40s press A\n45s press A\n50s press A\n55s press A\n60s press A\n65s press A\n70s press A\n75s press A\n80s press A\n85s press A\n90s press A\n95s press A\n100s press A\n105s press A\n110s press A\n115s press A\n120s press A\n125s press A\n130s press A\n135s press A\n140s press A\n145s press A\n150s press A\n155s press A\n160s press A\n165s press A\n170s press A\n175s press A\n180s press A\n185s press A\n190s press A\n195s press A\n200s press A\n205s press A\n210s press A\n215s press A\n220s press A\n225s press A\n230s press A\n235s press A\n240s press A\n250s press A\n260s press A\n270s press A\n280s press A\n290s press A\n300s press A\n310s press A\n320s press A\n330s press A\n340s press A\n350s press A\n360s press A\n370s press A\n380s press A\n390s press A\n400s press A\n410s press A\n420s press A\n430s press A\n440s press A\n450s press A\n460s press A\n470s press A\n480s press A\n490s press A\n500s press A\n510s press A\n520s press A\n530s press A\n540s press A\n550s press A\n560s press A\n570s press A\n580s press A\n590s press A\n600s press A\n630s press A\n660s press A\n690s press A\n720s press A\n750s press A\n780s press A\n810s press A\n840s press A\n870s press A\n900s press A\n930s press A\n960s press A\n990s press A\n1020s press A\n1050s press A\n1080s press A\n1110s press A\n1140s press A\n1170s press A\n1200s press A\n1230s press A\n1260s press A\n1290s press A\n1320s press A\n1350s press A\n1380s press A\n1410s press A\n1440s press A\n1470s press A\n1500s press A\n1530s press A\n1560s press A\n1590s press A\n1620s press A\n1650s press A\n1680s press A\n1710s press A\n1740s press A\n1770s press A\n1800s press A\n"
       }
      ],
      "runtime": {
@@ -10186,12 +10191,7 @@
         ]
        }
       ]
-     },
-     "nv_shader_heap_min_mb": 1024,
-     "argv_tail": [
-      "--",
-      "-skipToIIS"
-     ]
+     }
     },
     "capabilities": {
      "settings": [
@@ -10226,15 +10226,15 @@
      "min_bytes": 1048576
     },
     "notes": {
-     "input": "no key file, so the tool cannot press A when it sees the title screen. Instead the tool writes a timed pad script (LARP_INPUT_SCRIPT: '<s>s press A' lines, pad slot 0) that presses A on a fixed schedule up to 20 minutes after the start. larp gives the title pads at rest while it holds input for its pipeline queue (gameinput.rs held_at_menu: until the queue has been empty 3 s), so presses in that time are lost and later ones pass the title. Presses after world entry are pad A in the world, before and during the shots (the camera and clock are pinned from outside). Unverified in game: the title may need presses at other moments, and A in the world is assumed harmless.",
-     "frame_rate": "LARP_FRAME_RATE sets the title's own frame-rate field (the frame interval it asks for and the least step of its game clock); its release allows 30, 40 or 60. 'No cap' (frame_cap_fps = 0) is run at 60, the highest its release offers, and flagged as not set by the tool (SETTINGS_UNCONTROLLED)",
+     "input": "no key file, so the tool cannot press A when it sees the title screen. Instead the tool writes a timed pad script (LARP_INPUT_SCRIPT: '<s>s press A' lines, pad slot 0) that presses A on a fixed schedule up to 30 minutes after the start, the longest Bench waits for the world (a warm-up pass: twice the 240 s window wait plus twice the 600 s world wait). larp gives the title pads at rest while it holds input for its pipeline queue (gameinput.rs held_at_menu: until the queue has been empty 3 s; a cold first start makes tens of thousands of pipelines), so presses in that time are dropped, not queued, and later ones pass the title. Presses after world entry are pad A in the world, before and during the shots (the camera and clock are pinned from outside). Unverified in game: the title may need presses at other moments, and A in the world is assumed harmless.",
+     "frame_rate": "LARP_FRAME_RATE sets the title's own frame-rate cap (video.frameRateLimit: the frame interval it asks for and the least step of its game clock); larp takes any whole number from 1 to 1000 from the variable (larp-hle settings.rs env()), its release launcher offers 30, 40 or 60. Presents use sync interval 0 with tearing allowed where the system offers it (larp-gpu host.rs TEARING), so there the cap is what holds the rate; where tearing is not offered the display's refresh holds them too. 'No cap' (frame_cap_fps = 0) is run at 1000, the highest larp takes (a 1 ms frame interval the title never reaches): 0 is refused by the variable, and unset leaves the cap the title's own settings hold (the sync-interval rate applies only while that cap is 0, which neither the variable nor settings.ini can set). Unverified in game: the title's clock and simulation above 60 frames a second",
      "upscaler": "LARP_UPSCALER dlss or fsr with LARP_UPSCALER_SCALE (quality 0.6667, balanced 0.58, performance 0.5, ultra performance 0.3333, DLAA 1); 'title' is LARP_UPSCALER=off (the title's own upscaling at two thirds). No native mode without an upscaler",
      "ray_tracing": "no switch: larp's ray tracing fields are untested and have no variable; left to the title (SETTINGS_UNCONTROLLED)",
      "intro": "the tool passes -skipToIIS after `--` (argv_tail), as larp's release launcher does, to skip the intro video; unverified in game",
-     "window": "windowed, fitted to the work area, the swap chain at the output size; borderless is only its Alt+Enter toggle",
-     "cache": "pipelines/created-pipelines.bin and pipelines/blobs/ are what makes a start fast; images/, shaders/ and dstorage/ are the other cache folders. No play-cache seeding (its own cache is the package's cache\\ folder)",
+     "shader_heap": "larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against \"device lost\" crashes (0x887A0005) after some minutes of play",
      "shader_heap_tool": "with `larp nv-profile` on larp versions that have it (run once as administrator)",
-     "shader_heap": "larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against \"device lost\" crashes (0x887A0005) after some minutes of play"
+     "window": "windowed, fitted to the work area, the swap chain at the output size; borderless is only its Alt+Enter toggle",
+     "cache": "pipelines/created-pipelines.bin and pipelines/blobs/ are what makes a start fast; images/, shaders/ and dstorage/ are the other cache folders. No play-cache seeding (its own cache is the package's cache\\ folder)"
     },
     "upscaling": {
      "vendors": [
@@ -10369,19 +10369,11 @@
       "channel": "env",
       "key": "LARP_FRAME_RATE",
       "values": {
-       "0": "60",
+       "0": "1000",
        "30": "30",
        "40": "40",
        "60": "60"
       }
-     },
-     {
-      "setting": "frame_cap_fps",
-      "when": {
-       "frame_cap_fps": 0
-      },
-      "channel": "uncontrolled",
-      "value": ""
      },
      {
       "setting": "window_mode",
@@ -26808,7 +26800,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -26821,13 +26813,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "portwatch+s@larp": {
@@ -26839,7 +26830,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -26852,13 +26843,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "portwatch+fg@larp": {
@@ -26901,7 +26891,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -26914,15 +26904,14 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60"
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000"
    },
    "unsupported": [
     "larp opens a window; borderless is only its Alt+Enter toggle",
     "window_mode=borderless: no mapping rule matched"
    ],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-s+none@larp": {
@@ -26934,7 +26923,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -26947,13 +26936,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-s+s@larp": {
@@ -26965,7 +26953,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -26978,13 +26966,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-s+fg@larp": {
@@ -27027,7 +27014,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -27040,15 +27027,14 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60"
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000"
    },
    "unsupported": [
     "larp opens a window; borderless is only its Alt+Enter toggle",
     "window_mode=borderless: no mapping rule matched"
    ],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-4k-dlaa+none@larp": {
@@ -27060,7 +27046,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -27073,13 +27059,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-4k-dlaa+s@larp": {
@@ -27091,7 +27076,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -27104,13 +27089,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-4k-dlaa+fg@larp": {
@@ -27153,7 +27137,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -27166,15 +27150,14 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60"
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000"
    },
    "unsupported": [
     "larp opens a window; borderless is only its Alt+Enter toggle",
     "window_mode=borderless: no mapping rule matched"
    ],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-default+none@larp": {
@@ -27186,7 +27169,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -27199,13 +27182,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-default+s@larp": {
@@ -27217,7 +27199,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -27230,13 +27212,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-default+fg@larp": {
@@ -27279,7 +27260,7 @@
      "LARP_UPSCALER": "dlss",
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "off",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -27292,15 +27273,14 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=off",
     "framegen_type": "none",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60"
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000"
    },
    "unsupported": [
     "larp opens a window; borderless is only its Alt+Enter toggle",
     "window_mode=borderless: no mapping rule matched"
    ],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-fg2x+none@larp": {
@@ -27313,7 +27293,7 @@
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "2x",
      "LARP_FRAME_GENERATOR": "dlss",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -27326,13 +27306,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=2x",
     "framegen_type": "env:LARP_FRAME_GENERATOR=dlss",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-fg2x+s@larp": {
@@ -27345,7 +27324,7 @@
      "LARP_UPSCALER_SCALE": "0.6667",
      "LARP_FRAME_GENERATION": "2x",
      "LARP_FRAME_GENERATOR": "dlss",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-s"
@@ -27358,13 +27337,12 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=0.6667",
     "framegen": "env:LARP_FRAME_GENERATION=2x",
     "framegen_type": "env:LARP_FRAME_GENERATOR=dlss",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60",
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000",
     "window_mode": "none"
    },
    "unsupported": [],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   },
   "series-x-fg2x+fg@larp": {
@@ -27409,7 +27387,7 @@
      "LARP_UPSCALER_SCALE": "1",
      "LARP_FRAME_GENERATION": "2x",
      "LARP_FRAME_GENERATOR": "dlss",
-     "LARP_FRAME_RATE": "60"
+     "LARP_FRAME_RATE": "1000"
     },
     "cli": {
      "--console": "series-x"
@@ -27422,15 +27400,14 @@
     "upscaler_mode": "env:LARP_UPSCALER_SCALE=1",
     "framegen": "env:LARP_FRAME_GENERATION=2x",
     "framegen_type": "env:LARP_FRAME_GENERATOR=dlss",
-    "frame_cap_fps": "env:LARP_FRAME_RATE=60"
+    "frame_cap_fps": "env:LARP_FRAME_RATE=1000"
    },
    "unsupported": [
     "larp opens a window; borderless is only its Alt+Enter toggle",
     "window_mode=borderless: no mapping rule matched"
    ],
    "uncontrolled": [
-    "ray_tracing",
-    "frame_cap_fps"
+    "ray_tracing"
    ]
   }
  },

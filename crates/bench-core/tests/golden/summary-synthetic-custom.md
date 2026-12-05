@@ -10,7 +10,8 @@
 - Launch to first 3D frame 97.0 s; exit graceful (1.5 s)
 - Frame times: from the port's log (per_frame_csv, exact)
 - Framegen (measured windows): 5530 rendered, 11061 displayed, 5531 generated, ratio 2.000
-- Validity: **valid**
+- Measured: 2 of 2 shots have frame times
+- Warnings and notes (3):
   - info CUSTOM_SETTINGS: settings changed from the preset: framegen off -> 2x, window_mode windowed -> borderless
   - warn PRESET_MISMATCH: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless'
   - info LOAD_CACHE_NOT_WARM: the shader cache was unknown at launch: this run's load times and loading performance compare only with runs that started with the same cache state
