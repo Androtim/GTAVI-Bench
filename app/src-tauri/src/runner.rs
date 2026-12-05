@@ -277,41 +277,54 @@ fn frame_log_warning(profile: &layers::Profile, present_capture: bool) -> Option
     })
 }
 
-/// NVIDIA's shader heap for the port's executable (1.0.19, `[launch] nv_shader_heap_min_mb`), from
-/// the driver's profiles as `read` gave it (bench_win::nvdrs, read only): (the warning before Run
-/// when it is below the profile's minimum, the run's `nv-shader-heap` event). (None, None) for a
-/// profile without the key. No NVIDIA card or a failed read: no warning, the event says it was not
-/// checked and why. Bench never changes a driver setting.
-pub(crate) fn nv_heap_check(profile: &layers::Profile, exe_name: &str, nvidia: bool,
+/// NVIDIA's shader heap for the port's executable (1.0.19, `[launch] nv_shader_heap_min_mb`, for
+/// ports that render through Direct3D 12), from the driver's profiles as `read` gave it for the
+/// executable's full path (bench_win::nvdrs, read only): (the warning before Run when it is below
+/// the profile's minimum, the run's `nv-shader-heap` event). (None, None) for a profile without the
+/// key. No NVIDIA card or a failed read: no warning, the event says it was not checked and why.
+/// Bench never changes a driver setting.
+pub(crate) fn nv_heap_check(profile: &layers::Profile, exe_path: &str, nvidia: bool,
                             read: &dyn Fn(&str) -> Result<bench_win::nvdrs::HeapRead, String>) -> (Option<Value>, Option<Value>) {
     use bench_win::nvdrs::{HeapSource, SHADER_HEAP_SETTING};
     let Some(min_mb) = profile.data.pointer("/launch/nv_shader_heap_min_mb").and_then(|v| v.as_u64()).filter(|m| *m > 0) else {
         return (None, None);
     };
+    // the wording names the program by its file name; the driver is asked with the full path
+    let exe_name = bench_win::nvdrs::exe_name(exe_path);
     let not_checked = |why: String| (None, Some(json!({"event": "nv-shader-heap", "checked": false, "exe": exe_name, "min_mb": min_mb,
         "why": why, "line": format!("NVIDIA shader heap for {exe_name} not checked: {why}")})));
     if !nvidia {
         return not_checked("no NVIDIA graphics card found".into());
     }
-    let r = match read(exe_name) {
+    let r = match read(exe_path) {
         Ok(r) => r,
         Err(why) => return not_checked(why),
     };
     let mb = r.effective_mb();
-    let source = match r.source { HeapSource::Application => "application", HeapSource::Global => "global", HeapSource::Unset => "unset" };
+    let (source, from) = match r.source {
+        HeapSource::Application => ("application", "its own driver profile"),
+        HeapSource::Global => ("global", "the global profile"),
+        HeapSource::Base => ("base", "the driver's base profile"),
+        HeapSource::Default => ("default", "the driver's own predefined value"),
+        HeapSource::Unset => ("unset", "the driver's Direct3D 12 default"),
+    };
     let low = u64::from(mb) < min_mb;
     let event = json!({"event": "nv-shader-heap", "checked": true, "exe": exe_name, "min_mb": min_mb, "mb": mb, "bytes": r.bytes,
         "source": source, "exe_in_profile": r.exe_in_profile, "warned": low,
-        "line": format!("NVIDIA shader heap for {exe_name}: {mb} MB ({}), at least {min_mb} MB asked by the port's profile",
-                        match r.source { HeapSource::Application => "its own driver profile", HeapSource::Global => "the global profile", HeapSource::Unset => "the driver's default" })});
+        "line": format!("NVIDIA shader heap for {exe_name}: {mb} MB ({from}), at least {min_mb} MB asked by the port's profile")});
     if !low {
         return (None, Some(event));
     }
+    let id = format!("driver setting {SHADER_HEAP_SETTING:#010x}");
     let now = match r.source {
-        HeapSource::Unset => format!("NVIDIA's shader heap for {exe_name} is the driver's default, {mb} MB: driver setting {SHADER_HEAP_SETTING:#010x} \
-                                      is set neither in a driver profile for {exe_name} nor in the global profile."),
-        HeapSource::Application => format!("NVIDIA's shader heap for {exe_name} is {mb} MB (driver setting {SHADER_HEAP_SETTING:#010x}, in the driver profile that holds {exe_name})."),
-        HeapSource::Global => format!("NVIDIA's shader heap for {exe_name} is {mb} MB (driver setting {SHADER_HEAP_SETTING:#010x}, from the global profile)."),
+        HeapSource::Unset => format!("NVIDIA's shader heap for {exe_name} is the driver's Direct3D 12 default, {mb} MB: {id} is set neither in \
+                                      a driver profile for {exe_name} nor in the global profile."),
+        HeapSource::Application => format!("NVIDIA's shader heap for {exe_name} is {mb} MB ({id}, in the driver profile that holds {exe_name})."),
+        HeapSource::Global => format!("NVIDIA's shader heap for {exe_name} is {mb} MB ({id}, from the global profile)."),
+        HeapSource::Base => format!("NVIDIA's shader heap for {exe_name} is {mb} MB ({id}, from the driver's base profile: set neither in a \
+                                     driver profile for {exe_name} nor in the global profile)."),
+        HeapSource::Default => format!("NVIDIA's shader heap for {exe_name} is {mb} MB ({id}, the driver's own predefined value: set in no \
+                                        driver profile)."),
     };
     let advice = profile.data.pointer("/notes/shader_heap").and_then(|v| v.as_str()).map(end_sentence)
         .unwrap_or_else(|| format!("This port's profile asks for at least {min_mb} MB."));
@@ -460,9 +473,10 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
     }
     // 1.0.19: NVIDIA's shader heap for this port's executable, read from the driver (never changed)
     let mut start_events = vec![];
-    let exe_name = layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // asked by the full path (NVIDIA: only that always gives the profile the driver applies)
+    let exe_path = std::path::absolute(&layer_exe).unwrap_or_else(|_| layer_exe.clone()).to_string_lossy().replace('/', "\\");
     let nvidia = crate::real::host().gpu_vendors.iter().any(|v| v == "nvidia");
-    let (heap_warning, heap_event) = nv_heap_check(&profile, &exe_name, nvidia, &bench_win::nvdrs::shader_heap);
+    let (heap_warning, heap_event) = nv_heap_check(&profile, &exe_path, nvidia, &bench_win::nvdrs::shader_heap);
     warnings.extend(heap_warning);
     start_events.extend(heap_event);
     Ok(RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings, blocker, start_events })
@@ -6462,39 +6476,52 @@ mod plan_tests {
     fn the_nvidia_shader_heap_is_warned_below_the_profiles_minimum_and_never_otherwise() {
         use bench_win::nvdrs::{HeapRead, HeapSource};
         let larp = profile("larp");
-        let read = |bytes: Option<u32>, source: HeapSource| move |_: &str| Ok::<_, String>(HeapRead { bytes, source: source.clone(), exe_in_profile: false });
+        const EXE: &str = r"C:\Users\Alex\larp\bin\larp.exe";
+        // the driver is asked with the full path; the words name the file
+        let read = |bytes: Option<u32>, source: HeapSource| move |p: &str| {
+            assert_eq!(p, EXE, "the driver is asked with the executable's full path");
+            Ok::<_, String>(HeapRead { bytes, source: source.clone(), exe_in_profile: false })
+        };
         // unset (this PC on 2026-12-05): the driver's default 512 MB, warned with what to do
-        let (w, e) = nv_heap_check(&larp, "larp.exe", true, &read(None, HeapSource::Unset));
+        let (w, e) = nv_heap_check(&larp, EXE, true, &read(None, HeapSource::Unset));
         let w = w.expect("512 MB is below larp's 1024");
         assert_eq!(w["code"], NV_SHADER_HEAP_DEFAULT);
         let t = vstr(&w["text"]);
-        for part in ["driver's default, 512 MB", "0x001abc0f", "1024 MB", "2048 MB", "larp.exe, not for the game's executable",
-                     "NVIDIA Profile Inspector", "larp nv-profile", "Bench does not change driver settings"] {
+        for part in ["for larp.exe is the driver's Direct3D 12 default, 512 MB", "0x001abc0f", "1024 MB", "2048 MB",
+                     "larp.exe, not for the game's executable", "NVIDIA Profile Inspector", "larp nv-profile", "Bench does not change driver settings"] {
             assert!(t.contains(part), "{part}: {t}");
         }
+        assert!(!t.contains(r"C:\Users"), "the words name the file, not the path: {t}");
         assert_eq!(e.as_ref().unwrap()["checked"], true);
+        assert_eq!(e.as_ref().unwrap()["exe"], "larp.exe");
         assert_eq!(e.unwrap()["warned"], true);
-        // set high enough, in its own profile or the global one: no warning, the event says so
-        for src in [HeapSource::Application, HeapSource::Global] {
-            let (w, e) = nv_heap_check(&larp, "larp.exe", true, &read(Some(0x4000_0000), src));
+        // set high enough, wherever: no warning, the event says so
+        for src in [HeapSource::Application, HeapSource::Global, HeapSource::Base, HeapSource::Default] {
+            let (w, e) = nv_heap_check(&larp, EXE, true, &read(Some(0x4000_0000), src));
             assert!(w.is_none());
             assert_eq!(e.unwrap()["mb"], 1024);
         }
-        // set, but too small
-        let (w, _) = nv_heap_check(&larp, "larp.exe", true, &read(Some(0x2000_0000), HeapSource::Application));
-        assert!(vstr(&w.unwrap()["text"]).contains("is 512 MB (driver setting 0x001abc0f, in the driver profile that holds larp.exe)"));
+        // set, but too small: each place the driver reports has its own words
+        for (src, words) in [(HeapSource::Application, "is 512 MB (driver setting 0x001abc0f, in the driver profile that holds larp.exe)"),
+                             (HeapSource::Global, "is 512 MB (driver setting 0x001abc0f, from the global profile)"),
+                             (HeapSource::Base, "is 512 MB (driver setting 0x001abc0f, from the driver's base profile"),
+                             (HeapSource::Default, "is 512 MB (driver setting 0x001abc0f, the driver's own predefined value")] {
+            let (w, e) = nv_heap_check(&larp, EXE, true, &read(Some(0x2000_0000), src.clone()));
+            assert!(vstr(&w.unwrap()["text"]).contains(words), "{src:?}");
+            assert!(!vstr(&e.unwrap()["line"]).contains("global") || src == HeapSource::Global, "{src:?}");
+        }
         // no NVIDIA card, or the driver can't be read: no warning, an event saying why
-        let (w, e) = nv_heap_check(&larp, "larp.exe", false, &read(None, HeapSource::Unset));
+        let (w, e) = nv_heap_check(&larp, EXE, false, &read(None, HeapSource::Unset));
         assert!(w.is_none());
         assert_eq!(e.as_ref().unwrap()["checked"], false);
         assert_eq!(e.unwrap()["why"], "no NVIDIA graphics card found");
-        let (w, e) = nv_heap_check(&larp, "larp.exe", true, &|_: &str| Err("no nvapi64.dll in System32 (no NVIDIA driver)".to_string()));
+        let (w, e) = nv_heap_check(&larp, EXE, true, &|_: &str| Err("no nvapi64.dll in System32 (no NVIDIA driver)".to_string()));
         assert!(w.is_none());
         assert!(vstr(&e.unwrap()["line"]).contains("not checked: no nvapi64.dll"));
         // a profile without the key is never checked
         let mut other = larp.clone();
         other.data["launch"].as_object_mut().unwrap().remove("nv_shader_heap_min_mb");
-        assert_eq!(nv_heap_check(&other, "victory.exe", true, &read(None, HeapSource::Unset)), (None, None));
+        assert_eq!(nv_heap_check(&other, r"C:\Users\Alex\v\victory.exe", true, &read(None, HeapSource::Unset)), (None, None));
     }
 }
 

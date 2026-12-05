@@ -266,8 +266,12 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
 - **NVIDIA shader heap** (1.0.19, `[launch] nv_shader_heap_min_mb`; larp: 1024). Before Run the
   tool reads, from NVIDIA's driver profiles and never changing them, driver setting `0x001ABC0F`
   (the address space the driver reserves for compiled shaders; 512 MB for Direct3D 12 when unset)
-  for the port's own executable name: its driver profile's value, else the global profile's, else
-  the default (`bench_win::nvdrs`, NVAPI read functions only). Below the profile's minimum: the
+  for the port's executable, looked up by its full path and then by its file name: the value the
+  driver resolves for its profile and where it comes from (its own profile, the global profile,
+  the base profile or the driver's predefined value), else the default (`bench_win::nvdrs`, NVAPI
+  read functions only; `nvapi64.dll` loaded once per process; both layouts of NVAPI's setting
+  structure tried). A file name in several driver profiles is "not checked" with that reason.
+  For ports that render through Direct3D 12 (larp). Below the profile's minimum: the
   warning `NV_SHADER_HEAP_DEFAULT` with the value, where it comes from and how to set it; a warn
   flag, never a refusal. Every run of such a profile records an `nv-shader-heap` event, and "not
   checked" with the reason when there is no NVIDIA card or the driver can't be read.
