@@ -10151,7 +10151,7 @@
       "LARP_CACHE_DIR": "{cache}",
       "LARP_DATA_DIR": "{save}",
       "LARP_INPUT_SCRIPT": "{run}/input-script.txt",
-      "LARP_FSR_PATH": "{layer}\fsr"
+      "LARP_FSR_PATH": "{layer}\\fsr"
      },
      "write_file": [
       {
