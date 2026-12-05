@@ -40,6 +40,12 @@
 //! without a host pipeline (K being made)"), `close = sc` (the title ends only on WM_SYSCOMMAND
 //! SC_CLOSE, WM_CLOSE is ignored: longroad, ReVIctory, mandy) or `close = wm` (only on WM_CLOSE);
 //! by default both end it.
+//! `locked = 1` (an Arbor-mix locked release: its profile compiled in): every `--set` is dropped,
+//! so no key file is read and no per-frame log written, the switch line lists none of them and
+//! stdout says it is a locked build; `self_start_s` (the user's own press: the title is left this
+//! long after the first frame, key file or not; default never); `title_draws` (the title draws this
+//! many a frame instead of landing11's 11/22/0 cycle: a title the gate cannot see; default 0 = the
+//! cycle).
 //! A `fake-frame-ms.txt` next to the game exe (read every 100 ms; a number of ms) sets the frame
 //! interval from then on (default 16.667): a test changes the frame rate mid-run with it.
 
@@ -343,7 +349,8 @@ mod play {
         let get = |s: &str, d: &str| menu.get(&key(s)).cloned().unwrap_or_else(|| d.to_string());
         let mut sw: BTreeMap<String, String> = sets
             .iter()
-            .filter(|(k, _)| k.starts_with(&format!("{px}_")) && !k.ends_with("_FILE") && !k.ends_with("_CSV"))
+            // the real `play` lists every `--set` it took; the key file and the per-frame log as well
+            .filter(|(k, _)| k.starts_with(&format!("{px}_")) && ((!k.ends_with("_FILE") && !k.ends_with("_CSV")) || k.ends_with("_KEYS_FILE") || k.ends_with("_BENCH_CSV")))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
         let dlss = get("MENU_DLSS", "off");
@@ -382,6 +389,9 @@ mod play {
         window: Option<(i32, i32)>,
         loading_s: f64,
         host_pipeline_wording: bool,
+        locked: bool,
+        self_start_s: Option<f64>,
+        title_draws: u32,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
         frame_ms_file: Option<PathBuf>,
     }
@@ -401,6 +411,9 @@ mod play {
                 "window" => b.window = v.split_once('x').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))),
                 "loading_s" => b.loading_s = v.parse().unwrap_or(0.0),
                 "stats_wording" => b.host_pipeline_wording = v == "host-pipeline",
+                "locked" => b.locked = v == "1",
+                "self_start_s" => b.self_start_s = v.parse().ok(),
+                "title_draws" => b.title_draws = v.parse().unwrap_or(0),
                 "close" => CLOSE_MODE.store(match v { "sc" => 1, "wm" => 2, _ => 0 }, Ordering::SeqCst),
                 _ => {}
             }
@@ -462,6 +475,11 @@ mod play {
                     entered_at = Some(now);
                 }
             }
+            if let (None, Some(s)) = (entered_at, boot.self_start_s) {
+                if (now - t_first).as_secs_f64() >= s {
+                    entered_at = Some(now); // the user pressed A
+                }
+            }
             if run_mode && entered_at.is_none() {
                 entered_at = Some(t_first); // the generic form has no key file: straight into the world
             }
@@ -474,6 +492,8 @@ mod play {
             };
             let draws = if level == WORLD_DRAWS && boot.world_low_every > 0 && (n + 1) % boot.world_low_every == 0 {
                 95
+            } else if level == MENU_DRAWS && boot.title_draws > 0 {
+                boot.title_draws
             } else if level == MENU_DRAWS {
                 // landing11's title cycles 11, 22, 0 a frame (2/3 at 11: median and mean 11)
                 [11, 11, 11, 11, 22, 0][(n % 6) as usize]
@@ -587,14 +607,22 @@ mod play {
         block.write(SITE_ALT, &SITE_ALT_BYTES);
         let base = block.0 as usize;
 
+        let boot = boot_mode(args.get(1));
+        if boot.locked {
+            // Arbor-mix's locked `play`: the profile's switches, `--set` left out
+            println!("Fake Arbor: a locked build; it plays the profile it was built with and nothing else.");
+            sets.clear();
+            sets.insert(format!("{px}_LOCKED"), "Fake Arbor".into());
+        }
+        // as the real `play`: the switch line is the log's first, written before "Log: " is printed
+        let (console, sw, size) = effective_switches(&px, &sets, &home);
+        let sws: Vec<String> = sw.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        raw(&format!("# console={console} build=release switches: {}\n", sws.join(" ")));
         println!("Log: {}", log_path.display());
         let _ = std::io::stdout().flush();
-        let (console, sw, size) = effective_switches(&px, &sets, &home);
         line(&format!(
             "victory::loader: image mapped base={base:#x} preferred={PREFERRED:#x} path=fake\\victory-image-0123456789abcdef.dll"
         ));
-        let sws: Vec<String> = sw.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        raw(&format!("# console={console} build=release switches: {}\n", sws.join(" ")));
         line(&format!("victory_gpu::host: presenting to a window width={} height={}", size.0, size.1));
         line("victory_gpu::host: adapter=Test Adapter own_memory_mb=1024");
 
@@ -605,7 +633,6 @@ mod play {
         });
         let csv = sets.get(&format!("{px}_BENCH_CSV")).filter(|v| !v.is_empty()).map(PathBuf::from);
         let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let boot = boot_mode(args.get(1));
         let visible = boot.visible && bench_win::desktop::on_test_desktop();
         let (ww, wh) = boot.window.unwrap_or((640, 360));
         let block = std::sync::Arc::new(block);

@@ -209,6 +209,55 @@ impl TitleGate {
     }
 }
 
+/// The fallback when the title gate never fires (no title seen in the draw counts, or no draw
+/// counts at all): one A every `every_s` from `after_s` after the port's first frame (or its
+/// window), at most `max_presses`, until the title is seen (the gate takes over), the title is
+/// left, or world-level draws appear. A port never sits on its title screen in silence (Arbor-mix
+/// report, 2026-12-05: 15 minutes on the title without a press). `every_s` 0: off.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct TimedPressCriteria {
+    pub after_s: f64,
+    pub every_s: f64,
+    pub max_presses: u32,
+}
+
+impl Default for TimedPressCriteria {
+    fn default() -> Self {
+        TimedPressCriteria { after_s: 90.0, every_s: 5.0, max_presses: 24 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimedAction {
+    Wait,
+    Press,
+    /// The gate sees the title, the title was left or the world is drawn: no more timed presses.
+    Done,
+    /// Every timed press was sent and nothing moved: stop pressing (the user is told to press A).
+    Exhausted,
+}
+
+impl TimedPressCriteria {
+    /// What to do at `now`: `start` is the port's first frame (or its window), `timed` the timed
+    /// presses sent so far, `last_press` the newest press of any kind (gate or timed),
+    /// `world_drawn` a world-level draw count is the newest seen.
+    pub fn next(&self, now: f64, start: f64, timed: &[f64], last_press: Option<f64>, gate: &TitleGate, world_drawn: bool) -> TimedAction {
+        if gate.detected_t.is_some() || gate.left_t.is_some() || world_drawn {
+            return TimedAction::Done;
+        }
+        if self.every_s <= 0.0 || now - start < self.after_s {
+            return TimedAction::Wait;
+        }
+        if timed.len() as u32 >= self.max_presses {
+            return TimedAction::Exhausted;
+        }
+        match last_press {
+            Some(p) if now - p < self.every_s => TimedAction::Wait,
+            _ => TimedAction::Press,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +326,43 @@ mod tests {
         run(&mut g, 0.0, 1.0, |_| 22.0);
         run(&mut g, 1.0, 3.0, |t| if (1.5..1.55).contains(&t) { 0.0 } else { 22.0 });
         assert_eq!(g.left_t, None);
+    }
+
+    #[test]
+    fn no_title_falls_back_to_timed_presses() {
+        // Arbor-mix's locked release: the port's draws stay at the boot level (or there are none)
+        let tc = TimedPressCriteria { after_s: 10.0, every_s: 5.0, max_presses: 3 };
+        let mut g = TitleGate::new(crit());
+        run(&mut g, 0.0, 30.0, |_| 1.0);
+        assert_eq!(tc.next(9.9, 0.0, &[], None, &g, false), TimedAction::Wait, "not before after_s");
+        assert_eq!(tc.next(10.0, 0.0, &[], None, &g, false), TimedAction::Press);
+        assert_eq!(tc.next(14.0, 0.0, &[10.0], Some(10.0), &g, false), TimedAction::Wait);
+        assert_eq!(tc.next(15.0, 0.0, &[10.0], Some(10.0), &g, false), TimedAction::Press);
+        // a gate press resets the interval too
+        assert_eq!(tc.next(16.0, 0.0, &[10.0], Some(13.0), &g, false), TimedAction::Wait);
+        assert_eq!(tc.next(25.0, 0.0, &[10.0, 15.0, 20.0], Some(20.0), &g, false), TimedAction::Exhausted);
+        // world-level draws: done, never a press in the world
+        assert_eq!(tc.next(30.0, 0.0, &[10.0], Some(10.0), &g, true), TimedAction::Done);
+        // off
+        let off = TimedPressCriteria { every_s: 0.0, ..tc.clone() };
+        assert_eq!(off.next(100.0, 0.0, &[], None, &g, false), TimedAction::Wait);
+    }
+
+    #[test]
+    fn timed_presses_stop_once_the_gate_sees_the_title() {
+        let tc = TimedPressCriteria { after_s: 1.0, every_s: 1.0, max_presses: 10 };
+        let mut g = TitleGate::new(crit());
+        run(&mut g, 0.0, 2.0, |_| 1.0);
+        assert_eq!(tc.next(2.0, 0.0, &[], None, &g, false), TimedAction::Press);
+        run(&mut g, 2.0, 3.0, |_| 22.0);
+        assert!(g.detected_t.is_some());
+        assert_eq!(tc.next(3.0, 0.0, &[2.0], Some(2.0), &g, false), TimedAction::Done, "the gate's own presses take over");
+        // a timed press that passed the title before the gate settled: loading, then the world
+        let mut g = TitleGate::new(crit());
+        run(&mut g, 0.0, 2.0, |_| 1.0);
+        run(&mut g, 2.0, 4.0, |_| 3000.0);
+        assert_eq!(tc.next(4.0, 0.0, &[1.5], Some(1.5), &g, false), TimedAction::Done);
+        assert_eq!(g.passed_by(&[1.5]), Some("world first"));
     }
 
     #[test]

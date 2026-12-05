@@ -1783,6 +1783,9 @@ struct Progress<'a> {
     ev: std::cell::RefCell<Option<EventLog>>,
     /// The step the last `eta-plan` was written for.
     eta_key: std::cell::RefCell<String>,
+    /// Nothing presses A on the title screen for this port (no key file, a dropped one, or every
+    /// press spent): the first line of the warnings until the world is reached.
+    press_note: std::cell::RefCell<Option<String>>,
 }
 
 /// The warm-up pass's progress (owner, 2026-12-04: a progress % and the time left while the tool
@@ -1936,6 +1939,9 @@ impl Progress<'_> {
         }
         s.warnings = self.warnings.clone();
         if let Some(n) = &l.input_note {
+            s.warnings.insert(0, n.clone());
+        }
+        if let Some(n) = self.press_note.borrow().as_ref().filter(|_| matches!(s.stage, st::Stage::Launching | st::Stage::TitleWait | st::Stage::Title | st::Stage::WaitingWorld)) {
             s.warnings.insert(0, n.clone());
         }
         // TOTAL TIME LEFT (bench_core::countdown, the owner, 2026-12-04): every wait still ahead
@@ -2114,7 +2120,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let tl = defs::plan(&ctx.path.data);
             shots.iter().map(|s| tl.iter().filter(|e| e.measured && e.shot.as_deref() == Some(vstr(&s["id"]).as_str())).map(|e| (e.end - e.start).max(0.0)).sum()).collect()
         },
-        warm: std::cell::RefCell::new(None), ev: std::cell::RefCell::new(None), eta_key: std::cell::RefCell::new(String::new()) };
+        warm: std::cell::RefCell::new(None), ev: std::cell::RefCell::new(None), eta_key: std::cell::RefCell::new(String::new()),
+        press_note: std::cell::RefCell::new(None) };
     {
         // the timed part's length for the estimate: the path's timeline, plus the scouting survey when it will run
         let tl = defs::plan(&ctx.path.data);
@@ -2142,7 +2149,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                          "ready_compile_quiet_s": 10.0, "ready_max_frame_ms": 1000.0, "ready_settle_s": 30.0,
                          "world_draws_window_s": 1.0, "title_draws_min": 9.0, "title_peak_min": 20.0, "title_peak_median_min": 6.0, "title_settle_s": 3.0, "title_draws_window_s": 1.0,
                          "title_change_frac": 0.25, "title_change_min_draws": 3.0, "title_change_s": 0.5, "title_retry_s": 10.0,
-                         "title_max_presses": 3.0, "title_timeout_s": 240.0});
+                         "title_max_presses": 3.0, "title_timeout_s": 240.0,
+                         // no title seen: timed presses (bench_core::title::TimedPressCriteria); a per-frame log
+                         // that never starts is not waited on past frame_log_grace_s
+                         "title_fallback_after_s": 90.0, "title_fallback_every_s": 5.0, "title_fallback_max_presses": 24.0,
+                         "frame_log_grace_s": 60.0});
     // post_run_s: after the game has closed, the most the rest may take (recorder, collectors,
     // report) before the watchdog ends the run; run_slack_s: added to the sum of every phase's
     // limit for the whole run's
@@ -2776,6 +2787,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let cancelled = || ctl.cancel.load(Ordering::SeqCst);
     let mut window_visible = false;
     let mut title_presses: Vec<f64> = vec![];
+    // the fallback's presses when no title was seen (bench_core::title::TimedPressCriteria)
+    let mut timed_presses: Vec<f64> = vec![];
     let mut title_first_frame: Option<f64> = None;
     // a warm-up pass's record (duration, route, drain wait, compile totals): run.json's warmup_summary
     let warm_sum: std::cell::RefCell<Option<Value>> = std::cell::RefCell::new(None);
@@ -2803,7 +2816,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             t.watch.steps = steps;
             t
         };
-        let mut pw_tail = pw_expect.map(|p| mk_tail(p.spec().steps.clone()));
+        // a port whose preload no plan can foresee prints it on stdout (`[launch] preload_in_stdout`:
+        // Arbor-mix's locked builds preload 10 to 30 minutes before their window on a first start or
+        // a new version): its lines are read from the launch on, so the window wait goes on while it runs
+        let mut pw_tail = pw_expect.map(|p| mk_tail(p.spec().steps.clone())).or_else(|| (launch_spec["preload_in_stdout"].as_bool() == Some(true))
+            .then(|| mk_tail(vec![bench_core::prewarm::Phase::Translate, bench_core::prewarm::Phase::Warm, bench_core::prewarm::Phase::Library])));
         // the port's preload or progress windows (`[launch] preload_window_classes`, e.g. Darner's
         // DarnerPreload): never the game window, and while one is up the wait stays in the
         // precompile step (Bench 0.5.23, 2026-12-04 17:41: Darner's preload window was taken as the
@@ -2964,8 +2981,46 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let fl_spec = prof.data.get("frame_log").cloned().unwrap_or(json!({}));
         let nav_crit = bench_core::nav::NavCriteria::from_navigation(&nav);
         let crit = nav_crit.stats.clone();
+        // ---- what the port took: a `play` front-end lists every switch it runs with on its play
+        // log's first line, `--set` ones included. A key file or per-frame log it left out is
+        // neither pressed into nor waited on (Arbor-mix's locked releases, arbor-mix-fps.exe and
+        // arbor-mix-pw.exe: the profile is compiled in, `--set` and VICTORY_* switches are dropped,
+        // so Bench waited 15 minutes for a frames.csv that never came, 2026-12-05)
+        let keys_switch = lp.files.keys().find(|k| k.ends_with("_keys_file")).map(|k| k.to_uppercase());
+        let frames_switch = (caps["frame_log"] == "csv-header").then(|| fl_spec["switch"].as_str().map(String::from)).flatten();
+        let mut keys_dropped = false;
+        let mut frames_dropped = false;
+        if let Some(pl) = play_log.as_ref() {
+            // only switches Bench passed on the command line (`play` lists those; inherited ones it may clear)
+            let wanted: Vec<String> = [keys_switch.clone(), frames_switch.clone()].into_iter().flatten()
+                .filter(|n| lp.argv.iter().any(|a| a.starts_with(&format!("{n}=")))).collect();
+            // the switch line comes first (`play` writes it before printing "Log: "); the start of the log is read
+            let head = std::fs::File::open(pl).ok().map(|f| {
+                let mut b = vec![];
+                let _ = std::io::Read::read_to_end(&mut std::io::Read::take(f, 64 << 10), &mut b);
+                String::from_utf8_lossy(&b).into_owned()
+            }).unwrap_or_default();
+            let first_line = head.lines().find(|l| l.starts_with("# console=")).unwrap_or("").to_string();
+            if let Some(dropped) = bench_core::runfolder::switches_dropped(&first_line, &wanted).filter(|d| !d.is_empty()) {
+                keys_dropped = keys_switch.as_ref().is_some_and(|k| dropped.contains(k));
+                frames_dropped = frames_switch.as_ref().is_some_and(|s| dropped.contains(s));
+                let stdout = std::fs::read(run_dir.join("stdout.txt")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+                let locked = stdout.lines().find(|l| l.contains("a locked build")).map(|l| l.trim().to_string());
+                ev.ev(json!({"event": "switches-dropped", "switches": dropped, "locked_build": locked,
+                             "note": "the port's play log lists the switches it runs with; these, passed by Bench, are not among them"}));
+                let why = if locked.is_some() { "a locked build: it ignores Bench's switches" } else { "its play log does not list them" };
+                let mut what = vec![];
+                if keys_dropped {
+                    what.push("no key file (press A on the title screen yourself)");
+                }
+                if frames_dropped {
+                    what.push("no per-frame log (world entry and readiness from its 5 s stats line)");
+                }
+                pr.warnings.push(format!("the port dropped {} ({why}): {}", dropped.join(", "), what.join("; ")));
+            }
+        }
         let mut frames_path = None;
-        if caps["frame_log"] == "csv-header" {
+        if caps["frame_log"] == "csv-header" && !frames_dropped {
             if let Some(sw) = fl_spec["switch"].as_str() {
                 frames_path = lp.files.get(&sw.to_lowercase()).cloned();
             }
@@ -3018,18 +3073,45 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // ---- the title gate, through the key file: wait for the title screen (draws held at its level
         // for title_settle_s), press A, press again when the draws have not left the title's level
         // title_retry_s later (at most title_max_presses). A port with no draw counts: one press a
-        // fixed boot_press_after_s after its first frame.
-        let keys = match (&keys_path, caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false)) {
-            (Some(p), true) => keyfile::KeyFile::with_format(p, keyfile::KeyFormat::from_profile(launch_spec["keys_file_format"].as_str().unwrap_or(""))).ok(),
+        // fixed boot_press_after_s after its first frame. Either way, no title seen
+        // title_fallback_after_s after the first frame: one A every title_fallback_every_s until the
+        // title or the world is seen (bench_core::title::TimedPressCriteria), never a silent wait.
+        let key_input = caps["key_file_input"].as_str().map(|s| !s.is_empty()).unwrap_or(false);
+        let keys = match (&keys_path, key_input, keys_dropped) {
+            (Some(p), true, false) => keyfile::KeyFile::with_format(p, keyfile::KeyFormat::from_profile(launch_spec["keys_file_format"].as_str().unwrap_or(""))).ok(),
             _ => None,
         };
         let boot: Vec<String> = nav["boot_press"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
+        if keys.is_none() && !boot.is_empty() {
+            // nothing can press A for this port: say so plainly until the world is reached
+            let why = if keys_dropped {
+                "the port ignores Bench's key file"
+            } else if !key_input {
+                "this port takes no key file"
+            } else {
+                "the key file could not be made"
+            };
+            ev.ev(json!({"event": "title-press-unavailable", "why": why, "note": "the title screen is left to the user"}));
+            *pr.press_note.borrow_mut() = Some(format!("Press A on the title screen yourself: Bench cannot press it ({why})"));
+        }
         if let (Some(k), false) = (&keys, boot.is_empty()) {
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "world_entry_s"));
+            // a port that never writes its per-frame log (dropped switch, crashed writer): the
+            // title wait goes on from here after frame_log_grace_s, never a silent wait to the timeout
+            let grace = nav["frame_log_grace_s"].as_f64().unwrap_or(60.0);
+            let first_wait = Instant::now();
             loop {
                 w.poll();
                 let first = if w.frames.is_some() { w.first_seen().is_some() } else { true };
                 if first {
+                    break;
+                }
+                if first_wait.elapsed().as_secs_f64() >= grace {
+                    let waited = (first_wait.elapsed().as_secs_f64() * 10.0).round() / 10.0;
+                    ev.ev(json!({"event": "frame-log-missing", "waited_s": waited, "file": frames_file,
+                                 "note": "no row in the port's per-frame log; the title wait goes on from now"}));
+                    pr.warnings.push(format!("the port wrote no per-frame log ({}) within {waited:.0} s of its window: the title wait went on without it",
+                        frames_file.clone().unwrap_or_default()));
                     break;
                 }
                 if !proc.running() || cancelled() || Instant::now() > deadline {
@@ -3053,12 +3135,72 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     }
                 }
             };
+            use bench_core::title::{Action, TimedAction};
+            let timed_crit = nav_crit.timed.clone();
+            let mut timed_exhausted = false;
+            // one timed-press step (both paths below): true while presses may still come
+            let mut timed_step = |w: &mut Watch, t: f64, title_presses: &Vec<f64>, timed_presses: &mut Vec<f64>, pr: &mut Progress<'_>| -> bool {
+                let last = title_presses.last().copied().into_iter().chain(timed_presses.last().copied()).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b))));
+                let world_drawn = w.nav.newest_draws_any().is_some_and(|d| d >= crit.draws_min);
+                match timed_crit.next(t, first_frame, timed_presses, last, &w.nav.title, world_drawn) {
+                    TimedAction::Press => {
+                        if timed_presses.is_empty() {
+                            ev.ev(json!({"event": "title-timed-presses", "after_first_frame_s": ((t - first_frame) * 10.0).round() / 10.0,
+                                         "every_s": timed_crit.every_s, "max": timed_crit.max_presses,
+                                         "note": "no title screen seen in the port's draw counts: one A every few seconds until the title or the world is seen"}));
+                            pr.warnings.push(format!("no title screen seen in the port's draw counts after {:.0} s: Bench pressed A every {:.0} s instead",
+                                timed_crit.after_s, timed_crit.every_s));
+                        }
+                        let n = timed_presses.len() + 1;
+                        press(format!("timed press {n} of at most {} (no title screen seen)", timed_crit.max_presses), timed_presses, None);
+                        true
+                    }
+                    TimedAction::Exhausted => {
+                        if !timed_exhausted {
+                            timed_exhausted = true;
+                            ev.ev(json!({"event": "title-timed-presses-exhausted", "presses": timed_presses.len(),
+                                         "note": "no title or world after every timed press; the title screen is left to the user"}));
+                            *pr.press_note.borrow_mut() = Some(format!("Press A on the title screen yourself: Bench's {} presses were not taken", timed_presses.len()));
+                        }
+                        false
+                    }
+                    TimedAction::Done => false,
+                    TimedAction::Wait => timed_crit.every_s > 0.0,
+                }
+            };
             let draws_known = w.nav.frames_has_draws || w.play.is_some();
             if !draws_known {
                 std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
                 press("boot press (no draw counts from this port: one A a fixed time after the first frame)".into(), &mut title_presses, None);
+                // then the timed presses, until the window title shows the world or they run out;
+                // with no draw count anywhere (not even the window title) none is sent: it could land
+                // in the world, so the user is told instead
+                loop {
+                    w.poll();
+                    if manual() {
+                        break;
+                    }
+                    if now() - first_frame >= timed_crit.after_s && w.nav.newest_draws_any().is_none() {
+                        ev.ev(json!({"event": "title-press-unavailable", "why": "no draw count from the port or its window title",
+                                     "note": "one boot press only; the title screen is left to the user"}));
+                        *pr.press_note.borrow_mut() = Some("If the game is still on the title screen, press A yourself: this port shows Bench no draw counts".into());
+                        break;
+                    }
+                    if !timed_step(w, now(), &title_presses, &mut timed_presses, &mut pr) {
+                        break;
+                    }
+                    if !proc.running() {
+                        return Err("the process exited before the title screen was passed".into());
+                    }
+                    if cancelled() {
+                        return Err("cancelled".into());
+                    }
+                    if Instant::now() > deadline {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
             } else {
-                use bench_core::title::Action;
                 let mut detected_logged = false;
                 loop {
                     w.poll();
@@ -3072,6 +3214,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         ev.ev(json!({"event": "title_detected", "t": d, "after_first_frame_s": r(Some(d)), "first_drawn_after_first_frame_s": r(w.nav.title.first_drawn_t),
                                      "title_draws": w.nav.title.title_draws}));
                     }
+                    let timed_left = timed_step(w, t, &title_presses, &mut timed_presses, &mut pr);
                     match w.nav.title.next(t, first_frame, &title_presses) {
                         Action::Wait => {}
                         Action::Press => {
@@ -3082,11 +3225,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                             ev.ev(json!({"event": "title-presses-exhausted", "presses": title_presses.len(),
                                          "note": "still on the title screen; waiting for the world without pressing again"}));
                             pr.warnings.push(format!("the title screen did not react to {} presses", title_presses.len()));
+                            *pr.press_note.borrow_mut() = Some(format!("Press A on the title screen yourself: it did not react to Bench's {} presses", title_presses.len()));
                             break;
                         }
                         Action::Passed => {
                             ev.ev(json!({"event": "title-passed", "t": w.nav.title.left_t, "passed_by": w.nav.title.passed_by(&title_presses),
                                          "draws": w.nav.title.left_draws}));
+                            break;
+                        }
+                        // timed presses under way: they go on until they run out or the world is seen
+                        Action::NotReached if timed_left && !timed_presses.is_empty() => {}
+                        Action::NotReached if !timed_presses.is_empty() => {
+                            // the timed presses ran out (or the world is drawn): the world wait decides
+                            ev.ev(json!({"event": "title-not-reached", "timed_presses": timed_presses.len(),
+                                         "note": "no title screen seen; the world wait goes on (its own timeout) after the timed presses"}));
                             break;
                         }
                         Action::NotReached => {
@@ -3101,9 +3253,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     if cancelled() {
                         return Err("cancelled".into());
                     }
+                    if Instant::now() > deadline {
+                        return Err(format!("the world was not reached within {} s", f(&tmo, "world_entry_s")));
+                    }
                     let what = if w.nav.title.detected_t.is_some() { "On the title screen" } else { "Waiting for the title screen" };
                     let on_title = w.nav.title.detected_t.is_some();
-                    pr.send(RunPhase::Loading, &format!("{what}{warm_label}"), Some(format!("{} press(es) sent", title_presses.len())), None, None, None,
+                    pr.send(RunPhase::Loading, &format!("{what}{warm_label}"), Some(format!("{} press(es) sent", title_presses.len() + timed_presses.len())), None, None, None,
                         Some((first_frame + w.nav.title.crit.timeout_s - t).max(0.0)),
                         st::Status { stage: if on_title { st::Stage::Title } else { st::Stage::TitleWait }, wait_so_far_s: Some((t - first_frame).max(0.0)),
                             wait_limit_s: Some(w.nav.title.crit.timeout_s), title_presses: title_presses.len() as u32,
@@ -4324,7 +4479,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "present_capture": bench_core::report::present_capture_state(external_tools),
             "navigation": {"status": nav["status"], "boot_press": nav["boot_press"],
                            "title": watch.filter(|w| w.nav.title.detected_t.is_some() || !title_presses.is_empty() || w.nav.title.left_t.is_some())
-                                         .map(|w| w.nav.title.record(title_first_frame, &title_presses))},
+                                         .map(|w| w.nav.title.record(title_first_frame, &title_presses)),
+                           "timed_presses": (!timed_presses.is_empty()).then(|| json!({
+                               "presses": timed_presses.len(),
+                               "press_times_s": timed_presses.iter().map(|p| title_first_frame.map(|f| ((p - f) * 1000.0).round() / 1000.0)).collect::<Vec<_>>()}))},
             "failure": failure,
         });
         // the graphics card maker (a test override makes the report invalid: GPU_VENDOR_OVERRIDDEN)

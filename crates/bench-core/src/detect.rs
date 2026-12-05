@@ -1124,6 +1124,52 @@ mod release_tests {
         assert_eq!(det(&clues("C:/r/c", &[("notes.exe", NONE, NONE)], Some("notes.exe"))).kind, "unrelated");
     }
 
+    /// What Arbor-mix's exe carries of the needles (0Arbor0/Arbor-mix 350fbe0, read from source):
+    /// the `play` front-end with a per-frame log, and VICTORY_LOCKED (read by every build).
+    const ARBOR: &[&str] = &["Log: ", "VICTORY_BENCH_CSV", "VICTORY_BVH_BUILDER", "VICTORY_CACHE_DIR", "VICTORY_DATA_DIR", "VICTORY_DLSS",
+        "VICTORY_DLSS_MODE", "VICTORY_FIDELITYFX_DIR", "VICTORY_FRAMEGEN", "VICTORY_FSR_FRAMEGEN", "VICTORY_FULLSCREEN", "VICTORY_HOME",
+        "VICTORY_KEYS", "VICTORY_KEYS_FILE", "VICTORY_MENU_FILE", "VICTORY_STREAMLINE_DIR", "victory-settings.txt", "VICTORY_LOCKED"];
+    /// ... and what only its locked release builds (`--features arbor-fps` / `arbor-pw`) print.
+    const LOCKED: &[&str] = &["a locked build; it plays the profile", "is a locked build: it only plays"];
+
+    /// The report of 2026-12-05: a user ran `arbor-mix-fps.exe` and Bench never pressed A. The
+    /// release is a locked build: its `play` drops `--set` and the VICTORY_* switches, so the key
+    /// file never reaches the title. Renamed or not, it is that profile, with no key-file press and
+    /// the launcher saying to press A by hand.
+    #[test]
+    fn arbor_mix_locked_release_takes_no_key_file_renamed_or_not() {
+        let s: Vec<&str> = ARBOR.iter().chain(LOCKED).copied().collect();
+        for name in ["arbor-mix-fps.exe", "Arbor-mix-pw.exe", "my-port.exe", "victory.exe"] {
+            let d = det(&clues("C:/Users/Alex/game", &[(name, &s, &["VICTORY"]), ("game_scarlett_master.exe", NONE, NONE)], Some(name)));
+            assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("victory-locked", Some(name)), "{name}: {:?}", d.evidence);
+            assert!(!d.profile.has("key_file_input") && !d.profile.has("frame_log") && !d.profile.supports_setting("upscaler"), "{name}");
+            assert_eq!(d.confidence, "high", "{name}: {:?}", d.notes);
+            let sup = support(&d, &host(), "C:/Users/Alex/game", None);
+            assert_eq!(sup.level, "partial");
+            assert!(sup.reasons.iter().any(|r| r == "no key file: press A on the title screen yourself"), "{:?}", sup.reasons);
+        }
+        // the folder chosen, not the file: the port beside the game is found by its strings
+        let d = det(&clues("C:/Users/Alex/game", &[("game_scarlett_master.exe", NONE, NONE), ("Arbor-mix-fps.exe", &s, &["VICTORY"])], None));
+        assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("victory-locked", Some("Arbor-mix-fps.exe")));
+    }
+
+    /// Any VIctory-family `play` build that has the key file, renamed or not, gets the key-file
+    /// title press: an Arbor-mix build from source (not locked) is the reference profile.
+    #[test]
+    fn a_renamed_victory_family_exe_with_a_key_file_gets_the_key_file_press() {
+        for name in ["victory.exe", "arbor-mix.exe", "Some Port 2.exe"] {
+            let d = det(&clues("C:/Users/Alex/p", &[(name, ARBOR, &["VICTORY"])], Some(name)));
+            assert_eq!(d.profile.id, "victory", "{name}: {:?}", d.evidence);
+            assert!(d.profile.has("key_file_input"), "{name}");
+            assert_eq!(d.capability_evidence["key_file_input"], "found");
+            let sup = support(&d, &host(), "C:/Users/Alex/p", None);
+            assert!(!sup.reasons.iter().any(|r| r.contains("press A")), "{:?}", sup.reasons);
+        }
+        let d = det(&clues("C:/Users/Alex/m", &[("Renamed.exe", PLAY, &["VICTORY"])], Some("Renamed.exe")));
+        assert_eq!(d.profile.id, "victory-menu");
+        assert!(d.profile.has("key_file_input"));
+    }
+
     #[test]
     fn installers_and_archives_say_what_to_do() {
         let d = det(&clues("C:/r", &[("Mandy-Setup-v1.0.1.exe", NONE, NONE)], Some("Mandy-Setup-v1.0.1.exe")));

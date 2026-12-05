@@ -23,12 +23,17 @@ struct Case {
 }
 
 fn run_case(d: &Path, mode: &str) -> Case {
+    run_case_with(d, mode, "").0
+}
+
+/// `nav_extra`: more `[navigation]` lines; also returns the progress the launcher was sent.
+fn run_case_with(d: &Path, mode: &str, nav_extra: &str) -> (Case, Vec<RunProgress>) {
     let layer = fake_victory(d);
     let game = d.join("game");
     write(&game.join("game_scarlett_master.exe"), b"MZ fake game: never run");
     write(&game.join("fake-game.txt"), mode);
     write(&d.join("saves/fake-save/save.bin"), b"save");
-    let defs = definitions(d, 0.03);
+    let defs = definitions_with(d, 0.03, nav_extra);
     let path: Value = serde_json::from_str(&std::fs::read_to_string(defs.join("paths/fake-standard.json")).unwrap()).unwrap();
     let poses: Vec<String> = path["poses"].as_object().unwrap().keys().cloned().collect();
     let cmap = camera_map(d, &poses);
@@ -53,12 +58,14 @@ fn run_case(d: &Path, mode: &str) -> Case {
         overlay: false, video: true, warmup: WarmupMode::Proceed, advanced: AdvancedSettings::default() };
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
-    svc.start_run(req, sink).unwrap();
-    let run = rx.recv_timeout(Duration::from_secs(180)).expect("run finished");
+    svc.start_run(req, sink.clone()).unwrap();
+    // a ceiling only: the locked case measures through the stats line alone and is slow on a busy box
+    let run = rx.recv_timeout(Duration::from_secs(480)).expect("run finished");
     let dir = PathBuf::from(run.run_folder.clone().expect("run folder"));
     let events = std::fs::read_to_string(dir.join("events.jsonl")).unwrap().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     let run_json = serde_json::from_str(&std::fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
-    Case { run, dir, events, run_json }
+    let progress = sink.progress.lock().unwrap().clone();
+    (Case { run, dir, events, run_json }, progress)
 }
 
 fn events<'a>(c: &'a Case, name: &str) -> Vec<&'a Value> {
@@ -143,4 +150,49 @@ fn a_loading_screen_drawing_like_the_world_is_not_ready() {
     let rep: Value = serde_json::from_str(&std::fs::read_to_string(c.dir.join("report.json")).unwrap()).unwrap();
     assert_eq!(bench_core::report::validate(&rep), Vec::<String>::new());
     assert!(!rep["validity"]["flags"].to_string().contains("SHOT_NOT_READY"), "{}", rep["validity"]["flags"]);
+}
+
+/// Arbor-mix's locked release (report of 2026-12-05: `arbor-mix-fps.exe`, 15 minutes on the title,
+/// never a press): its `play` drops every `--set`, so no key file is read and no per-frame log is
+/// written. Bench sees that on the play log's switch line: it waits for no frames.csv, sends no
+/// press, and tells the user to press A themselves until the world is reached (here the fake's
+/// "user" presses at 2 s).
+#[test]
+fn a_port_that_drops_the_key_file_is_not_waited_on_and_the_user_is_told() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (c, progress) = run_case_with(tmp.path(), "locked = 1\nself_start_s = 2\n", "");
+    // the title is this test's subject: the world is reached (the "user's" press at 2 s). What comes
+    // after is measured from the stats line alone (no per-frame log), which this test's short shots
+    // and the fake's lifetime do not suit: the run may end in "no valid shot" or an unsettled scene
+    assert!(!events(&c, "first_3d_frame").is_empty(), "the world was reached: {:?}", c.run);
+    assert!(!c.run.message.contains("title") && !c.run.message.contains("world was not reached"), "{:?}", c.run);
+    let dropped = events(&c, "switches-dropped");
+    assert_eq!(dropped.len(), 1, "{:?}", c.events);
+    let sw: Vec<&str> = dropped[0]["switches"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    assert!(sw.contains(&"VICTORY_KEYS_FILE") && sw.contains(&"VICTORY_BENCH_CSV"), "{sw:?}");
+    assert!(dropped[0]["locked_build"].as_str().unwrap_or("").contains("a locked build"), "{}", dropped[0]);
+    assert!(events(&c, "key").is_empty(), "no press into a key file nobody reads");
+    assert!(events(&c, "frame-log-missing").is_empty(), "the dropped frame log is not waited on");
+    assert_eq!(events(&c, "title-press-unavailable").len(), 1);
+    let told = progress.iter().any(|p| p.warnings.first().is_some_and(|w| w.starts_with("Press A on the title screen yourself")));
+    assert!(told, "the launcher and the overlay say to press A");
+    assert!(progress.iter().any(|p| p.warnings.iter().any(|w| w.starts_with("the port dropped VICTORY_KEYS_FILE"))), "a warning names the dropped switches");
+}
+
+/// A title the gate cannot see (its draws stay at 2 a frame): timed presses take over after
+/// title_fallback_after_s, one every title_fallback_every_s, until the world is drawn; never a
+/// silent wait. The run's record and warnings say so.
+#[test]
+fn a_title_the_gate_cannot_see_gets_timed_presses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (c, progress) = run_case_with(tmp.path(), "title_draws = 2\n", "title_fallback_after_s = 1.0\ntitle_fallback_every_s = 1.0\ntitle_fallback_max_presses = 5\n");
+    assert_eq!(c.run.status, RunStatus::Completed, "{:?}", c.run);
+    assert!(events(&c, "title_detected").is_empty(), "the gate never saw the title");
+    let keys = events(&c, "key");
+    assert!(!keys.is_empty() && keys.len() <= 5, "{keys:?}");
+    assert!(keys[0]["why"].as_str().unwrap_or("").starts_with("timed press 1"), "{}", keys[0]);
+    assert!(keys[0]["after_first_frame_s"].as_f64().unwrap() >= 1.0, "{}", keys[0]);
+    assert_eq!(events(&c, "title-timed-presses").len(), 1);
+    assert!(c.run_json["navigation"]["timed_presses"]["presses"].as_u64().unwrap_or(0) >= 1, "{}", c.run_json["navigation"]);
+    assert!(progress.iter().any(|p| p.warnings.iter().any(|w| w.contains("Bench pressed A every 1 s"))), "the launcher is told");
 }
