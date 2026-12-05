@@ -260,8 +260,17 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   preset changes and lists the warnings not already shown elsewhere under "Before you run"; Run
   waits for them and shows them all again on its question (the shader one) or on a "Run with these
   warnings?" confirm. The run screen starts with the same list (the press-A note when the title
-  screen is waited for); only `SETTINGS_SKIPPED` and `PORTWATCH_NOT_MATCHED` are written as
-  `warning` events for the report.
+  screen is waited for); only `SETTINGS_SKIPPED`, `PORTWATCH_NOT_MATCHED` and
+  `NV_SHADER_HEAP_DEFAULT` are written as `warning` events for the report. `launch` without `--run`
+  prints the same list under "warnings before Run" (1.0.19; the shader cache's is its own line).
+- **NVIDIA shader heap** (1.0.19, `[launch] nv_shader_heap_min_mb`; larp: 1024). Before Run the
+  tool reads, from NVIDIA's driver profiles and never changing them, driver setting `0x001ABC0F`
+  (the address space the driver reserves for compiled shaders; 512 MB for Direct3D 12 when unset)
+  for the port's own executable name: its driver profile's value, else the global profile's, else
+  the default (`bench_win::nvdrs`, NVAPI read functions only). Below the profile's minimum: the
+  warning `NV_SHADER_HEAP_DEFAULT` with the value, where it comes from and how to set it; a warn
+  flag, never a refusal. Every run of such a profile records an `nv-shader-heap` event, and "not
+  checked" with the reason when there is no NVIDIA card or the driver can't be read.
 - **Closest PortWatch** (owner, 2026-12-04: "allow those builds to run the closest possible setting
   to portwatch when the exact portwatch isn't available ... serve a warning and mention which
   setting doesn't match"; `portwatch::plan`). When the checks above would refuse a port, the run
@@ -1546,6 +1555,7 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `PORTWATCH_CLOSEST` | warn | PortWatch: the port can't run it exactly; the closest settings were used (not exact PortWatch, never ranked as one) |
 | `GPU_VENDOR_OVERRIDDEN` | warn | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
 | `PORT_SWITCHES_SET` | warn | the run set some of the port's own switches (`launch --port-env`), named in the detail: the port did not run as it ships |
+| `NV_SHADER_HEAP_DEFAULT` | warn | NVIDIA's shader heap for the port's executable (driver setting `0x001ABC0F`, read before Run, never changed) was below what its profile asks for (`[launch] nv_shader_heap_min_mb`; larp: 1024 MB) |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | warn | the run was a shader warm-up pass: discarded by design |

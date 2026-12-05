@@ -569,6 +569,17 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
             }
         }
         blockers.extend(pv.blockers);
+        // 1.0.19: the warnings the launcher shows before Run (one source: runner::plan_warnings),
+        // every one with its reason. The shader cache's is left to the lines above, which know
+        // --warm-then-run; a refusal is among the blockers.
+        let warned: Vec<_> = svc.plan_warnings_for(Path::new(&layer), Path::new(&game), &preset, &overrides, a.short).unwrap_or_default()
+            .into_iter().filter(|w| !w.blocks && w.code != "CACHE_NOT_WARM").collect();
+        if !warned.is_empty() {
+            writeln!(out, "warnings before Run (the run goes ahead with them):")?;
+            for w in &warned {
+                writeln!(out, "  - {}: {}", w.code, w.text)?;
+            }
+        }
     }
     if !blockers.is_empty() {
         writeln!(out, "cannot run yet:")?;

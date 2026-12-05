@@ -624,6 +624,8 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
             argv.push(v);
         }
     }
+    // 1.0.19 `argv_tail`: arguments after the mapped switches (larp: `-- -skipToIIS`, the title's own)
+    argv.extend(strs(launch.get("argv_tail")).iter().map(|a| expand(a, &vals)));
     let mut env: IndexMap<String, String> = launch.get("env").and_then(|s| s.as_object()).into_iter().flatten()
         .map(|(k, v)| (k.clone(), expand(&py_str(v), &vals))).filter(|(_, v)| !v.is_empty()).collect();
     for (k, v) in &mapping.channels["env"] {

@@ -266,7 +266,10 @@ def test_larp_maps_every_preset_and_flags_what_it_cannot_set():
     fg = resolve(load_preset("series-x-fg2x"), {"upscaler": "title"}).settings
     assert any("needs DLSS or FSR" in u for u in map_settings(p, fg).unsupported)
     lp = get("larp").launch_plan(resolve(load_preset("portwatch")).settings, "L/larp.exe", "G/game.exe", "R", "C", "S", "H")
-    assert lp.argv == ["L/larp.exe", "run", "G/game.exe", "--execute", "--console", "series-x"]
+    # the title's own arguments after the mapped switches, as its release launcher passes them (1.0.19)
+    assert lp.argv == ["L/larp.exe", "run", "G/game.exe", "--execute", "--console", "series-x", "--", "-skipToIIS"]
+    # 1.0.19: the shader heap larp's authors advise, read from the driver before Run (never set)
+    assert p.data["launch"]["nv_shader_heap_min_mb"] == 1024
     assert lp.env["LARP_FSR_PATH"] == "L\\fsr" and lp.env["LARP_CACHE_DIR"] == "C" and lp.env["LARP_DATA_DIR"] == "S"
     # only the program-files folder is exempt from the plan's "user's own layer data" check: never a data folder
     assert p.data["launch"]["read_only_env"] == ["LARP_FSR_PATH"]

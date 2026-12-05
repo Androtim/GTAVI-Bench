@@ -1031,6 +1031,11 @@ pub fn start_warning_words(rep: &Value) -> Vec<String> {
             "SETTINGS_SKIPPED" => format!("settings skipped: {}", w["skipped"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "))
                 .filter(|s| !s.is_empty()).unwrap_or_else(|| text.to_string())),
             "PORTWATCH_NOT_MATCHED" => "PortWatch not matched: the preset's own settings".to_string(),
+            // 1.0.19: read from the driver before Run, never changed by Bench
+            "NV_SHADER_HEAP_DEFAULT" => match (w["mb"].as_u64(), w["min_mb"].as_u64()) {
+                (Some(mb), Some(min)) => format!("NVIDIA shader heap {mb} MB, below the {min} MB the port's authors advise"),
+                _ => text.to_string(),
+            },
             "PORT_SWITCHES_SET" => format!("port switches: {}", w["switches"].as_object().map(|m| m.iter()
                 .map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default())).collect::<Vec<_>>().join(", "))
                 .filter(|s| !s.is_empty()).unwrap_or_else(|| text.to_string())),
@@ -2506,6 +2511,24 @@ pub fn report_from_run(run_dir: &std::path::Path, scenario: &str, src: &Source, 
     let r = build(&run, &sc, &path, &pr, src, opt)?;
     let errs = validate(&r);
     Ok((r, errs))
+}
+
+#[cfg(test)]
+mod nv_heap_words_tests {
+    use super::*;
+
+    /// 1.0.19: the shader heap warning a run started with: a warn flag with its full text, and
+    /// short words for the card and the HTML (no stealth: the reason is always shown).
+    #[test]
+    fn the_nvidia_shader_heap_warning_has_its_words_and_is_a_warn_flag() {
+        let ev = json!({"event": "warning", "code": "NV_SHADER_HEAP_DEFAULT", "text": "NVIDIA's shader heap for larp.exe is the driver's default, 512 MB.",
+                        "mb": 512, "min_mb": 1024, "source": "unset", "t": 1.0});
+        let started = start_warnings_of(&[ev]);
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].0, "NV_SHADER_HEAP_DEFAULT");
+        let rep = json!({"run": {"warnings": [started[0].2.clone()]}});
+        assert_eq!(start_warning_words(&rep), vec!["NVIDIA shader heap 512 MB, below the 1024 MB the port's authors advise".to_string()]);
+    }
 }
 
 #[cfg(test)]

@@ -10187,7 +10187,12 @@
         ]
        }
       ]
-     }
+     },
+     "nv_shader_heap_min_mb": 1024,
+     "argv_tail": [
+      "--",
+      "-skipToIIS"
+     ]
     },
     "capabilities": {
      "settings": [
@@ -10226,9 +10231,11 @@
      "frame_rate": "LARP_FRAME_RATE sets the title's own frame-rate field (the frame interval it asks for and the least step of its game clock); its release allows 30, 40 or 60. 'No cap' (frame_cap_fps = 0) is run at 60, the highest its release offers, and flagged as not set by the tool (SETTINGS_UNCONTROLLED)",
      "upscaler": "LARP_UPSCALER dlss or fsr with LARP_UPSCALER_SCALE (quality 0.6667, balanced 0.58, performance 0.5, ultra performance 0.3333, DLAA 1); 'title' is LARP_UPSCALER=off (the title's own upscaling at two thirds). No native mode without an upscaler",
      "ray_tracing": "no switch: larp's ray tracing fields are untested and have no variable; left to the title (SETTINGS_UNCONTROLLED)",
-     "intro": "its release passes -skipToIIS after `--` to skip the intro video; the tool does not (its mapped switches follow the arguments), so the intro plays and the input script's presses skip it if the title allows",
+     "intro": "the tool passes -skipToIIS after `--` (argv_tail), as larp's release launcher does, to skip the intro video; unverified in game",
      "window": "windowed, fitted to the work area, the swap chain at the output size; borderless is only its Alt+Enter toggle",
-     "cache": "pipelines/created-pipelines.bin and pipelines/blobs/ are what makes a start fast; images/, shaders/ and dstorage/ are the other cache folders. No play-cache seeding (its own cache is the package's cache\\ folder)"
+     "cache": "pipelines/created-pipelines.bin and pipelines/blobs/ are what makes a start fast; images/, shaders/ and dstorage/ are the other cache folders. No play-cache seeding (its own cache is the package's cache\\ folder)",
+     "shader_heap_tool": "with `larp nv-profile` on larp versions that have it (run once as administrator)",
+     "shader_heap": "larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against \"device lost\" crashes (0x887A0005) after some minutes of play"
     },
     "upscaling": {
      "vendors": [
@@ -10470,6 +10477,16 @@
       "repo": "github.com/gamingwithhomie/larp",
       "commit": "85b5b41a99d7685823ce43854b5f524f3109f536",
       "note": "release of 2026-12-05 read statically, never run (larp.exe sha256 CFB9F1CE9E95F89A83CA2546B9EEBD928FB03437DF6A2753F86376FA77EDFC47; its BUILD.txt names commit 57b0877 with 177 uncommitted files, not in the public repository): bin\\launch.ps1 clears LARP_*, sets LARP_CACHE_DIR, LARP_DATA_DIR, LARP_FRAME_RATE (30, 40 or 60), LARP_DLSS_PATH=bin\\dlss, LARP_FSR_PATH=bin\\fsr and runs larp.exe run <game exe> --execute [--console series-s] -- -skipToIIS; the 36 translator sources the exe embeds are byte-identical to this commit's, and every LARP_ switch in the exe is in this commit"
+     },
+     {
+      "repo": "github.com/gamingwithhomie/larp",
+      "commit": "0f03265ae8737cad7e2825d9c4ca9c166af70a11",
+      "note": "main after the release, read only for the shader heap (2026-12-05): apps/larp/src/nvprofile.rs:1-17 ('Ported from Darner'; driver setting 0x001ABC0F, 512 MiB by default, 1024 or 2048 MiB 'prevents 0x887A0005 ... Device Lost crashes'; the `larp nv-profile` command), apps/larp/src/advisor.rs:1-26 (a startup warning below 1024 MiB), docs/faq.md sections 5-6 (Profile Inspector steps: 0x40000000 = 1 GB for 8-10 GB cards, 0x80000000 = 2 GB for 12 GB and more, added for larp.exe, not victory.exe). Commit 85b5b41 (the build Bench is tested with) neither reads nor sets it"
+     },
+     {
+      "repo": "github.com/Orbmu2k/nvidiaProfileInspector",
+      "commit": "dfb8cf78496e8fbb2489cac62405728e84792990",
+      "note": "nvidiaProfileInspector/CustomSettingNames.xml:12775-12799: 0x001ABC0F 'Experimental - The amount of VA space in bytes reserved for the shader heap', DEFAULT_DX11 0x10000000 (256 MB), DEFAULT_DX12 0x20000000 (512 MB), values 0x40000000 and 0x80000000"
      }
     ]
    }

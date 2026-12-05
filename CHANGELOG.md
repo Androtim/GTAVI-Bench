@@ -6,6 +6,25 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.19] - 2026-12-05
+
+### Added
+
+- **A warning before Run when NVIDIA's shader heap is too small for larp** (`NV_SHADER_HEAP_DEFAULT`).
+  - Driver setting `0x001ABC0F` is the address space NVIDIA's driver reserves for compiled shaders: 512 MB for DirectX 12 when nothing sets it. larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against "device lost" crashes after some minutes of play.
+  - Before Run, Bench reads the value for the port's own program name (`larp.exe`, not the game's exe): its driver profile's value, else the global profile's, else the default. Read only: Bench never changes a driver setting.
+  - Below 1024 MB, the launcher and `launch` (plan) show the warning, saying what the value is now, what larp's authors advise and how to set it (NVIDIA Profile Inspector, or `larp nv-profile` on larp versions that have it).
+  - It is a warning only: the run goes ahead, and the report and the result card list it with its reason. It never refuses a run, makes a shot invalid or touches the score.
+  - No NVIDIA card, or a driver that can't be read: no warning; the run's events say it was not checked and why.
+  - New profile key `[launch] nv_shader_heap_min_mb` (only profiles with it are checked; larp: 1024).
+  - Checked on this PC only by a dry-run plan (the setting is unset there); not run in game.
+- `launch` without `--run` now prints the warnings the launcher shows before Run, each with its reason.
+
+### Changed
+
+- larp: Bench passes `-- -skipToIIS` after its switches, as larp's release launcher does, so the intro video is skipped (new profile key `[launch] argv_tail`). **Unverified in game.**
+- larp as a whole is still **unverified in game** (one partial run reached the game window, 1.0.18).
+
 ## [1.0.18] - 2026-12-05
 
 ### Added

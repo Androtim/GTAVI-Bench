@@ -113,7 +113,11 @@ pub(crate) fn camera_refusal(why: &str) -> String {
 /// The warnings whose words the report and the result picture carry (`warning` events in
 /// events.jsonl, read by bench_core::report::start_warnings_of). Every other warning of the plan
 /// is shown in the launcher before Run, on the run screen and on the overlay only.
-const REPORTED_WARNINGS: [&str; 2] = ["SETTINGS_SKIPPED", "PORTWATCH_NOT_MATCHED"];
+const REPORTED_WARNINGS: [&str; 3] = ["SETTINGS_SKIPPED", "PORTWATCH_NOT_MATCHED", NV_SHADER_HEAP_DEFAULT];
+/// 1.0.19: NVIDIA's shader heap for the port's executable is below what its profile asks for
+/// (`[launch] nv_shader_heap_min_mb`; larp: 1024 MB): read from the driver's profiles before Run,
+/// never changed. A warning only (owner, 2026-12-05: "Bench warns; it does not invalidate").
+pub const NV_SHADER_HEAP_DEFAULT: &str = "NV_SHADER_HEAP_DEFAULT";
 /// Nothing presses A on the title screen for this port: the user does (known before the launch;
 /// in the run it is shown while the title screen is waited for, not from the start).
 pub const PRESS_A_YOURSELF: &str = "PRESS_A_YOURSELF";
@@ -273,6 +277,50 @@ fn frame_log_warning(profile: &layers::Profile, present_capture: bool) -> Option
     })
 }
 
+/// NVIDIA's shader heap for the port's executable (1.0.19, `[launch] nv_shader_heap_min_mb`), from
+/// the driver's profiles as `read` gave it (bench_win::nvdrs, read only): (the warning before Run
+/// when it is below the profile's minimum, the run's `nv-shader-heap` event). (None, None) for a
+/// profile without the key. No NVIDIA card or a failed read: no warning, the event says it was not
+/// checked and why. Bench never changes a driver setting.
+pub(crate) fn nv_heap_check(profile: &layers::Profile, exe_name: &str, nvidia: bool,
+                            read: &dyn Fn(&str) -> Result<bench_win::nvdrs::HeapRead, String>) -> (Option<Value>, Option<Value>) {
+    use bench_win::nvdrs::{HeapSource, SHADER_HEAP_SETTING};
+    let Some(min_mb) = profile.data.pointer("/launch/nv_shader_heap_min_mb").and_then(|v| v.as_u64()).filter(|m| *m > 0) else {
+        return (None, None);
+    };
+    let not_checked = |why: String| (None, Some(json!({"event": "nv-shader-heap", "checked": false, "exe": exe_name, "min_mb": min_mb,
+        "why": why, "line": format!("NVIDIA shader heap for {exe_name} not checked: {why}")})));
+    if !nvidia {
+        return not_checked("no NVIDIA graphics card found".into());
+    }
+    let r = match read(exe_name) {
+        Ok(r) => r,
+        Err(why) => return not_checked(why),
+    };
+    let mb = r.effective_mb();
+    let source = match r.source { HeapSource::Application => "application", HeapSource::Global => "global", HeapSource::Unset => "unset" };
+    let low = u64::from(mb) < min_mb;
+    let event = json!({"event": "nv-shader-heap", "checked": true, "exe": exe_name, "min_mb": min_mb, "mb": mb, "bytes": r.bytes,
+        "source": source, "exe_in_profile": r.exe_in_profile, "warned": low,
+        "line": format!("NVIDIA shader heap for {exe_name}: {mb} MB ({}), at least {min_mb} MB asked by the port's profile",
+                        match r.source { HeapSource::Application => "its own driver profile", HeapSource::Global => "the global profile", HeapSource::Unset => "the driver's default" })});
+    if !low {
+        return (None, Some(event));
+    }
+    let now = match r.source {
+        HeapSource::Unset => format!("NVIDIA's shader heap for {exe_name} is the driver's default, {mb} MB: driver setting {SHADER_HEAP_SETTING:#010x} \
+                                      is set neither in a driver profile for {exe_name} nor in the global profile."),
+        HeapSource::Application => format!("NVIDIA's shader heap for {exe_name} is {mb} MB (driver setting {SHADER_HEAP_SETTING:#010x}, in the driver profile that holds {exe_name})."),
+        HeapSource::Global => format!("NVIDIA's shader heap for {exe_name} is {mb} MB (driver setting {SHADER_HEAP_SETTING:#010x}, from the global profile)."),
+    };
+    let advice = profile.data.pointer("/notes/shader_heap").and_then(|v| v.as_str()).map(end_sentence)
+        .unwrap_or_else(|| format!("This port's profile asks for at least {min_mb} MB."));
+    let text = format!("{now} {advice} The setting goes by program name: set it for {exe_name}, not for the game's executable, with NVIDIA Profile \
+                        Inspector{}. Bench does not change driver settings; the run goes ahead.",
+                       profile.data.pointer("/notes/shader_heap_tool").and_then(|v| v.as_str()).map(|t| format!(", or {t}")).unwrap_or_default());
+    (Some(json!({"code": NV_SHADER_HEAP_DEFAULT, "text": text, "mb": mb, "min_mb": min_mb, "source": source})), Some(event))
+}
+
 /// A run measured on shaders that are not warm (Run anyway), known before the launch. None when
 /// the cache is warm, when the run warms it (Warm shaders and run, Warm up shaders), or when Run
 /// first copies the shaders from the owner's play cache (`play_copy`: the copy decides).
@@ -303,6 +351,9 @@ pub(crate) struct RunPlan {
     /// Why the run is refused before the launch ([`camera_refusal`]): the launcher disables Run
     /// with these words, `start` returns them as its error.
     pub blocker: Option<String>,
+    /// Checks made for the plan that the run records as events at its start, warned or not
+    /// (1.0.19: `nv-shader-heap`, [`nv_heap_check`]).
+    pub start_events: Vec<Value>,
 }
 
 /// The [`RunPlan`] of a run of `preset_id` with the port at `layer` on the game at `game` (its
@@ -407,7 +458,14 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
     if let Some(l) = svc.vendor_facts().override_line() {
         warnings.push(json!({"code": "GPU_VENDOR_OVERRIDE", "text": l}));
     }
-    Ok(RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings, blocker })
+    // 1.0.19: NVIDIA's shader heap for this port's executable, read from the driver (never changed)
+    let mut start_events = vec![];
+    let exe_name = layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let nvidia = crate::real::host().gpu_vendors.iter().any(|v| v == "nvidia");
+    let (heap_warning, heap_event) = nv_heap_check(&profile, &exe_name, nvidia, &bench_win::nvdrs::shader_heap);
+    warnings.extend(heap_warning);
+    start_events.extend(heap_event);
+    Ok(RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings, blocker, start_events })
 }
 
 /// The warnings the launcher shows before Run (and again on the confirm) for this port, game
@@ -657,6 +715,8 @@ pub(crate) struct Ctx {
     /// What the run starts with despite it (owner, 2026-12-04: "Yes, warnings"): `warning` events
     /// ({"code", "text", ...}) for PortWatch not matched and settings skipped.
     start_warnings: Vec<Value>,
+    /// Checks of the plan recorded as events at the start ([`RunPlan::start_events`]).
+    start_events: Vec<Value>,
     /// The port's name and identity (report `provenance.layer.identity`, bench_core::layerid).
     layer_identity: Value,
     /// Why a warm-up pass runs or not (event `warmup-decision`, [`warmup_decision`]).
@@ -851,7 +911,7 @@ pub(crate) fn apply_port_switches(argv: &mut Vec<String>, env: &mut IndexMap<Str
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
     // everything known before the launch, warnings included: the same plan the launcher showed
     // before Run (plan_warnings)
-    let RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings: mut start_warnings, blocker } =
+    let RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings: mut start_warnings, blocker, start_events } =
         plan_run(svc, Path::new(&req.layer_path), Path::new(&req.game_path), true, &req.preset_id, &req.overrides)?;
     // refused before anything is launched (the launcher said so and disabled Run)
     if let Some(b) = blocker {
@@ -998,7 +1058,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         layer_identity,
         warmup_decision,
         prewarm,
-        gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(), start_warnings,
+        gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(), start_warnings, start_events,
         port_env,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
@@ -2810,6 +2870,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // the plan (the launcher's list before Run), in its order, on the run screen from the start;
     // the press-A note waits for the title screen. The report's flags and picture read the
     // REPORTED_WARNINGS from `warning` events in events.jsonl.
+    // the plan's checks, warned or not (an NVIDIA shader heap not checked says why)
+    for e in &ctx.start_events {
+        ev.ev(e.clone());
+    }
     for w in &ctx.start_warnings {
         let code = w["code"].as_str().unwrap_or("");
         // KEY_FILE_UNCONFIRMED is settled in the run by the port's play log (KEY_FILE_NOT_TAKEN)
@@ -6386,12 +6450,51 @@ mod plan_tests {
         // the report reads `warning` events and words them (report::start_warning_words): the
         // launcher-only warnings must never be written as such events
         for c in REPORTED_WARNINGS {
-            assert!(["SETTINGS_SKIPPED", "PORTWATCH_NOT_MATCHED"].contains(&c));
+            assert!(["SETTINGS_SKIPPED", "PORTWATCH_NOT_MATCHED", NV_SHADER_HEAP_DEFAULT].contains(&c));
         }
         // a run that cannot pin the camera is refused, never warned (owner, 2026-12-05)
         for c in [CAMERA_NOT_PINNED, PRESS_A_YOURSELF, KEY_FILE_UNCONFIRMED, "NO_FRAME_TIMES", "NO_FRAME_TIME_LOG", "CACHE_NOT_WARM", "PORTWATCH_CLOSEST", "PORTWATCH_AFTER_RUN", "GPU_VENDOR_OVERRIDE"] {
             assert!(!REPORTED_WARNINGS.contains(&c), "{c}");
         }
+    }
+
+    #[test]
+    fn the_nvidia_shader_heap_is_warned_below_the_profiles_minimum_and_never_otherwise() {
+        use bench_win::nvdrs::{HeapRead, HeapSource};
+        let larp = profile("larp");
+        let read = |bytes: Option<u32>, source: HeapSource| move |_: &str| Ok::<_, String>(HeapRead { bytes, source: source.clone(), exe_in_profile: false });
+        // unset (this PC on 2026-12-05): the driver's default 512 MB, warned with what to do
+        let (w, e) = nv_heap_check(&larp, "larp.exe", true, &read(None, HeapSource::Unset));
+        let w = w.expect("512 MB is below larp's 1024");
+        assert_eq!(w["code"], NV_SHADER_HEAP_DEFAULT);
+        let t = vstr(&w["text"]);
+        for part in ["driver's default, 512 MB", "0x001abc0f", "1024 MB", "2048 MB", "larp.exe, not for the game's executable",
+                     "NVIDIA Profile Inspector", "larp nv-profile", "Bench does not change driver settings"] {
+            assert!(t.contains(part), "{part}: {t}");
+        }
+        assert_eq!(e.as_ref().unwrap()["checked"], true);
+        assert_eq!(e.unwrap()["warned"], true);
+        // set high enough, in its own profile or the global one: no warning, the event says so
+        for src in [HeapSource::Application, HeapSource::Global] {
+            let (w, e) = nv_heap_check(&larp, "larp.exe", true, &read(Some(0x4000_0000), src));
+            assert!(w.is_none());
+            assert_eq!(e.unwrap()["mb"], 1024);
+        }
+        // set, but too small
+        let (w, _) = nv_heap_check(&larp, "larp.exe", true, &read(Some(0x2000_0000), HeapSource::Application));
+        assert!(vstr(&w.unwrap()["text"]).contains("is 512 MB (driver setting 0x001abc0f, in the driver profile that holds larp.exe)"));
+        // no NVIDIA card, or the driver can't be read: no warning, an event saying why
+        let (w, e) = nv_heap_check(&larp, "larp.exe", false, &read(None, HeapSource::Unset));
+        assert!(w.is_none());
+        assert_eq!(e.as_ref().unwrap()["checked"], false);
+        assert_eq!(e.unwrap()["why"], "no NVIDIA graphics card found");
+        let (w, e) = nv_heap_check(&larp, "larp.exe", true, &|_: &str| Err("no nvapi64.dll in System32 (no NVIDIA driver)".to_string()));
+        assert!(w.is_none());
+        assert!(vstr(&e.unwrap()["line"]).contains("not checked: no nvapi64.dll"));
+        // a profile without the key is never checked
+        let mut other = larp.clone();
+        other.data["launch"].as_object_mut().unwrap().remove("nv_shader_heap_min_mb");
+        assert_eq!(nv_heap_check(&other, "victory.exe", true, &read(None, HeapSource::Unset)), (None, None));
     }
 }
 

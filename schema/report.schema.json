@@ -2882,6 +2882,7 @@
                 "PORT_SWITCHES_SET",
                 "FSR_UNAVAILABLE",
                 "XESS_UNAVAILABLE",
+                "NV_SHADER_HEAP_DEFAULT",
                 "NO_VALID_SHOTS"
               ]
             },

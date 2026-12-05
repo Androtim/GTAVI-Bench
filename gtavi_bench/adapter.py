@@ -93,6 +93,7 @@ class ProfileAdapter:
             argv += [flag, f"{k}={v}"] if flag else [f"{k}={v}"]
         for k, v in mapping.channels["cli"].items():
             argv += [k, v] if v != "" else [k]
+        argv += [expand(a, vals) for a in launch.get("argv_tail", [])]  # after the mapped switches (larp: -- -skipToIIS)
         env = {k: expand(v, vals) for k, v in launch.get("env", {}).items() if expand(v, vals)}
         env |= mapping.channels["env"]
         sf = {}
