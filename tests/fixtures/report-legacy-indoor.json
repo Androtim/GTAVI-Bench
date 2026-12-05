@@ -1,6 +1,6 @@
 {
  "schema": "gtavi-bench/report/1.5.0",
- "report_id": "20261203-063256-s51-integ20-t11/indoor/88a949b766dd",
+ "report_id": "20261203-063256-s51-integ20-t11/indoor/9744bbf0116f",
  "generated_utc": "2026-12-04T20:19:49.052Z",
  "generator": {
   "name": "gtavi-bench",
@@ -67,7 +67,7 @@
   "scenario": {
    "id": "indoor",
    "version": "1.0.0",
-   "sha256": "c5accc7e269f008f22382a663abc88e8583a5bc746f26f92a09e8ba3e1b3f383",
+   "sha256": "2fb798bafa9478380c3375f7d12ce183f404835e68280b3188e9b031b9d45beb",
    "status": "ready"
   },
   "path": {
