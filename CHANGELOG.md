@@ -8,44 +8,63 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [1.0.19] - 2026-12-05
 
-### Added
+**Nothing in this version has been run in game.** It is checked by unit, report and end-to-end tests with a fake game, and by a plan-only `launch` (no `--run`) for larp.
+
+### larp
+
+- Bench passes `-- -skipToIIS` after larp's switches, as larp's release launcher does, so the intro video is skipped (new profile key `[launch] argv_tail`). It always comes last, after any `--port-env` or pre-warm `--set` pairs, and is not added when a command line is given in full.
+- `LARP_FSR_PATH` (the port's own program folder) uses backslashes on Windows.
+- The pad script that presses A on the title screen lasts 30 minutes (a press every 30 s), as long as Bench waits for the world on a warm-up pass; it ended at 20 minutes before. A test keeps it as long as Bench's waits.
+- "No frame-rate cap" is `LARP_FRAME_RATE=1000`, the highest larp takes: it refuses 0, and leaving it unset keeps the cap of the title's own settings. It was run at 60 and flagged before. How the game runs above 60 fps is not known.
+- A pipeline list with no compiled pipelines yet reads "cold" ("no compiled pipelines yet"), not "stale".
+- larp as a whole is still unverified in game (one partial run reached the game window, 1.0.18).
+
+### NVIDIA shader-heap warning
 
 - **A warning before Run when NVIDIA's shader heap is too small for larp** (`NV_SHADER_HEAP_DEFAULT`).
   - Driver setting `0x001ABC0F` is the address space NVIDIA's driver reserves for compiled shaders: 512 MB for DirectX 12 when nothing sets it. larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against "device lost" crashes after some minutes of play.
-  - Before Run, Bench reads the value for the port's own program (`larp.exe`, not the game's exe), looked up by its full path, then by its name: its driver profile's value, else the global profile's, else the driver's base or default value, each worded as what it is. Read only: Bench never changes a driver setting.
+  - Before Run, Bench reads the value for the port's own program (`larp.exe`, not the game's exe), looked up by its full path, then by its name: its driver profile's value, else the global profile's, else the driver's base or default value, each worded as what it is.
   - When two driver profiles name the program (for different folders), the warning says the value could not be told, and why. Both NVAPI setting layouts are read (older and newer drivers); the driver library is loaded once per Bench process.
-  - Below 1024 MB, the launcher and `launch` (plan) show the warning, saying what the value is now, what larp's authors advise and how to set it (NVIDIA Profile Inspector, or `larp nv-profile` on larp versions that have it).
-  - It is a warning only: the run goes ahead, and the report and the result card list it with its reason. It never refuses a run, makes a shot invalid or touches the score.
+  - Below 1024 MB, the launcher and `launch` (plan) show the warning: the value now, what larp's authors advise and how to set it (NVIDIA Profile Inspector, or `larp nv-profile` on larp versions that have it).
+  - Read only: Bench never changes a driver setting. A warning only: the run goes ahead, and the report and the result card list it with its reason.
   - No NVIDIA card, or a driver that can't be read: no warning; the run's events say it was not checked and why.
   - New profile key `[launch] nv_shader_heap_min_mb` (only profiles with it are checked; larp: 1024).
-  - Checked on this PC only by a dry-run plan (the setting is unset there); not run in game.
-- `launch` without `--run` now prints the warnings the launcher shows before Run, each with its reason.
+- `launch` without `--run` prints the warnings the launcher shows before Run, each with its reason, and honours `--output` for them.
 
-### Changed
+### Results and reports
 
-- larp: Bench passes `-- -skipToIIS` after its switches, as larp's release launcher does, so the intro video is skipped (new profile key `[launch] argv_tail`). It always comes last, after any `--port-env` or pre-warm `--set` pairs, and is not added when a command line is given in full. **Unverified in game.**
-- larp: `LARP_FSR_PATH` (the port's own program folder) uses backslashes on Windows.
-- larp: the pad script that presses A on the title screen now lasts 30 minutes (a press every 30 s), as long as Bench waits for the world on a warm-up pass; it ended at 20 minutes before. A test keeps it as long as Bench's waits.
-- larp: "no frame-rate cap" is `LARP_FRAME_RATE=1000`, the highest larp takes (it refuses 0, and leaving it unset keeps the cap of the title's own settings). It was run at 60 and flagged before. **Unverified in game**, including how the game runs above 60 fps.
-- larp: a pipeline list with no compiled pipelines yet reads "cold" ("no compiled pipelines yet"), not "stale".
-- A launch whose switches or start folder would name your own layer data (the VIctory family's, Leonida's, the owner-layer homes or the port's own prefix folders) is refused before Run, in the launcher, `launch` (plan) and the run alike. The port's program folders and read-only switches are allowed.
-- Showing a plan (the launcher before Run, `launch` without `--run`) no longer writes Bench's folder map; only a run does. `launch` without `--run` honours `--output` for the plan's warnings.
-- `--port-env` treats a port as a locked build only when its profile says the build fixes its settings (`upscaling.fixed_by_build`), not when Bench has no preset setting for it.
-- The unused profile key `[launch] preload_in_stdout` is removed (a preload printed only on the console is known by its lines on every port). A test now fails on any profile key no part of Bench reads, so a misspelt key is caught.
-- larp as a whole is still **unverified in game** (one partial run reached the game window, 1.0.18).
-
-### Fixed
-
-- **A slow 5 s average counts once.** With a port's 5 s averages, an average over 50 / 100 ms that straddled two shots was counted in each of them, so the run's totals and the score's hitch rates counted it two or more times. Its marks now go to the shot with the larger part of it (ties to the earlier one); the 250 ms / 1000 ms lower bounds count its certain frame once too.
-- **A shot the per-frame log misses keeps its frame times.** When the port's per-frame log is empty or stops before a shot, that shot takes the port's 5 s averages or per-second summaries that cover it instead of reading "not measured", with the new warning `FRAMES_FROM_SUMMARY` naming the source. An empty per-frame log no longer counts as a per-frame source.
-- **One unreadable row no longer stops the report.** Rows of the per-frame log whose frame time is not a finite number above 0 (NaN, inf, 0, text) or whose time cannot be read are skipped and counted, shown as the warning `FRAME_ROWS_SKIPPED`; a NaN frame time can no longer crash the statistics.
-- **Nothing on the result card's legend is cut off.** Each warned shot gets its own legend row, every row wraps, and the card grows with it (rows were shrunk and cut with "…" from the third warned shot on, or with a long run-wide reason).
+- **A slow 5 s average counts once.** An average over 50 / 100 ms that straddled two shots was counted in each of them, so the run's totals and the score's hitch rates counted it two or more times. Its marks now go to the shot with the larger part of it (ties to the earlier one); the 250 ms / 1000 ms lower bounds count its certain frame once too.
+- **A shot the per-frame log misses keeps its frame times.** When the port's per-frame log is empty or stops before a shot, that shot takes the port's 5 s averages or per-second summaries that cover it, with the new warning `FRAMES_FROM_SUMMARY` naming the source. An empty per-frame log no longer counts as a per-frame source.
+- **One unreadable row no longer stops the report.** Rows of the per-frame log whose frame time is not a finite number above 0 (NaN, inf, 0, text) or whose time cannot be read are skipped and counted, with the warning `FRAME_ROWS_SKIPPED`. A per-second summary line with a value that can't be read ("1.2.3") is left out instead of stopping the report.
+- **No validity verdict in anything you read.** A shot without frame times is "not measured" (not 0.0 or "NOT VALID") in the app and in `launch --run`, which also prints every warning with its reason. The HTML's "Valid" column is "Measured" and its "Validity" section is "Warnings". `summary.md` says how many shots were measured and lists the warnings (it said "Validity: valid / INVALID"). The run's last line is "Done: 9 of 10 shots measured."
+- **Two new warnings, with their reasons in the report, card and HTML:** `PRESENT_EVENTS_GAP` (Bench's own present capture lost events or could not follow some presents to the screen; its frames are kept, they were all thrown away before) and `CAMERA_NOT_RESTORED` (the camera or clock could not be fully put back in the game after the run).
+- **Nothing on the result card's legend is cut off.** Each warned shot gets its own legend row, every row wraps, and the card grows with it.
 - **The app keeps every warning's reason next to the result image** (they disappeared once the image was shown).
-- **"Not measured", not 0.0 or "NOT VALID".** A shot without frame times shows "not measured" in the app and in `launch --run`'s output, which also prints every warning with its reason.
-- **No validity verdict in the HTML or the raw-data note.** The shot table's "Valid" column is "Measured" ("not measured" for a shot without frames); the "Validity" section is "Warnings" and says which shots were measured and which have no frame times.
-- **`report --from` never damages the run's HTML.** The new file is written beside it, read back, and only then renamed over it.
-- **A report from elsewhere can't make the HTML link to or embed anything else.** The frame-time log link takes only a bare file name, and stills are read only from inside the run folder; anything else is left out, with a note.
-- None of these was run in game (unit and report tests only).
+- **A shot's still is never a black picture taken as fresh** after the game window was resized: the copy is trimmed to the captured image, and a window wholly outside it is an error with its reason.
+
+### Run control
+
+- **A short run on a cold cache marks only the shots it played as warm**, so the next full run is still warned about the others.
+- **A run thread that comes back late can't touch the next run**: the crash guard, the fatal-error handler and helper threads belong to the run that started them, and late events are only added to that run's existing events file.
+- **Stop works during the camera setup and the wait before the path**: the setup stops between scans and before the pin, and writes nothing into the game when cancelled; Stop during the wait is "cancelled", not "the process exited".
+- **One copy into a shader cache at a time**: a run's start and the launcher's play-cache copy no longer write into the same cache together, and a refused start gives the run slot back.
+- `--port-env` treats a port as a locked build only when its profile says the build fixes its settings (`upscaling.fixed_by_build`), not when Bench has no preset setting for it.
+
+### Windows layer
+
+- **Closing the game waits its full time**: when the game had already closed its window and the second close request could not be sent, Bench force-stopped it after a third of the timeout, while it could still be writing its caches.
+- **A pin that fails half way can be undone**, and putting the camera back tries every patched place, names the ones it could not, and tries again on exit.
+- **The signature scan reads memory that is only partly readable**, so a match there is no longer missed (and a signature found twice can't look unique).
+- **Bench's own present capture keeps its frames when some events are lost** (they were all dropped before); the loss is the warning `PRESENT_EVENTS_GAP`.
+
+### Safety
+
+- **A launch whose switches or start folder would name your own layer data** (the VIctory family's, Leonida's, the owner-layer homes or the port's own prefix folders) is refused before Run, in the launcher, `launch` (plan) and the run alike. The port's program folders and read-only switches are allowed.
+- **Showing a plan writes nothing**: the launcher before Run and `launch` without `--run` no longer write Bench's folder map; only a run does.
+- **The game inherits only its output handle** from Bench, not every handle Bench has open.
+- **`report --from` never damages the run's HTML**: the new file is written beside it, read back, and only then renamed over it.
+- **A report from elsewhere can't make the HTML link to or embed anything else**: the frame-time log link takes only a bare file name, and stills are read only from inside the run folder.
+- The unused profile key `[launch] preload_in_stdout` is removed (a preload printed only on the console is known by its lines on every port). A test now fails on any profile key no part of Bench reads, so a misspelt key is caught.
 
 ## [1.0.18] - 2026-12-05
 
