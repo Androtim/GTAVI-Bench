@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/media/darner-run.gif" alt="A full GTAVI-Bench run (16 shots) on the Darner layer, 20x speed" width="560"></p>
 
+<p align="center"><img src="docs/media/arbor-result.png" alt="GTAVI-Bench result image from a PortWatch run on the Arbor build" width="560"></p>
+
 # GTAVI-Bench
 
 GTAVI-Bench is a benchmark for ports that run the Xbox Series build of
