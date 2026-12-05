@@ -1,0 +1,83 @@
+Arbor-mix FPS: a locked build; it plays the profile it was built with and nothing else.
+Log: C:\Users\Alex\Documents\GTAVI-Bench\cache\home-victory/localappdata/victory\logs\victory-nvidia-play-20261204-235537-18308.log
+
+NEW VERSION: this build preloads its shaders again before it plays, with the pipelines the game
+wrote down in earlier sessions. This can take 10 to 30 minutes (depending on the CPU), once per version.
+After that, starts go straight to the game.
+
+Preloading shaders: every shader of the title is translated, then the pipelines the game
+made in earlier runs are built, and those it needs while loading are stored where it loads
+them from at the start, so it does not stop to make them while you play.
+This takes a while, and possibly a long time, depending on your hardware (CPU above all).
+There is NO game window until it ends: only this window, which shows the progress (also in its title).
+This is neither a hang nor a black screen. The game opens by itself when the preload is done.
+What is done is kept: stopped (close this window), the next preload goes on from there.
+A later update of this build, or a new graphics driver, may need a new preload.
+
+step 1 of 3: translating shaders: starting
+[2m2026-12-04T23:55:53.834341Z[0m [32m INFO[0m [2mvictory_gpu::host[0m[2m:[0m host device on the card the monitor is on, else the one with the most memory of its own (VICTORY_ADAPTER names another) [3madapter[0m[2m=[0mNVIDIA GeForce RTX 5070 Ti [3mown_memory_mb[0m[2m=[0m15997
+[2m2026-12-04T23:55:53.834527Z[0m [32m INFO[0m [2mvictory_gpu::tdr[0m[2m:[0m GPU timeout detection (TdrLevel, TdrDelay, TdrDdiDelay) [3mlevel[0m[2m=[0mdefault [3mdelay[0m[2m=[0mdefault [3mddi_delay[0m[2m=[0mdefault
+[2m2026-12-04T23:55:53.841362Z[0m [32m INFO[0m [2mvictory_gpu::pipeline::samplers[0m[2m:[0m static samplers made in the order of the cache's list [3msamplers[0m[2m=[0m22
+[2m2026-12-04T23:55:53.841382Z[0m [32m INFO[0m [2mvictory_gpu::host[0m[2m:[0m host wave lanes [3mmin[0m[2m=[0m32 [3mmax[0m[2m=[0m32
+[2m2026-12-04T23:55:53.841813Z[0m [32m INFO[0m [2mvictory_gpu::host[0m[2m:[0m host shader model [3mmodel[0m[2m=[0m6.8 [3mruntime[0m[2m=[0mSome("C:\\WINDOWS\\SYSTEM32\\D3D12Core.dll")
+[2m2026-12-04T23:55:53.871526Z[0m [32m INFO[0m [2mvictory_gpu::host[0m[2m:[0m host D3D12 device ready
+[2m2026-12-04T23:55:53.871681Z[0m [32m INFO[0m [2mvictory_gpu::descriptor::host[0m[2m:[0m host view heaps hold 1000000 views; view indices are clamped to the null slot at the end from the first shader on [3mviews[0m[2m=[0m1000000 [3mraw_twins[0m[2m=[0mfalse
+[2m2026-12-04T23:55:53.871754Z[0m [32m INFO[0m [2mvictory_gpu::shader_cache[0m[2m:[0m VICTORY_EARLY_DEPTH=1: pixel programs whose console code tests depth before them get the host's early depth-stencil test
+step 1 of 3: translating shaders: 1000, 21 s
+step 1 of 3: translating shaders: 2000, 23 s
+step 1 of 3: translating shaders: 3000, 24 s
+step 1 of 3: translating shaders: 4000, 25 s
+step 1 of 3: translating shaders: 5000, 26 s
+step 1 of 3: translating shaders: 6000, 27 s
+step 1 of 3: translating shaders: 7000, 28 s
+step 1 of 3: translating shaders: 8000, 29 s
+step 1 of 3: translating shaders: 9000, 30 s
+step 1 of 3: translating shaders: 10000, 31 s
+step 1 of 3: translating shaders: 11000, 33 s
+step 1 of 3: translating shaders: 12000, 34 s
+step 1 of 3: translating shaders: 13000, 36 s
+step 1 of 3: translating shaders: 14000, 39 s
+step 1 of 3: translating shaders: 15000, 40 s
+step 1 of 3: translating shaders: 16000, 42 s
+step 1 of 3: translating shaders: 17000, 45 s
+step 1 of 3: translating shaders: 18000, 48 s
+step 1 of 3: translating shaders: 19000, 51 s
+step 1 of 3: translating shaders: 20000, 54 s
+step 1 of 3: translating shaders: 21000, 56 s
+step 1 of 3: translating shaders: 22000, 63 s
+step 1 of 3: translating shaders: 23000, 98 s
+step 1 of 3: translating shaders: 24000, 129 s
+step 1 of 3: translating shaders: 25000, 131 s
+25765 shaders in the cache, 220 do not translate, 135 s
+    198  converter shader.dxil v1: GFX10 code at 0x0: a container without a vertex, pixel, compute or mesh program is not supported  (e.g. 4020190494a61497)
+     17  converter shader.dxil v1: GFX10 code at 0x0: no wave32 lowering for this wave64 program is not supported  (e.g. 407eca669212d400)
+      1  converter shader.dxil v1: GFX10 code at 0x1d70: a descriptor read only as data is not supported  (e.g. 002e93a6cc2aa355)
+      1  converter shader.dxil v1: GFX10 code at 0x1e18: a descriptor read only as data is not supported  (e.g. 0e64f14fae060d04)
+      1  converter shader.dxil v1: GFX10 code at 0x1e48: a descriptor read only as data is not supported  (e.g. dbdbf36298727135)
+      1  converter shader.dxil v1: GFX10 code at 0x1e70: a descriptor read only as data is not supported  (e.g. 96ccb14ef981fd85)
+      1  converter shader.dxil v1: GFX10 code at 0x2070: a descriptor read only as data is not supported  (e.g. 07c93bfb77fecebb)
+step 2 of 3: building pipelines: starting
+83562 pipelines known, 0 made before (1569da0f25b0e28f, on NVIDIA GeForce RTX 5070 Ti), 0 bad; 83562 to make, 23 processes
+step 2 of 3: building pipelines: 1000 of 83562 (1 %), 37 s, about 51 min left
+step 2 of 3: building pipelines: 2000 of 83562 (2 %), 65 s, about 44 min left
+step 2 of 3: building pipelines: 3000 of 83562 (4 %), 96 s, about 43 min left
+step 2 of 3: building pipelines: 4000 of 83562 (5 %), 129 s, about 43 min left
+step 2 of 3: building pipelines: 5000 of 83562 (6 %), 165 s, about 43 min left
+step 2 of 3: building pipelines: 6000 of 83562 (7 %), 192 s, about 41 min left
+step 2 of 3: building pipelines: 7000 of 83562 (8 %), 216 s, about 39 min left
+step 2 of 3: building pipelines: 8000 of 83562 (10 %), 242 s, about 38 min left
+step 2 of 3: building pipelines: 9000 of 83562 (11 %), 269 s, about 37 min left
+step 2 of 3: building pipelines: 10000 of 83562 (12 %), 290 s, about 36 min left
+step 2 of 3: building pipelines: 11000 of 83562 (13 %), 309 s, about 34 min left
+step 2 of 3: building pipelines: 12000 of 83562 (14 %), 327 s, about 33 min left
+step 2 of 3: building pipelines: 13000 of 83562 (16 %), 346 s, about 31 min left
+step 2 of 3: building pipelines: 14000 of 83562 (17 %), 369 s, about 31 min left
+step 2 of 3: building pipelines: 15000 of 83562 (18 %), 387 s, about 30 min left
+step 2 of 3: building pipelines: 16000 of 83562 (19 %), 407 s, about 29 min left
+step 2 of 3: building pipelines: 17000 of 83562 (20 %), 427 s, about 28 min left
+step 2 of 3: building pipelines: 18000 of 83562 (22 %), 445 s, about 27 min left
+step 2 of 3: building pipelines: 19000 of 83562 (23 %), 466 s, about 26 min left
+step 2 of 3: building pipelines: 20000 of 83562 (24 %), 489 s, about 26 min left
+step 2 of 3: building pipelines: 21000 of 83562 (25 %), 512 s, about 25 min left
+step 2 of 3: building pipelines: 22000 of 83562 (26 %), 537 s, about 25 min left
+step 2 of 3: building pipelines: 23000 of 83562 (28 %), 559 s, about 25 min left

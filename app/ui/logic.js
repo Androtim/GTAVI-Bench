@@ -673,4 +673,41 @@
     return `${list.length} cache folder${list.length === 1 ? "" : "s"} not used recently, ${(total / 1e9).toFixed(1)} GB in all. Removing one only costs a slower first run with that port or settings.`;
   }
   Object.assign(api, { oldCacheRows, oldCacheNote });
+
+  // ---- the run screen ticks by itself (owner, 2026-12-05: "Elapsed 0:19" stood still for
+  // minutes while the port preloaded and the runner sent nothing): every second the last status
+  // is redrawn as it reads now. The next status from the runner replaces it (the countdown's own
+  // correction). Same rules as bench_core::status::tick_lines.
+  const HOLD_FLOOR_S = 5;
+  /** m:ss (h:mm:ss from an hour), rounded up, as the runner writes them. */
+  function tickClock(s) {
+    const t = isFinite(s) ? Math.ceil(Math.max(0, s)) : 0;
+    const p2 = (n) => String(n).padStart(2, "0");
+    return t >= 3600 ? `${Math.floor(t / 3600)}:${p2(Math.floor(t / 60) % 60)}:${p2(t % 60)}` : `${Math.floor(t / 60)}:${p2(t % 60)}`;
+  }
+  const parseClock = (c) => c.split(":").reduce((t, x) => t * 60 + Number(x), 0);
+  /** One line `dtS` seconds on: TOTAL TIME LEFT down (held at 0:05 at the least), every
+   *  "M:SS so far", "M:SS elapsed" and "nothing new for M:SS" up. Whole seconds only. */
+  function tickText(text, dtS) {
+    const dt = isFinite(dtS) ? Math.floor(Math.max(0, dtS)) : 0;
+    if (dt < 1 || typeof text !== "string") return text;
+    const C = String.raw`(\d+(?::\d\d){1,2})`;
+    return text
+      .replace(new RegExp(`^(TOTAL TIME LEFT: (?:about )?)${C}`), (_, pre, c) => {
+        const v = parseClock(c);
+        return pre + tickClock(Math.max(v - dt, Math.min(v, HOLD_FLOOR_S)));
+      })
+      .replace(new RegExp(`${C}( so far| elapsed)|(nothing new for )${C}`, "g"), (m, c1, what, pre, c2) =>
+        c1 !== undefined ? tickClock(parseClock(c1) + dt) + what : pre + tickClock(parseClock(c2) + dt));
+  }
+  /** The status lines (objects {text, style}) `dtS` seconds after they came. */
+  function tickLines(lines, dtS) {
+    return (lines || []).map((l) => ({ ...l, text: tickText(l.text, dtS) }));
+  }
+  /** The run screen's "Elapsed" `dtS` seconds after the status that said `elapsedS`. */
+  function elapsedText(elapsedS, dtS) {
+    const dt = isFinite(dtS) ? Math.max(0, dtS) : 0;
+    return `Elapsed ${fmt.clock(Math.floor((elapsedS || 0) + dt))}`;
+  }
+  Object.assign(api, { tickText, tickLines, tickClock, elapsedText, HOLD_FLOOR_S });
 })(typeof self !== "undefined" ? self : this);

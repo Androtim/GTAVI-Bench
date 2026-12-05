@@ -793,3 +793,31 @@ test("old shader caches: biggest first, plain sizes and idle days, a note for ea
   assert.match(L.oldCacheNote([list[1]], null), /^1 cache folder not used/);
   assert.match(L.oldCacheNote(null, { message: "denied" }), /could not be read: denied/);
 });
+
+test("the run screen ticks by itself between statuses (Elapsed, TOTAL TIME LEFT, so far)", () => {
+  const lines = [
+    { text: "GTAVI-Bench  STARTING", style: "header" },
+    { text: "TOTAL TIME LEFT: about 13:42 - Precompiling…", style: "big" },
+    { text: "Starting the game, waiting for its window: 0:19 so far (gives up at 10:00)", style: "normal" },
+    { text: "Making pipelines (part 2 of 3) · 59:58 so far · about 40 min left", style: "normal" },
+    { text: "The port has printed nothing new for 0:42", style: "normal" },
+    { text: "Time of day: 12:00 held", style: "normal" },
+  ];
+  assert.deepEqual(L.tickLines(lines, 0.9), lines, "under a second nothing changes");
+  assert.deepEqual(L.tickLines(lines, 5.4).map((l) => l.text), [
+    "GTAVI-Bench  STARTING",
+    "TOTAL TIME LEFT: about 13:37 - Precompiling…",
+    "Starting the game, waiting for its window: 0:24 so far (gives up at 10:00)",
+    "Making pipelines (part 2 of 3) · 1:00:03 so far · about 40 min left",
+    "The port has printed nothing new for 0:47",
+    "Time of day: 12:00 held",
+  ]);
+  assert.equal(L.tickLines(lines, 5)[1].style, "big", "the style stays");
+  assert.equal(L.tickText("TOTAL TIME LEFT: 0:30", 600), "TOTAL TIME LEFT: 0:05", "held at the countdown's floor");
+  assert.equal(L.tickText("TOTAL TIME LEFT: 0:03", 10), "TOTAL TIME LEFT: 0:03");
+  // Elapsed counts on every second whatever the runner sends (the frozen "Elapsed 0:19")
+  assert.equal(L.elapsedText(18.6, 0), "Elapsed 0:18");
+  assert.equal(L.elapsedText(18.6, 1), "Elapsed 0:19");
+  assert.equal(L.elapsedText(18.6, 300.2), "Elapsed 5:18");
+  assert.equal(L.tickClock(3600), "1:00:00");
+});

@@ -317,6 +317,10 @@ pub(crate) struct Tail {
     done_file: Option<PathBuf>,
     done_pos: u64,
     done_lines: u64,
+    /// The port's newest non-blank line, cleaned ([`bench_core::prewarm::console_line`]), and
+    /// when it came (caller's clock): "The port says: ..." while the run waits for the window.
+    pub latest: String,
+    pub latest_s: Option<f64>,
 }
 
 /// The pipelines made so far are appended here by the VIctory family's `warm` (one line each).
@@ -324,7 +328,8 @@ pub(crate) const WARM_DONE: &str = "warm-done.txt";
 
 impl Tail {
     pub(crate) fn new(path: PathBuf) -> Tail {
-        Tail { path, pos: 0, part: String::new(), watch: prewarm::PreloadWatch::default(), done_file: None, done_pos: 0, done_lines: 0 }
+        Tail { path, pos: 0, part: String::new(), watch: prewarm::PreloadWatch::default(), done_file: None, done_pos: 0, done_lines: 0,
+               latest: String::new(), latest_s: None }
     }
 
     /// Also counts the pipelines the port writes into `<cache>/pipelines/warm-done.txt` (the
@@ -375,6 +380,11 @@ impl Tail {
             for l in line.split('\r') {
                 if let Some(e) = self.watch.feed(l, now_s) {
                     out.push(e);
+                }
+                let c = prewarm::console_line(l);
+                if !c.is_empty() {
+                    self.latest = c;
+                    self.latest_s = Some(now_s);
                 }
             }
         }

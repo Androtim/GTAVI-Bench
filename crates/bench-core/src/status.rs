@@ -180,6 +180,14 @@ pub struct Status {
     /// A warm-up pass in the world: how far the shader warm-up is and the time it has left.
     #[serde(default)]
     pub warm: Option<WarmProgress>,
+    /// The port's newest console line (stdout.txt, cleaned by [`crate::prewarm::console_line`])
+    /// while the run waits before the game window: "The port says: ..." (owner, 2026-12-05:
+    /// "bro i need fucking actual live progress"), for any port, known progress lines or not.
+    #[serde(default)]
+    pub port_says: Option<String>,
+    /// Seconds since the port last printed a line (or since the launch, before its first).
+    #[serde(default)]
+    pub port_quiet_s: Option<f64>,
 }
 
 /// The shader warm-up's progress (owner, 2026-12-04: "when the tool warms shaders i want a progress
@@ -660,6 +668,71 @@ fn wait_line(what: &str, s: &Status) -> String {
     l
 }
 
+/// A silence of the port this long (s) is said under the window wait.
+pub const PORT_QUIET_SHOWN_S: f64 = 5.0;
+/// ... and under a preload's own lines (they come every few seconds to a minute).
+pub const PRELOAD_QUIET_SHOWN_S: f64 = 90.0;
+
+/// "The port says: ..." and "The port has printed nothing new for 0:42" (from `quiet_from` s on).
+fn port_lines(s: &Status, quiet_from: f64) -> Vec<Line> {
+    let mut out = vec![];
+    match &s.port_says {
+        Some(l) if !l.is_empty() => out.push(Line::new(Style::Normal, format!("The port says: {l}"))),
+        _ if s.port_quiet_s.is_some() => out.push(Line::new(Style::Normal, "The port has printed nothing yet")),
+        _ => {}
+    }
+    if let Some(q) = s.port_quiet_s.filter(|q| q.is_finite() && *q >= quiet_from) {
+        if s.port_says.as_deref().is_some_and(|l| !l.is_empty()) {
+            out.push(Line::new(Style::Normal, format!("The port has printed nothing new for {}", clock(q))));
+        }
+    }
+    out
+}
+
+/// The lines as they read `dt_s` seconds after they were made, for a display that redraws every
+/// second by itself (owner, 2026-12-05: Elapsed and TOTAL TIME LEFT froze while the runner waited
+/// for the game window): TOTAL TIME LEFT counts down (held at [`crate::countdown::HOLD_FLOOR_S`]
+/// at the least, as the countdown itself holds), and every "M:SS so far", "M:SS elapsed" and
+/// "nothing new for M:SS" counts up. Whole seconds only: under a second nothing changes. The next
+/// status from the runner replaces the ticked lines (the countdown's own correction). The
+/// launcher's `tickLines` (app/ui/logic.js) does the same.
+pub fn tick_lines(lines: &[Line], dt_s: f64) -> Vec<Line> {
+    let dt = if dt_s.is_finite() { dt_s.max(0.0).floor() } else { 0.0 };
+    if dt < 1.0 {
+        return lines.to_vec();
+    }
+    lines.iter().map(|l| Line { text: tick_text(&l.text, dt), style: l.style }).collect()
+}
+
+/// "1:02" or "1:02:03" in seconds.
+fn parse_clock(c: &str) -> Option<f64> {
+    let mut t = 0.0;
+    for part in c.split(':') {
+        t = t * 60.0 + part.parse::<f64>().ok()?;
+    }
+    Some(t)
+}
+
+fn tick_text(text: &str, dt: f64) -> String {
+    use regex::Regex;
+    static RE: std::sync::OnceLock<(Regex, Regex)> = std::sync::OnceLock::new();
+    let (down, up) = RE.get_or_init(|| {
+        (Regex::new(r"^(TOTAL TIME LEFT: (?:about )?)(\d+(?::\d\d){1,2})").unwrap(),
+         Regex::new(r"(\d+(?::\d\d){1,2})( so far| elapsed)|(nothing new for )(\d+(?::\d\d){1,2})").unwrap())
+    });
+    let t = down.replace(text, |c: &regex::Captures| {
+        let v = parse_clock(&c[2]).unwrap_or(0.0);
+        let floor = v.min(crate::countdown::HOLD_FLOOR_S);
+        format!("{}{}", &c[1], clock((v - dt).max(floor)))
+    });
+    up.replace_all(&t, |c: &regex::Captures| match (c.get(1), c.get(3)) {
+        (Some(v), _) => format!("{}{}", clock(parse_clock(v.as_str()).unwrap_or(0.0) + dt), &c[2]),
+        (None, Some(pre)) => format!("{}{}", pre.as_str(), clock(parse_clock(&c[4]).unwrap_or(0.0) + dt)),
+        _ => c[0].to_string(),
+    })
+    .into_owned()
+}
+
 fn first_upper(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
@@ -697,9 +770,14 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
                     o.apply(&mut l);
                     overall_shown = true;
                 }
-                out.extend(l)
+                out.extend(l);
+                // the preload's own lines say how far it is; a long silence is said too
+                out.extend(port_lines(s, PRELOAD_QUIET_SHOWN_S).into_iter().filter(|l| !l.text.starts_with("The port says")));
             }
-            None => out.push(Line::new(Style::Normal, wait_line("Starting the game, waiting for its window", s))),
+            None => {
+                out.push(Line::new(Style::Normal, wait_line("Starting the game, waiting for its window", s)));
+                out.extend(port_lines(s, PORT_QUIET_SHOWN_S));
+            }
         },
         Stage::TitleWait => out.push(Line::new(Style::Normal, wait_line("Waiting for the title screen", s))),
         Stage::Title => {
@@ -751,7 +829,7 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         }
         Stage::WarmupDrain => out.push(Line::new(Style::Normal, wait_line("Waiting for the shaders still being made to finish", s))),
         Stage::Closing => out.push(Line::new(Style::Normal, wait_line("Closing the game", s))),
-        Stage::Reporting => out.push(Line::new(Style::Normal, "Writing the report from the recorded frames")),
+        Stage::Reporting => out.push(Line::new(Style::Normal, wait_line("Writing the report from the recorded frames", s))),
         Stage::Done | Stage::Failed => {}
     }
     // a gate holds the timeline (the segment's time left holds with it): say what it waits for
@@ -1653,5 +1731,65 @@ mod overall_tests {
         // done: no bar line
         let t = texts(&Status { stage: Stage::Done, overall: Some(Overall::warm_then_measure(WtmPart::Measured, 1.0, false, "")), ..Default::default() });
         assert!(!t.iter().any(|l| l.starts_with("Progress: ")), "{t:?}");
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    fn texts(l: &[Line]) -> Vec<String> {
+        l.iter().map(|l| l.text.clone()).collect()
+    }
+
+    #[test]
+    fn ticked_lines_count_on_by_themselves() {
+        let lines = vec![
+            Line::new(Style::Header, "GTAVI-Bench  STARTING"),
+            Line::new(Style::Big, "TOTAL TIME LEFT: about 13:42 - Precompiling\u{2026}"),
+            Line::new(Style::Normal, "Starting the game, waiting for its window: 0:19 so far (gives up at 10:00)"),
+            Line::new(Style::Normal, "Making pipelines (part 2 of 3) \u{b7} 59:58 so far \u{b7} about 40 min left"),
+            Line::new(Style::Normal, "The port has printed nothing new for 0:42"),
+            Line::new(Style::Normal, "Time of day: 12:00 held"),
+        ];
+        assert_eq!(tick_lines(&lines, 0.9), lines, "under a second nothing changes");
+        assert_eq!(texts(&tick_lines(&lines, 5.4)), [
+            "GTAVI-Bench  STARTING",
+            "TOTAL TIME LEFT: about 13:37 - Precompiling\u{2026}",
+            "Starting the game, waiting for its window: 0:24 so far (gives up at 10:00)",
+            "Making pipelines (part 2 of 3) \u{b7} 1:00:03 so far \u{b7} about 40 min left",
+            "The port has printed nothing new for 0:47",
+            "Time of day: 12:00 held",
+        ]);
+        // the countdown holds at its floor, never 0:00 by itself
+        let t = tick_lines(&[Line::new(Style::Big, "TOTAL TIME LEFT: 0:30")], 600.0);
+        assert_eq!(t[0].text, "TOTAL TIME LEFT: 0:05");
+        let t = tick_lines(&[Line::new(Style::Big, "TOTAL TIME LEFT: 0:03")], 10.0);
+        assert_eq!(t[0].text, "TOTAL TIME LEFT: 0:03", "already under the floor: held where it is");
+        assert_eq!(texts(&tick_lines(&[Line::new(Style::Normal, "x")], f64::NAN)), ["x"]);
+    }
+
+    #[test]
+    fn the_window_wait_says_what_the_port_prints() {
+        let s = Status { stage: Stage::Launching, total_left_s: Some(600.0), total_estimated: true, wait_so_far_s: Some(19.0), wait_limit_s: Some(600.0),
+            port_says: Some("victory_gpu::host: host D3D12 device ready".into()), port_quiet_s: Some(42.0), ..Default::default() };
+        assert_eq!(texts(&overlay_lines(&s))[2..], [
+            "Starting the game, waiting for its window: 0:19 so far (gives up at 10:00)",
+            "The port says: victory_gpu::host: host D3D12 device ready",
+            "The port has printed nothing new for 0:42",
+        ]);
+        let quiet = Status { port_quiet_s: Some(2.0), ..s.clone() };
+        assert_eq!(overlay_lines(&quiet).len(), 4, "a short silence is not said");
+        let none = Status { port_says: None, port_quiet_s: Some(12.0), ..s.clone() };
+        assert_eq!(overlay_lines(&none).last().unwrap().text, "The port has printed nothing yet");
+        // a preload: its own lines, and only a long silence
+        let p = PreloadProgress { fraction: 0.4, left_s: Some(600.0), step: "making pipelines: 1,000 of 83,562".into(), elapsed_s: 200.0, ..Default::default() };
+        let pre = Status { preload: Some(p), port_quiet_s: Some(30.0), ..s.clone() };
+        assert!(!texts(&overlay_lines(&pre)).iter().any(|t| t.starts_with("The port")), "{:?}", texts(&overlay_lines(&pre)));
+        let pre = Status { port_quiet_s: Some(120.0), ..pre };
+        assert_eq!(overlay_lines(&pre).last().unwrap().text, "The port has printed nothing new for 2:00");
+        // the report: a time so far that ticks
+        let r = Status { stage: Stage::Reporting, wait_so_far_s: Some(0.0), ..Default::default() };
+        assert_eq!(overlay_lines(&r)[1].text, "Writing the report from the recorded frames: 0:00 so far");
     }
 }
