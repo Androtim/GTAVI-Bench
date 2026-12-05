@@ -105,7 +105,7 @@ def caveats(a: dict, b: dict) -> list[str]:
         out.append("at least one side has approximate frame times (per-second summaries): compare medians and means only")
     for side, r in (("A", a), ("B", b)):
         if not r["validity"]["valid"]:
-            out.append(f"{side} is flagged INVALID: " + ", ".join(f["code"] for f in r["validity"]["flags"] if f["severity"] == "invalid"))
+            out.append(f"{side} has warnings an older Bench counted against the run: " + ", ".join(f["code"] for f in r["validity"]["flags"] if f["severity"] == "invalid"))
     out.append("one run per side: a 'candidate' difference needs repeated alternating runs (A B B A) before it is established")
     return out
 

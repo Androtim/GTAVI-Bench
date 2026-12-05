@@ -36,6 +36,15 @@ fn sh12(v: &Value) -> String {
     s.chars().take(12).collect()
 }
 
+/// What was measured (1.0.19): the shots with frame times, and those without by name ("not
+/// measured" is a fact about missing data, never a verdict).
+fn measured_line(r: &Value) -> String {
+    let shots: Vec<&Value> = r["shots"].as_array().into_iter().flatten().collect();
+    let missing: Vec<String> = shots.iter().filter(|s| s["frame_time"]["median_ms"].is_null()).map(|s| py_str(&s["id"])).collect();
+    let tail = if missing.is_empty() { String::new() } else { format!("; not measured (no frame times): {}", missing.join(", ")) };
+    format!("- Measured: {} of {} shots have frame times{tail}", shots.len() - missing.len(), shots.len())
+}
+
 /// The settings in the summary's fixed order; `missing` stands for a value that isn't there.
 fn settings_words(v: &Value, missing: &str) -> String {
     let get = |k: &str| v.get(k).filter(|x| !x.is_null());
@@ -177,12 +186,16 @@ pub fn summarize(r: &Value) -> String {
             py_str(&p["presented"]), py_str(&p["displayed"]), py_str(&p["discarded"]), py_str(&p["unknown"]),
             if modes.is_empty() { "no mode".to_string() } else { modes.join(", ") }, stat(&p["display_latency_ms"], 2)));
     }
-    out.push(format!("- Validity: **{}**", if truthy(&v["valid"]) { "valid" } else { "INVALID" }));
-    // an invalid shot drops only that shot (owner, 2026-12-04)
+    // 1.0.19: what was measured and the warnings, never a validity verdict (owner, 2026-12-05:
+    // "Bench warns; it does not invalidate"; only missing data is "not measured")
+    out.push(measured_line(r));
+    let n_flags = v["flags"].as_array().map(|a| a.len()).unwrap_or(0);
+    out.push(if n_flags == 0 { "- Warnings: none".to_string() } else { format!("- Warnings and notes ({n_flags}):") });
+    // shots an older Bench tagged (a tag only, still counted)
     let dropped: Vec<String> = v["dropped_shots"].as_array().into_iter().flatten()
         .map(|d| format!("{} ({})", py_str(&d["id"]), strs(&d["codes"]).join(", "))).collect();
     if !dropped.is_empty() {
-        out.push(format!("  - shots flagged invalid (a tag only, still counted; the run stays valid): {}", dropped.join("; ")));
+        out.push(format!("  - shots with warnings (still counted): {}", dropped.join("; ")));
     }
     for fl in v["flags"].as_array().into_iter().flatten() {
         let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();
@@ -539,7 +552,8 @@ pub fn caveats(a: &Value, b: &Value) -> Vec<String> {
                 .filter(|f| f["severity"] == "invalid" && (!wide || !f.get("segments").map(truthy).unwrap_or(false))).map(|f| py_str(&f["code"])).collect() };
             // the run-wide reasons (shot flags only drop shots); a report from before 2026-12-04: every invalid code
             let codes = Some(inv(true)).filter(|c| !c.is_empty()).unwrap_or_else(|| inv(false));
-            out.push(format!("{side} is flagged INVALID: {}", codes.join(", ")));
+            // 1.0.19: a report from an older Bench; worded as its warnings, not a verdict
+            out.push(format!("{side} has warnings an older Bench counted against the run: {}", codes.join(", ")));
         }
     }
     out.push("one run per side: a 'candidate' difference needs repeated alternating runs (A B B A) before it is established".into());

@@ -1527,8 +1527,8 @@ mod tests {
         assert_eq!(texts(&s), ["GTAVI-Bench  CLOSING", "Closing the game (gives up at 0:30)"]);
         let s = Status { stage: Stage::Reporting, ..Default::default() };
         assert_eq!(texts(&s)[0], "GTAVI-Bench  WRITING REPORT");
-        let s = Status { stage: Stage::Done, result: Some("1 of 4 shots valid. The game will close now.".into()), ..Default::default() };
-        assert_eq!(texts(&s), ["GTAVI-Bench  DONE", "DONE: 1 of 4 shots valid. The game will close now."]);
+        let s = Status { stage: Stage::Done, result: Some("1 of 4 shots measured. The game will close now.".into()), ..Default::default() };
+        assert_eq!(texts(&s), ["GTAVI-Bench  DONE", "DONE: 1 of 4 shots measured. The game will close now."]);
         let s = Status { stage: Stage::Failed, result: Some("the world was not reached within 10:00".into()), ..Default::default() };
         assert_eq!(texts(&s), ["GTAVI-Bench  FAILED", "FAILED: the world was not reached within 10:00"]);
         assert_eq!(overlay_lines(&s)[1].style, Style::Big);

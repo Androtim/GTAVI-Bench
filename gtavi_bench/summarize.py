@@ -85,7 +85,12 @@ def summarize(r: dict) -> str:
         out.append(f"- Framegen (measured windows): {fg['rendered_frames']} rendered, {fg['displayed_frames']} displayed, "
                    f"{'n/a' if fg['generated_frames'] is None else fg['generated_frames']} generated, "
                    f"ratio {_f(fg['ratio'], 3)}")
-    out.append(f"- Validity: **{'valid' if v['valid'] else 'INVALID'}**")
+    # 1.0.19: what was measured and the warnings, never a validity verdict
+    missing = [s["id"] for s in r.get("shots", []) if (s.get("frame_time") or {}).get("median_ms") is None]
+    n_shots = len(r.get("shots", []))
+    tail = f"; not measured (no frame times): {', '.join(missing)}" if missing else ""
+    out.append(f"- Measured: {n_shots - len(missing)} of {n_shots} shots have frame times{tail}")
+    out.append(f"- Warnings and notes ({len(v['flags'])}):" if v["flags"] else "- Warnings: none")
     for f in v["flags"]:
         seg = f" [{', '.join(f['segments'])}]" if f.get("segments") else ""
         out.append(f"  - {f['severity']} {f['code']}{seg}: {f['detail']}")

@@ -549,6 +549,33 @@ fn a_per_frame_log_that_stops_early_and_bad_rows_are_warnings_with_numbers() {
     assert_eq!(first_seg["frame_time"]["method"], "exact_per_frame");
 }
 
+/// 1.0.19: a gap in Bench's own present capture and a camera not fully put back after the run are
+/// warnings with their reasons (PRESENT_EVENTS_GAP, CAMERA_NOT_RESTORED); no shot loses its numbers.
+#[test]
+fn a_present_capture_gap_and_a_camera_left_pinned_are_warnings_with_reasons() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let flag = |r: &Value, code: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).cloned();
+    let plain = report::build(&runfolder::load(&golden("synthetic-run"), true).unwrap(), &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(flag(&plain, "PRESENT_EVENTS_GAP").is_none() && flag(&plain, "CAMERA_NOT_RESTORED").is_none());
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.meta["external_tools"]["present_etw"] = json!({"status": "measured", "warning": "12 events lost"});
+    run.events.push(json!({"event": "camera-restore", "t": 999.0, "ok": false, "error": "camera sites not put back (pose: write failed)"}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let gap = flag(&r, "PRESENT_EVENTS_GAP").expect("PRESENT_EVENTS_GAP");
+    assert_eq!(gap["severity"], "warn");
+    assert!(gap["detail"].as_str().unwrap().contains("12 events lost"), "{gap}");
+    let cam = flag(&r, "CAMERA_NOT_RESTORED").expect("CAMERA_NOT_RESTORED");
+    assert_eq!(cam["severity"], "warn");
+    assert!(cam["detail"].as_str().unwrap().contains("pose: write failed"), "{cam}");
+    let valid = |r: &Value| r["shots"].as_array().unwrap().iter().map(|s| s["valid"].clone()).collect::<Vec<_>>();
+    assert_eq!(valid(&r), valid(&plain), "warnings never take a shot's numbers");
+}
+
 /// 1.4.0: a path that names a time of day gets run/shot `time_of_day` as plain data: no flag when
 /// it was not set or drifted (TIME_OF_DAY_NOT_SET was removed, owner 2026-12-04), and no
 /// CLOCK_NOT_PINNED.

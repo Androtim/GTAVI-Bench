@@ -18,6 +18,11 @@ pub const OLD_SCHEMA_IDS: [&str; 4] = ["gtavi-bench/report/1.1.0", "gtavi-bench/
 pub const GENERATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The run set some of the port's own switches (`launch --port-env`): it did not run as it ships.
 pub const FLAG_PORT_SWITCHES: &str = "PORT_SWITCHES_SET";
+/// 1.0.19: Bench's own present capture lost events or could not trace some presents (run.json
+/// `external_tools.present_etw.warning`); its frames are kept.
+pub const FLAG_PRESENT_EVENTS_GAP: &str = "PRESENT_EVENTS_GAP";
+/// 1.0.19: the camera or clock pin was not fully undone after the run (event `camera-restore`).
+pub const FLAG_CAMERA_NOT_RESTORED: &str = "CAMERA_NOT_RESTORED";
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
 const DISK_BUSY_WARN_PCT: f64 = 50.0;
@@ -1403,6 +1408,17 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         let n = run.frame_rows_skipped;
         flags.add("FRAME_ROWS_SKIPPED", "warn", format!("{n} row{} of the port's per-frame log could not be read (a frame time that is not a number above 0, such as NaN or inf, or a time that is not a number) and {} left out of the frame times",
             if n == 1 { "" } else { "s" }, if n == 1 { "was" } else { "were" }), None);
+    }
+    // 1.0.19: Bench's own present capture measured with a gap (lost events, presents it could not
+    // trace): its frames are kept, the gap is a warning with its reason
+    if let Some(w) = run.meta.pointer("/external_tools/present_etw").filter(|e| e["status"].as_str() == Some("measured"))
+        .and_then(|e| e["warning"].as_str()).filter(|w| !w.is_empty()) {
+        flags.add(FLAG_PRESENT_EVENTS_GAP, "warn", format!("{PRESENT_EVENTS_WORDS} (per-frame times) measured with a gap: {w}"), None);
+    }
+    // 1.0.19: the camera (or the clock) not fully put back in the game after the run
+    if let Some(e) = run.events.iter().rev().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-restore") && e["ok"] == json!(false)) {
+        flags.add(FLAG_CAMERA_NOT_RESTORED, "warn", format!("the camera was not fully put back in the game after the run (the measurement is not affected): {}",
+            e["error"].as_str().unwrap_or("no reason recorded")), None);
     }
 
     // --- segments

@@ -1379,7 +1379,8 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
         format!("The test failed: Windows ran out of memory (the commit limit was reached), so the tool closed the game to keep running ({}).",
                 o.reason.clone().unwrap_or_else(|| "the game closed".into()))
     } else if o.ok {
-        format!("Done: {}/{} shots valid.{}", o.shots_valid, o.shots_total, report_problems_note(&o.report_problems))
+        // 1.0.19: measured, never "valid" (a shot counts as measured when it has frame times)
+        format!("Done: {} of {} shots measured.{}", o.shots_valid, o.shots_total, report_problems_note(&o.report_problems))
     } else if cancelled {
         "The test was cancelled; the game was closed.".into()
     } else {
@@ -5580,7 +5581,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if let Some(w) = external_tool_warning("Windows present events (per-frame times)", &e["present_etw"]) {
                 pr.warnings.push(w);
             } else if let Some(w) = e["present_etw"]["warning"].as_str() {
-                pr.warnings.push(format!("Windows present events (per-frame times) measured with a gap: {w}"));
+                pr.warnings.push(format!("Windows present events (per-frame times) measured with a gap: {w} (report flag PRESENT_EVENTS_GAP)"));
             }
             (e, t)
         }
@@ -5607,8 +5608,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             closing!("putting the camera and clock back");
             let clock_held = p.clock_before.is_some();
             let r = p.restore();
+            // report flag CAMERA_NOT_RESTORED reads this event
+            let _ = ev.ev(json!({"event": "camera-restore", "ok": r.is_ok(), "error": r.as_ref().err().map(|e| e.to_string())}));
             if let Err(e) = &r {
-                pr.warnings.push(format!("the camera was not fully put back after the run: {e}"));
+                pr.warnings.push(format!("the camera was not fully put back after the run: {e} (report flag CAMERA_NOT_RESTORED)"));
             }
             if clock_held {
                 let _ = ev.ev(json!({"event": "clock-restored", "ok": r.is_ok(), "flag": p.clock().0, "error": r.err().map(|e| e.to_string())}));
@@ -5933,7 +5936,7 @@ fn finish_portwatch(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::video::F
             rec["frame"] = json!({"width": f.width, "height": f.height});
             rec["meets_4k"] = json!(portwatch::frame_is_4k(f.width, f.height));
             if fps.is_none() {
-                problem = Some("the run has no valid fps reading to stamp on the picture".into());
+                problem = Some("no fps was measured in the run to stamp on the picture".into());
             }
             match bench_win::video::stamp_bgra(&mut f.bgra, f.width, f.height, &text)
                 .and_then(|_| bench_win::video::write_png_bgra(&png, &f.bgra, f.width, f.height)) {

@@ -1562,6 +1562,8 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `NV_SHADER_HEAP_DEFAULT` | warn | NVIDIA's shader heap for the port's executable (driver setting `0x001ABC0F`, read before Run, never changed) was below what its profile asks for (`[launch] nv_shader_heap_min_mb`; larp: 1024 MB) |
 | `FRAMES_FROM_SUMMARY` | warn (shot) | 1.0.19: the port's per-frame log has no frame in a shot (the log is empty or stopped before it), so that shot's frame times come from the port's summary lines (its stats-line averages or per-second summaries): approximate; the shot keeps its numbers and its place in the score; the run's pooled frame times count only the shots with per-frame data |
 | `FRAME_ROWS_SKIPPED` | warn | 1.0.19: rows of the port's per-frame log that could not be read (a frame time that is not a finite number above 0, such as NaN or inf, or a time that is not a number) were skipped and counted; before, one such row stopped the whole report |
+| `PRESENT_EVENTS_GAP` | warn | 1.0.19: Bench's own present capture (Windows present events) lost events or could not trace some presents (run.json `external_tools.present_etw.warning`); its frames are kept and the gap is named |
+| `CAMERA_NOT_RESTORED` | warn | 1.0.19: after the run the camera (or the clock) pin could not be fully undone in the game (event `camera-restore`, with the sites not put back); the measurement is not affected |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | warn | the run was a shader warm-up pass: discarded by design |

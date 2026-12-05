@@ -600,10 +600,14 @@ fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalCl
             if let Some(m) = times.captures(line) {
                 let span = prev_t.map(|p| t - p);
                 prev_t = Some(t);
-                if let Some(span) = span {
-                    lines.push(SummaryLine { t_end: t, span_s: span, frames: m[1].parse().unwrap(), median_ms: m[2].parse().unwrap(),
-                        p95_ms: m[3].parse().unwrap(), p99_ms: m[4].parse().unwrap(), longest_ms: m[5].parse().unwrap(),
-                        over_50: m[6].parse().unwrap(), over_100: m[7].parse().unwrap(), marks_elsewhere: false });
+                // 1.0.19: a value that does not parse ("1.2.3", a count too large) leaves this
+                // line out (it still ends the previous interval); it never stops the report
+                let f = |i: usize| m[i].parse::<f64>().ok().filter(|v| v.is_finite());
+                let n = |i: usize| m[i].parse::<u64>().ok();
+                let parsed = (|| Some(SummaryLine { t_end: t, span_s: span?, frames: n(1)?, median_ms: f(2)?, p95_ms: f(3)?, p99_ms: f(4)?,
+                    longest_ms: f(5)?, over_50: n(6)?, over_100: n(7)?, marks_elsewhere: false }))();
+                if let Some(l) = parsed {
+                    lines.push(l);
                 }
             }
             continue;
@@ -623,8 +627,9 @@ fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalCl
             continue;
         }
         if let Some(m) = rx(&WIN, r"presenting to a window width=(\d+) height=(\d+)").captures(line) {
-            if run.output_size.is_none() {
-                run.output_size = Some((m[1].parse().unwrap(), m[2].parse().unwrap()));
+            // a size too large to read is skipped, never a panic (1.0.19)
+            if let (None, Ok(w), Ok(h)) = (run.output_size, m[1].parse(), m[2].parse()) {
+                run.output_size = Some((w, h));
                 continue;
             }
         }
@@ -961,6 +966,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!run.summary_from_stats);
         assert_eq!(run.summary_lines.as_deref().unwrap().len(), 2);
+    }
+
+    /// 1.0.19: a summary value that matches the pattern but does not parse ("1.2.3") left the
+    /// report to a panic; the line is now left out and the others are read.
+    #[test]
+    fn a_frame_times_line_that_does_not_parse_is_left_out() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-badsum-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("play-log.log");
+        let mut log = String::new();
+        for (s, median) in [(0, "16.6"), (1, "1.2.3"), (2, "16.6"), (3, "16.6")] {
+            log += &format!("2026-12-04T04:20:0{s}.500000Z  INFO victory_gpu::host: frame times: 60 frames, median {median} ms, p95 17.0, p99 18.0, longest 20.0; 0 over 50 ms, 0 over 100 ms\n");
+        }
+        log += "2026-12-04T04:20:04.500000Z  INFO victory_gpu::host: frame times: 99999999999999999999999 frames, median 16.6 ms, p95 17.0, p99 18.0, longest 20.0; 0 over 50 ms, 0 over 100 ms\n";
+        std::fs::write(&p, log).unwrap();
+        let mut run = RunData::default();
+        parse_play_log(&mut run, &p, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        let lines = run.summary_lines.as_deref().unwrap();
+        // the first line only opens the first interval; 1.2.3 and the oversized count are left out
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines.iter().all(|l| (l.span_s - 1.0).abs() < 1e-6 && l.median_ms == 16.6), "{lines:?}");
     }
 
     /// 1.0.17: the ports' "shader translated" lines (a shader's first use in the process) are kept

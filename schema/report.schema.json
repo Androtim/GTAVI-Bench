@@ -2885,6 +2885,8 @@
                 "NV_SHADER_HEAP_DEFAULT",
                 "FRAMES_FROM_SUMMARY",
                 "FRAME_ROWS_SKIPPED",
+                "PRESENT_EVENTS_GAP",
+                "CAMERA_NOT_RESTORED",
                 "NO_VALID_SHOTS"
               ]
             },
