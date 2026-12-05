@@ -394,3 +394,39 @@ fn generic_profile_is_isolated() {
     assert_eq!(ex.scrub_env, vec!["VICTORY_".to_string()]);
     assert_eq!(ex.cwd.as_deref(), Some(RUN));
 }
+
+/// Arbor-mix's locked releases (victory-locked, the owner's victory-fps.exe of 2026-12-05): the
+/// launcher said "The victory-locked layer cannot pin the camera" before a run. Bench's pin is its
+/// own (an in-memory patch of the title's camera publish, the image found by the camera map's
+/// bytes), so the locked build gets the same pin as `victory`: its `--set` switches being ignored
+/// does not matter. The log cross-check reads the same loader line: the lines below are the
+/// owner's Arbor-mix play log of 2026-12-05 01:42 (victory_loader::windows "image mapped", from
+/// the same source tree; only the user folder renamed), as play-log.log and as stdout.txt (ANSI).
+#[test]
+fn arbor_mix_locked_pins_the_camera_like_victory() {
+    let (p, lp, _) = plan("victory-locked");
+    let (v, _, _) = plan("victory");
+    assert!(lp.supported);
+    for k in ["camera_pin", "clock_pin"] {
+        assert!(p.has(k) && v.has(k), "{k}");
+        assert!(p.cap(k).and_then(|c| c.as_str()).unwrap_or("").starts_with("external:"), "{k}: Bench's own, not the port's");
+    }
+    assert_eq!(p.data["camera"]["base_log_regex"], v.data["camera"]["base_log_regex"], "the same loader line");
+    assert_eq!(p.data["launch"]["play_log_stdout"], "Log: ", "the locked build prints its play log's path too");
+    // still no key file and no setting (the pin changes none of that)
+    assert!(!p.has("key_file_input") && !p.supports_setting("upscaler"));
+    let rx = regex::Regex::new(p.data["camera"]["base_log_regex"].as_str().unwrap()).unwrap();
+    let dir = r"C:\Users\Alex\Documents\GTAVI-Bench\cache\standard\images/native-1440p-upscaler-quality-sdr";
+    let play_log = [
+        "# console=series-x build=release switches: VICTORY_AMBIENT=0.8".to_string(),
+        format!(r"2026-12-05T00:42:35.540421Z  INFO victory_loader::windows: image mapped base=0x7ff924e90000 preferred=0x140000000 path={dir}\victory-image-b99f876b74d4a77f.dll"),
+        format!(r"2026-12-05T00:42:35.577948Z  INFO victory_loader::windows: image mapped base=0x7ff9a5fa0000 preferred=0x180000000 path={dir}\victory-image-2d3fbea0ca5034e7.dll"),
+        format!(r"2026-12-05T00:42:35.598198Z  INFO victory_loader::windows: image mapped base=0x7ffa29c40000 preferred=0x180000000 path={dir}\victory-image-f2a1938cf34f2ba6.dll"),
+    ];
+    let stdout = format!("\x1b[2m2026-12-05T00:42:35.540415Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mvictory_loader::windows\x1b[0m\x1b[2m:\x1b[0m image mapped \
+                          \x1b[3mbase\x1b[0m\x1b[2m=\x1b[0m0x7ff924e90000 \x1b[3mpreferred\x1b[0m\x1b[2m=\x1b[0m0x140000000 \x1b[3mpath\x1b[0m\x1b[2m=\x1b[0m{dir}\\victory-image-b99f876b74d4a77f.dll");
+    // as the runner reads it (runner::base_from_log): the first matching line, ANSI codes stripped
+    let first = |lines: &[String]| lines.iter().find_map(|l| rx.captures(&bench_core::framelogs::strip_ansi(l)).map(|c| c[1].to_string()));
+    assert_eq!(first(&play_log).as_deref(), Some("0x7ff924e90000"), "the title's own image (preferred 0x140000000) comes first");
+    assert_eq!(first(&[stdout]).as_deref(), Some("0x7ff924e90000"));
+}

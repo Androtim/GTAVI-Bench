@@ -168,7 +168,7 @@ fn victory_caps(partial: bool) -> Vec<Capability> {
         c("Shader-cache warm-up marks", CapabilityState::Works, "cache state is read from the port's own warm-up marks"),
         c("Overlay", if partial { CapabilityState::Degraded } else { CapabilityState::Works },
           if partial { "the overlay draws but cannot be hidden during measurement" } else { "frame time and memory drawn on the game" }),
-        c("Camera pinning", CapabilityState::Degraded, "needs a local camera map for this game build; shots run unpinned otherwise (flagged)"),
+        c("Camera pinning", CapabilityState::Degraded, "needs a local camera map for this game build; runs are refused without one"),
     ]
 }
 
@@ -351,6 +351,30 @@ impl Service for MockService {
             (CacheState::Warm, "The shader cache is warm for this port build and these settings.", vec![])
         };
         Ok(ShaderCacheCheck { state, message: message.into(), notes: notes.into_iter().map(String::from).collect(), play: None, from_play: false })
+    }
+
+    /// The warnings before Run, in the real service's order and words: a refusal for a "...nomap..."
+    /// port (no camera map: the camera can't be pinned), the closest PortWatch of a "...1440p..."
+    /// port, no title press for a "...locked..." port (an Arbor-mix locked build), and a cache that
+    /// is not warm.
+    fn plan_warnings(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<Vec<PlanWarning>> {
+        if lower(layer).contains("nomap") {
+            let text = crate::runner::camera_refusal("No camera map for this game build");
+            return Ok(vec![PlanWarning { code: crate::runner::CAMERA_NOT_PINNED.into(), text, blocks: true }]);
+        }
+        let eff = self.effective_settings(preset_id, overrides, Some(layer))?;
+        let mut w = vec![];
+        if let Some(ne) = eff.not_exact {
+            w.push(PlanWarning { code: "PORTWATCH_CLOSEST".into(), text: ne.warning, blocks: false });
+        }
+        if lower(layer).contains("locked") {
+            w.push(PlanWarning { code: crate::runner::PRESS_A_YOURSELF.into(), text: crate::runner::press_a_text("this port takes no key file"), blocks: false });
+        }
+        if self.check_shader_cache(layer, game, preset_id, overrides)?.state != CacheState::Warm {
+            w.push(PlanWarning { code: "CACHE_NOT_WARM".into(), text: "Shaders aren't warmed for this port: they compile while the test measures, so it \
+                stutters and the frame times and score will be off. Warm shaders and run warms them first (not measured).".into(), blocks: false });
+        }
+        Ok(w)
     }
 
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {

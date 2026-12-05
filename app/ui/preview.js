@@ -38,9 +38,9 @@
   const customValues = { framegen: "2x", window_mode: "borderless" };
   const startPreset = mode === "custom" || mode === "cold" ? "fg-2x-borderless" : mode === "portwatch" ? "portwatch" : "series-x-default";
   const portwatchNotExact = { label: "PortWatch (closest)", badge: "Not exact",
-    title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS)\noutput 3840x2160 \u2192 2560x1440 (desktop) (your desktop is 2560x1440)",
-    line: "DLSS Quality \u2192 FSR Quality; output 3840x2160 \u2192 2560x1440 (desktop)",
-    warning: "Not exact PortWatch:\n- DLSS Quality \u2192 FSR Quality (this port has no DLSS)\n- output 3840x2160 \u2192 2560x1440 (desktop) (your desktop is 2560x1440)\nThe run is allowed and marked \"not exact\".",
+    title: "The settings don't exactly match PortWatch:\nFSR Quality instead of DLSS Quality (this port has no DLSS)\noutput 2560x1440 instead of 3840x2160 (your desktop is 2560x1440)",
+    line: "FSR Quality instead of DLSS Quality (this port has no DLSS); output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440)",
+    warning: "Not exact PortWatch: FSR Quality instead of DLSS Quality (this port has no DLSS); output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440).",
     exactHint: "set your desktop to 3840x2160 (NVIDIA DSR 2.25x, then Windows display settings), then run.",
     steps: "1. In the NVIDIA Control Panel, Manage 3D settings, turn on DSR - Factors (2.25x DL on a 2560x1440 screen), then Apply.\n2. In Windows Settings, System, Display, set the display resolution to 3840x2160.\n3. Click Run.\n4. When it has finished, set Windows' display resolution back.",
     mismatches: [] };
@@ -76,6 +76,15 @@
     },
     check_shader_cache: () => ["cold", "warmup", "warmed"].includes(mode) && !warmedNow
       ? { state: "stale", message: "warmed with other settings", notes: [] } : { state: "warm", message: "", notes: [] },
+    // the warnings before Run (the real service's words): the closest PortWatch, and for a "locked"
+    // port (an Arbor-mix locked build) no title press and 5-second frame times
+    plan_warnings: (a) => [
+      ...(mode === "portwatch" && a.presetId === "portwatch" ? [{ code: "PORTWATCH_CLOSEST", text: portwatchNotExact.warning }] : []),
+      ...(/locked/i.test(a.layer || "") ? [
+        { code: "PRESS_A_YOURSELF", text: "Press A on the title screen yourself: Bench cannot press it (this port takes no key file)" },
+        { code: "NO_FRAME_TIMES", text: "No per-frame times: this port logs none, and Bench needs administrator rights to time every frame itself, " +
+          "so frame times will be the port's 5-second averages, with no stutter figures and no frame-time log. Restart GTAVI-Bench as administrator to measure every frame." }] : []),
+    ],
     start_run: () => ({ runId: "r1", runFolder: "C:\\out\\r1" }),
   };
   let warmedNow = false;                // "warmed": the warm-up-only pass has finished

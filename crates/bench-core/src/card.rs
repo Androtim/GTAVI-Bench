@@ -237,8 +237,7 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     // where the frame times came from; "(run as administrator)" only when Bench ran elevated and they are
     // its present events, nothing about elevation otherwise (owner, 2026-12-04)
     // what the run started with despite it (owner, 2026-12-04: "Yes, warnings"), amber, first on
-    // that line: "camera not pinned: not comparable to pinned runs", the settings skipped, PortWatch
-    // not matched
+    // that line: the settings skipped, PortWatch not matched
     let warn = crate::report::start_warning_words(rep).join("  \u{00b7}  ");
     let line = crate::report::frame_time_card_line(rep).unwrap_or_default();
     if !warn.is_empty() || !line.is_empty() {

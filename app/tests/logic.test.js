@@ -280,13 +280,13 @@ test("PortWatch refusal before Run: shown under the preset, Run greyed out", () 
 test("closest PortWatch: the Not exact badge and warning by the preset, Run stays allowed", () => {
   const s = base();
   s.layerPath = "C:/v/revictory.exe"; s.det = det("supported"); s.gamePath = "F:/g"; s.game = { ok: true, message: "found" };
-  const notExact = { label: "PortWatch (closest)", badge: "Not exact", title: "The settings don't exactly match PortWatch:\nDLSS Quality \u2192 FSR Quality (this port has no DLSS)",
-    line: "DLSS Quality \u2192 FSR Quality", warning: "Not exact PortWatch:\n- DLSS Quality \u2192 FSR Quality (this port has no DLSS)\nThe run is allowed and marked \"not exact\".",
+  const notExact = { label: "PortWatch (closest)", badge: "Not exact", title: "The settings don't exactly match PortWatch:\nFSR Quality instead of DLSS Quality (this port has no DLSS)",
+    line: "FSR Quality instead of DLSS Quality (this port has no DLSS)", warning: "Not exact PortWatch: FSR Quality instead of DLSS Quality (this port has no DLSS).",
     exactHint: "set your desktop to 3840x2160 (NVIDIA DSR 2.25x, then Windows display settings), then run.", steps: "1. In the NVIDIA Control Panel ...", mismatches: [] };
   s.eff = { ...eff(), presetId: "portwatch", runBlocker: null, notExact };
   const ne = L.presetNotExact(s);
   assert.equal(ne.label, "Not exact", "plain words in the chip");
-  assert.match(ne.title, /DLSS Quality \u2192 FSR Quality/, "the hover lists the mismatches");
+  assert.match(ne.title, /FSR Quality instead of DLSS Quality/, "the hover lists the mismatches");
   assert.equal(ne.warning, notExact.warning, "the warning goes under the preset");
   assert.match(ne.hint, /^set your desktop to 3840x2160/, "one line on running it exactly");
   assert.equal(ne.steps, notExact.steps, "the long steps are kept for the How? toggle");
@@ -298,7 +298,7 @@ test("closest PortWatch: the Not exact badge and warning by the preset, Run stay
   const r = L.notExactBadge({ status: "completed", notExact });
   assert.equal(r.label, "Not exact");
   assert.equal(r.preset, "PortWatch (closest)");
-  assert.equal(r.line, "DLSS Quality \u2192 FSR Quality");
+  assert.equal(r.line, "FSR Quality instead of DLSS Quality (this port has no DLSS)");
   // the exact PortWatch: no badge anywhere
   s.eff = { ...eff(), presetId: "portwatch", runBlocker: null, notExact: null };
   assert.equal(L.presetNotExact(s), null);
@@ -820,4 +820,83 @@ test("the run screen ticks by itself between statuses (Elapsed, TOTAL TIME LEFT,
   assert.equal(L.elapsedText(18.6, 1), "Elapsed 0:19");
   assert.equal(L.elapsedText(18.6, 300.2), "Elapsed 5:18");
   assert.equal(L.tickClock(3600), "1:00:00");
+});
+
+// owner, 2026-12-05: "camera not pinned? that's pretty damn dogshit why didn't it tell me before the run"
+const planned = [
+  { code: "PORTWATCH_CLOSEST", text: "Not exact PortWatch: output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440)." },
+  { code: "SETTINGS_SKIPPED", text: "This port cannot apply: the Series S profile's picture is 1920x1080. The run goes ahead without it (the port's own default)." },
+  { code: "PRESS_A_YOURSELF", text: "Press A on the title screen yourself: Bench cannot press it (this port takes no key file)" },
+  { code: "NO_FRAME_TIMES", text: "No per-frame times: this port logs none, and Bench needs administrator rights to time every frame itself." },
+  { code: "CACHE_NOT_WARM", text: "Shaders aren't warmed for this port: they compile while the test measures." },
+];
+const ready = () => Object.assign(base(), { layerPath: "C:/v/victory-fps.exe", det: det("supported"), gamePath: "F:/g", game: { ok: true, message: "found" },
+  cache: { state: "warm", message: "" } });
+
+test("the run's warnings show in the launcher before Run, as soon as the port and preset are picked", () => {
+  const s = ready();
+  assert.deepEqual(L.beforeRunBox(s, false), { shown: false, busy: false, items: [] }, "nothing planned yet, nothing to say");
+  s.planBusy = true;
+  assert.deepEqual(L.beforeRunBox(s, false), { shown: true, busy: true, items: [L.PLAN_CHECKING] }, "a plain line while it is worked out");
+  s.planBusy = false; s.plan = planned;
+  const box = L.beforeRunBox(s, false);
+  assert.equal(box.shown, true);
+  // the cache (its own notice) and the closest PortWatch (under the preset) are not said twice
+  assert.deepEqual(box.items, [planned[1].text, planned[2].text, planned[3].text], "in the run's order");
+  assert.deepEqual(L.beforeRunBox(s, true).items, [planned[1].text, planned[2].text], "the administrator banner already says the frame times");
+  for (const t of box.items) assert.doesNotMatch(t, /^[A-Z_]+$|\u2192/, "plain words, never bare codes or arrows");
+  // no usable port: no box
+  assert.equal(L.beforeRunBox(Object.assign({}, s, { det: det("unsupported") }), false).shown, false);
+  assert.equal(L.beforeRunBox(Object.assign({}, s, { layerPath: "" }), false).shown, false);
+});
+
+test("Run waits for the run's warnings, then confirms them before starting", () => {
+  const s = ready();
+  s.planBusy = true;
+  assert.deepEqual(L.runDecision(s), { action: "missing", items: [L.PLAN_CHECKING] }, "never started before its warnings are known");
+  s.planBusy = false; s.plan = [];
+  assert.deepEqual(L.runDecision(s), { action: "start", warmup: "proceed" }, "no warnings: Run starts");
+  s.plan = planned;
+  const d = L.runDecision(s);
+  assert.equal(d.action, "ask");
+  assert.equal(d.title, L.CONFIRM_TITLE);
+  assert.equal(d.message, L.CONFIRM_TEXT);
+  assert.deepEqual(d.items, planned.slice(0, 4).map((w) => w.text), "every warning, the closest PortWatch included, on the confirm");
+  assert.deepEqual(d.buttons.map((b) => [b.label, b.value]), [["Run", "proceed"], ["Cancel", null]]);
+  assert.deepEqual(L.runDecision(s, "proceed", true), { action: "start", warmup: "proceed" }, "the confirm's Run starts");
+  // Warm shaders and run (the footer button) confirms too, with its own label
+  const w = L.runDecision(s, "warm-then-measure");
+  assert.equal(w.action, "ask");
+  assert.deepEqual(w.buttons.map((b) => [b.label, b.value]), [["Warm shaders and run", "warm-then-measure"], ["Cancel", null]]);
+  assert.deepEqual(L.runDecision(s, "warm-then-measure", true), { action: "start", warmup: "warm-then-measure" });
+});
+
+test("a cache that is not warm: one question, with the run's other warnings under it", () => {
+  const s = Object.assign(ready(), { cache: { state: "cold", message: "" }, plan: planned });
+  const d = L.runDecision(s);
+  assert.equal(d.action, "ask");
+  assert.equal(d.title, L.WARM_DIALOG.title);
+  assert.equal(d.message, L.WARM_DIALOG.text);
+  assert.deepEqual(d.items, planned.slice(0, 4).map((w) => w.text), "the cache's own warning is the question itself");
+  // its answers start straight away: the warnings were on it
+  assert.deepEqual(L.runDecision(s, "anyway", true), { action: "start", warmup: "anyway" });
+  assert.deepEqual(L.runDecision(s, "warm-then-measure", true), { action: "start", warmup: "warm-then-measure" });
+  // Run now on a warm-up's end card goes back to the launcher when there is something to confirm
+  assert.deepEqual(L.runNowPlan(Object.assign({}, s, { cache: { state: "warm" } })), { stay: false, reason: "ask" });
+  assert.deepEqual(L.runNowPlan(Object.assign({}, s, { cache: { state: "warm" }, plan: [] })), { stay: true, warmup: "proceed" });
+});
+
+// owner, 2026-12-05: "no, refuse such runs"
+test("a camera that can't be pinned disables Run before it is pressed, with the plan's plain words", () => {
+  const refusal = "Can't pin the camera for this port (no camera map for this game build), so the run can't be compared. Not started.";
+  const s = Object.assign(ready(), { plan: [{ code: "CAMERA_NOT_PINNED", text: refusal, blocks: true }] });
+  assert.equal(L.planBlocker(s), refusal);
+  assert.deepEqual(L.runState(s), { enabled: false, loading: false, reason: refusal }, "Run greyed out, the reason by it");
+  assert.deepEqual(L.runDecision(s), { action: "blocked", reason: refusal }, "a click starts nothing");
+  assert.equal(L.warmRunButton(s).enabled, false, "Warm shaders and run is refused too");
+  assert.equal(L.beforeRunBox(s, false).shown, false, "a refusal is not listed as a warning");
+  // no usable port: the port's own state speaks, not an old plan
+  assert.equal(L.planBlocker(Object.assign({}, s, { layerPath: "" })), null);
+  // a plan without a refusal leaves Run alone
+  assert.equal(L.runState(Object.assign({}, s, { plan: planned })).enabled, true);
 });

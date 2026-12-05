@@ -132,6 +132,11 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .banner-body { flex: 1; min-width: 0; }
 .banner-action { align-self: center; flex: none; }
 .banner.ok { background: var(--green-bg); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
+/* the warnings a run would start with, before Run (owner, 2026-12-05) */
+.before-run-title { font-weight: 600; }
+.before-run-list, .ask-list { margin: 4px 0 0; padding-left: 18px; }
+.before-run-list li, .ask-list li { margin-top: 2px; }
+.before-run.loading .before-run-list { color: var(--muted); }
 .dot.green { color: var(--green); margin-top: 6px; }
 /* "Hands off the game": the notice-card style of the cache banner, with an icon and a title */
 .notice-card { display: flex; gap: 10px; margin-bottom: 14px; padding: 10px 12px; border-radius: var(--radius); color: var(--text); }

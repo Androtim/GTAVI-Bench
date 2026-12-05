@@ -74,10 +74,20 @@ fn ipc_commands_answer_with_camel_case_json() {
     let pw = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\victory-1440p\\victory.exe"})).unwrap();
     assert!(pw["runBlocker"].is_null(), "{pw}");
     assert_eq!(pw["notExact"]["badge"], "Not exact", "{pw}");
-    assert!(pw["notExact"]["warning"].as_str().unwrap().starts_with("Not exact PortWatch:\n- output 3840x2160"), "{pw}");
+    assert_eq!(pw["notExact"]["warning"], "Not exact PortWatch: output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440).", "{pw}");
     assert!(pw["notExact"]["exactHint"].as_str().unwrap().starts_with("set your desktop to 3840x2160"), "{pw}");
     assert!(pw["notExact"]["steps"].as_str().unwrap().contains("DSR"), "{pw}");
-    assert!(pw["notExact"]["title"].as_str().unwrap().contains("2560x1440 (desktop)"), "{pw}");
+    assert!(pw["notExact"]["title"].as_str().unwrap().contains("output 2560x1440 instead of 3840x2160"), "{pw}");
+    // the warnings before Run (owner, 2026-12-05: "why didn't it tell me before the run")
+    let plan = invoke(&w, "plan_warnings", json!({"layer": "C:\\layers\\victory-1440p\\victory.exe", "game": "D:\\Games\\GTAVI", "presetId": "portwatch", "overrides": {}})).unwrap();
+    assert_eq!(plan[0], json!({"code": "PORTWATCH_CLOSEST", "text": pw["notExact"]["warning"], "blocks": false}), "{plan}");
+    let locked = invoke(&w, "plan_warnings", json!({"layer": "C:\\layers\\cold-locked\\victory-fps.exe", "game": "D:\\Games\\GTAVI", "presetId": "series-x-default", "overrides": {}})).unwrap();
+    let codes: Vec<&str> = locked.as_array().unwrap().iter().map(|x| x["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["PRESS_A_YOURSELF", "CACHE_NOT_WARM"], "{locked}");
+    // a camera that can't be pinned: a refusal, not a warning (owner, 2026-12-05: "no, refuse such runs")
+    let refused = invoke(&w, "plan_warnings", json!({"layer": "C:\\layers\\nomap\\victory.exe", "game": "D:\\Games\\GTAVI", "presetId": "series-x-default", "overrides": {}})).unwrap();
+    assert_eq!(refused, json!([{"code": "CAMERA_NOT_PINNED", "blocks": true,
+        "text": "Can't pin the camera for this port (no camera map for this game build), so the run can't be compared. Not started."}]), "{refused}");
     let no = invoke(&w, "effective_settings", json!({"presetId": "portwatch", "overrides": {}, "layer": "C:\\layers\\xmem\\victory.exe"})).unwrap();
     assert!(no["runBlocker"].is_null(), "{no}");
     assert_eq!(no["notExact"]["badge"], "Not exact", "{no}");

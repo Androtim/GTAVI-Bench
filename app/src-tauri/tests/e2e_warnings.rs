@@ -25,6 +25,8 @@ struct Done {
     events: Vec<Value>,
     warned: Vec<String>,
     report: Value,
+    /// What the launcher showed before Run (Service::plan_warnings), asked just before the run.
+    planned: Vec<PlanWarning>,
 }
 
 fn run(d: &Path, gpus: Vec<(String, Option<u64>)>, preset: &str, custom: Option<(&str, &str, &[(&str, &str)])>) -> Done {
@@ -61,6 +63,7 @@ fn run(d: &Path, gpus: Vec<(String, Option<u64>)>, preset: &str, custom: Option<
     let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: preset.into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: false, video: false, warmup: WarmupMode::Proceed, advanced: AdvancedSettings::default() };
+    let planned = svc.plan_warnings(Path::new(&req.layer_path), Path::new(&req.game_path), &req.preset_id, &req.overrides).expect("plan warnings");
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
     svc.start_run(req, sink.clone()).expect("the run starts, with a warning");
@@ -71,7 +74,17 @@ fn run(d: &Path, gpus: Vec<(String, Option<u64>)>, preset: &str, custom: Option<
     let warned = sink.progress.lock().unwrap().iter().find(|p| !p.warnings.is_empty()).map(|p| p.warnings.clone()).unwrap_or_default();
     let report: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("report.json")).expect("report.json")).unwrap();
     assert_eq!(bench_core::report::validate(&report), Vec::<String>::new());
-    Done { run, dir, events, warned, report }
+    Done { run, dir, events, warned, report, planned }
+}
+
+/// The launcher's warnings before Run are the run's own, word for word and in order (one source of
+/// truth, owner 2026-12-05: "why didn't it tell me before the run"): the run screen starts with them
+/// (the press-A note waits for the title screen).
+fn planned_as_run(r: &Done) {
+    let planned: Vec<&str> = r.planned.iter().filter(|w| w.code != "PRESS_A_YOURSELF").map(|w| w.text.as_str()).collect();
+    assert!(!planned.is_empty(), "nothing planned: {:?}", r.planned);
+    let warned: Vec<&str> = r.warned.iter().map(String::as_str).collect();
+    assert_eq!(&warned[..planned.len().min(warned.len())], &planned[..], "the launcher's warnings are the run's first ones");
 }
 
 fn warn_flag<'a>(rep: &'a Value, code: &str) -> &'a Value {
@@ -92,6 +105,8 @@ fn portwatch_without_a_match_runs_the_preset_settings_marked_closest() {
     assert!(r.warned.iter().any(|w| w.starts_with("PortWatch settings could not be matched:") && w.contains("marked closest")), "{:?}", r.warned);
     let w = r.events.iter().find(|e| e["event"] == "warning").expect("a warning event");
     assert_eq!(w["code"], "PORTWATCH_NOT_MATCHED", "{w}");
+    assert_eq!(r.planned[0].code, "PORTWATCH_NOT_MATCHED", "{:?}", r.planned);
+    planned_as_run(&r);
     assert!(r.run.not_exact.is_some(), "the result is marked closest: {:?}", r.run);
     assert_eq!(r.report["run"]["preset"]["match"], "closest", "{}", r.report["run"]["preset"]);
     assert_eq!(warn_flag(&r.report, "PORTWATCH_NOT_MATCHED")["severity"], "warn");
@@ -109,6 +124,8 @@ fn a_setting_the_port_cannot_apply_is_skipped_and_the_run_goes_ahead() {
     assert!(r.warned.iter().any(|w| w.starts_with("This port cannot apply: the Series S profile's picture is 1920x1080.")), "{:?}", r.warned);
     let w = r.events.iter().find(|e| e["event"] == "warning").expect("a warning event");
     assert_eq!(w["code"], "SETTINGS_SKIPPED", "{w}");
+    assert!(r.planned.iter().any(|p| p.code == "SETTINGS_SKIPPED"), "{:?}", r.planned);
+    planned_as_run(&r);
     assert_eq!(w["skipped"], serde_json::json!(["output_resolution"]), "{w}");
     assert_eq!(warn_flag(&r.report, "SETTINGS_SKIPPED")["severity"], "warn");
     assert_eq!(r.report["run"]["warnings"][0]["skipped"], serde_json::json!(["output_resolution"]), "{}", r.report["run"]);
