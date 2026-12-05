@@ -5422,6 +5422,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             closing!("putting the camera and clock back");
             let clock_held = p.clock_before.is_some();
             let r = p.restore();
+            if let Err(e) = &r {
+                pr.warnings.push(format!("the camera was not fully put back after the run: {e}"));
+            }
             if clock_held {
                 let _ = ev.ev(json!({"event": "clock-restored", "ok": r.is_ok(), "flag": p.clock().0, "error": r.err().map(|e| e.to_string())}));
             }
