@@ -368,7 +368,8 @@ impl Service for MockService {
             w.push(PlanWarning { code: "PORTWATCH_CLOSEST".into(), text: ne.warning, blocks: false });
         }
         if lower(layer).contains("locked") {
-            w.push(PlanWarning { code: crate::runner::PRESS_A_YOURSELF.into(), text: crate::runner::press_a_text("this port takes no key file"), blocks: false });
+            // 1.0.15: a locked Arbor-mix build takes the key file through a lower-case variable
+            w.push(PlanWarning { code: crate::runner::KEY_FILE_UNCONFIRMED.into(), text: crate::runner::key_file_unconfirmed_text(), blocks: false });
         }
         if self.check_shader_cache(layer, game, preset_id, overrides)?.state != CacheState::Warm {
             w.push(PlanWarning { code: "CACHE_NOT_WARM".into(), text: "Shaders aren't warmed for this port: they compile while the test measures, so it \

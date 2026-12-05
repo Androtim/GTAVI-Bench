@@ -29,6 +29,22 @@ fn run_case(d: &Path, mode: &str) -> Case {
 /// `nav_extra`: more `[navigation]` lines; also returns the progress the launcher was sent.
 fn run_case_with(d: &Path, mode: &str, nav_extra: &str) -> (Case, Vec<RunProgress>) {
     let layer = fake_victory(d);
+    run_case_on(d, &layer, mode, nav_extra)
+}
+
+/// An Arbor-mix locked release's exe alone in its folder (no source tree): the VIctory strings and
+/// the two only a locked build prints, so it is detected as `victory-locked`.
+fn fake_locked(d: &Path) -> PathBuf {
+    let mut strings: Vec<&str> = VICTORY_STRINGS.to_vec();
+    strings.extend(["VICTORY_LOCKED", "VICTORY_KEYS", "a locked build; it plays the profile", "is a locked build: it only plays"]);
+    let mut exe = b"MZ".to_vec();
+    exe.extend(strings.join("\0").as_bytes());
+    let p = d.join("arbor").join("Arbor-mix-pw.exe");
+    write(&p, exe);
+    p
+}
+
+fn run_case_on(d: &Path, layer: &Path, mode: &str, nav_extra: &str) -> (Case, Vec<RunProgress>) {
     let game = d.join("game");
     write(&game.join("game_scarlett_master.exe"), b"MZ fake game: never run");
     write(&game.join("fake-game.txt"), mode);
@@ -177,6 +193,46 @@ fn a_port_that_drops_the_key_file_is_not_waited_on_and_the_user_is_told() {
     let told = progress.iter().any(|p| p.warnings.first().is_some_and(|w| w.starts_with("Press A on the title screen yourself")));
     assert!(told, "the launcher and the overlay say to press A");
     assert!(progress.iter().any(|p| p.warnings.iter().any(|w| w.starts_with("the port dropped VICTORY_KEYS_FILE"))), "a warning names the dropped switches");
+}
+
+/// 1.0.15 (owner, 2026-12-05: "Implement it now"): Arbor-mix's locked release clears only
+/// upper-case `VICTORY_*` names, so Bench passes its key file as `victory_KEYS_FILE` in the
+/// environment. (1) A build that reads it (v1.0.1): its play log says "keys are read from a file as
+/// it grows", Bench presses A and the title is passed by that press. (2) A build that no longer
+/// reads it: no line, no press into a file nobody reads; the user is told to press A
+/// (KEY_FILE_NOT_TAKEN, a warning) and the world is reached by the "user's" press at 25 s.
+#[test]
+fn a_locked_build_takes_the_key_file_through_a_lower_case_variable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let layer = fake_locked(tmp.path());
+    let (c, progress) = run_case_on(tmp.path(), &layer, "locked = 1\n", "");
+    assert!(!events(&c, "first_3d_frame").is_empty(), "the world was reached: {:?}", c.run);
+    assert_eq!(events(&c, "key-file-taken").len(), 1, "{:?}", c.events);
+    assert!(events(&c, "key-file-not-taken").is_empty() && events(&c, "title-press-unavailable").is_empty(), "{:?}", c.events);
+    assert!(events(&c, "switches-dropped").is_empty(), "the key file is not on the command line: {:?}", c.events);
+    let keys = events(&c, "key");
+    assert!(!keys.is_empty(), "Bench pressed A: {:?}", c.events);
+    assert!(std::fs::read_to_string(c.dir.join("keys.txt")).unwrap_or_default().contains("Enter"), "the press went into the run's key file");
+    assert!(!progress.iter().any(|p| p.warnings.iter().any(|w| w.contains("press A on the title screen yourself") || w.starts_with("Press A on the title screen yourself"))),
+            "nothing says to press A by hand");
+
+    let tmp = tempfile::tempdir().unwrap();
+    let layer = fake_locked(tmp.path());
+    let (c, progress) = run_case_on(tmp.path(), &layer, "locked = 1\nlocked_keys = 0\nself_start_s = 25\n", "");
+    assert!(!events(&c, "first_3d_frame").is_empty(), "the world was reached by the user's press: {:?}", c.run);
+    assert!(events(&c, "key-file-taken").is_empty(), "{:?}", c.events);
+    let nt = events(&c, "key-file-not-taken");
+    assert_eq!(nt.len(), 1, "{:?}", c.events);
+    assert!(nt[0]["reason"].as_str().unwrap_or("").contains("keys are read from a file as it grows"), "{}", nt[0]);
+    assert!(events(&c, "key").is_empty(), "no press into a key file nobody reads");
+    assert!(progress.iter().any(|p| p.warnings.iter().any(|w| w.contains("did not take Bench's key file") && w.contains("KEY_FILE_NOT_TAKEN"))), "a warning with its reason");
+    assert!(progress.iter().any(|p| p.warnings.first().is_some_and(|w| w.starts_with("Press A on the title screen yourself"))), "the launcher and the overlay say to press A");
+    // a warning, never invalid: when the run made a report, it carries the flag as a warning
+    if let Ok(t) = std::fs::read_to_string(c.dir.join("report.json")) {
+        let rep: Value = serde_json::from_str(&t).unwrap();
+        let f = rep["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "KEY_FILE_NOT_TAKEN").cloned().expect("the KEY_FILE_NOT_TAKEN flag");
+        assert_eq!(f["severity"], "warn", "{f}");
+    }
 }
 
 /// A title the gate cannot see (its draws stay at 2 a frame): timed presses take over after

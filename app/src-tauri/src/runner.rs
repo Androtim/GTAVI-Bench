@@ -124,10 +124,131 @@ pub(crate) fn press_a_text(why: &str) -> String {
     format!("Press A on the title screen yourself: Bench cannot press it ({why})")
 }
 
-/// The press-A warning of a port that takes no key file, when the scenario's start needs a press.
+/// 1.0.15: Bench presses A through a key file the build may not take (Arbor-mix's locked releases:
+/// a lower-case variable; `[launch] keys_taken_log`). Said before Run; in the run it is settled by
+/// the port's play log (taken: nothing more to say; not taken: [`KEY_FILE_NOT_TAKEN`]).
+pub const KEY_FILE_UNCONFIRMED: &str = "KEY_FILE_UNCONFIRMED";
+/// The run's warning (and report flag) when the port's play log never showed the key file taken.
+pub const KEY_FILE_NOT_TAKEN: &str = "KEY_FILE_NOT_TAKEN";
+
+/// The line the port's play log writes when it opens the key file, when the profile names one.
+fn keys_taken_marker(profile: &layers::Profile) -> Option<String> {
+    profile.data.pointer("/launch/keys_taken_log").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from)
+}
+
+/// The before-Run words of [`KEY_FILE_UNCONFIRMED`].
+pub(crate) fn key_file_unconfirmed_text() -> String {
+    "Bench presses A on the title screen through this build's key file, which it takes only through a lower-case variable: \
+     if the build's log does not show it taken, press A on the title screen yourself".into()
+}
+
+/// The press-A warning of a port that takes no key file, when the scenario's start needs a press;
+/// for a port whose key file may not be taken, the words that say Bench presses and when it can't.
 fn press_a_warning(profile: &layers::Profile, scenario: &Value) -> Option<Value> {
     let boot = scenario.pointer("/navigation/boot_press").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty());
-    (boot && !profile.has("key_file_input")).then(|| json!({"code": PRESS_A_YOURSELF, "text": press_a_text("this port takes no key file")}))
+    if !boot {
+        return None;
+    }
+    if !profile.has("key_file_input") {
+        return Some(json!({"code": PRESS_A_YOURSELF, "text": press_a_text("this port takes no key file")}));
+    }
+    keys_taken_marker(profile).map(|_| json!({"code": KEY_FILE_UNCONFIRMED, "text": key_file_unconfirmed_text()}))
+}
+
+/// How long presses wait for the port's play log to show the key file taken, from the first press
+/// Bench would send (the title is on screen by then; the line comes at the title's GameInputCreate,
+/// about 0.4 s after its image is mapped, 2026-12-05): then the title is left to the user.
+const KEYS_TAKEN_GRACE_S: f64 = 10.0;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum KeysTakenState {
+    /// not looked for yet, or not seen yet within the grace
+    Unknown,
+    Taken,
+    NotTaken,
+}
+
+/// 1.0.15: whether the port took Bench's key file, from its play log (`[launch] keys_taken_log`).
+/// A profile without the marker: taken (the switch line already said so). Presses wait for it, at
+/// most [`KEYS_TAKEN_GRACE_S`] from the first one Bench would send; never a refusal, never invalid.
+struct KeysTaken {
+    marker: Option<String>,
+    log: Option<PathBuf>,
+    state: std::cell::Cell<KeysTakenState>,
+    since: std::cell::Cell<Option<f64>>,
+    last_read: std::cell::Cell<Option<f64>>,
+    /// the run has been told (event, and for not taken a warning and the press-A note)
+    reported: std::cell::Cell<bool>,
+}
+
+impl KeysTaken {
+    fn new(marker: Option<String>, log: Option<PathBuf>) -> KeysTaken {
+        let state = if marker.is_some() { KeysTakenState::Unknown } else { KeysTakenState::Taken };
+        // nothing to tell for a profile without the marker
+        let reported = marker.is_none();
+        KeysTaken { marker, log, state: std::cell::Cell::new(state), since: std::cell::Cell::new(None),
+                    last_read: std::cell::Cell::new(None), reported: std::cell::Cell::new(reported) }
+    }
+
+    /// Once: the state, when it was settled (taken or not) and not told yet.
+    fn news(&self) -> Option<KeysTakenState> {
+        let s = self.state.get();
+        if self.reported.get() || s == KeysTakenState::Unknown {
+            return None;
+        }
+        self.reported.set(true);
+        Some(s)
+    }
+
+    /// A press may be sent at `t`: the key file is taken. False while the log is still looked at
+    /// (the press waits) and for good once the grace is over.
+    fn ready(&self, t: f64) -> bool {
+        match self.state.get() {
+            KeysTakenState::Taken => true,
+            KeysTakenState::NotTaken => false,
+            KeysTakenState::Unknown => {
+                // the log's start is read at most twice a second while a press waits (the line
+                // comes early: line 34 of the plain build's log)
+                if self.last_read.get().is_some_and(|r| t - r < 0.5 && t - r >= 0.0) {
+                    return false;
+                }
+                self.last_read.set(Some(t));
+                let marker = self.marker.as_deref().unwrap_or("");
+                let text = self.log.as_ref().map(|p| read_head(p, 4 << 20)).unwrap_or_default();
+                if bench_core::runfolder::key_file_taken(&text, marker) {
+                    self.state.set(KeysTakenState::Taken);
+                    return true;
+                }
+                let since = self.since.get().unwrap_or(t);
+                self.since.set(Some(since));
+                if t - since >= KEYS_TAKEN_GRACE_S {
+                    self.state.set(KeysTakenState::NotTaken);
+                }
+                false
+            }
+        }
+    }
+
+    fn not_taken(&self) -> bool {
+        self.state.get() == KeysTakenState::NotTaken
+    }
+
+    /// Why, in plain words, once it is not taken.
+    fn why(&self) -> String {
+        match &self.log {
+            Some(_) => format!("its play log never said \"{}\"", self.marker.as_deref().unwrap_or("")),
+            None => "no play log to tell whether it was taken".into(),
+        }
+    }
+}
+
+/// The first `max` bytes of a file as text (a play log while the port writes it).
+fn read_head(p: &Path, max: u64) -> String {
+    std::fs::File::open(p).ok().map(|f| {
+        let mut b = vec![];
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(f, max), &mut b);
+        String::from_utf8_lossy(&b).into_owned()
+    }).unwrap_or_default()
 }
 
 /// What the frame times will lack without the right to read present events (Windows lets only
@@ -2515,7 +2636,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // REPORTED_WARNINGS from `warning` events in events.jsonl.
     for w in &ctx.start_warnings {
         let code = w["code"].as_str().unwrap_or("");
-        if code == PRESS_A_YOURSELF {
+        // KEY_FILE_UNCONFIRMED is settled in the run by the port's play log (KEY_FILE_NOT_TAKEN)
+        if code == PRESS_A_YOURSELF || code == KEY_FILE_UNCONFIRMED {
             continue;
         }
         pr.warnings.push(vstr(&w["text"]));
@@ -3508,8 +3630,36 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
             let first_frame = w.first_seen().unwrap_or_else(now);
             title_first_frame = Some(first_frame);
+            // 1.0.15: a build that takes the key file only through a lower-case variable (Arbor-mix's
+            // locked releases, `[launch] keys_taken_log`): every press waits for its play log to show
+            // the file taken, at most KEYS_TAKEN_GRACE_S from the first one; never seen, the title is
+            // left to the user (KEY_FILE_NOT_TAKEN, a warning: the run goes on and stays valid)
+            let kt = KeysTaken::new(keys_taken_marker(prof), play_log.clone());
+            // true once the key file is known not taken: no more presses
+            let keys_news = |pr: &mut Progress<'_>| -> bool {
+                match kt.news() {
+                    Some(KeysTakenState::Taken) => {
+                        ev.ev(json!({"event": "key-file-taken", "line": kt.marker, "log": kt.log,
+                                     "note": "the port's play log shows it opened Bench's key file"}));
+                        false
+                    }
+                    Some(KeysTakenState::NotTaken) => {
+                        let why = kt.why();
+                        ev.ev(json!({"event": "key-file-not-taken", "reason": why, "waited_s": KEYS_TAKEN_GRACE_S, "log": kt.log,
+                                     "note": "no press is sent into a key file the port does not read; the title screen is left to the user"}));
+                        pr.warnings.push(format!("the port did not take Bench's key file ({why}): press A on the title screen yourself ({KEY_FILE_NOT_TAKEN})"));
+                        *pr.press_note.borrow_mut() = Some(press_a_text(&format!("the port did not take its key file: {why}")));
+                        true
+                    }
+                    _ => kt.not_taken(),
+                }
+            };
             let press = |why: String, presses: &mut Vec<f64>, detected: Option<f64>| {
                 let t = now();
+                // held while the port's log has not shown the key file taken (see `kt`)
+                if !kt.ready(t) {
+                    return;
+                }
                 match k.press_a() {
                     Ok(line) => {
                         presses.push(t);
@@ -3531,6 +3681,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 let world_drawn = w.nav.newest_draws_any().is_some_and(|d| d >= crit.draws_min);
                 match timed_crit.next(t, first_frame, timed_presses, last, &w.nav.title, world_drawn) {
                     TimedAction::Press => {
+                        // held until the port's log shows the key file taken (no warning meanwhile)
+                        if !kt.ready(t) {
+                            return !kt.not_taken();
+                        }
                         if timed_presses.is_empty() {
                             ev.ev(json!({"event": "title-timed-presses", "after_first_frame_s": ((t - first_frame) * 10.0).round() / 10.0,
                                          "every_s": timed_crit.every_s, "max": timed_crit.max_presses,
@@ -3558,13 +3712,20 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let draws_known = w.nav.frames_has_draws || w.play.is_some();
             if !draws_known {
                 std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
-                press("boot press (no draw counts from this port: one A a fixed time after the first frame)".into(), &mut title_presses, None);
+                // a key file the port may not take: the boot press waits for its play log (bounded)
+                while !kt.ready(now()) && !kt.not_taken() && proc.running() && !cancelled() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let keys_refused = keys_news(&mut pr);
+                if !keys_refused {
+                    press("boot press (no draw counts from this port: one A a fixed time after the first frame)".into(), &mut title_presses, None);
+                }
                 // then the timed presses, until the window title shows the world or they run out;
                 // with no draw count anywhere (not even the window title) none is sent: it could land
                 // in the world, so the user is told instead
                 loop {
                     w.poll();
-                    if manual() {
+                    if manual() || keys_refused || keys_news(&mut pr) {
                         break;
                     }
                     if now() - first_frame >= timed_crit.after_s && w.nav.newest_draws_any().is_none() {
@@ -3592,6 +3753,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 loop {
                     w.poll();
                     if manual() || w.source().and_then(|s| s.0).is_some() {
+                        break;
+                    }
+                    // the key file known not taken (KEY_FILE_NOT_TAKEN): the user presses; the
+                    // world wait below goes on as for a port with no key file
+                    if keys_news(&mut pr) {
                         break;
                     }
                     let t = now();
@@ -5887,15 +6053,62 @@ mod plan_tests {
 
     #[test]
     fn a_port_with_no_key_file_says_press_a_before_the_run() {
-        // Arbor-mix's locked release takes no key file: the user presses A, said before Run
-        let w = press_a_warning(&profile("victory-locked"), &scenario()).expect("a press-A warning");
+        // a port with no key file (here victory-locked with its key file taken away): the user
+        // presses A, said before Run
+        let mut none = profile("victory-locked");
+        none.data["capabilities"]["key_file_input"] = json!("");
+        let w = press_a_warning(&none, &scenario()).expect("a press-A warning");
         assert_eq!(w["code"], PRESS_A_YOURSELF);
         assert_eq!(w["text"], "Press A on the title screen yourself: Bench cannot press it (this port takes no key file)");
         // the same words the run shows on the title screen
         assert_eq!(w["text"], press_a_text("this port takes no key file"));
+        // 1.0.15: Arbor-mix's locked release takes the key file through a lower-case variable:
+        // Bench presses, and says the user does when the build's log never shows it taken
+        let w = press_a_warning(&profile("victory-locked"), &scenario()).expect("the key-file note");
+        assert_eq!(w["code"], KEY_FILE_UNCONFIRMED);
+        assert_eq!(w["text"], key_file_unconfirmed_text());
+        assert!(vstr(&w["text"]).starts_with("Bench presses A") && vstr(&w["text"]).contains("press A on the title screen yourself"), "{w}");
         // VIctory's key file presses it; a scenario with no boot press needs none
         assert!(press_a_warning(&profile("victory"), &scenario()).is_none());
         assert!(press_a_warning(&profile("victory-locked"), &json!({"navigation": {"boot_press": []}})).is_none());
+    }
+
+    /// 1.0.15: presses wait for the play log's "taken" line; without it within the grace, the key
+    /// file is not taken (the user presses); a profile without the marker is taken at once.
+    #[test]
+    fn a_key_file_is_taken_only_when_the_play_log_says_so() {
+        let d = std::env::temp_dir().join(format!("gtavi-bench-keys-taken-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let log = d.join("play.log");
+        std::fs::write(&log, "# console=series-x build=release switches: VICTORY_LOCKED=Arbor-mix PortWatch\n").unwrap();
+        let marker = Some("keys are read from a file as it grows".to_string());
+        // not there yet: held, then not taken once the grace is over
+        let kt = KeysTaken::new(marker.clone(), Some(log.clone()));
+        assert!(!kt.ready(100.0) && kt.news().is_none());
+        assert!(!kt.ready(100.0 + KEYS_TAKEN_GRACE_S - 1.0) && !kt.not_taken());
+        assert!(!kt.ready(100.0 + KEYS_TAKEN_GRACE_S) && kt.not_taken());
+        assert_eq!(kt.news(), Some(KeysTakenState::NotTaken));
+        assert_eq!(kt.news(), None, "told once");
+        assert!(kt.why().contains("keys are read from a file as it grows"), "{}", kt.why());
+        // the line comes while a press waits: taken, and the press goes
+        let kt = KeysTaken::new(marker.clone(), Some(log.clone()));
+        assert!(!kt.ready(200.0));
+        std::fs::write(&log, "x\n2026-12-05T08:15:36Z  INFO victory_hle::modules::gameinput::host: keys are read from a file as it grows (VICTORY_KEYS_FILE) file=C:\\Users\\Alex\\r1/keys.txt\n").unwrap();
+        assert!(!kt.ready(200.2), "read at most twice a second");
+        assert!(kt.ready(200.6));
+        assert_eq!(kt.news(), Some(KeysTakenState::Taken));
+        assert!(kt.ready(500.0) && !kt.not_taken(), "taken for good");
+        // no play log at all: not taken after the grace, and said so
+        let kt = KeysTaken::new(marker, None);
+        assert!(!kt.ready(0.0) && !kt.ready(KEYS_TAKEN_GRACE_S));
+        assert!(kt.not_taken() && kt.why().contains("no play log"));
+        // a profile without the marker (every other port): taken, nothing to tell
+        let kt = KeysTaken::new(None, None);
+        assert!(kt.ready(0.0) && kt.news().is_none());
+        // the profiles: only the locked build names the line
+        assert!(keys_taken_marker(&profile("victory-locked")).is_some_and(|m| m == "keys are read from a file as it grows"));
+        assert!(keys_taken_marker(&profile("victory")).is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -5951,7 +6164,7 @@ mod plan_tests {
             assert!(["SETTINGS_SKIPPED", "PORTWATCH_NOT_MATCHED"].contains(&c));
         }
         // a run that cannot pin the camera is refused, never warned (owner, 2026-12-05)
-        for c in [CAMERA_NOT_PINNED, PRESS_A_YOURSELF, "NO_FRAME_TIMES", "NO_FRAME_TIME_LOG", "CACHE_NOT_WARM", "PORTWATCH_CLOSEST", "PORTWATCH_AFTER_RUN", "GPU_VENDOR_OVERRIDE"] {
+        for c in [CAMERA_NOT_PINNED, PRESS_A_YOURSELF, KEY_FILE_UNCONFIRMED, "NO_FRAME_TIMES", "NO_FRAME_TIME_LOG", "CACHE_NOT_WARM", "PORTWATCH_CLOSEST", "PORTWATCH_AFTER_RUN", "GPU_VENDOR_OVERRIDE"] {
             assert!(!REPORTED_WARNINGS.contains(&c), "{c}");
         }
     }

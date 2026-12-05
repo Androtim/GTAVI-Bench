@@ -42,7 +42,10 @@
 //! by default both end it.
 //! `locked = 1` (an Arbor-mix locked release: its profile compiled in): every `--set` is dropped,
 //! so no key file is read and no per-frame log written, the switch line lists none of them and
-//! stdout says it is a locked build; `self_start_s` (the user's own press: the title is left this
+//! stdout says it is a locked build; a lower-case `victory_KEYS_FILE` in the environment is still
+//! read, as Arbor-mix v1.0.1 does (`locked_keys = 0`: not read, a build that closed that gap); the
+//! play log says "keys are read from a file as it grows" when a key file is read;
+//! `self_start_s` (the user's own press: the title is left this
 //! long after the first frame, key file or not; default never); `title_draws` (the title draws this
 //! many a frame instead of landing11's 11/22/0 cycle: a title the gate cannot see; default 0 = the
 //! cycle).
@@ -390,6 +393,9 @@ mod play {
         loading_s: f64,
         host_pipeline_wording: bool,
         locked: bool,
+        /// `locked_keys = 0`: a locked build that also ignores a lower-case key-file variable (one
+        /// that closed the gap Bench uses since 1.0.15); default: it reads it, as Arbor-mix v1.0.1
+        locked_ignores_lower_keys: bool,
         self_start_s: Option<f64>,
         title_draws: u32,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
@@ -412,6 +418,7 @@ mod play {
                 "loading_s" => b.loading_s = v.parse().unwrap_or(0.0),
                 "stats_wording" => b.host_pipeline_wording = v == "host-pipeline",
                 "locked" => b.locked = v == "1",
+                "locked_keys" => b.locked_ignores_lower_keys = v == "0",
                 "self_start_s" => b.self_start_s = v.parse().ok(),
                 "title_draws" => b.title_draws = v.parse().unwrap_or(0),
                 "close" => CLOSE_MODE.store(match v { "sc" => 1, "wm" => 2, _ => 0 }, Ordering::SeqCst),
@@ -632,7 +639,17 @@ mod play {
             std::process::exit(3);
         });
         let csv = sets.get(&format!("{px}_BENCH_CSV")).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from);
+        // Arbor-mix's locked `play` (fddcfab play.rs:1070-1073) clears only names that start with the
+        // upper-case prefix, and its input module reads `{P}_KEYS_FILE` in any case (Windows'
+        // environment): a lower-case `victory_KEYS_FILE` survives (Bench 1.0.15)
+        let lower_keys = (boot.locked && !boot.locked_ignores_lower_keys).then(|| std::env::vars()
+            .find(|(k, v)| k.eq_ignore_ascii_case(&format!("{px}_KEYS_FILE")) && !k.starts_with(&format!("{px}_")) && !v.is_empty())
+            .map(|(_, v)| PathBuf::from(v))).flatten();
+        let keys = sets.get(&format!("{px}_KEYS_FILE")).filter(|v| !v.is_empty()).map(PathBuf::from).or(lower_keys);
+        if let Some(k) = &keys {
+            // as victory-hle gameinput.rs live() logs it when it opens the file
+            line(&format!("victory_hle::modules::gameinput::host: keys are read from a file as it grows ({px}_KEYS_FILE) file={}", k.display()));
+        }
         let visible = boot.visible && bench_win::desktop::on_test_desktop();
         let (ww, wh) = boot.window.unwrap_or((640, 360));
         let block = std::sync::Arc::new(block);

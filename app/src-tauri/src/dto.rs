@@ -292,7 +292,7 @@ pub struct LaunchPreview {
 
 /// A warning Bench knows before the launch (the launcher shows them before Run and on its
 /// confirm; the run screen shows the same words from the start): `code` names it
-/// (PORTWATCH_CLOSEST, SETTINGS_SKIPPED, PRESS_A_YOURSELF, NO_FRAME_TIMES, CACHE_NOT_WARM, ...),
+/// (PORTWATCH_CLOSEST, SETTINGS_SKIPPED, PRESS_A_YOURSELF, KEY_FILE_UNCONFIRMED, NO_FRAME_TIMES, CACHE_NOT_WARM, ...),
 /// `text` is the sentence shown. `blocks`: a refusal, not a warning (CAMERA_NOT_PINNED: the camera
 /// can't be pinned, owner 2026-12-05): Run is disabled with `text` as its reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

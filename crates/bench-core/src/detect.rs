@@ -925,6 +925,10 @@ pub struct Support {
 /// present events.
 pub const NO_PRESENT_CAPTURE: &str = "Bench can't measure frame times for this port: Windows only lets elevated programs or members of Performance Log Users read present events (frame times will be 5 s averages)";
 
+/// The amber reason of a port that takes the key file only through a lower-case variable
+/// (`[launch] keys_taken_log`: Arbor-mix's locked releases, 1.0.15).
+pub const KEY_FILE_LOWER_CASE: &str = "key file through a lower-case variable: Bench presses A on the title screen when the build's log shows it took the file, else press A yourself";
+
 /// `exe_sha256`: the executable's hash when the profile lists verified builds (None: not hashed).
 pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Option<&str>) -> Support {
     let p = &d.profile;
@@ -995,6 +999,9 @@ pub fn support(d: &Detection, host: &Host, folder_display: &str, exe_sha256: Opt
             } else {
                 amber.push("no key file: press A on the title screen yourself".into());
             }
+        } else if p.data.pointer("/launch/keys_taken_log").map(truthy).unwrap_or(false) {
+            // 1.0.15: Arbor-mix's locked releases take it through a lower-case variable only
+            amber.push(KEY_FILE_LOWER_CASE.into());
         }
         if save_env(p).is_none() && p.status != "generic" {
             amber.push("can't place the benchmark save: this port's save folder switch is unknown".into());
@@ -1139,20 +1146,24 @@ mod release_tests {
     const LOCKED: &[&str] = &["a locked build; it plays the profile", "is a locked build: it only plays"];
 
     /// The report of 2026-12-05: a user ran `arbor-mix-fps.exe` and Bench never pressed A. The
-    /// release is a locked build: its `play` drops `--set` and the VICTORY_* switches, so the key
-    /// file never reaches the title. Renamed or not, it is that profile, with no key-file press and
-    /// the launcher saying to press A by hand.
+    /// release is a locked build: its `play` drops `--set` and the upper-case VICTORY_* switches.
+    /// Renamed or not, it is that profile. 1.0.15: its key file goes through the lower-case
+    /// `victory_KEYS_FILE` (the lock clears only upper-case names); the launcher says Bench presses
+    /// A when the build's log shows it took the file, else the user does.
     #[test]
-    fn arbor_mix_locked_release_takes_no_key_file_renamed_or_not() {
+    fn arbor_mix_locked_release_gets_the_key_file_in_lower_case_renamed_or_not() {
         let s: Vec<&str> = ARBOR.iter().chain(LOCKED).copied().collect();
         for name in ["arbor-mix-fps.exe", "Arbor-mix-pw.exe", "my-port.exe", "victory.exe"] {
             let d = det(&clues("C:/Users/Alex/game", &[(name, &s, &["VICTORY"]), ("game_scarlett_master.exe", NONE, NONE)], Some(name)));
             assert_eq!((d.profile.id.as_str(), d.exe.as_deref()), ("victory-locked", Some(name)), "{name}: {:?}", d.evidence);
-            assert!(!d.profile.has("key_file_input") && !d.profile.has("frame_log") && !d.profile.supports_setting("upscaler"), "{name}");
+            assert!(d.profile.has("key_file_input") && !d.profile.has("frame_log") && !d.profile.supports_setting("upscaler"), "{name}");
+            assert_eq!(d.capability_evidence["key_file_input"], "found", "{name}");
+            assert!(d.profile.cap("key_file_input").map(crate::pyfmt::py_str).unwrap_or_default().starts_with("victory_KEYS_FILE"), "{name}");
             assert_eq!(d.confidence, "high", "{name}: {:?}", d.notes);
             let sup = support(&d, &host(), "C:/Users/Alex/game", None);
             assert_eq!(sup.level, "partial");
-            assert!(sup.reasons.iter().any(|r| r == "no key file: press A on the title screen yourself"), "{:?}", sup.reasons);
+            assert!(sup.reasons.iter().any(|r| r == KEY_FILE_LOWER_CASE), "{:?}", sup.reasons);
+            assert!(!sup.reasons.iter().any(|r| r == "no key file: press A on the title screen yourself"), "{:?}", sup.reasons);
             // Bench's own camera pin needs none of the port's switches (owner, 2026-12-05)
             assert!(d.profile.has("camera_pin") && d.profile.has("clock_pin"), "{name}");
             assert!(!sup.reasons.iter().any(|r| r.contains("cannot pin the camera")), "{:?}", sup.reasons);

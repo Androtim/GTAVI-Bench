@@ -1157,7 +1157,13 @@ impl Service for RealService {
         out.lines.push(format!("play log: {}", if extras.play_log_is_stdout { "<run folder>\\stdout.txt (the port's stderr)".to_string() }
             else if let Some(p) = prof.data["launch"]["play_log_stdout"].as_str() { format!("the path after {p:?} on its stdout") } else { "none".into() }));
         out.lines.push(format!("title press: {}", match lp.files.keys().find(|k| k.ends_with("_keys_file")) {
-            Some(k) if prof.has("key_file_input") => format!("key file ({k})"),
+            // 1.0.15: a key file the build may not take (Arbor-mix's locked releases: a lower-case
+            // variable in its environment), confirmed in the run by its play log
+            Some(k) if prof.has("key_file_input") => match prof.data.pointer("/launch/keys_taken_log").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                Some(m) => format!("key file ({}, in the environment); Bench presses A once the play log says {m:?}, else press A yourself (KEY_FILE_NOT_TAKEN)",
+                    lp.env.keys().find(|e| e.eq_ignore_ascii_case(k)).cloned().unwrap_or_else(|| k.clone())),
+                None => format!("key file ({k})"),
+            },
             _ if prof.data.pointer("/launch/self_title_press").map(|v| !vstr(v).is_empty()).unwrap_or(false) =>
                 format!("the port's own automation: {}", vstr(&prof.data["launch"]["self_title_press"])),
             _ => "none".into(),

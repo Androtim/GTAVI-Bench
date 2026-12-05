@@ -9206,11 +9206,11 @@
   "victory-locked": {
    "version": "1.1.0",
    "status": "unverified",
-   "title": "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches, key file and settings are ignored",
+   "title": "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches and settings are ignored, its key file goes through a lower-case variable",
    "file": "victory.toml",
    "capabilities": {
     "settings": [],
-    "key_file_input": null,
+    "key_file_input": "victory_KEYS_FILE (lower-case name: the locked build clears only upper-case VICTORY_* names, and reads this one in any case): '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed; taken only if its play log says so, else press A yourself",
     "live_settings": null,
     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "clock_pin": "external: the title's clock-pause flag (same map)",
@@ -9231,7 +9231,7 @@
     "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: external: the title's clock-pause flag (same map)",
-    "title-screen press: no key file",
+    "title-screen press: victory_KEYS_FILE (lower-case name: the locked build clears only upper-case VICTORY_* names, and reads this one in any case): '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed; taken only if its play log says so, else press A yourself",
     "compile count: stats-line-being-made",
     "settings read back: victory-play-log"
    ],
@@ -9309,7 +9309,8 @@
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
-      "VICTORY_SKIP_WARM_DIALOG": "1"
+      "VICTORY_SKIP_WARM_DIALOG": "",
+      "victory_KEYS_FILE": "{run}/keys.txt"
      },
      "runtime": {
       "env": "VICTORY_STREAMLINE_DIR",
@@ -9343,19 +9344,20 @@
      "set": {
       "VICTORY_WARMUP_RESTART": "0",
       "VICTORY_MOUSE_CAPTURE": "0",
-      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "VICTORY_KEYS_FILE": "",
       "VICTORY_LIVE_FILE": "{run}/live.txt",
       "VICTORY_SCRIPTED_INPUT_ONLY": "1",
       "VICTORY_ADVISOR_FIRST": "0"
      },
-     "preload_in_stdout": true
+     "preload_in_stdout": true,
+     "keys_taken_log": "keys are read from a file as it grows"
     },
     "camera": {
      "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+\\.dll"
     },
     "capabilities": {
      "settings": [],
-     "key_file_input": "",
+     "key_file_input": "victory_KEYS_FILE (lower-case name: the locked build clears only upper-case VICTORY_* names, and reads this one in any case): '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed; taken only if its play log says so, else press A yourself",
      "live_settings": "",
      "real_input_ignored": "",
      "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
@@ -9598,12 +9600,17 @@
     ],
     "id": "victory-locked",
     "status": "unverified",
-    "title": "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches, key file and settings are ignored",
+    "title": "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches and settings are ignored, its key file goes through a lower-case variable",
     "evidence": [
      {
       "repo": "github.com/0Arbor0/Arbor-mix",
       "commit": "350fbe0e9077f8d502fb3d9b36976da550292570",
       "note": "static read 2026-12-05: apps/victory/src/locked.rs (profiles), play.rs prepare() (KEPT, --set dropped, VICTORY_LOCKED), main.rs (only play/preload/warm/get-dlss/get-d3d12), crates/victory-hle/src/modules/gameinput.rs:1511 (VICTORY_KEYS_FILE read from the environment only); README: release exes are locked builds"
+     },
+     {
+      "repo": "github.com/0Arbor0/Arbor-mix",
+      "commit": "fddcfab",
+      "note": "v1.0.1, static read 2026-12-05: apps/victory/src/play.rs:1070-1073 clears only std::env::vars_os() names with k.starts_with(\"VICTORY_\") (case-sensitive) outside KEPT; crates/victory-hle/src/modules/gameinput.rs:1507-1551 reads std::env::var_os(\"VICTORY_KEYS_FILE\") (GetEnvironmentVariableW, any case) on the first input poll and logs 'keys are read from a file as it grows'; the release exes Arbor-mix-fps/pw-v1.0.1.exe contain both strings. Unverified in game"
      }
     ]
    }

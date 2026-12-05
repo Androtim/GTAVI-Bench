@@ -57,7 +57,9 @@ The benchmark game save is built in. The tool copies it into each run. It never 
 1. It checks the machine (free memory, other heavy programs) and notes what it finds in the report.
    It never closes any of your programs.
 2. It starts the game through the port in the background, muted, and presses the button on the
-   title screen once.
+   title screen once. Arbor-mix's release exes (locked builds) take that press through a
+   key file Bench names in a lower-case variable; if a build does not take it, the tool tells you to
+   press A yourself.
 3. When the world has loaded, it plays the benchmark: **16 shots**, 226 seconds in all. There are
    indoor and outdoor shots, still and moving ones, with the time of day fixed at noon. Each shot
    is measured for 12 seconds after a short settling time. Loading takes as long as the game takes

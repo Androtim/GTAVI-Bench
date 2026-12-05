@@ -2848,6 +2848,7 @@
                 "PORTWATCH_CLOSEST",
                 "SHOT_FOV_NOT_SET",
                 "PROFILE_SETTINGS_NOT_SET",
+                "KEY_FILE_NOT_TAKEN",
                 "CLOCK_NOT_HELD",
                 "FOCUS_UNAVAILABLE",
                 "HOST_NOT_QUIET",

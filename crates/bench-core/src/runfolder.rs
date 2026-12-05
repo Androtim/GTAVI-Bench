@@ -541,6 +541,15 @@ pub fn switches_dropped(line: &str, wanted: &[String]) -> Option<Vec<String>> {
     Some(wanted.iter().filter(|w| !w.is_empty() && !taken.contains(w.as_str())).cloned().collect())
 }
 
+/// Whether a port's play log shows that it opened Bench's key file: a line holding `marker`
+/// (`[launch] keys_taken_log`). 1.0.15: Arbor-mix's locked releases take the key file only through
+/// a lower-case variable (`victory_KEYS_FILE`); their switch line never lists it, but their input
+/// module logs "keys are read from a file as it grows (VICTORY_KEYS_FILE) file=..." when it opens
+/// it. ANSI colours (a log copied from stdout) are ignored; an empty marker is never found.
+pub fn key_file_taken(log: &str, marker: &str) -> bool {
+    !marker.is_empty() && log.lines().any(|l| framelogs::strip_ansi(l).contains(marker))
+}
+
 fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalClock>) {
     static TIMES: OnceLock<regex::Regex> = OnceLock::new();
     static WIN: OnceLock<regex::Regex> = OnceLock::new();
@@ -808,6 +817,25 @@ mod tests {
         assert_eq!(switches_dropped(minivi, &want), Some(vec!["VICTORY_BENCH_CSV".to_string()]));
         let (console, sw) = parse_switch_line(minivi.trim_end());
         assert_eq!((console.as_deref(), sw.get("VICTORY_MENU_CONSOLE").map(String::as_str)), (Some("series-x"), Some("series-x")));
+    }
+
+    /// 1.0.15: a locked Arbor-mix build takes the key file through `victory_KEYS_FILE`; its switch
+    /// line does not list it, its input module's line does (the plain Arbor-mix v1.0.1 run of
+    /// 2026-12-05, play log lines 33-34, user folder renamed).
+    #[test]
+    fn a_play_log_tells_whether_the_key_file_was_taken() {
+        let marker = "keys are read from a file as it grows";
+        let log = "# console=series-x build=release switches: VICTORY_DLSS=quality VICTORY_LOCKED=Arbor-mix PortWatch\n\
+            2026-12-05T08:15:36.928359Z  INFO victory_hle::modules::gameinput: GameInputCreate\n\
+            2026-12-05T08:15:36.928625Z  INFO victory_hle::modules::gameinput::host: keys are read from a file as it grows (VICTORY_KEYS_FILE) file=C:\\Users\\Alex\\r1/keys.txt\n";
+        assert!(key_file_taken(log, marker));
+        // the switch line alone says nothing of it: not taken
+        assert!(!key_file_taken(log.lines().next().unwrap(), marker));
+        assert!(!key_file_taken("", marker));
+        // coloured, as on stdout
+        assert!(key_file_taken("\x1b[2m2026-12-05T08:15:36Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mvictory_hle::modules::gameinput::host\x1b[0m\x1b[2m:\x1b[0m keys are read from a file as it grows (VICTORY_KEYS_FILE)", marker));
+        // no marker in the profile: never "taken" by accident
+        assert!(!key_file_taken(log, ""));
     }
 
     #[test]

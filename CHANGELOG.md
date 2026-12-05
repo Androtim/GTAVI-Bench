@@ -6,6 +6,17 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.15] - 2026-12-05
+
+### Fixed
+
+- **Bench presses A on the title screen of Arbor-mix's locked release builds (fps, pw) too.** These builds clear Bench's switches and its upper-case `VICTORY_*` variables at start, so until now the tool said to press A yourself on every run.
+  - **How:** the build clears only names that start with upper-case `VICTORY_`, but reads its key file through Windows' environment lookup, which ignores case. Bench now names the key file in the lower-case `victory_KEYS_FILE` for these builds only, and presses A through it as on other ports. It relies on that case-insensitive read (Arbor-mix v1.0.1, `fddcfab`, read from source); a later Arbor release could close it.
+  - **Nothing else goes through:** the key file is the only lower-case variable Bench sets for them; it changes no game setting. The ignored `--set VICTORY_KEYS_FILE=` switch and the ignored `VICTORY_SKIP_WARM_DIALOG` are no longer passed to these builds.
+  - **Confirmed at run time:** Bench presses only once the build's play log says "keys are read from a file as it grows". If the log has not said it 10 s after the title screen could take a press, the run goes on and you press A yourself: the overlay and app say so, with the reason, and the report gets a warning (`KEY_FILE_NOT_TAKEN`), never an invalid run.
+  - Before the run, the plan, the warnings and `detect` say Bench presses A through the key file when the build takes it, else press A yourself (`KEY_FILE_UNCONFIRMED`, shown before Run, not reported).
+- Not run in game (code and tests written; tests not yet run when written): **unverified in game**.
+
 ## [1.0.14] - 2026-12-05
 
 ### Changed

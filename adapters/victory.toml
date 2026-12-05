@@ -368,7 +368,7 @@ note = "static survey 2026-12-04: crates/victory-gpu/src/xess.rs:152-168 (VICTOR
 [[variant]]                     # Arbor-mix's release exes: a `play` build with its profile compiled in
 id = "victory-locked"
 status = "unverified"           # never run by Bench; read from source (0Arbor0/Arbor-mix 350fbe0)
-title = "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches, key file and settings are ignored"
+title = "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches and settings are ignored, its key file goes through a lower-case variable"
 [variant.detect]
 priority = 7
 # not {P}_LOCKED: the layer reads it (the F1 menu stays shut), so every Arbor-mix build has it,
@@ -386,10 +386,17 @@ files_required = ["(a locked release exe, never a source tree)"]
 [variant.capabilities]
 # play::prepare (locked): `--set` is left out, every VICTORY_* variable but the folders (play::KEPT:
 # HOME, ADAPTER, CONFIG, GAME_DIR, CACHE_DIR, DATA_DIR, STREAMLINE_DIR, FIDELITYFX_DIR, LOG) is
-# cleared, and the F1 menu's file is not read: no key file, no live file, no per-frame log, no
-# setting the tool can choose. The save, cache and home folders still reach it.
+# cleared, and the F1 menu's file is not read: no live file, no per-frame log, no setting the tool
+# can choose. The save, cache and home folders still reach it.
 settings = []
-key_file_input = ""
+# 1.0.15 (owner, 2026-12-05: "Implement it now"): the key file, through `victory_KEYS_FILE` in the
+# launch environment ([variant.launch.env] below). play.rs prepare() clears only names that start
+# with the upper-case "VICTORY_" (`k.starts_with("VICTORY_")`, a case-sensitive match), and
+# gameinput.rs reads `std::env::var_os("VICTORY_KEYS_FILE")`, which on Windows finds a variable
+# whatever its case (GetEnvironmentVariableW). It changes no setting: the file only holds key
+# presses. A build that closes the gap is seen at run time ([variant.launch] keys_taken_log): Bench
+# then says "press A yourself" (KEY_FILE_NOT_TAKEN, a warning)
+key_file_input = "victory_KEYS_FILE (lower-case name: the locked build clears only upper-case VICTORY_* names, and reads this one in any case): '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed; taken only if its play log says so, else press A yourself"
 live_settings = ""
 real_input_ignored = ""
 # the tool's own pin, as for `victory`: a patch of the title image in memory that needs none of the
@@ -403,6 +410,23 @@ clock_pin = "external: the title's clock-pause flag (same map)"
 # (10 to 30 minutes), printed on stdout; the window wait goes on while it runs. Never under Bench
 # since 1.0.13 (write_preload_mark below); kept for a mark that could not be written
 preload_in_stdout = true
+# 1.0.15: the play log's line when the build opens the key file (victory-hle gameinput.rs live(),
+# right after GameInputCreate: "keys are read from a file as it grows (VICTORY_KEYS_FILE) file=...";
+# seen in the plain Arbor-mix run of 2026-12-05 09:14, play log lines 33-34). Presses wait for it;
+# without it by the title screen, Bench tells the user to press A (KEY_FILE_NOT_TAKEN)
+keys_taken_log = "keys are read from a file as it grows"
+[variant.launch.set]
+# `--set` is dropped by a locked build: the key file goes through the environment instead ("" here
+# removes the switch from the command line, layers::launch_plan)
+"{P}_KEYS_FILE" = ""
+[variant.launch.env]
+# the ONLY lower-case variable Bench passes (owner, 2026-12-05): the lock keeps the build's settings
+# as measured, and a key file changes none of them. Any other lower-case {p}_* name would get around
+# the lock; owner_layers.rs `a_locked_build_gets_only_the_key_file_in_lower_case` fails on one
+"{p}_KEYS_FILE" = "{run}/keys.txt"
+# not passed: NVIctory's warm-up dialog switch is no Arbor-mix switch (fddcfab: never read), and
+# the lock clears it; the locked build's environment holds only its folders and the key file
+"{P}_SKIP_WARM_DIALOG" = ""
 [variant.shader_cache]
 # play.rs forced_preload: a locked build preloads its WHOLE pipeline book (`preload`: shaders, `warm`
 # of every pipeline, no used list; 85,882 pipelines, about 38 min, 2026-12-05) before its window
@@ -432,6 +456,10 @@ note = "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality 
 repo = "github.com/0Arbor0/Arbor-mix"
 commit = "350fbe0e9077f8d502fb3d9b36976da550292570"
 note = "static read 2026-12-05: apps/victory/src/locked.rs (profiles), play.rs prepare() (KEPT, --set dropped, VICTORY_LOCKED), main.rs (only play/preload/warm/get-dlss/get-d3d12), crates/victory-hle/src/modules/gameinput.rs:1511 (VICTORY_KEYS_FILE read from the environment only); README: release exes are locked builds"
+[[variant.evidence]]
+repo = "github.com/0Arbor0/Arbor-mix"
+commit = "fddcfab"
+note = "v1.0.1, static read 2026-12-05: apps/victory/src/play.rs:1070-1073 clears only std::env::vars_os() names with k.starts_with(\"VICTORY_\") (case-sensitive) outside KEPT; crates/victory-hle/src/modules/gameinput.rs:1507-1551 reads std::env::var_os(\"VICTORY_KEYS_FILE\") (GetEnvironmentVariableW, any case) on the first input poll and logs 'keys are read from a file as it grows'; the release exes Arbor-mix-fps/pw-v1.0.1.exe contain both strings. Unverified in game"
 
 [[variant]]                     # MiniVI: the F1b play front-end with MiniVI.exe binary name and shader pre-warm
 id = "minivi"

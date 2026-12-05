@@ -83,7 +83,9 @@ fn ipc_commands_answer_with_camel_case_json() {
     assert_eq!(plan[0], json!({"code": "PORTWATCH_CLOSEST", "text": pw["notExact"]["warning"], "blocks": false}), "{plan}");
     let locked = invoke(&w, "plan_warnings", json!({"layer": "C:\\layers\\cold-locked\\victory-fps.exe", "game": "D:\\Games\\GTAVI", "presetId": "series-x-default", "overrides": {}})).unwrap();
     let codes: Vec<&str> = locked.as_array().unwrap().iter().map(|x| x["code"].as_str().unwrap()).collect();
-    assert_eq!(codes, ["PRESS_A_YOURSELF", "CACHE_NOT_WARM"], "{locked}");
+    // 1.0.15: Bench presses A through the locked build's lower-case key-file variable, or says to
+    assert_eq!(codes, ["KEY_FILE_UNCONFIRMED", "CACHE_NOT_WARM"], "{locked}");
+    assert!(locked[0]["text"].as_str().unwrap().contains("press A on the title screen yourself"), "{locked}");
     // a camera that can't be pinned: a refusal, not a warning (owner, 2026-12-05: "no, refuse such runs")
     let refused = invoke(&w, "plan_warnings", json!({"layer": "C:\\layers\\nomap\\victory.exe", "game": "D:\\Games\\GTAVI", "presetId": "series-x-default", "overrides": {}})).unwrap();
     assert_eq!(refused, json!([{"code": "CAMERA_NOT_PINNED", "blocks": true,

@@ -1275,6 +1275,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if let Some(e) = run.event("profile-settings", &[("set", json!(false))]) {
         flags.add("PROFILE_SETTINGS_NOT_SET", "warn", format!("the title's profile settings were not written: {}", e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
+    // 1.0.15: a key file the port never showed it took (Arbor-mix's locked releases read it through a
+    // lower-case variable; a build that stops doing so): Bench sent no press, the user pressed A. A
+    // warning with its reason, never invalid (owner, 2026-12-05: "Bench warns; it does not invalidate")
+    if let Some(e) = run.event("key-file-not-taken", &[]) {
+        flags.add("KEY_FILE_NOT_TAKEN", "warn", format!("the port did not take Bench's key file ({}), so the title screen was left to the user",
+            e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
     let gate_of = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("stream-gate") && e["phase"] == json!("end") && e["segment"] == json!(id));
     // the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
     let mut steady: Vec<(f64, f64)> = vec![];

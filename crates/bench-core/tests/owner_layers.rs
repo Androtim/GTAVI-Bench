@@ -395,6 +395,39 @@ fn generic_profile_is_isolated() {
     assert_eq!(ex.cwd.as_deref(), Some(RUN));
 }
 
+/// 1.0.15 (owner, 2026-12-05: "Implement it now"): Arbor-mix's locked releases clear only
+/// upper-case `VICTORY_*` names outside their folders (fddcfab play.rs:1070-1073) and read the key
+/// file with `std::env::var_os("VICTORY_KEYS_FILE")`, which finds it in any case
+/// (gameinput.rs:1511). Bench passes the key file as `victory_KEYS_FILE` in the environment, and
+/// NOTHING else in lower case: the lock keeps the build's settings as measured, and any other
+/// lower-case `victory_*` name would get around it. Every `victory_` name (any case) in the
+/// launch environment is the key file or one of the folders the build keeps (play::KEPT).
+#[test]
+fn a_locked_build_gets_only_the_key_file_in_lower_case() {
+    const KEPT: [&str; 9] = ["VICTORY_HOME", "VICTORY_ADAPTER", "VICTORY_CONFIG", "VICTORY_GAME_DIR", "VICTORY_CACHE_DIR", "VICTORY_DATA_DIR",
+        "VICTORY_STREAMLINE_DIR", "VICTORY_FIDELITYFX_DIR", "VICTORY_LOG"];
+    let (p, lp, _) = plan("victory-locked");
+    let keys = format!(r"{RUN}/keys.txt");
+    assert_eq!(lp.env.get("victory_KEYS_FILE"), Some(&keys), "{:?}", lp.env);
+    for k in lp.env.keys().filter(|k| k.to_ascii_uppercase().starts_with("VICTORY_")) {
+        assert!(k == "victory_KEYS_FILE" || KEPT.contains(&k.as_str()), "the locked build's environment carries {k}: only the key file and its folders may be there");
+    }
+    let lower: Vec<&String> = lp.env.keys().filter(|k| k.to_ascii_uppercase().starts_with("VICTORY_") && !k.starts_with("VICTORY_")).collect();
+    assert_eq!(lower, ["victory_KEYS_FILE"], "the one lower-case name");
+    // no `--set` for the key file (the build drops them all); the runner finds the file all the same
+    assert!(!lp.argv.iter().any(|a| a.to_ascii_uppercase().starts_with("VICTORY_KEYS_FILE=")), "{:?}", lp.argv);
+    assert_eq!(lp.files.get("victory_keys_file"), Some(&keys));
+    // the key file changes no setting: the profile still sets none, and its capability says how
+    assert!(p.cap("settings").and_then(|s| s.as_array()).is_some_and(|a| a.is_empty()));
+    assert!(p.cap("key_file_input").and_then(|c| c.as_str()).unwrap_or("").starts_with("victory_KEYS_FILE (lower-case name"), "{:?}", p.cap("key_file_input"));
+    // the run confirms it from the play log's line (runner KeysTaken)
+    assert_eq!(p.data["launch"]["keys_taken_log"], "keys are read from a file as it grows");
+    // the plain profile keeps its `--set` key file and no lower-case name
+    let (_, v, _) = plan("victory");
+    assert!(v.argv.iter().any(|a| a == &format!("VICTORY_KEYS_FILE={keys}")), "{:?}", v.argv);
+    assert!(!v.env.keys().any(|k| k.to_ascii_uppercase().starts_with("VICTORY_") && !k.starts_with("VICTORY_")), "{:?}", v.env);
+}
+
 /// Arbor-mix's locked releases (victory-locked, the owner's victory-fps.exe of 2026-12-05): the
 /// launcher said "The victory-locked layer cannot pin the camera" before a run. Bench's pin is its
 /// own (an in-memory patch of the title's camera publish, the image found by the camera map's
@@ -413,8 +446,8 @@ fn arbor_mix_locked_pins_the_camera_like_victory() {
     }
     assert_eq!(p.data["camera"]["base_log_regex"], v.data["camera"]["base_log_regex"], "the same loader line");
     assert_eq!(p.data["launch"]["play_log_stdout"], "Log: ", "the locked build prints its play log's path too");
-    // still no key file and no setting (the pin changes none of that)
-    assert!(!p.has("key_file_input") && !p.supports_setting("upscaler"));
+    // still no setting (the pin changes none of that); the key file since 1.0.15 (below)
+    assert!(p.has("key_file_input") && !p.supports_setting("upscaler"));
     let rx = regex::Regex::new(p.data["camera"]["base_log_regex"].as_str().unwrap()).unwrap();
     let dir = r"C:\Users\Alex\Documents\GTAVI-Bench\cache\standard\images/native-1440p-upscaler-quality-sdr";
     let play_log = [
