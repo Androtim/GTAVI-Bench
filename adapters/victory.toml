@@ -450,6 +450,12 @@ message = "MiniVI's --fg-type offers auto, dlss and fsr"
 # value outside them is ignored without a word (the run would take play's --dlss quality)
 forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
 message = "MiniVI offers no DLSS ultraperformance mode"
+[variant.launch.set]
+# MiniVI's source (714cf5f, apps/victory/src/play.rs) has none of these three: the family's
+# switches are dropped here ("" = not in this build), not passed to a build that ignores them
+"{P}_LIVE_FILE" = ""
+"{P}_SCRIPTED_INPUT_ONLY" = ""
+"{P}_ADVISOR_FIRST" = ""
 [variant.launch.env]
 # play.rs is_interactive_console(): never a [Y/n] question on a console nobody reads (NVIDIA's,
 # AMD's or Microsoft's files offered for download; MFG Unlocker on RTX 20/30). In play::KEPT.

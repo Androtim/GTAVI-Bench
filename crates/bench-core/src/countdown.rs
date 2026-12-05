@@ -25,6 +25,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::status::{Stage, Typical};
+use crate::warmstats::Basis;
 
 /// A wait still running is never shown as over: at least this much of it is left until it ends
 /// (or until its timeout is nearer).
@@ -291,6 +292,9 @@ pub struct TotalClock {
     precompile_seen: bool,
     /// "Warm shaders and run": the warm-up before the measured route.
     pub warm: Option<WarmPart>,
+    /// The title screen and world waits learned from earlier runs (this port's, else other ports':
+    /// bench_core::loadstats); None: nothing recorded, the typical waits.
+    pub load: Option<crate::loadstats::LoadExpectation>,
     /// Preparing: 0 before the PC measurement, 2 after it.
     prep_done: u8,
     countdown: Countdown,
@@ -308,7 +312,7 @@ impl TotalClock {
         for s in learned.stream_s.iter().rev().take(5) {
             stream.observe(*s);
         }
-        let camera = WaitStats::new(learned.camera_s.unwrap_or_else(|| g("typical_camera_s", 60.0)), f64::INFINITY);
+        let camera = WaitStats::new(learned.camera_s.unwrap_or_else(|| g("typical_camera_s", 10.0)), f64::INFINITY);
         TotalClock {
             typical: Typical::from_config(cfg),
             pretest_s: if pretest_s.is_finite() { pretest_s.max(0.0) } else { 0.0 },
@@ -321,6 +325,7 @@ impl TotalClock {
             precompile_planned: false,
             precompile_seen: false,
             warm: None,
+            load: None,
             prep_done: 0,
             countdown: Countdown::default(),
         }
@@ -348,9 +353,23 @@ impl TotalClock {
         self.stream.estimate() + all_gates * self.stream.estimate() + if timed_s.is_finite() { timed_s.max(0.0) } else { 0.0 }
     }
 
-    /// Title screen and world waits: the learned load split in the typical proportion, else typical.
+    /// Where the title screen and world waits come from: this port's own earlier runs, other
+    /// ports' runs on this machine, or the fixed typical waits.
+    pub fn load_basis(&self) -> Basis {
+        match (self.load, self.warm.and_then(|w| w.load_s).filter(|l| l.is_finite() && *l > 0.0)) {
+            (Some(l), _) => l.basis,
+            (None, Some(_)) => Basis::ThisLayer,
+            (None, None) => Basis::Default,
+        }
+    }
+
+    /// Title screen and world waits: the learned ones per phase (this port's runs, else other
+    /// ports'), else the warm-up's learned load split in the typical proportion, else typical.
     fn title_world(&self) -> (f64, f64) {
         let t = self.typical;
+        if let Some(l) = self.load {
+            return (l.title_s.max(0.0), l.world_s.max(0.0));
+        }
         match self.warm.and_then(|w| w.load_s).filter(|l| l.is_finite() && *l > 0.0) {
             Some(l) => {
                 let sum = (t.title_s + t.world_s).max(1e-9);
@@ -368,7 +387,8 @@ impl TotalClock {
             "pretest_s": r(self.pretest_s),
             "precompile_s": if self.precompile_planned { serde_json::json!(r(self.preload.estimate())) } else { serde_json::Value::Null },
             "precompile_left_s": self.preload_left_s.map(r),
-            "title_s": r(title_s), "world_s": r(world_s), "load_learned": self.warm.and_then(|w| w.load_s).is_some(),
+            "title_s": r(title_s), "world_s": r(world_s), "load_learned": self.load_basis() != Basis::Default,
+            "load_basis": self.load_basis(),
             "settle_s": r(self.warm.map(|w| w.settle_s).unwrap_or(self.typical.settle_s)),
             "camera_s": r(self.camera.estimate()),
             "warmup_after_ready_s": self.warm.map(|w| r(w.after_ready_s)),
@@ -721,9 +741,9 @@ mod tests {
         k.expect_precompile(150.0);
         let (v, est) = k.raw(at0, timed).unwrap();
         assert!(est);
-        // precompile 150, PC 12, title 60, world 90, settle 10, warm-up 326, back to the start 10,
+        // precompile 150, PC 12, title 26, world 42, settle 10, warm-up 326, back to the start 10,
         // two gates 20, the measured route 256
-        assert_eq!(v, 150.0 + 12.0 + 60.0 + 90.0 + 10.0 + 326.0 + 10.0 + 20.0 + timed);
+        assert_eq!(v, 150.0 + 12.0 + 26.0 + 42.0 + 10.0 + 326.0 + 10.0 + 20.0 + timed);
         // the old start (no precompile, no warm-up): 8:50 shown at 15:49
         let mut old = TotalClock::new(&serde_json::json!({}), 12.0, 20.0, &Learned::default());
         old.gates = k.gates.clone();
@@ -740,6 +760,39 @@ mod tests {
         // a skipped precompile (the cache already held every shader) is no longer counted
         h.precompile_done();
         assert_eq!(h.raw(at0, timed).unwrap().0, vh - 145.0);
+    }
+
+    /// The owner's 2026-12-05 MiniVI "short" run: 363 s shown at the start, 241 s taken. The first run
+    /// of a port has no loading history: its estimate comes from the other ports' runs on this
+    /// machine, and from the realistic fixed defaults only when nothing is recorded at all.
+    #[test]
+    fn a_ports_first_run_is_estimated_from_other_ports_then_from_the_defaults() {
+        use crate::loadstats::{LoadRecord, LoadStats};
+        let rec = |layer: &str, t: f64, w: f64| LoadRecord { at: 1.0, layer: layer.into(), title_s: t, world_s: w };
+        let timed = 91.0;
+        let at0 = At { stage: Stage::Preparing, ..Default::default() };
+        let total = |stats: &LoadStats, layer: &str| {
+            let mut k = TotalClock::new(&serde_json::json!({}), 12.0, 20.0, &Learned::default());
+            k.load = stats.expect(layer);
+            (k.raw(at0, timed).unwrap().0, k.load_basis(), k.parts(timed))
+        };
+        // nothing learned anywhere: the fixed defaults (title 26, world 42, settle 26, camera 10), far
+        // under the old 60/90/30/60 (a 363 s start for this run)
+        let (v, basis, p) = total(&LoadStats::default(), "minivi");
+        assert_eq!((v, basis, p["load_learned"].as_bool()), (12.0 + 26.0 + 42.0 + 26.0 + 10.0 + timed, Basis::Default, Some(false)));
+        assert!(v < 241.0 + 40.0 && v > 241.0 - 40.0, "{v}");
+        // other ports' runs: the median per phase, and the basis is said
+        let mut s = LoadStats::default();
+        for r in [rec("longroad", 28.0, 46.0), rec("mandy", 23.0, 62.0), rec("arbor", 32.0, 52.0)] {
+            s.add(r);
+        }
+        let (v, basis, p) = total(&s, "minivi");
+        assert_eq!((v, basis), (12.0 + 28.0 + 52.0 + 26.0 + 10.0 + timed, Basis::OtherLayers));
+        assert_eq!((p["load_learned"].as_bool(), p["load_basis"].as_str(), p["title_s"].as_f64(), p["world_s"].as_f64()), (Some(true), Some("other-layers"), Some(28.0), Some(52.0)));
+        // this port's own history wins over the others'
+        s.add(rec("minivi", 22.0, 39.0));
+        let (v, basis, p) = total(&s, "minivi");
+        assert_eq!((v, basis, p["load_basis"].as_str()), (12.0 + 22.0 + 39.0 + 26.0 + 10.0 + timed, Basis::ThisLayer, Some("this-layer")));
     }
 
     #[test]

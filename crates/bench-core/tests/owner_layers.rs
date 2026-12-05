@@ -215,6 +215,11 @@ fn minivi_plan() {
         assert!(lp.argv.iter().any(|a| a == want), "{want}: {:?}", lp.argv);
     }
     assert!(!lp.argv.iter().any(|a| a.starts_with("VICTORY_BENCH_CSV=")), "no per-frame log: {:?}", lp.argv);
+    // the switches MiniVI's source (714cf5f) does not have are not passed to it
+    for gone in ["VICTORY_LIVE_FILE", "VICTORY_SCRIPTED_INPUT_ONLY", "VICTORY_ADVISOR_FIRST"] {
+        assert!(!lp.argv.iter().any(|a| a.starts_with(&format!("{gone}="))), "{gone} passed to MiniVI: {:?}", lp.argv);
+    }
+    assert!(!lp.files.contains_key("victory_live_file"), "no live file for MiniVI: {:?}", lp.files);
     assert_eq!(lp.env["VICTORY_HOME"], r"C:\cache\home-x/localappdata/victory");
     assert_eq!(lp.env["VICTORY_NO_CONSOLE"], "1");
     assert_eq!(p.data["launch"]["play_log_stdout"], "Log: ");

@@ -94,10 +94,10 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 #                             # (shader warm-up never gives up: it ends when it is done, when the game exits, or on Cancel)
 
 [overlay]                     # the in-game status panel's "TOTAL TIME LEFT: about m:ss - <wait>": every wait still ahead, at:
-# typical_title_s = 60        # typical seconds from launch to the title screen
-# typical_world_s = 90        # from the title screen to the world
-# typical_settle_s = 30       # from world entry to settled
-# typical_camera_s = 60       # ready to the shots' start (camera pin, clock, tools); then as seen in this session
+# typical_title_s = 26        # launch to the title screen, used only when no run has recorded its loading (else this port's, else other ports' median)
+# typical_world_s = 42        # from the title screen to the world (same rule)
+# typical_settle_s = 26       # from world entry to settled
+# typical_camera_s = 10       # ready to the shots' start (camera pin, clock, tools); then as seen in this session
 # typical_stream_s = 10       # one streaming gate; then the median with the gates seen (this run and earlier passes), at most [stream] timeout_s
 # typical_preload_s = 300     # the port precompiling its shaders before its window ([prewarm]), until its own progress lines give the time left
 

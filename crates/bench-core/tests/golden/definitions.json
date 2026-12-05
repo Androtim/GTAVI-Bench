@@ -9777,9 +9777,9 @@
       "VICTORY_WARMUP_RESTART": "0",
       "VICTORY_MOUSE_CAPTURE": "0",
       "VICTORY_KEYS_FILE": "{run}/keys.txt",
-      "VICTORY_LIVE_FILE": "{run}/live.txt",
-      "VICTORY_SCRIPTED_INPUT_ONLY": "1",
-      "VICTORY_ADVISOR_FIRST": "0"
+      "VICTORY_LIVE_FILE": "",
+      "VICTORY_SCRIPTED_INPUT_ONLY": "",
+      "VICTORY_ADVISOR_FIRST": ""
      }
     },
     "camera": {

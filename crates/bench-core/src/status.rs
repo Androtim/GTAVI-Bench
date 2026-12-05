@@ -910,7 +910,7 @@ pub struct Typical {
 
 impl Default for Typical {
     fn default() -> Self {
-        Typical { title_s: 60.0, world_s: 90.0, settle_s: 30.0 }
+        Typical { title_s: 26.0, world_s: 42.0, settle_s: 26.0 }
     }
 }
 
@@ -1616,15 +1616,15 @@ mod tests {
     #[test]
     fn estimate() {
         let t = Typical::default();
-        assert_eq!(estimate_total_left(Stage::Preparing, 0.0, t, 200.0), Some(380.0));
-        assert_eq!(estimate_total_left(Stage::Title, 0.0, t, 200.0), Some(320.0));
-        assert_eq!(estimate_total_left(Stage::WaitingWorld, 30.0, t, 200.0), Some(60.0 + 30.0 + 200.0));
+        assert_eq!(estimate_total_left(Stage::Preparing, 0.0, t, 200.0), Some(294.0));
+        assert_eq!(estimate_total_left(Stage::Title, 0.0, t, 200.0), Some(268.0));
+        assert_eq!(estimate_total_left(Stage::WaitingWorld, 20.0, t, 200.0), Some(22.0 + 26.0 + 200.0));
         // past the typical length: a floor, never zero
-        assert_eq!(estimate_total_left(Stage::WaitingWorld, 300.0, t, 200.0), Some(15.0 + 30.0 + 200.0));
+        assert_eq!(estimate_total_left(Stage::WaitingWorld, 300.0, t, 200.0), Some(15.0 + 26.0 + 200.0));
         assert_eq!(estimate_total_left(Stage::Settling, 40.0, t, 200.0), Some(205.0));
         assert_eq!(estimate_total_left(Stage::Measuring, 0.0, t, 200.0), None);
         let c = Typical::from_config(&serde_json::json!({"typical_world_s": 120.0, "typical_settle_s": -1}));
-        assert_eq!((c.world_s, c.settle_s), (120.0, 30.0));
+        assert_eq!((c.world_s, c.settle_s), (120.0, 26.0));
     }
 
     #[test]

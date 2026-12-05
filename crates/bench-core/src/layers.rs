@@ -605,7 +605,7 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
     let mut argv: Vec<String> = base_argv.iter().map(|a| expand(a, &vals)).collect();
     let flag = str_of(launch, "set_flag");
     let mut sets: IndexMap<String, String> = launch.get("set").and_then(|s| s.as_object()).into_iter().flatten()
-        .map(|(k, v)| (k.clone(), expand(&py_str(v), &vals))).collect();
+        .map(|(k, v)| (k.clone(), expand(&py_str(v), &vals))).filter(|(_, v)| !v.is_empty()).collect(); // "" in a variant: the switch is not in that build
     for (k, v) in &mapping.channels["set"] {
         sets.insert(k.clone(), py_str(v));
     }

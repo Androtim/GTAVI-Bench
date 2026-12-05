@@ -457,6 +457,8 @@ pub(crate) struct Ctx {
     scan_cache: PathBuf,
     /// The learned shader warm-up lengths (`<tool home>\cache\warmup-stats.json`, bench-core `warmstats`).
     warm_stats: PathBuf,
+    /// The learned title-screen and world loading times (`<tool home>\cache\load-stats.json`, bench-core `loadstats`).
+    load_stats: PathBuf,
     saves_root: Option<PathBuf>,
     overlay: bool,
     overlay_hide: bool,
@@ -677,6 +679,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         out_root: out_root.clone(), out_label, cache_dir, home, cache_folders, cfg: cfg.clone(), camera_map,
         scan_cache: svc.home.join("cache").join("camera-scan"),
         warm_stats: svc.home.join("cache").join("warmup-stats.json"),
+        load_stats: svc.home.join("cache").join("load-stats.json"),
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
         video: video_wanted(req.video, &cfg),
@@ -2671,6 +2674,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let quiet_route = skip.map(|c| (timed - bench_core::warmskip::quiet_saving_s(ctx.path.data["segments"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &c)).max(0.0));
         clock.warm = warm.map(|e| countdown::WarmPart { settle_s: e.settle_s,
             after_ready_s: match quiet_route.filter(|_| cache_warm_now) { Some(r) => r, None => e.after_ready_s(e.route_len_s(timed)) }, load_s: e.load_s });
+        // the loading waits: this port's earlier runs, else the other ports' on this machine (the
+        // owner, 2026-12-05: a first run showed 363 s and took 241 s), else the typical waits
+        clock.load = bench_core::loadstats::LoadStats::load(&ctx.load_stats).expect(&ctx.profile.id);
         // the plan is known: TOTAL TIME LEFT starts from it, not from a total shown before it
         clock.replan();
         let total = clock.raw(countdown::At { stage: st::Stage::Preparing, ..Default::default() }, timed).map(|r| (r.0 * 10.0).round() / 10.0);
@@ -3656,6 +3662,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     let src_name = w.source().map(|s| s.2).unwrap_or("");
                     ready_info["world_source"] = json!(src_name);
                     ev.ev(json!({"event": "first_3d_frame", "t": wt, "detected_at": now(), "source": format!("{src_name} draws")}));
+                    // learn this run's loading (launch to the title screen, then to the world) for the next estimate
+                    if let Some(td) = w.nav.title.detected_t.filter(|td| *td >= t_launch && wt >= *td) {
+                        let mut ls = bench_core::loadstats::LoadStats::load(&ctx.load_stats);
+                        ls.add(bench_core::loadstats::LoadRecord { at: wt, layer: ctx.profile.id.clone(), title_s: td - t_launch, world_s: wt - td });
+                        let saved = ls.save(&ctx.load_stats);
+                        ev.ev(json!({"event": "load-learned", "title_s": td - t_launch, "world_s": wt - td, "saved": saved.is_ok(), "error": saved.err().map(|e| e.to_string())}));
+                    }
                     if let Some(w) = pr.warm.borrow_mut().as_mut() {
                         w.est.start(wt);
                     }

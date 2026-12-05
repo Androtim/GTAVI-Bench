@@ -673,11 +673,11 @@ border and a header band (per-pixel alpha, grayscale-antialiased text), and it s
 phase in capitals (PREPARING, LOADING, TITLE SCREEN, WAITING FOR THE WORLD, SETTLING, MEASURING,
 SCOUTING, WARMING UP SHADERS, CLOSING, WRITING REPORT), then **TOTAL TIME LEFT: m:ss**, the
 time until the game closes on its own (before the timed part an estimate shown as "about", from the
-typical waits in `[overlay] typical_title_s / typical_world_s / typical_settle_s`, defaults 60/90/30 s,
+typical waits in `[overlay] typical_title_s / typical_world_s / typical_settle_s`, defaults 26/42/26 s (the medians of the 2026-12-04/05 runs; the title and world waits are replaced by what earlier runs recorded in `<tool home>\cache\load-stats.json`: this port's newest five, else the median of the other ports' on this machine, `bench_core::loadstats`; the `eta-plan` event's `load_basis` says which: `this-layer`, `other-layers`, `default`),
 plus the pin offset, the timeline and the scouting survey). Since 2026-12-04 (the owner: "total time left
 doesnt try to estimate settling so it just pauses ... make it estimate & count down ... when it is paused
 i want the reason mentioned after") `bench_core::countdown` keeps it counting through every wait: the
-PC measurement, the camera setup (`typical_camera_s`, 60 s) and
+PC measurement, the camera setup (`typical_camera_s`, 10 s) and
 every streaming gate still ahead in the timeline (planned by the path loop's own rule from the camera
 plan; each at the median of `typical_stream_s`, 10 s, and the gate lengths seen in this run and earlier
 passes of the session, never past `[stream] timeout_s`). A wait past its estimate holds at 5 s left
