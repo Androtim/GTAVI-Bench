@@ -61,6 +61,14 @@ pub trait Service: Send + Sync + 'static {
     fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides)
         -> ServiceResult<ShaderCacheCheck>;
 
+    /// The same check for a short run (`short_run`, the launcher's "Short run" checkbox): a cache
+    /// warmed by a short run's warm-up is warm for a short run and only partly warmed for a full one.
+    fn check_shader_cache_for(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool)
+        -> ServiceResult<ShaderCacheCheck> {
+        let _ = short_run;
+        self.check_shader_cache(layer, game, preset_id, overrides)
+    }
+
     /// Seed the Bench shader cache (cold, stale or partial) from the owner's play cache for this
     /// layer: the play cache is only read; the copy goes beside the Bench cache, then into place.
     /// `progress(done bytes, total bytes)` as it copies. Refused while a run is going.
@@ -105,6 +113,12 @@ pub trait Service: Send + Sync + 'static {
 
     /// The scenario's shots, in order (the run view lists them).
     fn shots(&self) -> ServiceResult<Vec<ShotInfo>>;
+
+    /// The scenario path's named shot sets (the short run): the launcher's checkbox label, hint and
+    /// shots, and the timed part's length against the full run's. Empty: the path has none.
+    fn shot_sets(&self) -> ServiceResult<Vec<ShotSetInfo>> {
+        Ok(vec![])
+    }
 
     /// Ask the running run to stop (closes the game, keeps what was recorded). Unknown id: error.
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()>;

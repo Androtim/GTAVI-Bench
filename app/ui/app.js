@@ -20,7 +20,7 @@
   };
 
   // ---------------------------------------------------------------- state
-  let info = null, presets = [], specs = [], shots = [];
+  let info = null, presets = [], specs = [], shots = [], allShots = [], shotSets = [];
   let cfg = null;                       // UserConfig (camelCase)
   const st = {                          // the latest answers, for logic.js
     layerPath: "", det: null, detErr: null, gamePath: "", game: null, gameErr: null,
@@ -43,7 +43,7 @@
   let warmOnly = false;                 // the run view shows a warm-up-only pass (Warm up shaders)
   let warmingFor = "";                 // what the running warm-up-only pass warms
   let warmedFor = "";                   // what a finished warm-up-only pass warmed (layer, game, preset): the notice turns green
-  const warmKey = () => JSON.stringify([cfg.layerPath, cfg.gamePath, cfg.presetId, cfg.overrides]);
+  const warmKey = () => JSON.stringify([cfg.layerPath, cfg.gamePath, cfg.presetId, cfg.overrides, !!cfg.shortRun]);
 
   async function call(name, args) {
     try { return { ok: await invoke(name, args) }; } catch (e) { return { err: typeof e === "object" ? e : { code: "error", message: String(e) } }; }
@@ -184,7 +184,7 @@
     checkPlan();                        // the run's warnings and refusal, asked beside the cache
     const lv = L.layerView(st.layerPath, st.det, st.detErr), gv = L.gameView(st.gamePath, st.game, st.gameErr);
     if (L.shouldCheckCache(lv, gv) && !st.effErr) {
-      const r = await callLimited("check_shader_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides },
+      const r = await callLimited("check_shader_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides, shortRun: !!cfg.shortRun },
         "Checking the shader cache");
       if (!req.cache.isLatest(my)) return;
       // an error or a time-out: say so in the notice (state unknown) instead of waiting for ever
@@ -606,7 +606,10 @@ To run it exactly: ${ne.hint}` : ""),
   async function startRun(warmup, only) {
     const req = { layerPath: cfg.layerPath, gamePath: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides,
       outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, video: cfg.video,
-      evidenceScreenshot: cfg.evidenceScreenshot, warmup, advanced: cfg.advanced };
+      evidenceScreenshot: cfg.evidenceScreenshot, warmup, advanced: cfg.advanced,
+      shortRun: !!cfg.shortRun && L.shortRunView(shotSets).available };
+    // the run screen's shot bars: the short run's 4, else every shot
+    shots = L.runShots(allShots, shotSets, req.shortRun);
     finished = false;
     warmOnly = only;
     warmingFor = only ? warmKey() : "";
@@ -876,7 +879,8 @@ To run it exactly: ${ne.hint}` : ""),
     info = (await call("app_info")).ok;
     presets = (await call("list_presets")).ok || [];
     specs = (await call("list_settings")).ok || [];
-    shots = (await call("shots")).ok || [];
+    allShots = shots = (await call("shots")).ok || [];
+    shotSets = (await call("shot_sets")).ok || [];
     // No port is filled in at launch (owner, 2026-12-04); the saved one stays in the
     // config file for the CLI until one is picked here (L.startupConfig / L.configToSave).
     ({ cfg, keptLayer } = L.startupConfig((await call("load_config")).ok, info.elevatedStart));
@@ -890,6 +894,14 @@ To run it exactly: ${ne.hint}` : ""),
     $("overlay").checked = cfg.overlay;
     $("video").checked = cfg.video;
     $("evidence-screenshot").checked = cfg.evidenceScreenshot;
+    {
+      // "Short run: 4 of the 10 scenes" (off by default), with the scenes it measures under it
+      const sv = L.shortRunView(shotSets);
+      $("short-run-field").hidden = !sv.available;
+      $("short-run-label").textContent = sv.label;
+      $("short-run-hint").textContent = sv.hint;
+      $("short-run").checked = sv.available && !!cfg.shortRun;
+    }
     fillPresetSelect();
 
     bindInput("layer", "layerPath"); bindInput("game", "gamePath"); bindInput("output", "outputDir");
@@ -897,6 +909,8 @@ To run it exactly: ${ne.hint}` : ""),
     $("overlay").addEventListener("change", () => setField("overlay", $("overlay").checked));
     $("video").addEventListener("change", () => setField("video", $("video").checked));
     $("evidence-screenshot").addEventListener("change", () => setField("evidenceScreenshot", $("evidence-screenshot").checked));
+    // a short run's cache is warm when its own 4 scenes were warmed: checked again for the choice
+    $("short-run").addEventListener("change", async () => { await setField("shortRun", $("short-run").checked); await checkCache(); });
     $("browse-layer").addEventListener("click", () => browse("layer-file", "layerPath", cfg.layerPath));
     $("browse-layer-more").addEventListener("click", (e) => { e.stopPropagation(); $("browse-layer-menu").hidden = !$("browse-layer-menu").hidden; });
     document.querySelectorAll("#browse-layer-menu button").forEach((b) => b.addEventListener("click", () => {

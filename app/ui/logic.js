@@ -372,7 +372,7 @@
    *  2026-12-04: "no port should be filled in by default"). The saved port stays in the
    *  config file (the CLI uses it) until the user picks one here: keptLayer. */
   function startupConfig(saved, start) {
-    const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, evidenceScreenshot: true, advanced: {} }, saved || {});
+    const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, evidenceScreenshot: true, shortRun: false, advanced: {} }, saved || {});
     let keptLayer = cfg.layerPath || "";
     cfg.layerPath = "";
     // an elevated relaunch carries the launcher's layer, preset and game on its command line
@@ -420,6 +420,34 @@
    *  and untouched. */
   function configToSave(cfg, keptLayer) {
     return keptLayer && !cfg.layerPath ? Object.assign({}, cfg, { layerPath: keptLayer }) : cfg;
+  }
+
+  /** "1 min 31 s", "4 min 16 s", "45 s". */
+  function minSec(s) {
+    s = Math.max(0, Math.round(s || 0));
+    const m = Math.floor(s / 60), r = s % 60;
+    return m ? (r ? `${m} min ${r} s` : `${m} min`) : `${r} s`;
+  }
+
+  /** The "Short run" checkbox (owner, 2026-12-05: "a 'short run' checkbox in the menu that clearly
+   *  indicates it tests only 4 scenes and not 10"), from the service's shot sets (shot_sets): its
+   *  label, the hint under it (the scenes, that it compares only with other short runs, and the
+   *  scenes' length against the full run's) and whether the path has a short set at all. */
+  function shortRunView(sets) {
+    const s = (sets || []).find((x) => x && x.id === "short");
+    if (!s) return { available: false, label: "", hint: "", shots: [] };
+    const n = (s.shots || []).length;
+    const label = s.label || `Short run: ${n} of the ${s.of} scenes`;
+    const timing = s.timelineS > 0 && s.fullTimelineS > 0
+      ? ` The scenes take ${minSec(s.timelineS)} instead of ${minSec(s.fullTimelineS)}; loading and any warm-up come on top.` : "";
+    return { available: true, label, hint: `${s.hint || ""}${timing}`.trim(), shots: s.shots || [] };
+  }
+
+  /** The shots a run measures: the short set's when "Short run" is ticked, else every shot. */
+  function runShots(all, sets, shortRun) {
+    const v = shortRunView(sets);
+    if (!shortRun || !v.available) return all || [];
+    return (all || []).filter((s) => v.shots.includes(s.id));
   }
 
   /** "Warm shaders and run" button (footer): shown with a usable port; usable when Run would be
@@ -705,7 +733,7 @@
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
   // the warnings before Run (owner, 2026-12-05)
   Object.assign(api, { beforeRunBox, planBlocker, usableLayer, PLAN_CHECKING, CONFIRM_TITLE, CONFIRM_TEXT });
-  Object.assign(api, { runState, presetBlocker, presetNotExact, notExactBadge, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
+  Object.assign(api, { runState, presetBlocker, presetNotExact, notExactBadge, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, shortRunView, runShots, minSec, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
   /** The settings' "Old shader caches" list (docs/DESIGN.md, "Disk use"): one row per cache folder
    *  the service offers (idle for [retention] cache_days), biggest first, with its size and how long

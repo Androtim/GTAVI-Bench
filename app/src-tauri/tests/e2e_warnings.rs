@@ -60,7 +60,7 @@ fn run(d: &Path, gpus: Vec<(String, Option<u64>)>, preset: &str, custom: Option<
         let ch: Overrides = set.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         svc.edit_custom_preset(name, &ch).expect("custom preset edited");
     }
-    let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
+    let req = RunRequest { short_run: false, layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: preset.into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: false, video: false, evidence_screenshot: true, warmup: WarmupMode::Proceed, advanced: AdvancedSettings::default() };
     let planned = svc.plan_warnings(Path::new(&req.layer_path), Path::new(&req.game_path), &req.preset_id, &req.overrides).expect("plan warnings");

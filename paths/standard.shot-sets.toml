@@ -1,0 +1,30 @@
+# Named shot sets of the standard path (paths/standard.json): a set measures some of the path's
+# shots, in the path's order, and skips every other shot's segments (its settle and its measured
+# segment); an unmeasured transition goes with the shot after it. A set's run is recorded as such
+# (report run.shot_set) and is compared only with runs of the same set.
+#
+# Kept apart from standard.json so that file, and so a full run's path sha256, does not change.
+# Checked when loaded: the path id and major version, known and unique shot ids, at least one shot,
+# settle overrides only for the set's own shots that have a settle segment.
+schema = "gtavi-bench/shot-sets/1.0.0"
+version = "1.0.0"
+path = "standard"
+path_version = "3.0.0"       # the path's major version must match (a 4.x path may have other shots)
+
+[sets.short]
+title = "Short run"
+# the launcher's checkbox and its hint
+label = "Short run: 4 of the 10 scenes"
+hint = "Measures only Kitchen, House yard, Busy road (streaming) and Swamp village. Its results compare only with other short runs."
+# chosen from cross-port runs (2026-12-05): these four put the ports in the same order as the full
+# run, and read 3 to 10 % slower than it: indoor, the heavy static view (also the evidence
+# screenshot's shot), streaming hitches, and a light open-world view
+shots = ["kitchen-dolly", "house-yard-wide", "busy-road-streaming", "swamp-village-wide"]
+
+# A shot whose full-run settle was sized for a short move from the shot before it gets the settle the
+# full run gives the same arrival: the busy road's streaming run comes straight from the house yard
+# (200 m, as the overhead busy-road shot does in the full run: 6 s), and the swamp village straight
+# from the busy road (1.5 km, as the swamp aerial does in the full run: 14 s).
+[sets.short.settle_s]
+busy-road-streaming = 6.0
+swamp-village-wide = 14.0

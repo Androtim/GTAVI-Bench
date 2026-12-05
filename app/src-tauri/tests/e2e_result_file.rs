@@ -41,7 +41,7 @@ fn run_case(d: &Path, keep_raw: bool) -> (RunResult, PathBuf) {
         ..Default::default()
     });
     let advanced = AdvancedSettings { keep_raw, ..AdvancedSettings::default() };
-    let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
+    let req = RunRequest { short_run: false, layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: false, video: false, evidence_screenshot: true, warmup: WarmupMode::Proceed, advanced };
     let (tx, rx) = mpsc::channel();

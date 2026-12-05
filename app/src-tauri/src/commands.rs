@@ -232,9 +232,9 @@ pub async fn effective_settings(state: State<'_, AppState>, preset_id: String, o
 }
 
 #[tauri::command]
-pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides)
-    -> ServiceResult<ShaderCacheCheck> {
-    off_main(state.svc.clone(), move |s| s.check_shader_cache(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
+pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides,
+                                short_run: Option<bool>) -> ServiceResult<ShaderCacheCheck> {
+    off_main(state.svc.clone(), move |s| s.check_shader_cache_for(Path::new(&layer), Path::new(&game), &preset_id, &overrides, short_run.unwrap_or(false))).await
 }
 
 /// The warnings a run would start with, before Run is pressed (Service::plan_warnings).
@@ -287,6 +287,11 @@ pub async fn seed_play_cache<R: Runtime>(app: AppHandle<R>, state: State<'_, App
 #[tauri::command]
 pub async fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
     off_main(state.svc.clone(), |s| s.shots()).await
+}
+
+#[tauri::command]
+pub async fn shot_sets(state: State<'_, AppState>) -> ServiceResult<Vec<ShotSetInfo>> {
+    off_main(state.svc.clone(), |s| s.shot_sets()).await
 }
 
 #[tauri::command]
@@ -497,6 +502,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         remove_cache,
         seed_play_cache,
         shots,
+        shot_sets,
         start_run,
         cancel_run,
         open_folder,

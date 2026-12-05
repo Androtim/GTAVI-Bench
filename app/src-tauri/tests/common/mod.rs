@@ -95,6 +95,15 @@ pub fn definitions_with(d: &Path, scale: f64, nav_extra: &str) -> PathBuf {
     }
     p["status"] = json!("scouted");
     write(&root.join("paths/fake-standard.json"), serde_json::to_string_pretty(&p).unwrap());
+    // the shot sets of the path (the short run), their settle overrides scaled like the path
+    let sets = std::fs::read_to_string(format!("{REPO}/paths/standard.shot-sets.toml")).unwrap();
+    assert!(sets.contains("\npath = \"standard\""), "the shot sets' path line changed");
+    let sets = sets.replace("\npath = \"standard\"", "\npath = \"fake-standard\"");
+    let settle = regex::Regex::new(r"(?m)^([a-z0-9-]+) = ([0-9]+\.[0-9]+)(\r?)$").unwrap();
+    let sets = settle.replace_all(&sets, |c: &regex::Captures| {
+        format!("{} = {:?}{}", &c[1], (c[2].parse::<f64>().unwrap() * scale * 1e4).round() / 1e4, &c[3])
+    });
+    write(&root.join("paths/fake-standard.shot-sets.toml"), sets.as_bytes());
     let sc = std::fs::read_to_string(format!("{REPO}/scenarios/standard.toml")).unwrap()
         .replace("id = \"standard\"", "id = \"fake-standard\"").replace("path = \"standard\"", "path = \"fake-standard\"")
         .replace("save = \"benchmark-save-v1.0\"", "save = \"fake-save\"");

@@ -264,6 +264,52 @@ test("startup: \"Produce evidence screenshot\" is on by default and a saved choi
   assert.equal(L.configToSave(L.startupConfig(null).cfg, "").evidenceScreenshot, true, "it is saved with the config");
 });
 
+// the service's shot_sets for the standard path (ShotSetInfo::of, paths/standard.shot-sets.toml)
+const SHORT_SET = { id: "short", title: "Short run", label: "Short run: 4 of the 10 scenes",
+  hint: "Measures only Kitchen, House yard, Busy road (streaming) and Swamp village. Its results compare only with other short runs.",
+  shots: ["kitchen-dolly", "house-yard-wide", "busy-road-streaming", "swamp-village-wide"], of: 10, timelineS: 91, fullTimelineS: 256 };
+
+test("startup: \"Short run\" is off by default and a saved choice is kept", () => {
+  assert.equal(L.startupConfig(null).cfg.shortRun, false, "a fresh config has it off");
+  assert.equal(L.startupConfig({ overlay: true }).cfg.shortRun, false, "an older saved config (no such key) has it off");
+  assert.equal(L.startupConfig({ shortRun: true }).cfg.shortRun, true, "the user's tick is kept");
+  assert.equal(L.configToSave(L.startupConfig({ shortRun: true }).cfg, "").shortRun, true, "it is saved with the config");
+  assert.equal(L.configToSave(L.startupConfig(null).cfg, "").shortRun, false);
+});
+
+test("short run checkbox: says it tests 4 of the 10 scenes, names them, and that it compares only with short runs", () => {
+  const v = L.shortRunView([SHORT_SET]);
+  assert.equal(v.available, true);
+  assert.equal(v.label, "Short run: 4 of the 10 scenes");
+  assert.equal(v.hint, "Measures only Kitchen, House yard, Busy road (streaming) and Swamp village. Its results compare only with other short runs. "
+    + "The scenes take 1 min 31 s instead of 4 min 16 s; loading and any warm-up come on top.");
+  // no set from the service (an older path): no checkbox
+  assert.equal(L.shortRunView([]).available, false);
+  assert.equal(L.shortRunView(null).available, false);
+  // a set without its own label still says how many of how many
+  assert.equal(L.shortRunView([{ ...SHORT_SET, label: "" }]).label, "Short run: 4 of the 10 scenes");
+  assert.equal(L.minSec(91), "1 min 31 s");
+  assert.equal(L.minSec(45), "45 s");
+  assert.equal(L.minSec(120), "2 min");
+});
+
+test("short run: the run screen's shot bars are the short set's 4 shots, in order", () => {
+  const all = ["kitchen-dolly", "house-yard-wide", "busy-road-overhead", "busy-road-streaming", "flyover-m1-m10", "city-road-streaming",
+    "city-centre-intersection", "city-night-aerial", "swamp-aerial", "swamp-village-wide"].map((id) => ({ id, area: "outdoor", camera: "static" }));
+  assert.deepEqual(L.runShots(all, [SHORT_SET], true).map((s) => s.id), SHORT_SET.shots);
+  assert.equal(L.runShots(all, [SHORT_SET], false).length, 10, "unticked: every shot");
+  assert.equal(L.runShots(all, [], true).length, 10, "no short set: every shot");
+});
+
+test("short run checkbox in the launcher: unticked in the page, its label and hint say 4 of 10 and name the scenes", () => {
+  const html = require("node:fs").readFileSync(require("node:path").join(__dirname, "../ui/index.html"), "utf8");
+  const box = html.match(/<input id="short-run"[^>]*>/);
+  assert.ok(box, "the checkbox is in the main menu");
+  assert.ok(!/checked/.test(box[0]), "off by default");
+  assert.match(html, /<span id="short-run-label">Short run: 4 of the 10 scenes<\/span>/);
+  assert.match(html, /id="short-run-hint"[^>]*>Measures only Kitchen, House yard, Busy road \(streaming\) and Swamp village\. Its results compare only with other short runs\./);
+});
+
 test("PortWatch refusal before Run: shown under the preset, Run greyed out", () => {
   const s = base();
   const msg = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this port draws at the desktop's size. GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n1. In the NVIDIA Control Panel, turn on DSR.\n2. Set the display resolution to 3840x2160.\n3. Click Run.";
