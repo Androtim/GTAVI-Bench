@@ -235,6 +235,7 @@ fn shader_cache_matches_python() {
             stamp: c["stamp"].as_object().map(|_| c["stamp"].clone()),
             stamp_unreadable: false,
             warm_marks: None,
+            preload_mark: None,
         };
         let got = shadercache::classify(&l, &c["spec"], c["settings"].as_object().map(|_| &c["settings"]), c["layer_exe_sha256"].as_str(), "<cache>");
         assert_same(&got, &c["result"], c["name"].as_str().unwrap());

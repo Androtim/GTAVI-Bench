@@ -583,7 +583,7 @@ Implemented in `gtavi_bench/engine.py`. Every step writes an event with a wall-c
 `events.jsonl` (markers to `markers.jsonl`).
 
 1. **Plan.** `plan_run` checks the definitions, the profile's capabilities and the inputs (frozen save, camera map); blockers refuse the run, degradations become flags.
-2. **Prepare.** The run folder `<output>/<stamp>[-<layer>]-<scenario>-<preset>[-custom]/` ("Output folder"); the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (`<cache root>/home-<profile>`); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
+2. **Prepare.** The run folder `<output>/<stamp>[-<layer>]-<scenario>-<preset>[-custom]/` ("Output folder"); the shader-cache state; the layer's own files cleared where the profile says so; the preset's settings file in the harness-owned layer home (the port's own home, "Cache and home per port"); empty key and live files; a copy of the frozen save into `data/`, with the title's profile settings written into the copy ("Profile settings").
 3. **No programs are closed.** The tool never closes a process it did not start; other heavy programs are only detected and recorded as host-load context. Old `[run] allow_launch` / `close_apps` keys in a config are ignored with one log line.
 4. **Preflight gates** (scenario `[gates]`, overridable in config `[gates]`; the same keys under `[run]` are still read, `[gates]` wins), written to `gate.json`; a failure refuses the run:
    - no other process of the layer is running (the harness never attaches to or stops a process it did not start);
@@ -786,7 +786,7 @@ variant's tables are merged over the family's (`map`, `constraint` and `evidence
 - `[launch]`: argv template, how settings are passed (`set_flag`), the settings file, the
   environment, files to clear before a run, with `{layer_exe}`, `{game_exe}`, `{run}`, `{cache}`,
   `{save}`, `{home}` placeholders. `{home}` is the layer's home owned by the harness
-  (`<cache root>/home-<profile>`): kept between runs, so the layer's own warm-up marks survive,
+  (the port's own `<cache root>/home-...`, "Cache and home per port"): kept between runs, so the layer's own warm-up marks survive,
   and never the user's own home, so the user's saved menu choices never reach a run.
 - **Isolation.** Every launchable VIctory-derived profile (and `generic`) keeps the port out of
   the user's own folders with four `[launch]` keys: `LOCALAPPDATA` in `[launch.env]` points into
@@ -962,7 +962,7 @@ on screen, offers a warm-up pass, and counts compiles **during** the run.
 | `stale` | the cache was made by another layer executable (the harness stamp names a different SHA-256, or the layer's own warm-up mark for this executable is missing), for other settings (the stamp's settings key differs), or the pipeline book is there with no compiled pipelines (the reference layer's own sign of a cache made for an earlier version) |
 | `unknown` | the profile does not describe the layer's cache, or no cache folder is configured. **Unknown is never shown as warm.** |
 
-Evidence recorded with the state: the path relative to the configured cache root (`<cache>/<scenario>`),
+Evidence recorded with the state: the path relative to the configured cache root (`<cache>/<folder>`, the port's own folder),
 file count, bytes, the layer-specific files (reference family: `pipelines/known-pipelines.bin`, the
 title's pipeline book; `pipelines/**/host-pipelines.bin*`, compiled host pipelines; the count of
 warm-up marks in `<home>/warmed/`), `build_match` and `settings_match` (`match`, `mismatch`,
@@ -1024,6 +1024,56 @@ runs the layer with its own home, so a
 fresh tool home has no mark: the user's own layer home (`user_warm_marks`, read only) counts too
 (note "warm mark found in the user's own layer home"). With no mark in any, the cache is stale
 with the note and message "warm mark missing", not "made by another layer build".
+
+**Preload marks (Arbor-mix locked builds).** A locked Arbor-mix build (`victory-locked`) preloads every
+pipeline before its window, 10 to 30 minutes, unless `<VICTORY_HOME>/preloaded/<key>` says it already
+did (Arbor-mix 350fbe0, `apps/victory/src/play.rs` `forced_preload`). `<key>` is the first 16 hex digits
+of BLAKE3 over the exe's bytes, the title's folder (the game exe canonicalized, `\\?\` removed, its
+parent) and the pipeline book's path (`<VICTORY_CACHE_DIR>/pipelines/known-pipelines.bin`), each as
+raw path bytes; the file holds the book's size in bytes. The preload is skipped while the book's size
+stays within 10 % below and 2 % above that number. The profile's `preload_marks` and
+`preload_mark_key = "exe-title-book"` make Bench compute the same key: a mark that matches is a finished
+preload of this exe into this cache (`warm`, even when the harness stamp says an earlier warm-up was cut
+short), no mark or an outdated one is `partial` with "The port preloads its shaders when it starts (10 to
+30 minutes)" and the book's growth. The evidence has `preload_mark_for_this_exe` (`match`, `missing`,
+`outdated`, `unknown` without a game exe), `preload_mark_book_bytes` and `pipeline_book_bytes`. Checked
+on the owner's mark from a 19.8 minute preload: same key, same size. Its `warmed` marks are not checked:
+Arbor writes them only for the warm-up restart, which needs frame generation, which no locked build
+has. A plain Arbor-mix build (`victory`) has no forced preload and uses the reference's `warmed` marks.
+
+**Ports that keep no compiled pipelines.** HITMAN-V7 is launched with `VICTORY_LIBRARY_SAVE=0` (as its
+`Play-V7.cmd`), so it never writes `host-pipelines.bin`; its profile says `compiled_kept = false`, and a
+cache with the book and no library is judged by the stamp and the listing, not called `stale`. The
+other ports' checks match what they write (2026-12-05, source and the owner's cache folders): Darner,
+longroad and ReVIctory write no first-start mark with Bench's cache, and the listing and the stamp
+decide; mandy/leonida now has the reference layout's `[shader_cache]` (book and `host-pipelines.bin`,
+always saved).
+
+**Cache and home per port.** The shader cache and the layer home belong to one port build, not to a
+profile: two ports detected as the same profile (kilo-nvidia and a plain Arbor-mix build are both
+`victory`) used to share `<cache root>/standard` and `home-victory`, and each one's pipelines and marks
+were read as the other's. A port's identity is its folder: the nearest folder above the exe that names
+something (build output folders `target\release`, `bin`, `src`, `d3d12`, the user's own folder and
+version-only folders are skipped; a bare `v7` stays in the name, a dotted version does not), slugged,
+plus the first 8 hex digits of the SHA-256 of that folder's full path in lower case. Every exe built in
+one checkout (`victory.exe`, `victory-fps.exe`, `victory-plain.exe`) is the same port; two checkouts
+never are. New folders are `<scenario>-<profile>-<port>-<hash8>` and `home-<profile>-<port>-<hash8>`
+(`<port>` left out when it is the profile's id).
+
+Existing folders are kept, never moved or renamed. The first time a port is resolved, Bench decides
+once and records it in `<cache root>/port-folders.json` (`gtavi-bench/port-folders/1`: per
+`<profile>/<port>-<hash8>` the cache and home folder names, `how` (`legacy` or `new`), `why` and the
+time; no path). The profile's old pair (`<scenario>` and `home-victory` for `victory`,
+`<scenario>-<profile>` and `home-<profile>` for the others) goes to the port that made it: the port of
+the earliest run of that profile in the output folder (same exe SHA-256, or the run folder named after
+the port), or, with no such run, the first port that comes. Every other port of that profile gets new
+folders, and starts cold. Each run's events have `cache-folders` (`port`, `cache`, `home`, `how`,
+`why`), and the launcher's warm/cold state, **Warm shaders and run**, the play-cache seed and the
+old-caches list use the same folders. On the owner's PC this keeps kilo-nvidia in `standard` and
+`home-victory`, Arbor's locked build in `standard-victory-locked` and `home-victory-locked`, and every
+other port in its own pair, and gives the plain Arbor-mix build new folders. The Arbor pipelines and
+stamp already written into `standard` stay there: kilo-nvidia's next run sees another build's stamp,
+calls the cache `stale`, and **Warm shaders and run** warms it again. Nothing is deleted.
 
 **During the run.** Where the profile names a compile source (reference family: the 5 s stats
 line's `(<n> being made)`, the number of pipelines compiling at that moment; assumed but

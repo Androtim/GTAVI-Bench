@@ -446,21 +446,23 @@ impl RealService {
         saved.or(from_cfg).and_then(|g| self.find_game_exe(Path::new(g.trim())))
     }
 
-    pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path)
-        -> Value {
-        cache_state_for(profile, layer_exe, settings, cache_dir, home, &format!("<cache>/{}", self.scenario_id()))
+    pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path,
+                              game_exe: Option<&Path>) -> Value {
+        cache_state_for(profile, layer_exe, settings, cache_dir, home, game_exe, &cache_label(cache_dir))
+    }
+
+    /// The shader-cache and home folders of a port build under the cache root (docs/DESIGN.md,
+    /// "Cache and home per port"): one pair per port build, never shared between two ports, so two
+    /// forks never mix (or delete, as HITMAN-V7's own launcher does) one another's pipelines and
+    /// marks. `out_root` holds the runs that tell whose the folders made before this are.
+    pub(crate) fn port_dirs(&self, croot: &Path, out_root: &Path, profile: &layers::Profile, layer_exe: Option<&Path>) -> crate::portdirs::PortDirs {
+        crate::portdirs::resolve(croot, out_root, &self.scenario_id(), profile, layer_exe)
     }
 }
 
-/// The shader-cache folder of a port profile under the cache root: `<scenario>` for the reference
-/// profile (`victory`, as before), `<scenario>-<profile>` for every other port, so two layers
-/// never share (or delete, as HITMAN-V7's own launcher does) one another's pipelines.
-pub(crate) fn cache_dir_for(croot: &Path, scenario: &str, profile: &layers::Profile) -> PathBuf {
-    if profile.id == "victory" {
-        croot.join(scenario)
-    } else {
-        croot.join(format!("{scenario}-{}", profile.id))
-    }
+/// The cache folder as the evidence names it: `<cache>/<its folder name>` (never a full path).
+pub(crate) fn cache_label(cache_dir: &Path) -> String {
+    format!("<cache>/{}", cache_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 /// run.json's `layer.version`: the commit of the port executable, by its SHA-256 in the profile's
@@ -498,9 +500,9 @@ pub(crate) fn manifest_folder_builds(dir: &Path) -> Vec<bench_core::builds::Know
 /// bench-win's cache listing, stamp and warm-up mark into bench-core's `classify`, then the
 /// translator rule (docs/DESIGN.md, "Shader pre-warm"): a VIctory-family cache made by another
 /// layer executable with the same shader translator stays warm.
-pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
-    -> Value {
-    let st = classify_cache(profile, layer_exe, settings, cache_dir, home, label);
+pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path,
+                              game_exe: Option<&Path>, label: &str) -> Value {
+    let st = classify_cache(profile, layer_exe, settings, cache_dir, home, game_exe, label);
     if profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) != Some("victory-pipelines") {
         return st;
     }
@@ -510,9 +512,9 @@ pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path
     bench_core::prewarm::apply_translator_rule(&st, tr)
 }
 
-fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
-    -> Value {
-    let (mut st, stamp, sha) = classify_cache_inner(profile, layer_exe, settings, cache_dir, home, label);
+fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, game_exe: Option<&Path>,
+                  label: &str) -> Value {
+    let (mut st, stamp, sha) = classify_cache_inner(profile, layer_exe, settings, cache_dir, home, game_exe, label);
     // what made it stale, by name (the launcher's notice says it instead of a generic sentence)
     let what = shadercache::mismatch_detail(&st, stamp.as_ref(), Some(settings), sha.as_deref());
     if !what.is_empty() {
@@ -521,8 +523,8 @@ fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings:
     st
 }
 
-fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
-    -> (Value, Option<Value>, Option<String>) {
+fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path,
+                        game_exe: Option<&Path>, label: &str) -> (Value, Option<Value>, Option<String>) {
     let spec = profile.data.get("shader_cache").cloned().unwrap_or(json!({}));
     let step = crate::activity::doing(match layer_exe {
         Some(e) => format!("hashing {}", e.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
@@ -541,9 +543,12 @@ fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, set
             }
         }
     }
-    if let (Some(marks), Some(exe)) = (spec.get("warm_marks").and_then(|v| v.as_str()), layer_exe) {
-        let mut vals = IndexMap::new();
-        vals.insert("home".to_string(), home.to_string_lossy().into_owned());
+    // a profile entry set to "" (a variant turning its family's marks off) names no folder
+    let spec_str = |k: &str| spec.get(k).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty());
+    let mut vals = IndexMap::new();
+    vals.insert("home".to_string(), home.to_string_lossy().into_owned());
+    let mut found_in_user_home = false;
+    if let (Some(marks), Some(exe)) = (spec_str("warm_marks"), layer_exe) {
         let dir = PathBuf::from(layers::expand(marks, &vals));
         let n = std::fs::read_dir(&dir).map(|r| r.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).count() as u64).unwrap_or(0);
         step.now("checking the warm-up marks");
@@ -551,20 +556,20 @@ fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, set
         // the harness home's earlier mark folder (`old_warm_marks`: before the port's home moved
         // into the private LOCALAPPDATA), read only: a preload finished there still counts
         if mark == "mismatch" {
-            if let Some(old) = spec.get("old_warm_marks").and_then(|v| v.as_str()) {
+            if let Some(old) = spec_str("old_warm_marks") {
                 if bench_win::shadercache::victory_mark(&PathBuf::from(layers::expand(old, &vals)), exe) == "match" {
                     mark = "match";
                 }
             }
         }
-        let mut found_in_user_home = false;
         // a fresh tool-owned home has no marks: a preload finished in the user's own layer home
         // counts too (read only)
         if mark == "mismatch" {
-            if let Some(user) = spec.get("user_warm_marks").and_then(|v| v.as_str()) {
-                vals.insert("localappdata".to_string(), std::env::var("LOCALAPPDATA").unwrap_or_default());
-                if !user.contains("{localappdata}") || !vals["localappdata"].is_empty() {
-                    let udir = PathBuf::from(layers::expand(user, &vals));
+            if let Some(user) = spec_str("user_warm_marks") {
+                let mut uvals = vals.clone();
+                uvals.insert("localappdata".to_string(), std::env::var("LOCALAPPDATA").unwrap_or_default());
+                if !user.contains("{localappdata}") || !uvals["localappdata"].is_empty() {
+                    let udir = PathBuf::from(layers::expand(user, &uvals));
                     if bench_win::shadercache::victory_mark(&udir, exe) == "match" {
                         mark = "match";
                         found_in_user_home = true;
@@ -573,15 +578,23 @@ fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, set
             }
         }
         listing.warm_marks = Some((n, mark.to_string()));
-        let mut st = shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label);
-        if found_in_user_home {
-            if let Some(a) = st.pointer_mut("/evidence/notes").and_then(|v| v.as_array_mut()) {
-                a.push(json!("warm mark found in the user's own layer home"));
-            }
-        }
-        return (st, listing.stamp, layer_sha);
     }
-    (shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label), listing.stamp, layer_sha)
+    // the port's own preload mark (Arbor-mix's locked builds, `preload_mark_key = "exe-title-book"`):
+    // keyed by the exe, the title's folder and this cache's pipeline book, so it needs the title
+    if let (Some(marks), Some(exe), Some("exe-title-book")) = (spec_str("preload_marks"), layer_exe, spec_str("preload_mark_key")) {
+        step.now("checking the port's preload mark");
+        listing.preload_mark = Some(match game_exe {
+            Some(g) => bench_win::shadercache::arbor_preload_mark(&PathBuf::from(layers::expand(marks, &vals)), exe, g, cache_dir),
+            None => shadercache::PreloadMark { state: "unknown".into(), ..Default::default() },
+        });
+    }
+    let mut st = shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label);
+    if found_in_user_home {
+        if let Some(a) = st.pointer_mut("/evidence/notes").and_then(|v| v.as_array_mut()) {
+            a.push(json!("warm mark found in the user's own layer home"));
+        }
+    }
+    (st, listing.stamp, layer_sha)
 }
 
 fn list_dir(root: &Path, dir: &Path, out: &mut Vec<shadercache::CacheEntry>) {
@@ -937,7 +950,7 @@ impl Service for RealService {
             kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker, not_exact })
     }
 
-    fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
+    fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
         if !layer.exists() {
             return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the port first.".into(), notes: vec![], play: None, from_play: false });
         }
@@ -949,8 +962,10 @@ impl Service for RealService {
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det);
-        let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
-        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir, &croot.join(format!("home-{}", det.profile.id)));
+        let dirs = self.port_dirs(&croot, &out_root, &det.profile, exe.as_deref());
+        let cache_dir = dirs.cache.clone();
+        let game_exe = self.find_game_exe(game);
+        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir, &dirs.home, game_exe.as_deref());
         let mut check = cache_check(&state);
         // a cache that is not warm: the owner's play cache it can be copied from
         if let (Some(exe), false) = (exe.as_deref(), check.state == CacheState::Warm) {
@@ -965,11 +980,10 @@ impl Service for RealService {
         let croot = self.cache_root(&out_root);
         // the current port's cache and home are never offered
         let mut in_use = vec![];
-        if let Some(Ok((det, _, _))) = layer.filter(|l| l.exists()).map(|l| self.detection(l)) {
-            if let Some(n) = cache_dir_for(&croot, &self.scenario_id(), &det.profile).file_name() {
-                in_use.push(n.to_string_lossy().into_owned());
-            }
-            in_use.push(format!("home-{}", det.profile.id));
+        if let Some((l, Ok((det, _, _)))) = layer.filter(|l| l.exists()).map(|l| (l, self.detection(l))) {
+            let (c, h) = self.port_dirs(&croot, &out_root, &det.profile, Self::layer_exe(l, &det).as_deref()).names();
+            in_use.push(c);
+            in_use.push(h);
         }
         let all = crate::retention::cache_folders(&croot, &in_use, std::time::SystemTime::now());
         Ok(bench_core::retention::old_caches(&all, &bench_core::retention::policy(&self.tool_config())))
@@ -1011,14 +1025,14 @@ impl Service for RealService {
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det).ok_or_else(|| err("unsupported-layer", "No port executable found: point the port field at the executable."))?;
-        let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
-        let home = croot.join(format!("home-{}", det.profile.id));
-        let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
-        let offer = self.play_offer(&det.profile, &exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).map_err(|why| err("no-play-cache", why))?;
+        let dirs = self.port_dirs(&croot, &out_root, &det.profile, Some(&exe));
+        let (cache_dir, home) = (dirs.cache, dirs.home);
         let game_exe = self.find_game_exe(game);
+        let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, game_exe.as_deref());
+        let offer = self.play_offer(&det.profile, &exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).map_err(|why| err("no-play-cache", why))?;
         let registry = self.home.join("cache").join(crate::prewarmrun::REGISTRY);
         let r = crate::prewarmrun::seed_from_play(&offer, &det.profile, &exe, &settings, &cache_dir, &croot, &registry, game_exe.as_deref(), progress, &|| false);
-        let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
+        let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, game_exe.as_deref());
         let mut cache = cache_check(&after);
         if cache.state != CacheState::Warm {
             cache.play = self.play_offer(&det.profile, &exe, &cache_dir, &croot, after["state"].as_str().unwrap_or("unknown")).ok().map(|o| o.dto());
@@ -1055,9 +1069,8 @@ impl Service for RealService {
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
-        let sid = self.scenario_id();
-        let cache_dir = cache_dir_for(&croot, &sid, &prof);
-        let home = croot.join(format!("home-{}", prof.id));
+        let dirs = self.port_dirs(&croot, &out_root, &prof, Some(&layer_exe));
+        let (cache_dir, home) = (dirs.cache, dirs.home);
         let run = out_root.join("<run folder>");
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let (le, ge, rd, cd, hd) = (s(&layer_exe), s(&game_exe), s(&run), s(&cache_dir), s(&home));
@@ -1713,5 +1726,136 @@ mod stale_notice_tests {
         assert_eq!(c.message, "Warmed with upscaler fsr, this run uses dlss: the shaders must be rebuilt by this build.");
         let plain = json!({"state": "stale", "evidence": {"notes": ["made by another port executable"]}});
         assert_eq!(cache_check(&plain).message, "The shader cache was made by another port build or with other settings.");
+    }
+}
+
+/// Each port's warm check against a copy of its real cache layout (the owner's cache root,
+/// 2026-12-04/05: file names as the ports wrote them, sizes shrunk), through the same listing,
+/// marks and classifier a run uses.
+#[cfg(test)]
+mod port_cache_tests {
+    use super::*;
+
+    fn profile(id: &str) -> layers::Profile {
+        layers::get_profile(id, &Source::embedded()).unwrap()
+    }
+
+    struct Fx {
+        _d: tempfile::TempDir,
+        cache: PathBuf,
+        home: PathBuf,
+        exe: PathBuf,
+        game: PathBuf,
+    }
+
+    /// A cache folder with `files` (relative path, bytes), a port exe, a title exe and a stamp of
+    /// that exe with `warmup` (None: an older stamp without the block).
+    fn fixture(name: &str, files: &[(&str, usize)], warmup: Option<Value>) -> Fx {
+        let d = tempfile::tempdir().unwrap();
+        let cache = d.path().join("cache").join(name);
+        let home = d.path().join("cache").join(format!("home-{name}"));
+        for (rel, n) in files {
+            let p = cache.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, vec![7u8; *n]).unwrap();
+        }
+        std::fs::create_dir_all(cache.join("shaders")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let exe = d.path().join("port").join("target").join("release").join("port.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, format!("port {name}")).unwrap();
+        let game = d.path().join("GTAVI-Game").join("game_scarlett_master.exe");
+        std::fs::create_dir_all(game.parent().unwrap()).unwrap();
+        std::fs::write(&game, b"title").unwrap();
+        let sha = bench_win::clues::sha256_file(&exe).unwrap();
+        let mut st = shadercache::stamp(&sha, &json!({}), name, "2026-12-04T16:35:18.696Z");
+        if let Some(w) = warmup {
+            st["warmup"] = w;
+        }
+        bench_win::shadercache::write_stamp(&cache, &st).unwrap();
+        Fx { _d: d, cache, home, exe, game }
+    }
+
+    fn state(id: &str, fx: &Fx) -> Value {
+        cache_state_for(&profile(id), Some(&fx.exe), &json!({}), &fx.cache, &fx.home, Some(&fx.game), &cache_label(&fx.cache))
+    }
+
+    fn done() -> Option<Value> {
+        Some(json!({"complete": true, "percent": 100.0, "why": null}))
+    }
+
+    const MB: usize = 1 << 20;
+
+    #[test]
+    fn kilo_nvidia_darner_longroad_revictory_and_mandy_read_warm_from_their_own_files() {
+        // kilo-nvidia (victory), cache\standard: compiled pipelines in pipelines/ and adapters/<gpu>/
+        let fx = fixture("standard", &[("pipelines/known-pipelines.bin", MB), ("pipelines/host-pipelines.bin", MB),
+            ("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.bin", MB),
+            ("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.lock", 0), ("pipelines/early-pipelines.txt", 100)], done());
+        let v = state("victory", &fx);
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["path"], "<cache>/standard");
+        // Darner, cache\standard-darner: only adapters/<gpu>/host-pipelines.bin (an older stamp, no warm-up block)
+        let fx = fixture("standard-darner", &[("pipelines/known-pipelines.bin", MB),
+            ("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.bin", MB),
+            ("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.lock", 0), ("pipelines/slow-pipelines.txt", 10)], None);
+        assert_eq!(state("darner", &fx)["state"], "warm");
+        // longroad, cache\standard-longroad
+        let fx = fixture("standard-longroad", &[("pipelines/known-pipelines.bin", MB), ("pipelines/host-pipelines.bin", MB),
+            ("pipelines/early-pipelines.txt", 100), ("pipelines/static-samplers.txt", 10)], done());
+        assert_eq!(state("longroad", &fx)["state"], "warm");
+        // ReVIctory, cache\standard-revictory: per-card library and its delta
+        let fx = fixture("standard-revictory", &[("pipelines/known-pipelines.bin", MB), ("pipelines/host-pipelines-10de-2c05.bin", MB),
+            ("pipelines/host-pipelines-10de-2c05-delta.bin", 10), ("pipelines/warm-done.txt", 10)], done());
+        assert_eq!(state("revictory", &fx)["state"], "warm");
+        // mandy (leonida), cache\standard-leonida: now checked by its files (it had no [shader_cache])
+        let fx = fixture("standard-leonida", &[("pipelines/known-pipelines.bin", MB), ("pipelines/host-pipelines.bin", MB),
+            ("pipelines/early-pipelines.txt", 100)], done());
+        let v = state("leonida", &fx);
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["layer_files"]["compiled_pipeline_files"], 1);
+        // ... and a mandy cache whose library is gone is no longer called warm by its stamp alone
+        let fx = fixture("standard-leonida", &[("pipelines/known-pipelines.bin", 2 * MB)], done());
+        assert_eq!(state("leonida", &fx)["state"], "stale");
+    }
+
+    #[test]
+    fn hitman_v7_warm_without_compiled_pipelines() {
+        // cache\standard-hitman-v7: the tool starts it with VICTORY_LIBRARY_SAVE=0 (no library on disk)
+        let fx = fixture("standard-hitman-v7", &[("pipelines/known-pipelines.bin", MB), ("pipelines/known-shaders.bin", MB),
+            ("pipelines/slow-pipelines.txt", 10), ("pipelines/warm-bad.txt", 0), ("pipelines/warm-done.txt", 10)], done());
+        let v = state("hitman-v7", &fx);
+        assert_eq!(v["state"], "warm", "{v}");
+        let fx = fixture("standard-hitman-v7", &[("pipelines/known-pipelines.bin", MB), ("pipelines/known-shaders.bin", MB)],
+            Some(json!({"complete": false, "percent": 99.0, "why": "the world was not reached (the process exited)"})));
+        assert_eq!(state("hitman-v7", &fx)["state"], "partial");
+    }
+
+    #[test]
+    fn arbor_locked_is_warm_by_its_own_preload_mark() {
+        // Arbor-mix's locked build after its preload: the stamp says the warm-up stopped at 1 %
+        let fx = fixture("standard-victory-locked", &[("pipelines/known-pipelines.bin", 3 * MB), ("pipelines/host-pipelines.bin", MB),
+            ("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.bin", MB)],
+            Some(json!({"complete": false, "percent": 1.0, "why": "no frame from the port before the world-entry timeout"})));
+        // no mark yet: the port preloads when it starts
+        let v = state("victory-locked", &fx);
+        assert_eq!(v["state"], "partial", "{v}");
+        assert_eq!(v["evidence"]["layer_files"]["preload_mark_for_this_exe"], "missing");
+        assert!(cache_check(&v).message.starts_with("The port preloads its shaders when it starts"), "{}", cache_check(&v).message);
+        // the mark the port writes: <home>/localappdata/victory/preloaded/<key>, holding the book's size
+        let marks = fx.home.join("localappdata").join("victory").join("preloaded");
+        std::fs::create_dir_all(&marks).unwrap();
+        let key = bench_win::shadercache::arbor_preload_key(&fx.exe, &fx.game, &fx.cache).unwrap();
+        std::fs::write(marks.join(&key), format!("{}\r\n", 3 * MB)).unwrap();
+        let v = state("victory-locked", &fx);
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(cache_check(&v).state, CacheState::Warm);
+        // the book grew by 5 %: it preloads again
+        std::fs::write(fx.cache.join("pipelines/known-pipelines.bin"), vec![7u8; 3 * MB + 3 * MB / 20]).unwrap();
+        let v = state("victory-locked", &fx);
+        assert_eq!((v["state"].as_str(), v["evidence"]["layer_files"]["preload_mark_for_this_exe"].as_str()), (Some("partial"), Some("outdated")));
+        assert!(cache_check(&v).message.contains("grew by 5 %"), "{}", cache_check(&v).message);
+        // the reference profile (a locked exe detected as `victory` by an older tool) never looks for it
+        assert_eq!(state("victory", &fx)["evidence"]["layer_files"].get("preload_mark_for_this_exe"), None);
     }
 }

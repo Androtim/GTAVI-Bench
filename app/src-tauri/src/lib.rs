@@ -12,6 +12,7 @@ pub mod maps;
 pub mod mock;
 pub(crate) mod prewarmrun;
 pub mod platform;
+pub(crate) mod portdirs;
 pub mod real;
 pub mod resultfile;
 pub mod retention;

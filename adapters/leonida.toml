@@ -198,6 +198,11 @@ commit = "d9b618f10150f275c30088e4769c1acbf1d8d689"
 repo = "https://github.com/ProjectLeonida/mandy"
 [variant.launch.env]
 "{P}_PIPELINE_BOOK" = "1"       # records the pipeline book (known-pipelines.bin, early-pipelines.txt) that `warm --used` compiles from (shader pre-warm)
+[variant.shader_cache]          # the VIctory family's layout (mandy d9b618f: leonida-gpu pipeline/known.rs known-pipelines.bin,
+                                # pipeline/library.rs host-pipelines.bin, always saved), seen in the owner's cache\standard-leonida
+                                # (2026-12-04); no first-start or preload mark (apps/leonida has none): the listing and the stamp decide
+kind = "victory-pipelines"
+min_bytes = 1048576
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: mandy d9b618f: before the launch of a cache that is not warm, with the launch's environment
 mode = "commands"
 [[variant.prewarm.commands]]

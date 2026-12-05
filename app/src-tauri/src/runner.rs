@@ -225,6 +225,8 @@ pub(crate) struct Ctx {
     out_label: String,
     cache_dir: PathBuf,
     home: PathBuf,
+    /// which cache and home folders this port build uses and why (event `cache-folders`)
+    cache_folders: Value,
     cfg: Value,
     camera_map: Option<PathBuf>,
     /// The camera pin's signature-scan cache (`<tool home>\cache\camera-scan`, bench-win `SigCache`).
@@ -403,9 +405,11 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let cfg = svc.tool_config();
     let (out_root, out_label) = svc.out_root(&req.output_dir);
     let croot = svc.cache_root(&out_root);
-    let cache_dir = crate::real::cache_dir_for(&croot, &sid, &profile);
-    let home = croot.join(format!("home-{}", profile.id));
-    let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+    // this port build's own cache and home (docs/DESIGN.md, "Cache and home per port")
+    let dirs = svc.port_dirs(&croot, &out_root, &profile, Some(&layer_exe));
+    let cache_folders = dirs.event();
+    let (cache_dir, home) = (dirs.cache, dirs.home);
+    let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, Some(&game_exe));
     // a cache that is not warm is first seeded from the owner's play cache for this port, when there
     // is one (docs/DESIGN.md, "Seed from the play cache"): the warm-up decision below sees the result.
     // The launcher normally did this already (with progress); this covers the CLI.
@@ -417,7 +421,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             let registry = svc.home.join("cache").join(crate::prewarmrun::REGISTRY);
             let r = crate::prewarmrun::seed_from_play(&offer, &profile, &layer_exe, &json!(resolved.settings), &cache_dir, &croot, &registry,
                                                       Some(&game_exe), &mut |_, _| {}, &|| false);
-            state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+            state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, Some(&game_exe));
             r
         }
         Err(why) => bench_core::playseed::skipped_event(&why, bench_win::shadercache::read_stamp(&cache_dir).as_ref()),
@@ -494,7 +498,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         warm_then_measure: req.warmup == WarmupMode::WarmThenMeasure,
         detection: det.record(),
         profile, layer_exe, game_exe, scenario, path, preset, overrides, settings: resolved.settings.clone(),
-        out_root: out_root.clone(), out_label, cache_dir, home, cfg: cfg.clone(), camera_map,
+        out_root: out_root.clone(), out_label, cache_dir, home, cache_folders, cfg: cfg.clone(), camera_map,
         scan_cache: svc.home.join("cache").join("camera-scan"),
         warm_stats: svc.home.join("cache").join("warmup-stats.json"),
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
@@ -2296,9 +2300,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let layer_version = crate::real::layer_version(&ctx.cfg, prof, &ctx.detection, &layer_sha);
     let cache_bytes_before = if warm_phase { cache_bytes(&ctx.cache_dir) } else { 0 };
     let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
-        &format!("<cache>/{}", ctx.scenario.id));
+        Some(&ctx.game_exe), &crate::real::cache_label(&ctx.cache_dir));
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
                  "scenario": ctx.scenario.id, "warmup_pass": warmup_pass, "shader_cache": svc_state["state"], "harness": crate::real::VERSION}));
+    ev.ev(ctx.cache_folders.clone());
     if warm_phase {
         mark_warmup_started(ctx, &layer_sha, &prof.id, &ev);
     }

@@ -26,6 +26,7 @@ pub mod playseed;
 pub mod presents;
 pub mod presets;
 pub mod portwatch;
+pub mod portdirs;
 pub mod prewarm;
 pub mod profset;
 pub mod pyfmt;
