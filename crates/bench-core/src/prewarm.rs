@@ -781,7 +781,11 @@ impl PreloadWatch {
         let l = line.trim();
         let num = |c: &regex::Captures, i: usize| c.get(i).and_then(|m| m.as_str().parse::<f64>().ok());
         let mut ev = None;
-        let start_words = l.contains("Preloading shaders") || l.contains("preloading shaders") || l.contains("has no pipelines made for this version");
+        // Arbor-mix's locked builds (play.rs forced_preload, 350fbe0): "FIRST START: this build preloads
+        // its shaders ...", "NEW VERSION: this build preloads its shaders again ...", "PRELOADING
+        // AGAIN: ...", then "step 1 of 3: translating shaders: starting"
+        let start_words = l.contains("Preloading shaders") || l.contains("preloading shaders") || l.contains("has no pipelines made for this version")
+            || l.contains("this build preloads its shaders") || l.starts_with("PRELOADING AGAIN:") || l.starts_with("step 1 of 3: translating shaders");
         if self.started_s.is_none() {
             let stepped = p.step.captures(l).and_then(|c| {
                 let n = c[1].parse().ok()?;
@@ -1750,6 +1754,25 @@ mod tests {
         assert!(!covers_route(&book_provenance(false, Some("G"), Some(5000), true, "r", None), Some("G")).0);
         assert!(!covers_route(&book_provenance(true, Some("G"), Some(10), true, "r", None), Some("G")).0);
         assert!(!covers_route(&Value::Null, Some("G")).0);
+    }
+
+    /// Arbor-mix's locked builds announce their forced preload in words of their own (play.rs
+    /// forced_preload, 350fbe0): each announcement, or its first step's line, starts the watch.
+    #[test]
+    fn arbor_locked_preload_lines_start_the_watch() {
+        for l in [
+            "FIRST START: this build preloads its shaders before it plays. This one is short (a few minutes).",
+            "NEW VERSION: this build preloads its shaders again before it plays, with the pipelines the game",
+            "PRELOADING AGAIN: the game wrote down many new pipelines since the last preload, and they are",
+            "step 1 of 3: translating shaders: starting",
+        ] {
+            let mut w = PreloadWatch { steps: vec![Phase::Translate, Phase::Warm, Phase::Library], ..Default::default() };
+            assert_eq!(w.feed(l, 1.0).map(|e| e["event"].clone()), Some(json!("preload-start")), "{l}");
+            assert!(w.active(), "{l}");
+        }
+        let mut w = PreloadWatch::default();
+        assert!(w.feed("Arbor-mix FPS: a locked build; it plays the profile it was built with and nothing else.", 0.0).is_none());
+        assert!(!w.active());
     }
 
     #[test]

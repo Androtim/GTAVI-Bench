@@ -5,7 +5,7 @@
 //! recorded runs through it with their real timing.
 
 use crate::ready::{Criteria, ReadyDetector};
-use crate::title::{TitleCriteria, TitleGate};
+use crate::title::{TimedPressCriteria, TitleCriteria, TitleGate};
 use serde_json::Value;
 
 /// The detectors' criteria from a scenario's `[navigation]` table (defaults already merged in).
@@ -23,6 +23,9 @@ pub struct NavCriteria {
     /// ... and with no draw count from the title either, the wait ends this long after it began,
     /// as for a port with no ready signal (`no_detection_wait_s`; 0: never).
     pub fixed_wait_s: f64,
+    /// No title seen: timed presses (`title_fallback_after_s`, `title_fallback_every_s`,
+    /// `title_fallback_max_presses`; defaults when a scenario does not set them).
+    pub timed: TimedPressCriteria,
 }
 
 impl NavCriteria {
@@ -39,7 +42,11 @@ impl NavCriteria {
             retry_s: f("title_retry_s"), max_presses: f("title_max_presses").max(1.0) as u32, timeout_s: f("title_timeout_s"),
             world_draws_min: f("world_draws_min"),
         };
-        NavCriteria { stats, frames, title, fallback_s: f("world_signal_fallback_s"), fixed_wait_s: f("no_detection_wait_s") }
+        let d = TimedPressCriteria::default();
+        let or = |k: &str, v: f64| nav[k].as_f64().unwrap_or(v);
+        let timed = TimedPressCriteria { after_s: or("title_fallback_after_s", d.after_s), every_s: or("title_fallback_every_s", d.every_s),
+                                         max_presses: or("title_fallback_max_presses", d.max_presses as f64).max(0.0) as u32 };
+        NavCriteria { stats, frames, title, fallback_s: f("world_signal_fallback_s"), fixed_wait_s: f("no_detection_wait_s"), timed }
     }
 }
 
@@ -184,6 +191,12 @@ impl NavDetectors {
     pub fn latest_draws(&self) -> Option<f64> {
         self.last_stats.map(|s| s.1).or(self.last_frame.map(|f| f.1))
             .or(if self.title_active { self.title_det.obs.last().map(|o| o.1) } else { None })
+    }
+
+    /// The newest draw count from any source, the window title's included before it is the world
+    /// source: what stops the title's timed presses once the world is drawn.
+    pub fn newest_draws_any(&self) -> Option<f64> {
+        self.latest_draws().or(self.title_samples.last().map(|s| s.1))
     }
 
     /// The newest pipelines-being-made count (stats line).

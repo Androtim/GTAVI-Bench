@@ -7919,6 +7919,8 @@
       "unified memory is not there": -10,
       "launcher.txt": -3,
       "Warm Used": -3,
+      "a locked build; it plays the profile": -6,
+      "is a locked build: it only plays": -6,
       "VICTORY_BENCH_CSV": 3,
       "VICTORY_LIVE_FILE": 1
      },
@@ -8373,7 +8375,9 @@
       "unified memory is not there": -10,
       "launcher.txt": -3,
       "Warm Used": -3,
-      "VICTORY_BENCH_CSV": -3
+      "VICTORY_BENCH_CSV": -3,
+      "a locked build; it plays the profile": -6,
+      "is a locked build: it only plays": -6
      },
      "absent_files": [
       "crates/victory-gpu/src/host/frame_log.rs"
@@ -8796,7 +8800,9 @@
       "Warm Used": -3,
       "VICTORY_XESS_DIR": 3,
       "libxess.dll": 1,
-      "VICTORY_BENCH_CSV": -3
+      "VICTORY_BENCH_CSV": -3,
+      "a locked build; it plays the profile": -6,
+      "is a locked build: it only plays": -6
      },
      "files_required": [
       "crates/victory-gpu/src/xess.rs"
@@ -9200,6 +9206,405 @@
       "repo": "github.com/djesseazy/VIctory-INTEL",
       "commit": "e564cb57f5eed37eaf2c5f4df5b498a8841e7014",
       "note": "static survey 2026-12-04: crates/victory-gpu/src/xess.rs:152-168 (VICTORY_XESS on unless 0; quality|balanced|performance), host/menu.rs:91-93 (F1 row), apps/victory/src/run.rs:134-145 (balanced/performance scene scale), README:90 (all to 1920x1080); no BENCH_CSV"
+     }
+    ]
+   }
+  },
+  "victory-locked": {
+   "version": "1.1.0",
+   "status": "unverified",
+   "title": "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches, key file and settings are ignored",
+   "file": "victory.toml",
+   "capabilities": {
+    "settings": [],
+    "key_file_input": null,
+    "live_settings": null,
+    "camera_pin": null,
+    "clock_pin": null,
+    "weather_pin": null,
+    "time_of_day": null,
+    "teleport": null,
+    "camera_path_player": null,
+    "frame_log": null,
+    "frame_log_summary": "stats-line-5s",
+    "graceful_close": "sc-close",
+    "effective_settings_readback": "victory-play-log",
+    "shader_compile_log": "stats-line-being-made",
+    "launch": true
+   },
+   "capability_lines": [
+    "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
+    "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
+    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
+    "clock pin: no (CLOCK_NOT_PINNED)",
+    "title-screen press: no key file",
+    "compile count: stats-line-being-made",
+    "settings read back: victory-play-log"
+   ],
+   "save_env": "VICTORY_DATA_DIR",
+   "launchable": true,
+   "data": {
+    "schema": "gtavi-bench/layer-profile/1.0.0",
+    "version": "1.1.0",
+    "prefix": "VICTORY",
+    "licence_of_layer": "GPL-3.0",
+    "detect": {
+     "exe_names": [
+      "victory.exe"
+     ],
+     "cargo_crates": [
+      "victory-gpu",
+      "victory-hle",
+      "victory-loader"
+     ],
+     "files": [
+      "apps/victory/src/play.rs"
+     ],
+     "text_markers": {
+      "README.md": "VICTORY_"
+     },
+     "exe_strings": {
+      "VICTORY_KEYS_FILE": 2,
+      "VICTORY_MENU_FILE": 1,
+      "VICTORY_HOME": 1,
+      "victory-settings.txt": 1,
+      "Log: ": 1,
+      "unified memory is not there": -10,
+      "launcher.txt": -3,
+      "Warm Used": -3,
+      "a locked build; it plays the profile": 5,
+      "is a locked build: it only plays": 5
+     },
+     "priority": 7,
+     "exe_strings_required": [
+      "a locked build; it plays the profile"
+     ],
+     "files_required": [
+      "(a locked release exe, never a source tree)"
+     ]
+    },
+    "capability_evidence": {
+     "key_file_input": "VICTORY_KEYS_FILE",
+     "real_input_ignored": "VICTORY_SCRIPTED_INPUT_ONLY"
+    },
+    "save": {
+     "data_env": "VICTORY_DATA_DIR",
+     "layout": "victory-data"
+    },
+    "launch": {
+     "supported": true,
+     "argv": [
+      "{layer_exe}",
+      "play",
+      "{game_exe}"
+     ],
+     "set_flag": "--set",
+     "settings_file": "{home}/localappdata/victory/victory-settings.txt",
+     "settings_file_format": "name=value",
+     "play_log_stdout": "Log: ",
+     "cwd": "{run}",
+     "scrub_env": [
+      "VICTORY_"
+     ],
+     "make_dirs": [
+      "{home}/localappdata/victory"
+     ],
+     "env": {
+      "LOCALAPPDATA": "{home}/localappdata",
+      "VICTORY_HOME": "{home}/localappdata/victory",
+      "VICTORY_CACHE_DIR": "{cache}",
+      "VICTORY_DATA_DIR": "{save}"
+     },
+     "runtime": {
+      "env": "VICTORY_STREAMLINE_DIR",
+      "file": "sl.interposer.dll",
+      "search": [
+       "{parent_env}",
+       "{localappdata}/victory/nvidia-sdk/Streamline/bin/x64",
+       "{layer}/nvidia-sdk/Streamline/bin/x64",
+       "{layer}"
+      ],
+      "flag": "DLSS_UNAVAILABLE",
+      "wanted_when": [
+       {
+        "upscaler": "dlss"
+       },
+       {
+        "framegen": [
+         "2x",
+         "3x",
+         "4x",
+         "5x",
+         "6x"
+        ],
+        "framegen_type": [
+         "auto",
+         "dlss"
+        ]
+       }
+      ]
+     },
+     "set": {
+      "VICTORY_WARMUP_RESTART": "0",
+      "VICTORY_MOUSE_CAPTURE": "0",
+      "VICTORY_KEYS_FILE": "{run}/keys.txt",
+      "VICTORY_LIVE_FILE": "{run}/live.txt",
+      "VICTORY_SCRIPTED_INPUT_ONLY": "1",
+      "VICTORY_ADVISOR_FIRST": "0"
+     },
+     "preload_in_stdout": true
+    },
+    "camera": {
+     "base_log_regex": "image mapped base=(0x[0-9a-f]+) preferred=0x[0-9a-f]+ path=.*victory-image-[0-9a-f]+\\.dll"
+    },
+    "capabilities": {
+     "settings": [],
+     "key_file_input": "",
+     "live_settings": "",
+     "real_input_ignored": "",
+     "camera_pin": "",
+     "clock_pin": "",
+     "weather_pin": "",
+     "time_of_day": "",
+     "teleport": "",
+     "camera_path_player": "",
+     "frame_log": "",
+     "frame_log_summary": "stats-line-5s",
+     "graceful_close": "sc-close",
+     "effective_settings_readback": "victory-play-log",
+     "shader_compile_log": "stats-line-being-made"
+    },
+    "shader_cache": {
+     "kind": "victory-pipelines",
+     "pipelines_dir": "pipelines",
+     "book": "known-pipelines.bin",
+     "compiled_prefix": "host-pipelines.bin",
+     "min_bytes": 1048576,
+     "warm_marks": "{home}/localappdata/victory/warmed",
+     "old_warm_marks": "{home}/warmed",
+     "user_warm_marks": "{localappdata}/victory/warmed",
+     "play_cache": {
+      "candidates": [
+       "{env:VICTORY_CACHE_DIR}",
+       "{env:VICTORY_HOME}/cache",
+       "{localappdata}/victory/cache"
+      ],
+      "copy": [
+       "pipelines",
+       "shaders",
+       "translator.txt"
+      ]
+     }
+    },
+    "upscaling": {
+     "vendors": [
+      "nvidia"
+     ],
+     "upscalers": {
+      "dlss": [
+       "dlaa",
+       "quality",
+       "balanced",
+       "performance",
+       "ultraperformance"
+      ],
+      "fsr": [],
+      "xess": []
+     },
+     "note": "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality and the frame cap lifted; arbor-mix-pw.exe 3840x2160 output with DLSS Quality (2560x1440 scene) at the title's own cap; no frame generation, no ray tracing"
+    },
+    "portwatch": {
+     "render_log": [
+      "DLSS: upscaling recorded in place of the title.s FidelityFX.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\] output=\\[(?P<ow>\\d+), (?P<oh>\\d+)\\](?:.*? mode=\"(?P<mode>[^\"]*)\")?",
+      "FSR 4: recorded upscale inputs.*? render=\\[(?P<rw>\\d+), (?P<rh>\\d+)\\]"
+     ]
+    },
+    "map": [
+     {
+      "setting": "console_profile",
+      "channel": "menu",
+      "key": "VICTORY_MENU_CONSOLE",
+      "values": {
+       "series-x": "series-x",
+       "series-s": "series-s"
+      }
+     },
+     {
+      "setting": "output_resolution",
+      "when": {
+       "console_profile": "series-x"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_RES",
+      "values": {
+       "2560x1440": "1440",
+       "3840x2160": "4k"
+      }
+     },
+     {
+      "setting": "output_resolution",
+      "when": {
+       "console_profile": "series-s"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_RES",
+      "values": {
+       "1920x1080": "1440"
+      }
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "console_profile": "series-x"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_S_RES",
+      "value": "720"
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "console_profile": "series-s",
+       "upscaler": "dlss"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_S_RES",
+      "values": {
+       "quality": "720",
+       "balanced": "626",
+       "performance": "540",
+       "ultraperformance": "360"
+      }
+     },
+     {
+      "setting": "upscaler_mode",
+      "when": {
+       "console_profile": "series-s",
+       "upscaler": "title"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_S_RES",
+      "value": "720"
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "dlss"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_DLSS",
+      "from": "upscaler_mode",
+      "values": {
+       "dlaa": "dlaa",
+       "quality": "quality",
+       "balanced": "balanced",
+       "performance": "performance",
+       "ultraperformance": "ultraperformance"
+      }
+     },
+     {
+      "setting": "upscaler",
+      "when": {
+       "upscaler": "title"
+      },
+      "channel": "menu",
+      "key": "VICTORY_MENU_DLSS",
+      "value": "off"
+     },
+     {
+      "setting": "framegen",
+      "channel": "menu",
+      "key": "VICTORY_MENU_FRAMEGEN",
+      "values": {
+       "off": "0",
+       "2x": "2",
+       "3x": "3",
+       "4x": "4",
+       "5x": "5",
+       "6x": "6"
+      }
+     },
+     {
+      "setting": "framegen_type",
+      "channel": "menu",
+      "key": "VICTORY_MENU_FG_TYPE",
+      "values": {
+       "auto": "auto",
+       "dlss": "dlss",
+       "fsr": "fsr",
+       "fsr4": "fsr4"
+      }
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "off"
+      },
+      "channel": "none",
+      "value": ""
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": [
+        "software",
+        "hardware"
+       ]
+      },
+      "channel": "set",
+      "key": "VICTORY_BVH_BUILDER",
+      "value": "1"
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "hardware"
+      },
+      "channel": "set",
+      "key": "VICTORY_HW_RT",
+      "value": "1"
+     },
+     {
+      "setting": "frame_cap_fps",
+      "channel": "menu",
+      "key": "VICTORY_MENU_FPS",
+      "values": {
+       "0": "1000",
+       "30": "30",
+       "60": "60",
+       "120": "120"
+      }
+     },
+     {
+      "setting": "window_mode",
+      "channel": "set",
+      "key": "VICTORY_FULLSCREEN",
+      "values": {
+       "windowed": "0",
+       "borderless": "1"
+      }
+     }
+    ],
+    "constraint": [
+     {
+      "when": {
+       "console_profile": "series-s"
+      },
+      "require": {
+       "output_resolution": "1920x1080"
+      },
+      "message": "the Series S profile's picture is 1920x1080"
+     }
+    ],
+    "id": "victory-locked",
+    "status": "unverified",
+    "title": "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches, key file and settings are ignored",
+    "evidence": [
+     {
+      "repo": "github.com/0Arbor0/Arbor-mix",
+      "commit": "350fbe0e9077f8d502fb3d9b36976da550292570",
+      "note": "static read 2026-12-05: apps/victory/src/locked.rs (profiles), play.rs prepare() (KEPT, --set dropped, VICTORY_LOCKED), main.rs (only play/preload/warm/get-dlss/get-d3d12), crates/victory-hle/src/modules/gameinput.rs:1511 (VICTORY_KEYS_FILE read from the environment only); README: release exes are locked builds"
      }
     ]
    }
@@ -9953,6 +10358,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "portwatch+none@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "portwatch+s@generic": {
    "channels": {
     "menu": {},
@@ -10704,6 +11130,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "portwatch+s@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "portwatch+fg@generic": {
    "channels": {
     "menu": {},
@@ -11446,6 +11893,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "portwatch+fg@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "portwatch+rt@generic": {
    "channels": {
@@ -12250,6 +12718,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "portwatch+rt@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-s+none@generic": {
    "channels": {
     "menu": {},
@@ -13000,6 +13489,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-s+none@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-s+s@generic": {
    "channels": {
@@ -13752,6 +14262,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "series-s+s@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-s+fg@generic": {
    "channels": {
     "menu": {},
@@ -14498,6 +15029,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-s+fg@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-s+rt@generic": {
    "channels": {
@@ -15306,6 +15858,27 @@
    ],
    "uncontrolled": []
   },
+  "series-s+rt@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-x-4k-dlaa+none@generic": {
    "channels": {
     "menu": {},
@@ -16057,6 +16630,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-4k-dlaa+none@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-x-4k-dlaa+s@generic": {
    "channels": {
@@ -16814,6 +17408,27 @@
    ],
    "uncontrolled": []
   },
+  "series-x-4k-dlaa+s@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-x-4k-dlaa+fg@generic": {
    "channels": {
     "menu": {},
@@ -17556,6 +18171,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-4k-dlaa+fg@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-x-4k-dlaa+rt@generic": {
    "channels": {
@@ -18360,6 +18996,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "series-x-4k-dlaa+rt@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-x-default+none@generic": {
    "channels": {
     "menu": {},
@@ -19106,6 +19763,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-default+none@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-x-default+s@generic": {
    "channels": {
@@ -19858,6 +20536,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "series-x-default+s@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-x-default+fg@generic": {
    "channels": {
     "menu": {},
@@ -20600,6 +21299,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-default+fg@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-x-default+rt@generic": {
    "channels": {
@@ -21404,6 +22124,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "series-x-default+rt@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-x-fg2x+none@generic": {
    "channels": {
     "menu": {},
@@ -22154,6 +22895,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-fg2x+none@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-x-fg2x+s@generic": {
    "channels": {
@@ -22910,6 +23672,27 @@
    "unsupported": [],
    "uncontrolled": []
   },
+  "series-x-fg2x+s@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
+  },
   "series-x-fg2x+fg@generic": {
    "channels": {
     "menu": {},
@@ -23652,6 +24435,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-fg2x+fg@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   },
   "series-x-fg2x+rt@generic": {
    "channels": {
@@ -24457,6 +25261,27 @@
    },
    "unsupported": [],
    "uncontrolled": []
+  },
+  "series-x-fg2x+rt@victory-locked": {
+   "channels": {
+    "menu": {},
+    "set": {},
+    "env": {},
+    "cli": {}
+   },
+   "applied": {},
+   "unsupported": [],
+   "uncontrolled": [
+    "console_profile",
+    "output_resolution",
+    "upscaler",
+    "upscaler_mode",
+    "framegen",
+    "framegen_type",
+    "ray_tracing",
+    "frame_cap_fps",
+    "window_mode"
+   ]
   }
  },
  "resolve": {
@@ -28443,6 +29268,7 @@
   "victory-env",
   "victory-fsr4k",
   "victory-intel",
+  "victory-locked",
   "victory-menu",
   "victory-xess",
   "victory-xmem"

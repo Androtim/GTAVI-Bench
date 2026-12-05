@@ -486,6 +486,22 @@ pub fn parse_switch_line(line: &str) -> (Option<String>, IndexMap<String, String
     (console, sw)
 }
 
+/// The switches of `wanted` (names, e.g. `VICTORY_KEYS_FILE`) that a `play` front-end's first
+/// play-log line ('# console=... switches: A=1 B=2', every switch it took, `--set` ones included)
+/// does not list: the port left them out. None when `line` is not such a line (nothing can be
+/// told). An Arbor-mix locked release drops every `--set` and `VICTORY_*` switch but its
+/// folders, so its key file and per-frame log never exist (report of 2026-12-05).
+pub fn switches_dropped(line: &str, wanted: &[String]) -> Option<Vec<String>> {
+    let line = line.trim_end_matches(['\n', '\r']);
+    if !line.starts_with("# console=") {
+        return None;
+    }
+    let (_, rest) = line.split_once("switches:")?;
+    let taken: std::collections::HashSet<&str> =
+        rest.split_whitespace().filter_map(|t| t.split_once('=').map(|(k, _)| k)).collect();
+    Some(wanted.iter().filter(|w| !w.is_empty() && !taken.contains(w.as_str())).cloned().collect())
+}
+
 fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalClock>) {
     static TIMES: OnceLock<regex::Regex> = OnceLock::new();
     static WIN: OnceLock<regex::Regex> = OnceLock::new();
@@ -734,6 +750,20 @@ mod raw_folder_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Arbor-mix's locked release (arbor-mix-fps.exe, 2026-12-05): its `play` takes the profile it
+    /// was built with and drops `--set`, so the play log's switch line has no key file or frame log.
+    #[test]
+    fn a_play_log_tells_which_switches_the_port_dropped() {
+        let want = vec!["VICTORY_KEYS_FILE".to_string(), "VICTORY_BENCH_CSV".to_string()];
+        let locked = "# console=series-x build=release switches: VICTORY_DLSS=quality VICTORY_HOME=C:\\Users\\Alex\\b\\home VICTORY_LOCKED=Arbor-mix FPS VICTORY_READBACK_POOL=1\n";
+        assert_eq!(switches_dropped(locked, &want), Some(want.clone()));
+        let taken = "# console=series-x build=release switches: VICTORY_BENCH_CSV=C:\\Users\\Alex\\My Runs\\r1/frames.csv VICTORY_DLSS=quality VICTORY_KEYS_FILE=C:\\Users\\Alex\\My Runs\\r1/keys.txt\r\n";
+        assert_eq!(switches_dropped(taken, &want), Some(vec![]));
+        // not a switch line: nothing can be told
+        assert_eq!(switches_dropped("2026-12-05T00:00:00Z  INFO victory: started", &want), None);
+        assert_eq!(switches_dropped("", &want), None);
+    }
 
     #[test]
     fn a_still_names_its_shot_with_or_without_the_first_still_suffix() {

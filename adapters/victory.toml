@@ -26,6 +26,9 @@ text_markers = { "README.md" = "VICTORY_" }                        # +1 when the
 "unified memory is not there" = -10   # VIctory-xmem (unified-memory build): another profile
 "launcher.txt" = -3             # ReVIctory's own launcher: another profile
 "Warm Used" = -3
+# Arbor-mix's locked releases (arbor-mix-fps.exe, arbor-mix-pw.exe): another profile (victory-locked)
+"a locked build; it plays the profile" = -6
+"is a locked build: it only plays" = -6
 
 [capability_evidence]           # a capability is enabled only when its string is in the executable
 key_file_input = "{P}_KEYS_FILE"
@@ -359,3 +362,41 @@ message = "upscaler=xess: VIctory-INTEL's XeSS takes the game's own FidelityFX u
 repo = "github.com/djesseazy/VIctory-INTEL"
 commit = "e564cb57f5eed37eaf2c5f4df5b498a8841e7014"
 note = "static survey 2026-12-04: crates/victory-gpu/src/xess.rs:152-168 (VICTORY_XESS on unless 0; quality|balanced|performance), host/menu.rs:91-93 (F1 row), apps/victory/src/run.rs:134-145 (balanced/performance scene scale), README:90 (all to 1920x1080); no BENCH_CSV"
+
+[[variant]]                     # Arbor-mix's release exes: a `play` build with its profile compiled in
+id = "victory-locked"
+status = "unverified"           # never run by Bench; read from source (0Arbor0/Arbor-mix 350fbe0)
+title = "VIctory locked build (Arbor-mix release): plays its built-in profile; Bench's switches, key file and settings are ignored"
+[variant.detect]
+priority = 7
+# not {P}_LOCKED: the layer reads it (the F1 menu stays shut), so every Arbor-mix build has it,
+# plain ones too (checked on the owner's victory-plain.exe and victory-fps.exe, 2026-12-05)
+exe_strings_required = ["a locked build; it plays the profile"]
+# a source tree builds the plain `play` (the locked profiles are cargo features of a release build):
+# never this variant; the file named here does not exist, so a source tree always loses 3 points
+files_required = ["(a locked release exe, never a source tree)"]
+[variant.detect.exe_strings]
+# apps/victory/src/play.rs prepare() and main.rs: only in a build made with --features arbor-fps or
+# arbor-pw (locked::PROFILE is a constant None otherwise, so the code that prints them is not built;
+# absent from the owner's victory-plain.exe, present in victory-fps.exe)
+"a locked build; it plays the profile" = 5
+"is a locked build: it only plays" = 5
+[variant.capabilities]
+# play::prepare (locked): `--set` is left out, every VICTORY_* variable but the folders (play::KEPT:
+# HOME, ADAPTER, CONFIG, GAME_DIR, CACHE_DIR, DATA_DIR, STREAMLINE_DIR, FIDELITYFX_DIR, LOG) is
+# cleared, and the F1 menu's file is not read: no key file, no live file, no per-frame log, no
+# setting the tool can choose. The save, cache and home folders still reach it.
+settings = []
+key_file_input = ""
+live_settings = ""
+real_input_ignored = ""
+[variant.launch]
+# play.rs forced_preload: before the window, on a first start, a new version or many new pipelines
+# (10 to 30 minutes), printed on stdout; the window wait goes on while it runs
+preload_in_stdout = true
+[variant.upscaling]
+note = "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality and the frame cap lifted; arbor-mix-pw.exe 3840x2160 output with DLSS Quality (2560x1440 scene) at the title's own cap; no frame generation, no ray tracing"
+[[variant.evidence]]
+repo = "github.com/0Arbor0/Arbor-mix"
+commit = "350fbe0e9077f8d502fb3d9b36976da550292570"
+note = "static read 2026-12-05: apps/victory/src/locked.rs (profiles), play.rs prepare() (KEPT, --set dropped, VICTORY_LOCKED), main.rs (only play/preload/warm/get-dlss/get-d3d12), crates/victory-hle/src/modules/gameinput.rs:1511 (VICTORY_KEYS_FILE read from the environment only); README: release exes are locked builds"

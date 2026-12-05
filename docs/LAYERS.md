@@ -136,7 +136,7 @@ repositories stop being scored as a wrong sibling. Detection confidence on a sou
 
 | Profile (before) | Repositories | After | Missing for "supported" |
 |---|---|---|---|
-| `victory` (reference) | 0Arbor0-Arbor-mix, Broadside-RT, DuskHound-4070, LinkoArts-build, VIbecoded-NVIDIA, VIctory-Hydra, VIctory-MA, VIctory-NVIDIA, VIctory-SandBar, kilo-nvidia | same | nothing on a build that has `VICTORY_BENCH_CSV`; a fork without it falls to `victory-menu` |
+| `victory` (reference) | 0Arbor0-Arbor-mix (a build from source; its release exes are `victory-locked`), Broadside-RT, DuskHound-4070, LinkoArts-build, VIbecoded-NVIDIA, VIctory-Hydra, VIctory-MA, VIctory-NVIDIA, VIctory-SandBar, kilo-nvidia | same | nothing on a build that has `VICTORY_BENCH_CSV`; a fork without it falls to `victory-menu` |
 | `victory-menu` | MiniVI, NVIctory, VIctory-Nvidia-Fire, VIctory-cycle-vi, Victory-Nvidia-optimized-orig, Whiplash-NVIDIA, fxceless-victory, miranda, victory-stas, victory-tapin | `supported` (etwframes) | a first Bench run; shader preload not declared (unverified per fork) |
 | `victory-intel` | VIctory-INTEL | same | per-frame frame log; XeSS Ultra Quality |
 | `victory-base` | IVlime-1.0, LINUX-NVIDIA-VI, Marvisak-VIctory, OceanDrive, VIctory-LITE, VIctory-RTX3050-4gb, VIctory-StrixHalo, VKtory, VictoryArch, codec-d-cool_fox, foxhound, hotscarlett, klbf-lab, momsbisburi, rtx-vi, tinygusie2-victory-amd, victory-3080, victory-rhi, ztrx | same | DLSS, its mode, frame generation off and window mode driven where the exe has the switches (IVlime-1.0, OceanDrive, RTX3050-4gb, foxhound, hotscarlett, momsbisburi, victory-rhi; window: momsbisburi, victory-3080); output resolution and frame cap left to the layer (open item 1); per-frame frame log |
