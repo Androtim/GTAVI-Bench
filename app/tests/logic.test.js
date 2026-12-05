@@ -953,3 +953,15 @@ test("a camera that can't be pinned disables Run before it is pressed, with the 
   // a plan without a refusal leaves Run alone
   assert.equal(L.runState(Object.assign({}, s, { plan: planned })).enabled, true);
 });
+
+test("short run: the pre-run warnings and the cache banner are asked for the same run (the list never contradicts the banner)", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../ui/app.js"), "utf8");
+  for (const cmd of ["check_shader_cache", "plan_warnings"]) {
+    const call = src.match(new RegExp(String.raw`callLimited\("${cmd}", \{[^}]*\}`));
+    assert.ok(call, `${cmd} is called`);
+    assert.match(call[0], /shortRun: !!cfg\.shortRun/, `${cmd} gets the short run`);
+  }
+  // ticking the box asks again (checkCache asks for the plan beside the cache)
+  assert.match(src, /\$\("short-run"\)\.addEventListener\("change", async \(\) => \{[^}]*checkCache\(\)/);
+  assert.match(src, /async function checkCache\(\) \{[^}]*checkPlan\(\)/);
+});

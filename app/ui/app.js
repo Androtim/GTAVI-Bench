@@ -204,7 +204,8 @@
     if (!L.usableLayer(lv) || st.effErr) { st.planBusy = false; safeRender(); return; }
     st.planBusy = true;
     safeRender();
-    const r = await callLimited("plan_warnings", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides },
+    // judged for the short run when it is ticked, as the cache banner is (the list never contradicts it)
+    const r = await callLimited("plan_warnings", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides, shortRun: !!cfg.shortRun },
       "Checking what the run would start with");
     if (!req.plan.isLatest(my)) return;
     st.plan = Array.isArray(r.ok) ? r.ok : [];

@@ -107,6 +107,15 @@ pub trait Service: Send + Sync + 'static {
         Ok(vec![])
     }
 
+    /// The same warnings for a short run (`short_run`, the launcher's "Short run" checkbox): the
+    /// shader cache is judged for the run's shot set, as `check_shader_cache_for` judges it, so the
+    /// list never contradicts the cache banner. The default ignores it.
+    fn plan_warnings_for(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool)
+        -> ServiceResult<Vec<PlanWarning>> {
+        let _ = short_run;
+        self.plan_warnings(layer, game, preset_id, overrides)
+    }
+
     /// Start a run in the background and return at once. One run at a time
     /// (`code: "busy"` otherwise). Events go to `sink`; `finished` is always called.
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle>;

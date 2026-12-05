@@ -108,6 +108,16 @@ fn short_run_end_to_end_against_the_fake_game() {
     assert_eq!(short_state.state, CacheState::Warm, "{short_state:?}");
     let full_state = svc.check_shader_cache_for(&layer, &game, "series-x-default", &Overrides::new(), false).unwrap();
     assert_eq!(full_state.state, CacheState::Partial, "{full_state:?}");
+
+    // the launcher's pre-run warnings judge the same cache the same way (never contradicting the
+    // banner): Short run ticked, it is warm (no cache warning); unticked, it is partial (warned)
+    let cache_warned = |short: bool| {
+        let w = svc.plan_warnings_for(&layer, &game, "series-x-default", &Overrides::new(), short).unwrap();
+        w.iter().any(|w| w.code == "CACHE_NOT_WARM")
+    };
+    assert!(!cache_warned(true), "short run ticked: the short-warmed cache is warm");
+    assert!(cache_warned(false), "short run unticked: the short-warmed cache is partial, so warned");
+    assert!(!svc.plan_warnings(&layer, &game, "series-x-default", &Overrides::new()).unwrap().is_empty(), "plan_warnings is the full run's");
 }
 
 #[allow(non_snake_case)]

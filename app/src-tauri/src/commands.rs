@@ -239,9 +239,9 @@ pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game:
 
 /// The warnings a run would start with, before Run is pressed (Service::plan_warnings).
 #[tauri::command]
-pub async fn plan_warnings(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides)
-    -> ServiceResult<Vec<PlanWarning>> {
-    off_main(state.svc.clone(), move |s| s.plan_warnings(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
+pub async fn plan_warnings(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides,
+                           short_run: Option<bool>) -> ServiceResult<Vec<PlanWarning>> {
+    off_main(state.svc.clone(), move |s| s.plan_warnings_for(Path::new(&layer), Path::new(&game), &preset_id, &overrides, short_run.unwrap_or(false))).await
 }
 
 /// Shader cache folders not used for `[retention] cache_days` (docs/DESIGN.md, "Disk use"), for

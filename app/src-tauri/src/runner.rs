@@ -291,8 +291,10 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
 
 /// The warnings the launcher shows before Run (and again on the confirm) for this port, game
 /// folder and preset: [`plan_run`]'s, and the shader cache's as Run would find it. Empty when no
-/// run could start (the launcher says why elsewhere).
-pub(crate) fn plan_warnings(svc: &RealService, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides) -> Vec<PlanWarning> {
+/// run could start (the launcher says why elsewhere). `short_run`: the cache is judged for the short
+/// run's shot set, as the cache banner judges it (a cache a short warm-up made is warm for it only).
+pub(crate) fn plan_warnings(svc: &RealService, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool)
+    -> Vec<PlanWarning> {
     let Ok(plan) = plan_run(svc, layer, game, false, preset_id, overrides) else { return vec![] };
     // a refusal comes first: the launcher disables Run with its words
     if let Some(b) = &plan.blocker {
@@ -306,7 +308,7 @@ pub(crate) fn plan_warnings(svc: &RealService, layer: &Path, game: &Path, preset
     let dirs = svc.port_dirs(&croot, &out_root, &plan.profile, Some(&plan.layer_exe));
     let (cache_dir, home) = (dirs.cache, dirs.home);
     let state = svc.cache_state(&plan.profile, Some(&plan.layer_exe), &json!(plan.resolved.settings), &cache_dir, &home, plan.game_exe.as_deref(),
-                                None);
+                                short_run.then_some(defs::SHORT_SET));
     let word = state["state"].as_str().unwrap_or("unknown").to_string();
     let play_copy = word != "warm" && svc.play_offer(&plan.profile, &plan.layer_exe, &cache_dir, &croot, &word).is_ok();
     w.extend(cache_warning(&word, WarmupMode::Ask, play_copy));

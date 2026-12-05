@@ -983,7 +983,12 @@ impl Service for RealService {
     }
 
     fn plan_warnings(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<Vec<PlanWarning>> {
-        Ok(crate::runner::plan_warnings(self, layer, game, preset_id, overrides))
+        self.plan_warnings_for(layer, game, preset_id, overrides, false)
+    }
+
+    fn plan_warnings_for(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool)
+        -> ServiceResult<Vec<PlanWarning>> {
+        Ok(crate::runner::plan_warnings(self, layer, game, preset_id, overrides, short_run))
     }
 
     fn old_caches(&self, layer: Option<&Path>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {
