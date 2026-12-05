@@ -905,7 +905,7 @@ fn tool_switches(profile: &layers::Profile) -> Vec<(String, &'static str)> {
 /// The port's own switches a run asks for (`--port-env`), checked: each an environment variable
 /// with the profile's prefix (`LONGROAD_...`) that Bench never sets itself ([`tool_switches`]: its
 /// home, cache and key file, the preset's settings, the pre-warm's), that builds no shaders before
-/// the game (no preload) and names no folder or file. A locked build (no setting Bench can choose)
+/// the game (no preload) and names no folder or file. A locked build (`upscaling.fixed_by_build`)
 /// takes none. Upper-cased, as Windows treats variable names.
 pub(crate) fn port_switches(profile: &layers::Profile, asked: &Overrides) -> Result<Overrides, String> {
     if asked.is_empty() {
@@ -915,10 +915,10 @@ pub(crate) fn port_switches(profile: &layers::Profile, asked: &Overrides) -> Res
     if prefix.is_empty() {
         return Err(format!("The {} profile has no switch prefix: --port-env is for ports with their own switches.", profile.id));
     }
-    // owner rule: nothing a locked build drops is passed (its `--set` is left out, its switches cleared)
-    let locked = profile.data["upscaling"]["fixed_by_build"] == Value::Bool(true)
-        || profile.data["capabilities"]["settings"].as_array().is_some_and(|a| a.is_empty());
-    if locked {
+    // owner rule: nothing a locked build drops is passed (its `--set` is left out, its switches cleared).
+    // Locked is the profile's `upscaling.fixed_by_build` only: a port with no preset setting Bench can
+    // choose (an empty `capabilities.settings`) still reads its own switches.
+    if bench_core::portwatch::fixed_by_build(profile) {
         return Err(format!("{} plays its built-in settings and takes no switch from Bench: --port-env is refused for it.", profile.id));
     }
     let prefix = format!("{prefix}_");
@@ -6644,6 +6644,12 @@ mod tests {
             let e = super::port_switches(locked, &asked(&[(k, "1")])).unwrap_err();
             assert!(e.contains("takes no switch from Bench"), "{k}: {e}");
         }
+        // no preset setting Bench can choose is not a locked build: its own switches still go in
+        let mut bare = lr.clone();
+        bare.data["capabilities"]["settings"] = serde_json::json!([]);
+        assert!(!bench_core::portwatch::fixed_by_build(&bare));
+        let ok = super::port_switches(&bare, &asked(&[("LONGROAD_HEAP_TWIN", "1")])).unwrap();
+        assert_eq!(ok.get("LONGROAD_HEAP_TWIN").map(String::as_str), Some("1"));
         // a port with no switch prefix of its own: refused
         let generic = all.get("generic").expect("the generic profile");
         assert!(super::port_switches(generic, &asked(&[("VICTORY_X", "1")])).unwrap_err().contains("no switch prefix"));
