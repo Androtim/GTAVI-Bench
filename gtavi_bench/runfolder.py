@@ -266,6 +266,11 @@ def _read_simple_csv(path: Path) -> list[dict]:
         return [r for r in csv.DictReader(f)]
 
 
+def is_switch_line(line: str) -> bool:
+    """A `play` switch line: '# console=... switches: ...', or MiniVI's '# version=<v> console=... switches: ...'."""
+    return re.match(r"# (?:version=\S+ )?console=", line) is not None and "switches:" in line
+
+
 def _parse_switch_line(line: str) -> tuple[str | None, dict]:
     """'# console=series-x build=release switches: A=1 B=2' -> ('series-x', {...})."""
     console = None
@@ -286,7 +291,7 @@ def _parse_play_log(run: RunData, path: Path) -> None:
     lines: list[SummaryLine] = []
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            if line.startswith("# console=") and not run.switches:
+            if is_switch_line(line) and not run.switches:
                 run.console, run.switches = _parse_switch_line(line)
                 continue
             t = _log_ts(line)

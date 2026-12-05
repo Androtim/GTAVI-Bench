@@ -35,8 +35,9 @@ pub fn parse_stats_line(line: &str) -> Option<StatsLine> {
         let mut out = StatsLine { fps: p(1)?, ms: p(2)?, draws: p(3)?, making: None };
         // '(<n> being made)' after the dropped count, in every wording: VIctory and Darner 'dropped <d>
         // draws or dispatches (<n> being made)', longroad, HITMAN-V7 and Leonida 'dropped <d> without
-        // a host pipeline (<n> being made)' (defect 30: longroad's count was missed)
-        if let Some(b) = re(&B, r"dropped [\d.]+ [^()]*\((\d+) being made\)").captures(&line) {
+        // a host pipeline (<n> being made)' (defect 30: longroad's count was missed), MiniVI '(<n> being
+        // made, <k> repeat-waits skipped)' (714cf5f host.rs)
+        if let Some(b) = re(&B, r"dropped [\d.]+ [^()]*\((\d+) being made[,)]").captures(&line) {
             out.making = b[1].parse().ok();
         }
         return Some(out);
@@ -408,6 +409,9 @@ mod layer_log_tests {
         assert_eq!(parse_stats_line(le).unwrap().making, Some(0));
         let d = "2026-12-04T04:08:08Z  INFO darner_gpu::host: 60.0 fps, 16.7 ms/frame (1.0 preparing), 5000 draws/frame, dropped 12 draws or dispatches (4 being made) and 0 indirect";
         assert_eq!(parse_stats_line(d).unwrap().making, Some(4));
+        // MiniVI 714cf5f host.rs: the count is followed by the repeat-waits it skipped
+        let m = "2026-12-05T07:00:00.1Z  INFO victory_gpu::host: 58.0 fps, 17.2 ms/frame (3.0 preparing: copies 1.0 ms 2.0 MB, textures 0.5 ms 1.0 MB; 0.0 on the GPU; 0.1 copying back 0.0 MB), 5100 draws/frame, dropped 3 without a host pipeline (7 being made, 2 repeat-waits skipped) and 0 indirect (0 of all these left out on purpose: ray-tracing passes without the structure builder); heap buffers 1.0 passes 2.0 ms;";
+        assert_eq!(parse_stats_line(m).map(|s| (s.fps, s.draws, s.making)), Some((58.0, 5100.0, Some(7))));
         // no count printed: unknown, not zero
         assert_eq!(parse_stats_line("2026-12-04T04:08:08Z  INFO x: 60.0 fps, 16.7 ms/frame, 5000 draws/frame").unwrap().making, None);
     }

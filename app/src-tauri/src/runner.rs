@@ -3056,8 +3056,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "play_log_s"));
             while Instant::now() < deadline && proc.running() {
                 let text = std::fs::read(run_dir.join("stdout.txt")).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-                if let Some(l) = text.lines().find(|l| l.starts_with(prefix)) {
-                    play_log = Some(PathBuf::from(l[prefix.len()..].trim()));
+                // the prefix starts the line (VIctory: 'Log: <path>') or follows a banner (MiniVI 714cf5f
+                // play.rs: 'MiniVI <version> | Log: <path>')
+                if let Some(path) = text.lines().find_map(|l| l.find(prefix).map(|i| &l[i + prefix.len()..])) {
+                    play_log = Some(PathBuf::from(path.trim()));
                     break;
                 }
                 // never a still screen while the port's log path is looked for
@@ -3093,7 +3095,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 let _ = std::io::Read::read_to_end(&mut std::io::Read::take(f, 64 << 10), &mut b);
                 String::from_utf8_lossy(&b).into_owned()
             }).unwrap_or_default();
-            let first_line = head.lines().find(|l| l.starts_with("# console=")).unwrap_or("").to_string();
+            let first_line = head.lines().find(|l| bench_core::runfolder::is_switch_line(l)).unwrap_or("").to_string();
             if let Some(dropped) = bench_core::runfolder::switches_dropped(&first_line, &wanted).filter(|d| !d.is_empty()) {
                 keys_dropped = keys_switch.as_ref().is_some_and(|k| dropped.contains(k));
                 frames_dropped = frames_switch.as_ref().is_some_and(|s| dropped.contains(s));

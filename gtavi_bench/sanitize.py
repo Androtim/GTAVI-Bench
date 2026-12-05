@@ -44,7 +44,7 @@ def _play_log(src: Path, t_from: str | None, t_to: str | None) -> str:
     out = []
     with open(src, encoding="utf-8", errors="replace") as f:
         for line in f:
-            if line.startswith("# console="):
+            if line.startswith("# console=") or line.startswith("# version=") and " console=" in line:
                 out.append(scrub(line.rstrip("\n")))
                 continue
             ts = line[:27]

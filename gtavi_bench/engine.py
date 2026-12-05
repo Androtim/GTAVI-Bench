@@ -383,8 +383,8 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
             def find_log():
                 try:
                     for line in (run_dir / "stdout.txt").read_text(encoding="utf-8", errors="replace").splitlines():
-                        if line.startswith(prefix):
-                            return Path(line[len(prefix):].strip())
+                        if prefix in line:       # 'Log: <path>', or MiniVI's 'MiniVI <version> | Log: <path>'
+                            return Path(line[line.index(prefix) + len(prefix):].strip())
                 except OSError:
                     return None
                 return None

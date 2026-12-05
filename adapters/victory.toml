@@ -435,28 +435,55 @@ exe_strings_required = ["minivi-play-"]
 [[variant.constraint]]
 forbid = { framegen_type = "fsr4" }
 message = "MiniVI's --fg-type offers auto, dlss and fsr"
+[[variant.constraint]]
+# play.rs DLSS_MODES = off|dlaa|quality|balanced|performance and S_SIZES 1080|720|626|540: a menu
+# value outside them is ignored without a word (the run would take play's --dlss quality)
+forbid = { upscaler_mode = "ultraperformance", upscaler = "dlss" }
+message = "MiniVI offers no DLSS ultraperformance mode"
+[variant.launch.env]
+# play.rs is_interactive_console(): never a [Y/n] question on a console nobody reads (NVIDIA's,
+# AMD's or Microsoft's files offered for download; MFG Unlocker on RTX 20/30). In play::KEPT.
+"{P}_NO_CONSOLE" = "1"
 [variant.prewarm]
 mode = "commands"
 [[variant.prewarm.commands]]
 name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
 args = ["shaders", "{game_dir}"]
-env = { "{P}_EARLY_DEPTH" = "1", "{P}_NAN_SCRUB" = "1" }
+# `shaders` (main.rs -> translate::precompile) does not apply play's SETTINGS, and four of them are
+# part of the translation's key (shader_cache.rs TRANSLATOR_ENV_KEYS and build()): EXACT64,
+# BVH_MISS, NAN_SCRUB and EARLY_DEPTH, with play's values; without all four `play` translates again
+env = { "{P}_EARLY_DEPTH" = "1", "{P}_NAN_SCRUB" = "1", "{P}_BVH_MISS" = "1", "{P}_EXACT64" = "71883e40620a567a+7168dd781ca7efb9" }
 launch_set_env = true
 [variant.prewarm.full]
 mode = "explicit-preload"
-cold_env = { "{P}_PRELOAD" = "1" }
+cold_env = { "{P}_PRELOAD" = "1" }   # main.rs reads it before play's prepare() clears VICTORY_*: shaders, every known pipeline (warm), then the library
+[variant.shader_cache]
+# no `warmed` mark under Bench: play.rs writes <home>/warmed/<blake3> only for its warm-up restart,
+# which needs frame generation and which Bench turns off ({P}_WARMUP_RESTART=0); its `shaders`,
+# `warm` and `preload` write none. The listing and the stamp decide, as for Darner and longroad.
+warm_marks = ""
+old_warm_marks = ""
+user_warm_marks = ""
+[variant.shader_cache.play_cache]
+# its default home is %LOCALAPPDATA%\victory, the reference's: a cache there is not known to be MiniVI's
+candidates = []
 [variant.upscaling]
 vendors = ["nvidia", "amd", "intel"]
-upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
-note = "DLSS on NVIDIA; on AMD and Intel it runs the game's own upscaling (FSR is frame generation only)"
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = [] }
+note = "DLSS on NVIDIA; on AMD and Intel it runs the game's own upscaling (FSR is frame generation only); no DLSS ultraperformance"
 [variant.capabilities]
 camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
 clock_pin = "external: the title's clock-pause flag (same map)"
+live_settings = ""              # no {P}_LIVE_FILE in its source (714cf5f)
 [[variant.evidence]]
 repo = "github.com/Androtim/MiniVI"
 commit = "714cf5ff9c28af87d916caacc781162d6e6e0405"
-note = "apps/victory/src/play.rs (play front-end, FG_TYPES auto|dlss|fsr, minivi-play- log prefix, VICTORY_EARLY_DEPTH=1, VICTORY_NAN_SCRUB=1), apps/victory/src/main.rs (shaders, preload, VICTORY_PRELOAD=1), crates/victory-gpu/src/shader_cache.rs (TRANSLATOR_ENV_KEYS); no BENCH_CSV"
-[[variant.known_build]]
+note = "apps/victory/src/play.rs (play front-end, FG_TYPES auto|dlss|fsr, DLSS_MODES without ultraperformance, minivi-play- log prefix, '# version=<v> console=' switch line, 'MiniVI <v> | Log: ' banner, KEPT incl. NO_CONSOLE, VICTORY_EARLY_DEPTH=1, VICTORY_NAN_SCRUB=1, VICTORY_EXACT64, VICTORY_BVH_MISS=1), apps/victory/src/main.rs (shaders without play's settings, preload, VICTORY_PRELOAD=1), crates/victory-gpu/src/shader_cache.rs (TRANSLATOR_ENV_KEYS), crates/victory-hle/src/modules/gameinput.rs (VICTORY_KEYS_FILE, via --set), crates/victory-loader/src/windows.rs ('image mapped'), host.rs ('(<n> being made, <k> repeat-waits skipped)'); no BENCH_CSV, LIVE_FILE, SCRIPTED_INPUT_ONLY or ADVISOR_FIRST"
+[[variant.known_build]]          # the release v2026.12.04.10 (GitHub's asset digest, checked 2026-12-05; not downloaded)
 sha256 = "17707fba592ac3f53474fbba62f4f15f5185dd4b87ef1994b909b479d730a2ca"
+commit = "714cf5ff9c28af87d916caacc781162d6e6e0405"
+repo = "https://github.com/Androtim/MiniVI"
+[[variant.known_build]]          # owner-built exe (owner-layers/README.md, 2026-12-05: LTO off, 16 codegen units): run.json layer.version
+sha256 = "1f7b06e3103334aa38330ce5b5321124c8bd8d8ea33818070cef37dcf713a7eb"
 commit = "714cf5ff9c28af87d916caacc781162d6e6e0405"
 repo = "https://github.com/Androtim/MiniVI"

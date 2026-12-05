@@ -4,6 +4,18 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Added
+
+- MiniVI (`MiniVI.exe`, github.com/Androtim/MiniVI) has its own profile, `minivi` (PR #1 by Androtim), instead of the generic `victory-menu` with a "renamed executable" warning. "Warm shaders and run" translates the game's shaders with the four `play` defaults that are part of MiniVI's translation key (`VICTORY_EARLY_DEPTH`, `VICTORY_NAN_SCRUB`, `VICTORY_BVH_MISS`, `VICTORY_EXACT64`), since its `shaders` command does not apply them; the full preload is `VICTORY_PRELOAD=1`. DLSS ultra performance is not offered (MiniVI has no such mode), its cache is judged without `warmed` marks (it writes none under Bench), it is never seeded from `%LOCALAPPDATA%\victory` (the reference's home), and it never asks a download question on its console (`VICTORY_NO_CONSOLE=1`).
+
+### Fixed
+
+- A `play` switch line that starts with a version (MiniVI: `# version=<v> console=... switches: ...`) was not read: no effective settings, no console profile and no check of dropped switches. Both forms are read now.
+- The play log's path was found only on a stdout line that starts with `Log: `; MiniVI prints `MiniVI <version> | Log: <path>`, so its log, its 5 s stats line and world detection were missed. The prefix may now follow a banner.
+- The 5 s stats line's compile count was missed when the count is followed by more text (MiniVI: `(<n> being made, <k> repeat-waits skipped)`).
+
 ## [1.0.7] - 2026-12-05
 
 ### Changed

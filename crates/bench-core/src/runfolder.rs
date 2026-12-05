@@ -466,6 +466,22 @@ fn read_typeperf(p: &Path) -> (Vec<(f64, Option<f64>, Option<f64>)>, Vec<(f64, f
 }
 
 
+/// Whether `line` is a `play` front-end's switch line: '# console=series-x build=release switches:
+/// A=1 B=2', or MiniVI's '# version=v2026.12.04.10 console=series-x build=release switches: ...'
+/// (MiniVI 714cf5f apps/victory/src/play.rs prepare(): its version comes first).
+pub fn is_switch_line(line: &str) -> bool {
+    match line.strip_prefix("# ") {
+        Some(rest) => {
+            let rest = match rest.strip_prefix("version=") {
+                Some(v) => v.split_once(' ').map_or("", |(_, r)| r),
+                None => rest,
+            };
+            rest.starts_with("console=") && line.contains("switches:")
+        }
+        None => false,
+    }
+}
+
 /// '# console=series-x build=release switches: A=1 B=2' -> (console, switches)
 pub fn parse_switch_line(line: &str) -> (Option<String>, IndexMap<String, String>) {
     static C: OnceLock<regex::Regex> = OnceLock::new();
@@ -493,7 +509,7 @@ pub fn parse_switch_line(line: &str) -> (Option<String>, IndexMap<String, String
 /// folders, so its key file and per-frame log never exist (report of 2026-12-05).
 pub fn switches_dropped(line: &str, wanted: &[String]) -> Option<Vec<String>> {
     let line = line.trim_end_matches(['\n', '\r']);
-    if !line.starts_with("# console=") {
+    if !is_switch_line(line) {
         return None;
     }
     let (_, rest) = line.split_once("switches:")?;
@@ -511,7 +527,7 @@ fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalCl
     let mut lines = vec![];
     for raw in read_text(p).split_inclusive('\n') {
         let line = &*framelogs::strip_ansi(raw);
-        if line.starts_with("# console=") && run.switches.is_empty() {
+        if is_switch_line(line) && run.switches.is_empty() {
             let (c, s) = parse_switch_line(line.trim_end_matches(['\n', '\r']));
             run.console = c;
             run.switches = s;
@@ -763,6 +779,12 @@ mod tests {
         // not a switch line: nothing can be told
         assert_eq!(switches_dropped("2026-12-05T00:00:00Z  INFO victory: started", &want), None);
         assert_eq!(switches_dropped("", &want), None);
+        // MiniVI (714cf5f play.rs prepare()) writes its version first: still a switch line
+        let minivi = "# version=714cf5f console=series-x build=release switches: VICTORY_DLSS=1 VICTORY_KEYS_FILE=C:\\Users\\Alex\\r1/keys.txt VICTORY_MENU_CONSOLE=series-x\n";
+        assert!(is_switch_line(minivi) && !is_switch_line("# version=714cf5f"));
+        assert_eq!(switches_dropped(minivi, &want), Some(vec!["VICTORY_BENCH_CSV".to_string()]));
+        let (console, sw) = parse_switch_line(minivi.trim_end());
+        assert_eq!((console.as_deref(), sw.get("VICTORY_MENU_CONSOLE").map(String::as_str)), (Some("series-x"), Some("series-x")));
     }
 
     #[test]

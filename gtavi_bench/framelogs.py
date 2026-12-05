@@ -22,8 +22,9 @@ from pathlib import Path
 
 STATS_LINE = re.compile(r"(?:^|[\s:])([\d.]+) fps, ([\d.]+) ms/frame.*?([\d.]+) draws/frame")
 # every wording: "dropped <d> draws or dispatches (<n> being made)" (VIctory, Darner) and
-# "dropped <d> without a host pipeline (<n> being made)" (longroad, HITMAN-V7, Leonida)
-BEING_MADE = re.compile(r"dropped [\d.]+ [^()]*\((\d+) being made\)")
+# "dropped <d> without a host pipeline (<n> being made)" (longroad, HITMAN-V7, Leonida), and MiniVI's
+# "(<n> being made, <k> repeat-waits skipped)" (714cf5f host.rs)
+BEING_MADE = re.compile(r"dropped [\d.]+ [^()]*\((\d+) being made[,)]")
 
 
 def elapsed_ms_per_unit(col: str) -> float:

@@ -9634,7 +9634,7 @@
      "window_mode"
     ],
     "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
-    "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
+    "live_settings": null,
     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
@@ -9740,7 +9740,8 @@
       "LOCALAPPDATA": "{home}/localappdata",
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
-      "VICTORY_DATA_DIR": "{save}"
+      "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_NO_CONSOLE": "1"
      },
      "runtime": {
       "env": "VICTORY_STREAMLINE_DIR",
@@ -9796,7 +9797,7 @@
       "window_mode"
      ],
      "key_file_input": "VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
-     "live_settings": "VICTORY_LIVE_FILE: NAME=value lines re-read every 100 ms",
+     "live_settings": "",
      "real_input_ignored": "VICTORY_SCRIPTED_INPUT_ONLY=1",
      "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
      "clock_pin": "external: the title's clock-pause flag (same map)",
@@ -9816,15 +9817,11 @@
      "book": "known-pipelines.bin",
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
-     "warm_marks": "{home}/localappdata/victory/warmed",
-     "old_warm_marks": "{home}/warmed",
-     "user_warm_marks": "{localappdata}/victory/warmed",
+     "warm_marks": "",
+     "old_warm_marks": "",
+     "user_warm_marks": "",
      "play_cache": {
-      "candidates": [
-       "{env:VICTORY_CACHE_DIR}",
-       "{env:VICTORY_HOME}/cache",
-       "{localappdata}/victory/cache"
-      ],
+      "candidates": [],
       "copy": [
        "pipelines",
        "shaders",
@@ -9843,13 +9840,12 @@
        "dlaa",
        "quality",
        "balanced",
-       "performance",
-       "ultraperformance"
+       "performance"
       ],
       "fsr": [],
       "xess": []
      },
-     "note": "DLSS on NVIDIA; on AMD and Intel it runs the game's own upscaling (FSR is frame generation only)"
+     "note": "DLSS on NVIDIA; on AMD and Intel it runs the game's own upscaling (FSR is frame generation only); no DLSS ultraperformance"
     },
     "portwatch": {
      "render_log": [
@@ -10038,6 +10034,13 @@
        "framegen_type": "fsr4"
       },
       "message": "MiniVI's --fg-type offers auto, dlss and fsr"
+     },
+     {
+      "forbid": {
+       "upscaler_mode": "ultraperformance",
+       "upscaler": "dlss"
+      },
+      "message": "MiniVI offers no DLSS ultraperformance mode"
      }
     ],
     "id": "minivi",
@@ -10054,7 +10057,9 @@
        ],
        "env": {
         "VICTORY_EARLY_DEPTH": "1",
-        "VICTORY_NAN_SCRUB": "1"
+        "VICTORY_NAN_SCRUB": "1",
+        "VICTORY_BVH_MISS": "1",
+        "VICTORY_EXACT64": "71883e40620a567a+7168dd781ca7efb9"
        },
        "launch_set_env": true
       }
@@ -10070,12 +10075,17 @@
      {
       "repo": "github.com/Androtim/MiniVI",
       "commit": "714cf5ff9c28af87d916caacc781162d6e6e0405",
-      "note": "apps/victory/src/play.rs (play front-end, FG_TYPES auto|dlss|fsr, minivi-play- log prefix, VICTORY_EARLY_DEPTH=1, VICTORY_NAN_SCRUB=1), apps/victory/src/main.rs (shaders, preload, VICTORY_PRELOAD=1), crates/victory-gpu/src/shader_cache.rs (TRANSLATOR_ENV_KEYS); no BENCH_CSV"
+      "note": "apps/victory/src/play.rs (play front-end, FG_TYPES auto|dlss|fsr, DLSS_MODES without ultraperformance, minivi-play- log prefix, '# version=<v> console=' switch line, 'MiniVI <v> | Log: ' banner, KEPT incl. NO_CONSOLE, VICTORY_EARLY_DEPTH=1, VICTORY_NAN_SCRUB=1, VICTORY_EXACT64, VICTORY_BVH_MISS=1), apps/victory/src/main.rs (shaders without play's settings, preload, VICTORY_PRELOAD=1), crates/victory-gpu/src/shader_cache.rs (TRANSLATOR_ENV_KEYS), crates/victory-hle/src/modules/gameinput.rs (VICTORY_KEYS_FILE, via --set), crates/victory-loader/src/windows.rs ('image mapped'), host.rs ('(<n> being made, <k> repeat-waits skipped)'); no BENCH_CSV, LIVE_FILE, SCRIPTED_INPUT_ONLY or ADVISOR_FIRST"
      }
     ],
     "known_build": [
      {
       "sha256": "17707fba592ac3f53474fbba62f4f15f5185dd4b87ef1994b909b479d730a2ca",
+      "commit": "714cf5ff9c28af87d916caacc781162d6e6e0405",
+      "repo": "https://github.com/Androtim/MiniVI"
+     },
+     {
+      "sha256": "1f7b06e3103334aa38330ce5b5321124c8bd8d8ea33818070cef37dcf713a7eb",
       "commit": "714cf5ff9c28af87d916caacc781162d6e6e0405",
       "repo": "https://github.com/Androtim/MiniVI"
      }

@@ -192,6 +192,48 @@ fn longroad_plan() {
     assert!(p.has("key_file_input"));
 }
 
+/// MiniVI 714cf5f (PR #1): the reference's `play` front-end as `MiniVI.exe`. Its `play` clears every
+/// `VICTORY_*` but its KEPT list, so the key file goes through `--set`; it never asks a question on
+/// its console; its `shaders` gets the four `play` defaults that key its translations.
+#[test]
+fn minivi_plan() {
+    use bench_core::prewarm::{Mode, Spec};
+    let (p, lp, ex) = plan("minivi");
+    // the family's isolation (victory_play_profiles_keep_out_of_the_users_folders): private
+    // LOCALAPPDATA with the home inside it, the user's VICTORY_* scrubbed, the run folder as cwd
+    assert!(lp.supported);
+    assert_eq!(lp.env.get("LOCALAPPDATA").map(String::as_str), Some(r"C:\cache\home-x/localappdata"));
+    assert_eq!(ex.scrub_env, vec!["VICTORY_".to_string()]);
+    assert_eq!(ex.cwd.as_deref(), Some(RUN));
+    // the camera pin's base cross-check matches MiniVI's own line (victory-loader windows.rs, prepare.rs)
+    assert!(p.has("camera_pin") && p.has("clock_pin"));
+    let rx = regex::Regex::new(p.data["camera"]["base_log_regex"].as_str().unwrap()).unwrap();
+    let line = r"2026-12-05T07:00:00.1Z  INFO victory_loader::windows: image mapped base=0x7ffb7d5b0000 preferred=0x140000000 path=C:\h\images\victory-image-b99f876b74d4a77f.dll";
+    assert_eq!(rx.captures(line).map(|c| c[1].to_string()).as_deref(), Some("0x7ffb7d5b0000"));
+    assert_eq!(lp.argv[1], "play");
+    for want in ["VICTORY_KEYS_FILE=C:\\out\\run1/keys.txt", "VICTORY_WARMUP_RESTART=0", "VICTORY_MOUSE_CAPTURE=0"] {
+        assert!(lp.argv.iter().any(|a| a == want), "{want}: {:?}", lp.argv);
+    }
+    assert!(!lp.argv.iter().any(|a| a.starts_with("VICTORY_BENCH_CSV=")), "no per-frame log: {:?}", lp.argv);
+    assert_eq!(lp.env["VICTORY_HOME"], r"C:\cache\home-x/localappdata/victory");
+    assert_eq!(lp.env["VICTORY_NO_CONSOLE"], "1");
+    assert_eq!(p.data["launch"]["play_log_stdout"], "Log: ");
+    assert!(p.has("key_file_input") && !p.has("live_settings"));
+    let s = Spec::from_profile(&p.data).unwrap();
+    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "translate-only"));
+    let env: std::collections::BTreeMap<_, _> = s.commands[0].env.iter().cloned().collect();
+    assert_eq!(env.get("VICTORY_EARLY_DEPTH").map(String::as_str), Some("1"));
+    assert_eq!(env.get("VICTORY_NAN_SCRUB").map(String::as_str), Some("1"));
+    assert_eq!(env.get("VICTORY_BVH_MISS").map(String::as_str), Some("1"));
+    assert_eq!(env.get("VICTORY_EXACT64").map(String::as_str), Some("71883e40620a567a+7168dd781ca7efb9"));
+    assert!(s.commands[0].launch_set_env);
+    let f = Spec::from_profile_with(&p.data, true).unwrap();
+    assert!(f.full && f.cold_env.iter().any(|(k, v)| k == "VICTORY_PRELOAD" && v == "1"));
+    // no warm-up mark is ever written under Bench, and the reference's home is not its play cache
+    assert_eq!(p.data["shader_cache"]["warm_marks"], "");
+    assert_eq!(p.data["shader_cache"]["play_cache"]["candidates"], serde_json::json!([]));
+}
+
 #[test]
 fn revictory_plan() {
     let (p, lp, ex) = common("revictory", "VICTORY");
