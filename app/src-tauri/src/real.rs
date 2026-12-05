@@ -1105,6 +1105,12 @@ impl Service for RealService {
         let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, game_exe.as_deref(), None);
         let offer = self.play_offer(&det.profile, &exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).map_err(|why| err("no-play-cache", why))?;
         let registry = self.home.join("cache").join(crate::prewarmrun::REGISTRY);
+        // one copy into a cache at a time; the run slot checked again once the cache is held (a
+        // run that started meanwhile holds the slot and copies into the cache itself)
+        let _seed_lock = crate::prewarmrun::seed_lock(&cache_dir).ok_or_else(|| err("busy", "The shader cache is being copied into already."))?;
+        if self.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return Err(err("busy", "A run is going: the shader cache is in use."));
+        }
         let r = crate::prewarmrun::seed_from_play(&offer, &det.profile, &exe, &settings, &cache_dir, &croot, &registry, game_exe.as_deref(), progress, &|| false);
         let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, game_exe.as_deref(), None);
         let mut cache = cache_check(&after);

@@ -123,6 +123,10 @@ impl WidePath {
 static HOME: WidePath = WidePath::new();
 static RUN_DIR: WidePath = WidePath::new();
 static RUN_PID: AtomicU32 = AtomicU32::new(0);
+/// The token of the run registered now (0: none), and the next one `set_run` hands out.
+static RUN_TOKEN: AtomicU64 = AtomicU64::new(0);
+static NEXT_RUN_TOKEN: AtomicU64 = AtomicU64::new(1);
+static RUN_SET: Mutex<()> = Mutex::new(());
 static RESERVE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static VERSION: Mutex<&'static str> = Mutex::new("");
 static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
@@ -155,21 +159,49 @@ pub fn install(home: &Path, version: &'static str) {
 
 /// The run that is going on: its game's PID (asked to close if memory never comes back) and its
 /// folder (which gets a copy of every crash note).
-pub fn set_run(pid: u32, run_dir: &Path) {
+/// Returns the registration's token for [`clear_run_if`].
+pub fn set_run(pid: u32, run_dir: &Path) -> u64 {
+    // RUN_SET orders registrations and token-checked clears (the panic record never takes it)
+    let _g = RUN_SET.lock().unwrap_or_else(|e| e.into_inner());
+    let token = NEXT_RUN_TOKEN.fetch_add(1, Ordering::SeqCst);
     RUN_DIR.set(Some(run_dir));
     RUN_PID.store(pid, Ordering::SeqCst);
+    RUN_TOKEN.store(token, Ordering::SeqCst);
     if let Some(h) = RUN_HOME.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         h.1 = Some(run_dir.to_path_buf());
     }
+    token
 }
 
 /// The run's game is closed (or the run is over): no close request from the guard any more.
 pub fn clear_run() {
+    let _g = RUN_SET.lock().unwrap_or_else(|e| e.into_inner());
+    clear_registered();
+}
+
+/// [`clear_run`], only while the run registered is the one `set_run` gave `token` (a run thread
+/// that outlived its run never clears the next run's registration). True when it cleared.
+pub fn clear_run_if(token: u64) -> bool {
+    let _g = RUN_SET.lock().unwrap_or_else(|e| e.into_inner());
+    if RUN_TOKEN.load(Ordering::SeqCst) != token {
+        return false;
+    }
+    clear_registered();
+    true
+}
+
+fn clear_registered() {
     RUN_PID.store(0, Ordering::SeqCst);
+    RUN_TOKEN.store(0, Ordering::SeqCst);
     RUN_DIR.set(None);
     if let Some(h) = RUN_HOME.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         h.1 = None;
     }
+}
+
+/// The game PID registered now (0: none).
+pub fn run_pid() -> u32 {
+    RUN_PID.load(Ordering::SeqCst)
 }
 
 /// The latest panic: "thread 'name': message at file:line".
@@ -457,6 +489,18 @@ mod tests {
     use super::*;
     use std::cell::Cell;
     use std::fmt::Write as _;
+
+    #[test]
+    fn a_late_run_never_clears_the_next_runs_registration() {
+        let old = set_run(111, Path::new(r"C:\Users\Alex\runs\old"));
+        let new = set_run(222, Path::new(r"C:\Users\Alex\runs\new"));
+        assert_ne!(old, new);
+        assert!(!clear_run_if(old), "the old run's thread returns late");
+        assert_eq!(run_pid(), 222, "the new run's game is still the one to close");
+        assert!(clear_run_if(new));
+        assert_eq!(run_pid(), 0);
+        assert!(!clear_run_if(new));
+    }
 
     #[test]
     fn backoff_doubles_to_one_second() {

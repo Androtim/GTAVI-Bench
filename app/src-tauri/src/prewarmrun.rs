@@ -938,6 +938,32 @@ pub(crate) fn play_offer(cfg: &Value, profile: &layers::Profile, layer_exe: &Pat
     Ok(PlayOffer { source: src, what, translator_match: tr, files, bytes, signature, record: json!({"candidates": seen}) })
 }
 
+/// Caches a play-cache copy is going into now (lower-case paths): one copy per cache at a time.
+static SEEDING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Holds a cache for one play-cache copy (or a run's start, which may copy into it); released
+/// when dropped.
+pub(crate) struct SeedLock(String);
+
+impl Drop for SeedLock {
+    fn drop(&mut self) {
+        SEEDING.lock().unwrap_or_else(|e| e.into_inner()).retain(|k| *k != self.0);
+    }
+}
+
+/// The cache `cache_dir` for this caller alone, or None while another copy (or run start) holds
+/// it (1.0.19: two quick Run requests, or Run beside the launcher's own copy, copied into the same
+/// cache folder at once).
+pub(crate) fn seed_lock(cache_dir: &Path) -> Option<SeedLock> {
+    let key = cache_dir.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let mut g = SEEDING.lock().unwrap_or_else(|e| e.into_inner());
+    if g.contains(&key) {
+        return None;
+    }
+    g.push(key.clone());
+    Some(SeedLock(key))
+}
+
 /// Copies the offer into `cache_dir` (beside it first, then into place), stamps it
 /// (`seeded_from: play`, `seeded_only`) and returns the record (event `play-seed`, `ok` false
 /// with the error when it failed). The route's used list is read from the Bench caches (the

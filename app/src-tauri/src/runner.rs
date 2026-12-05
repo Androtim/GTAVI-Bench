@@ -1005,22 +1005,39 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let cache_folders = dirs.event();
     let (cache_dir, home) = (dirs.cache, dirs.home);
     let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, Some(&game_exe), shot_set);
+    // the port's identity hashes its exe: done before the run slot is taken, so Cancel and
+    // (which look the run up in the slot) never wait behind it
+    let custom = resolved.custom();
+    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
+    // a short run's folder says so: "...-standard-short-series-x-default"
+    let scen_label = match shot_set { Some(s) => format!("{sid}-{s}"), None => sid.clone() };
+    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &scen_label, &preset.id, custom);
+    // the run slot is taken before the play-cache copy below (1.0.19: two quick Run requests both
+    // copied into the same cache folder), and given back if the start is refused after it
+    let run_id = folder.clone();
+    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false),
+                              helper_failure: Default::default() });
+    let claim = SlotClaim::take(&svc.current, &ctl).ok_or_else(|| err("busy", "A run is already going."))?;
     // a cache that is not warm is first seeded from the owner's play cache for this port, when there
     // is one (docs/DESIGN.md, "Seed from the play cache"): the warm-up decision below sees the result.
-    // The launcher normally did this already (with progress); this covers the CLI.
-    if svc.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return Err(err("busy", "A run is already going."));
-    }
-    let play_seed = match svc.play_offer(&profile, &layer_exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")) {
-        Ok(offer) => {
-            let registry = svc.home.join("cache").join(crate::prewarmrun::REGISTRY);
-            let r = crate::prewarmrun::seed_from_play(&offer, &profile, &layer_exe, &json!(resolved.settings), &cache_dir, &croot, &registry,
-                                                      Some(&game_exe), &mut |_, _| {}, &|| false);
-            state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, Some(&game_exe), shot_set);
-            r
+    // The launcher normally did this already (with progress); this covers the CLI. Cancel stops it.
+    let play_seed = {
+        let _seed_lock = crate::prewarmrun::seed_lock(&cache_dir)
+            .ok_or_else(|| err("busy", "Shaders are being copied into this port's cache from your play cache: wait for the copy to finish."))?;
+        match svc.play_offer(&profile, &layer_exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")) {
+            Ok(offer) => {
+                let registry = svc.home.join("cache").join(crate::prewarmrun::REGISTRY);
+                let r = crate::prewarmrun::seed_from_play(&offer, &profile, &layer_exe, &json!(resolved.settings), &cache_dir, &croot, &registry,
+                                                          Some(&game_exe), &mut |_, _| {}, &|| ctl.cancel.load(Ordering::SeqCst));
+                state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, Some(&game_exe), shot_set);
+                r
+            }
+            Err(why) => bench_core::playseed::skipped_event(&why, bench_win::shadercache::read_stamp(&cache_dir).as_ref()),
         }
-        Err(why) => bench_core::playseed::skipped_event(&why, bench_win::shadercache::read_stamp(&cache_dir).as_ref()),
     };
+    if ctl.cancel.load(Ordering::SeqCst) {
+        return Err(err("cancelled", "The run was cancelled before the game started."));
+    }
     let mut cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
     // the cache check does not know the port's switches for this run (--port-env), and some are part
     // of the port's shader translation: a cache that reads warm is not known to be warm for them, so
@@ -1067,22 +1084,6 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         return Err(err("bad-setting", format!("This port cannot apply: {}.", mapping.unsupported.join(", "))));
     }
     let vendor_facts = svc.vendor_facts();
-    // the port's identity hashes its exe: done before the run slot is taken, so Cancel and
-    // (which look the run up in the slot) never wait behind it
-    let custom = resolved.custom();
-    let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
-    // a short run's folder says so: "...-standard-short-series-x-default"
-    let scen_label = match shot_set { Some(s) => format!("{sid}-{s}"), None => sid.clone() };
-    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &scen_label, &preset.id, custom);
-    let mut slot = svc.current.lock().unwrap();
-    if slot.is_some() {
-        return Err(err("busy", "A run is already going."));
-    }
-    let run_id = folder.clone();
-    let ctl = Arc::new(RunCtl { id: run_id.clone(), run_dir: out_root.join(&folder), cancel: AtomicBool::new(false),
-                              helper_failure: Default::default() });
-    *slot = Some(ctl.clone());
-    drop(slot);
     let preload_cap = bench_core::preloadcap::plan(&profile, preload_jobs_setting(req.advanced.preload_jobs, &cfg),
         bench_core::preloadcap::logical_processors(), &|k| std::env::var(k).ok());
     let ctx = Ctx {
@@ -1142,6 +1143,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         // a panic of the run thread ends the run as FAILED (the run's own guard has put the game's
         // memory back and closed it while unwinding) instead of leaving it unanswered
         *ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctl.clone());
+        set_this_run(Some(ctl.clone()));
         let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if warmup_only {
             warm_only(&ctx, &ctl, &sink, &delivery, &folder)
         } else {
@@ -1150,16 +1152,55 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             Ok(r) => r,
             Err(p) => panicked_result(&ctl, &bench_win::crashguard::panic_text(p.as_ref())),
         };
-        bench_win::crashguard::clear_run();
         {
+            // each pass clears its own crash registration by token (run_once's Disarm); this is the
+            // safety net, and only while no newer run has started (a run thread that returns after
+            // its watchdog answered and a new run began leaves that run's registration alone)
             let mut a = ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner());
             if a.as_ref().is_some_and(|c| Arc::ptr_eq(c, &ctl)) {
+                bench_win::crashguard::clear_run();
                 *a = None;
             }
         }
         delivery.deliver(&result);
     }).map_err(|e| err("io", format!("the run thread could not start: {e}")))?;
+    // the run thread owns the slot now (its delivery frees it)
+    claim.keep();
     Ok(RunHandle { run_id, run_folder: run_dir })
+}
+
+/// The run slot taken by `start` before the run thread exists: given back when the start is
+/// refused or fails after taking it (only while the slot still holds this run).
+struct SlotClaim {
+    slot: Arc<Mutex<Option<Arc<RunCtl>>>>,
+    ctl: Arc<RunCtl>,
+    kept: bool,
+}
+
+impl SlotClaim {
+    fn take(slot: &Arc<Mutex<Option<Arc<RunCtl>>>>, ctl: &Arc<RunCtl>) -> Option<Self> {
+        let mut s = slot.lock().unwrap_or_else(|e| e.into_inner());
+        if s.is_some() {
+            return None;
+        }
+        *s = Some(ctl.clone());
+        Some(Self { slot: slot.clone(), ctl: ctl.clone(), kept: false })
+    }
+
+    fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for SlotClaim {
+    fn drop(&mut self) {
+        if !self.kept {
+            let mut s = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            if s.as_ref().is_some_and(|c| Arc::ptr_eq(c, &self.ctl)) {
+                *s = None;
+            }
+        }
+    }
 }
 
 /// The answer for a run whose thread panicked: FAILED, with the panic's text (the full record is
@@ -1201,21 +1242,40 @@ fn lift_cpu_limit(proc: &winproc::Launched, ev: &EventLog, when: &str) {
     ev.ev(json!({"event": "cpu-limit-lifted", "ok": r.is_ok(), "error": r.err(), "cpu_rate_now": proc.cpu_rate(), "when": when, "t": now()}));
 }
 
+thread_local! {
+    /// The run this thread works for: set on the run thread, handed to the helpers it spawns.
+    static THIS_RUN: std::cell::RefCell<Option<Arc<RunCtl>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn set_this_run(ctl: Option<Arc<RunCtl>>) {
+    THIS_RUN.with(|r| *r.borrow_mut() = ctl);
+}
+
+fn this_run() -> Option<Arc<RunCtl>> {
+    THIS_RUN.with(|r| r.borrow().clone())
+}
+
 fn spawn_helper<T: Send + 'static>(name: String, f: impl FnOnce() -> T + Send + 'static) -> std::io::Result<std::thread::JoinHandle<T>> {
     let tname = name.clone();
-    std::thread::Builder::new().name(name).spawn(move || match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-        Ok(v) => v,
-        Err(p) => {
-            helper_panicked(&tname, &bench_win::crashguard::panic_text(p.as_ref()));
-            std::panic::resume_unwind(p)
+    // the helper belongs to the run of the thread that spawns it, not to whatever run is active
+    // when it fails (1.0.19: a late helper of a run the watchdog ended stopped the next run)
+    // (spawned from a thread that is not the run's: the run going on when it is spawned)
+    let owner = this_run().or_else(|| ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    std::thread::Builder::new().name(name).spawn(move || {
+        set_this_run(owner.clone());
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            Ok(v) => v,
+            Err(p) => {
+                helper_panicked(owner.as_ref(), &tname, &bench_win::crashguard::panic_text(p.as_ref()));
+                std::panic::resume_unwind(p)
+            }
         }
     })
 }
 
-/// Record a helper thread's panic on the active run and stop that run (first failure wins).
-fn helper_panicked(thread: &str, msg: &str) {
-    let ctl = ACTIVE_RUN.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if let Some(ctl) = ctl {
+/// Record a helper thread's panic on its own run and stop that run (first failure wins).
+fn helper_panicked(owner: Option<&Arc<RunCtl>>, thread: &str, msg: &str) {
+    if let Some(ctl) = owner {
         let mut g = ctl.helper_failure.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_none() {
             *g = Some(format!("the tool's {thread} thread failed: {msg}"));
@@ -1613,9 +1673,19 @@ fn cache_bytes(dir: &Path) -> u64 {
 struct EventLog {
     dir: PathBuf,
     lock: Arc<Mutex<()>>,
+    /// Set when the watchdog ends the run (it then finalises the run folder: raw files into
+    /// `data/`): from then on records are only appended to a file that exists, at the top or in
+    /// `data/`, never a new `events.jsonl` beside the report (1.0.19).
+    sealed: Arc<AtomicBool>,
 }
 
 impl EventLog {
+    fn new(dir: PathBuf) -> Self {
+        Self { dir, lock: Arc::new(Mutex::new(())), sealed: Default::default() }
+    }
+    fn seal(&self) {
+        self.sealed.store(true, Ordering::SeqCst);
+    }
     fn write(&self, file: &str, mut rec: Value) -> Value {
         if rec.get("t").is_none() {
             let mut m = serde_json::Map::new();
@@ -1627,7 +1697,13 @@ impl EventLog {
         }
         // never panics on a poisoned lock: the fatal-error handler writes through here while unwinding
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join(file)) {
+        let f = if self.sealed.load(Ordering::SeqCst) {
+            let open = |p: PathBuf| std::fs::OpenOptions::new().append(true).open(p);
+            open(self.dir.join(file)).or_else(|_| open(self.dir.join(crate::resultfile::DATA).join(file)))
+        } else {
+            std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join(file))
+        };
+        if let Ok(mut f) = f {
             let _ = writeln!(f, "{}", rec);
         }
         rec
@@ -2755,6 +2831,23 @@ pub(crate) fn warm_block(complete: bool, fraction: Option<f64>, made: Option<f64
     json!({"complete": complete, "percent": pct, "made": made, "expected": expected, "why": why, "written_utc": when_utc})
 }
 
+/// The `warmup` block a measured (not warm-up) pass leaves in the stamp it writes. A partial or
+/// set-only block from before is kept (`prior_kept`, [`shadercache::keep_prior_warmup`]). A cache
+/// that was warm for this run before it started keeps no block (warm for every shot, as before).
+/// A cache that was not warm (cold, stale, partly warmed, no stamp) is warm afterwards only for the
+/// shots this pass played: a shot set's pass marks its set (`shadercache::for_shot_set` then reads
+/// the cache as partly warmed for a run of every shot), a pass of every shot played every shot.
+/// Before 1.0.19 such a pass wrote no block, and a short "Run anyway" on a cold cache made the
+/// cache read warm for every shot.
+pub(crate) fn measured_pass_block(prior_kept: Option<Value>, cache_was_warm: bool, set: Option<&str>, when_utc: &str) -> Option<Value> {
+    if prior_kept.is_some() || cache_was_warm {
+        return prior_kept;
+    }
+    let mut b = warm_block(true, Some(1.0), None, None, None, when_utc);
+    b["by"] = json!("measured pass");
+    Some(shadercache::mark_shot_set(b, set, false))
+}
+
 /// A stopped warm-up's block made to say what the cache holds (owner, 2026-12-04: "about 0 %" for a
 /// cache with hundreds of shaders): the pass's own fraction counts only what THIS pass made, so a
 /// pass cancelled early read ~0 %. The cache only grows, so the percent is never below what an
@@ -2903,7 +2996,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         out.reason = Some(format!("the run folder could not be made: {e}"));
         return out;
     }
-    let ev = EventLog { dir: run_dir.clone(), lock: Arc::new(Mutex::new(())) };
+    let ev = EventLog::new(run_dir.clone());
     *pr.ev.borrow_mut() = Some(ev.clone());
     let rel = Relabel::new(&[("run", &run_dir), ("cache", &ctx.cache_dir), ("home", &ctx.home),
         ("layer", ctx.layer_exe.parent().unwrap_or(Path::new(""))), ("game", ctx.game_exe.parent().unwrap_or(Path::new(""))), ("output", &ctx.out_root)]);
@@ -3406,8 +3499,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     bench_win::emergency::install();
     // the crash notes (a panic, a failed allocation) go to this run's folder too, and the
     // allocator's last resort knows which game to ask to close
-    bench_win::crashguard::set_run(pid, &run_dir);
-    {
+    // tokens: a run thread that outlives its run (the watchdog answered, a new run started) only
+    // ever disarms or clears its own registration (1.0.19)
+    let crash_token = bench_win::crashguard::set_run(pid, &run_dir);
+    let fatal_token = {
         let (ev, undo, mute_stop, dir, player_stop) = (ev.clone(), undo.clone(), mute_stop.clone(), run_dir.clone(), readback_stop.clone());
         let grace = Duration::from_secs_f64(f(&tmo, "close_graceful_s"));
         let mut meta = provisional.clone();
@@ -3435,9 +3530,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             meta["failure"] = json!(format!("the tool itself failed during the run: {reason}"));
             meta["close"] = serde_json::to_value(&close).unwrap_or(Value::Null);
             let _ = std::fs::write(dir.join("run.json"), serde_json::to_string_pretty(&meta).unwrap_or_default());
-        });
-    }
-    struct Disarm;
+        })
+    };
+    struct Disarm(u64, u64);
     impl Drop for Disarm {
         fn drop(&mut self) {
             if std::thread::panicking() {
@@ -3445,13 +3540,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 // close now, before unwinding drops the process (whose kill-on-close Job then
                 // stops whatever is left of it); the run thread answers FAILED (see `start`)
                 let why = bench_win::crashguard::last_panic().unwrap_or_else(|| "a panic".into());
-                bench_win::emergency::run(&format!("panic on the run thread: {why}"));
+                bench_win::emergency::run_if(self.0, &format!("panic on the run thread: {why}"));
             }
-            bench_win::emergency::disarm();
-            bench_win::crashguard::clear_run();
+            bench_win::emergency::disarm_if(self.0);
+            bench_win::crashguard::clear_run_if(self.1);
         }
     }
-    let _disarm = Disarm;
+    let _disarm = Disarm(fatal_token, crash_token);
 
     // ---- the whole-run watchdog (defect 23): when the run stops making progress (a call that
     // never returns), it closes the game if that is still to do, writes run.json, report.json and
@@ -3484,12 +3579,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let run_cap = if warm_phase { WARMUP_NO_LIMIT_S } else { run_cap };
         (Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
             let reason = format!("the tool made no progress for {limit_s:.0} s ({step}); the watchdog ended the run");
+            // the run folder is finalised below: the late run thread's events only go into a file
+            // that exists (at the top until the move, then in data/), never a new one
+            ev.seal();
             ev.ev(json!({"event": "watchdog", "step": step, "limit_s": limit_s, "reason": reason}));
             sstop.store(true, Ordering::SeqCst);
             rstop.store(true, Ordering::SeqCst);
             // stuck before the game was closed: the fatal-error cleanup (camera and clock back,
             // unmute, close request) runs now; once the run has closed the game it is disarmed
-            bench_win::emergency::run(&reason);
+            bench_win::emergency::run_if(fatal_token, &reason);
             mstop.store(true, Ordering::SeqCst);
             // the latest run.json (interim, provisional or the fatal-error handler's), marked
             let mut meta: Value = std::fs::read_to_string(dir.join("run.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
@@ -4351,7 +4449,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let cam_phase = if warm_phase { RunPhase::Warmup } else { RunPhase::Settling };
         let cam_label = if warm_phase { "Warming up shaders" } else { "Setting up the camera" };
         pr.send(cam_phase, cam_label, Some("pinning the camera at the first shot".into()), None, None, None, None, camera_setup_status(t_cam));
-        sleep_until(t_pin, &proc, &cancelled).map_err(|_| "the process exited before the path started".to_string())?;
+        sleep_until(t_pin, &proc, &cancelled).map_err(|_| stop_reason(cancelled(), "the process exited before the path started"))?;
         let mut timeline = defs::plan(&ctx.path.data);
         // ---- the camera plan: the map's pose bytes, the path's derived poses, and (opt-in,
         // `[scout] enabled = true`, never in a warm-up pass) the scouting survey after the fixed timeline
@@ -4383,9 +4481,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let mut scan = bench_win::camera::Scan::default();
             let mut had_cache = false;
             let (game_exe, scan_dir, t_scan) = (ctx.game_exe.clone(), ctx.scan_cache.clone(), now());
+            // Stop ends the camera setup early (1.0.19: it waited for a scan of up to a minute):
+            // checked between the image-base retries, between the signature scans and before the
+            // pin, so a cancelled setup has written nothing into the port's memory
+            let pin_stop = Arc::new(AtomicBool::new(cancelled()));
+            scan.stop = Some(pin_stop.clone());
             // on a scoped thread: this one keeps the status (and TOTAL TIME LEFT) moving meanwhile
-            let pinned = pumped(&pr, cam_phase, cam_label, &|| camera_setup_status(t_cam),
+            let pinned = pumped(&pr, cam_phase, cam_label, &|| camera_setup_status(t_cam), &cancelled, &pin_stop,
                 || -> Result<(bench_win::camera::CameraPin, Vec<(String, bench_win::camera::SiteState)>, f32), String> {
+                let stopped = || pin_stop.load(Ordering::SeqCst);
+                if stopped() {
+                    return Err("cancelled".into());
+                }
                 let m = cmap.as_ref().ok_or("no camera map")?;
                 if game_sha.is_none() {
                     game_sha = bench_win::clues::sha256_file(&game_exe);
@@ -4397,11 +4504,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
                 // the title image, found in the process by the map's own bytes (any port); the
                 // layer's log line is a cross-check
-                let base = image_base(m, pid, play_log.as_deref(), &regex, &ev)?;
+                let base = image_base(m, pid, play_log.as_deref(), &regex, &ev, &stopped)?;
                 title_base = Some(base);
                 let resolved = bench_win::camera::CameraPin::resolve_with(m, pid, Some(base), &mut scan);
                 if let Some(c) = scan.cache.as_mut() {
                     let _ = c.save(&scan_dir);
+                }
+                if stopped() {
+                    // nothing pinned yet: the resolved pin (if any) is dropped without a write
+                    return Err("cancelled".into());
                 }
                 let mut p = resolved.map_err(|e| format!("the camera map does not match the game: {e}"))?;
                 let pose = poses(&first);
@@ -4420,6 +4531,11 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     *undo.lock().unwrap_or_else(|e| e.into_inner()) = p.undo_plan();
                     pin = Some(p);
                     pr.pinned.set(true);
+                }
+                Err(why) if why == "cancelled" || cancelled() => {
+                    // Stop during the camera setup: the run's cancelled path, not CAMERA_NOT_PINNED
+                    ev.ev(json!({"event": "camera-pin", "pinned": false, "pose": first, "reason": "cancelled", "detail": why, "scan": scan_json}));
+                    return Err("cancelled".into());
                 }
                 Err(why) => {
                     // the CameraPin (if any) was dropped: its sites are put back
@@ -5538,7 +5654,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let mut kill = serde_json::to_value(&close).unwrap_or(json!({}));
     kill["event"] = json!("kill");
     ev.ev(kill);
-    bench_win::emergency::disarm();
+    bench_win::emergency::disarm_if(fatal_token);
     // 1.0.16: a process the port started (a compile worker, a crash reporter) can hold files of the
     // run folder a moment after the port ended (os error 5 or 32 when the folder is tidied, run of
     // 2026-12-05 11:46): its Job is waited on, bounded; the tidy-up retries as well
@@ -5693,7 +5809,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let i = wtm_info.borrow();
         Some(warm_block(true, Some(1.0), i["shaders_compiled"].as_f64(), i["shaders_expected"].as_f64(), None, &utc(now())))
     } else {
-        prior_partial
+        measured_pass_block(prior_partial, cache_warm_now, set_id.as_deref(), &utc(now()))
     };
     let warm_block_now = if warm_phase { warm_block_now.map(|b| shadercache::mark_shot_set(b, set_id.as_deref(), prior_full_warm)) } else { warm_block_now };
     if (close.graceful && failure.is_none()) || out.warm_cache_grew || (warmup_pass && !warm_done) || wtm {
@@ -6155,10 +6271,15 @@ fn camera_setup_status(since: f64) -> st::Status {
 
 /// Run a blocking step on a scoped thread while this thread sends `status()` every 250 ms, so the
 /// overlay and TOTAL TIME LEFT never freeze while it runs.
-fn pumped<T: Send>(pr: &Progress, phase: RunPhase, label: &str, status: &dyn Fn() -> st::Status, work: impl FnOnce() -> T + Send) -> T {
+/// `cancelled` is polled meanwhile and raises `stop`, which the work checks to end early.
+fn pumped<T: Send>(pr: &Progress, phase: RunPhase, label: &str, status: &dyn Fn() -> st::Status, cancelled: &dyn Fn() -> bool, stop: &AtomicBool,
+                   work: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|sc| {
         let h = sc.spawn(work);
         while !h.is_finished() {
+            if cancelled() {
+                stop.store(true, Ordering::SeqCst);
+            }
             pr.send(phase, label, None, None, None, None, None, status());
             std::thread::sleep(Duration::from_millis(250));
         }
@@ -6188,6 +6309,13 @@ fn planned_gates(timeline: &[defs::TimelineEntry], plan: &campath::CameraPlan, c
     countdown::stream_gates(&worlds, min_move_m)
 }
 
+/// Why a wait that stopped early (`sleep_until` and the like) ended: "cancelled" when Stop was
+/// pressed (the run's cancelled path: no crash check on a game that is still running), else
+/// `exited`.
+fn stop_reason(cancelled: bool, exited: &str) -> String {
+    if cancelled { "cancelled".into() } else { exited.into() }
+}
+
 fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -> Result<(), ()> {
     loop {
         let left = t - now();
@@ -6205,9 +6333,13 @@ fn sleep_until(t: f64, proc: &winproc::Launched, cancelled: &dyn Fn() -> bool) -
 /// layer-independent way (the loaded image whose bytes match the map's originals, found among the
 /// process's modules and PE headers), then the port's own log line (`[camera] base_log_regex`).
 /// Retried for up to 10 s (the title may still be mapping).
-fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path>, regex: &str, ev: &EventLog) -> Result<u64, String> {
+/// Stop (`stopped`) ends the retries ("cancelled").
+fn image_base(m: &bench_win::camera::CameraMap, pid: u32, play_log: Option<&Path>, regex: &str, ev: &EventLog, stopped: &dyn Fn() -> bool) -> Result<u64, String> {
     let mut last = String::new();
     for _ in 0..50 {
+        if stopped() {
+            return Err("cancelled".into());
+        }
         match bench_win::camera::locate_title_image(m, pid) {
             Ok(loc) => {
                 let from_log = play_log.and_then(|p| base_from_log(p, regex));
@@ -6703,7 +6835,7 @@ mod tests {
 ",
             "{\"event\":\"segment-end\",\"id\":\"c\",\"t\":116.0}
 ")).unwrap();
-        let ev = EventLog { dir: dir.clone(), lock: Arc::new(Mutex::new(())) };
+        let ev = EventLog::new(dir.clone());
         // a: taken; b: its grabs failed; c: the worker never got to it
         let mut doc = json!({"shots": [{"shot": "a", "file": "stills/a-0.jpg"}],
             "all": [{"shot": "a", "n": 0, "asked": 10.0}, {"shot": "b", "n": 0, "asked": 50.0, "error": "no frame from the game window within 4 s"}]});
@@ -6893,6 +7025,61 @@ mod tests {
         // nothing usable at all: the old name
         assert_eq!(run_folder_name("20261204-093709", &json!({}), Path::new("###.exe"), "standard", "series-x-default", false),
             "20261204-093709-standard-series-x-default");
+    }
+
+    #[test]
+    fn a_short_measured_run_on_a_cold_cache_leaves_it_warm_for_its_shots_only() {
+        let short = Some(defs::SHORT_SET);
+        // "Run anyway" short (4 scenes) on a cold cache that closed cleanly: its stamp says the
+        // short set only, so the next full run reads "partly warmed" and is warned before Run
+        let b = measured_pass_block(None, false, short, "t").expect("a block");
+        assert_eq!((b["complete"].as_bool(), b["shot_set"].as_str(), b["by"].as_str()), (Some(true), short, Some("measured pass")));
+        let mut st = shadercache::stamp("sha", &json!({}), "victory", "t");
+        st["warmup"] = b;
+        assert!(!shadercache::full_warm_stamp(Some(&st), true), "never warm for every shot");
+        let warm = || json!({"state": "warm", "evidence": {"notes": []}});
+        let full = shadercache::for_shot_set(warm(), Some(&st), None);
+        assert_eq!(full["state"], "partial", "{full}");
+        assert_eq!(shadercache::for_shot_set(warm(), Some(&st), short)["state"], "warm", "the short run's own shots were played");
+        // a later short measured run keeps that block (the cache is no warmer for every shot)
+        assert_eq!(shadercache::keep_prior_warmup(st.get("warmup")).as_ref(), st.get("warmup"));
+        // before 1.0.19 the stamp had no block at all: read warm for every shot
+        let old = shadercache::stamp("sha", &json!({}), "victory", "t");
+        assert!(shadercache::full_warm_stamp(Some(&old), true));
+        // a run of every shot played every shot; a cache already warm keeps no block (as before);
+        // a partial or set-only block from before is kept
+        let all = measured_pass_block(None, false, None, "t").unwrap();
+        assert!(all.get("shot_set").is_none() && all["complete"] == true);
+        assert!(measured_pass_block(None, true, short, "t").is_none());
+        let partial = warm_block(false, Some(0.3), None, None, Some("cancelled"), "t");
+        assert_eq!(measured_pass_block(Some(partial.clone()), false, short, "t"), Some(partial));
+    }
+
+    #[test]
+    fn a_wait_stopped_by_cancel_is_cancelled_not_a_game_exit() {
+        assert_eq!(stop_reason(true, "the process exited before the path started"), "cancelled");
+        assert_eq!(stop_reason(false, "the process exited before the path started"), "the process exited before the path started");
+    }
+
+    #[test]
+    fn late_events_after_the_watchdog_never_make_a_new_file_beside_the_report() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-seal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(crate::resultfile::DATA)).unwrap();
+        let ev = EventLog::new(dir.clone());
+        ev.ev(json!({"event": "prepare"}));
+        // the watchdog fires (seal), then finalises the folder: raw files into data/
+        let late = ev.clone();
+        ev.seal();
+        ev.ev(json!({"event": "watchdog"}));
+        std::fs::rename(dir.join("events.jsonl"), dir.join(crate::resultfile::DATA).join("events.jsonl")).unwrap();
+        late.ev(json!({"event": "late-finish"}));
+        late.marker(json!({"event": "late-marker"}));
+        assert!(!dir.join("events.jsonl").exists() && !dir.join("markers.jsonl").exists());
+        let text = std::fs::read_to_string(dir.join(crate::resultfile::DATA).join("events.jsonl")).unwrap();
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert!(text.contains("late-finish"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -7130,6 +7317,22 @@ mod sampler_tests {
         let r = panicked_result(&ctl, &why);
         assert!(matches!(r.status, RunStatus::Failed));
         assert!(r.message.contains("camera-path thread failed") && r.flags == vec!["TOOL_ERROR".to_string()]);
+        // 1.0.19: a helper of a run the watchdog ended fails after a new run started: it stops its
+        // own run, never the new one (the run a helper belongs to is the one that spawned it)
+        let mk = |id: &str| Arc::new(RunCtl { id: id.into(), run_dir: PathBuf::from("x"), cancel: AtomicBool::new(false),
+                                              helper_failure: Default::default() });
+        let (old, new) = (mk("old"), mk("new"));
+        set_this_run(Some(old.clone()));
+        *ACTIVE_RUN.lock().unwrap() = Some(new.clone());
+        let h = spawn_helper("sampler-late".into(), || {
+            // a helper the helper spawns belongs to the same run
+            spawn_helper("nvidia-smi".into(), || panic!("late")).unwrap().join().is_err()
+        }).unwrap();
+        assert!(h.join().unwrap());
+        assert!(old.cancel.load(Ordering::SeqCst) && old.helper_failure.lock().unwrap().as_ref().unwrap().contains("nvidia-smi"));
+        assert!(!new.cancel.load(Ordering::SeqCst), "the new run goes on");
+        assert!(new.helper_failure.lock().unwrap().is_none());
+        set_this_run(None);
         *ACTIVE_RUN.lock().unwrap() = None;
     }
 
