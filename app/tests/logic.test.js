@@ -675,12 +675,12 @@ test("the elevated button lives in a banner under the shader notice, never in th
   assert.match(banner, /hidden/, "hidden until the service's rule shows it");
   assert.match(banner, /<svg/, "shield icon");
   assert.match(banner, /id="elevate"[^>]*>Restart GTAVI-Bench as administrator/);
-  assert.match(banner, /Frame times won't be precise/);
+  assert.match(banner, /Not running as administrator: no frame-time CSV, no per-frame times/);
   assert.ok(banner.indexOf('id="elevate-note"') < banner.indexOf('id="elevate"'), "button on the right of the text");
   assert.ok(html.indexOf('id="cache-banner"') < html.indexOf('id="elevate-banner"') && html.indexOf('id="elevate-banner"') < html.indexOf('id="missing"'), "directly under the shader notice");
   const lv = L.layerView("x", { ...det("partial"), support: { ...det("partial").support, elevate: "needed to measure frame times for this port" } }, null);
-  const text = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this port gives 5-second averages only: no per-frame times, no stutter and no PresentMon-format frame-time log.";
-  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, soft: false, title: "Frame times won't be precise", note: text });
+  const text = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this run writes no frame-time CSV (frame-time-log.csv, PresentMon format), and this port gives 5-second averages only: no per-frame times and no stutter figures.";
+  assert.deepEqual(L.elevateButton(lv, ""), { shown: true, soft: false, title: "Not running as administrator: no frame-time CSV, no per-frame times", note: text });
   assert.equal(L.elevateButton(lv, "Not elevated: frame times will be 5 s averages").note, "Not elevated: frame times will be 5 s averages");
   assert.deepEqual(L.elevateButton(L.layerView("x", det("unsupported"), null), ""), { shown: false, soft: false, title: "", note: "" });
   assert.deepEqual(L.elevateButton(L.layerView("x", det("partial"), null), ""), { shown: false, soft: false, title: "", note: "" });
@@ -701,8 +701,8 @@ test("a port with its own frame log gets the soft 'more data' banner, which can 
   const b = L.elevateButton(soft, "", false);
   assert.equal(b.shown, true);
   assert.equal(b.soft, true);
-  assert.equal(b.title, "More data with administrator rights");
-  assert.equal(b.note, "Without administrator rights, Bench can't record present events: frame times come from the port's own log and no PresentMon-format frame-time log is written. As administrator, Bench times every frame from Windows present events, the same way for every port, and adds displayed and dropped frames, display latency and the presentation mode.");
+  assert.equal(b.title, "Not running as administrator: no frame-time CSV");
+  assert.equal(b.note, "Windows only lets programs running as administrator read the game's frame presentation, so this run won't write the frame-time CSV (frame-time-log.csv, PresentMon format) or count displayed and dropped frames. Frame times still come from the port's own log. Restart as administrator to get them.");
   // the same button as the strong banner, a "Don't show again" link only for the soft one
   assert.match(html, /id="elevate-hide"[^>]*hidden>Don't show again/);
   assert.match(css, /\.elevate-banner\.soft \{[^}]*#3b82f6/, "info colours, not the warning orange");

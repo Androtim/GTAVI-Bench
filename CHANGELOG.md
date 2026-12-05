@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-05
+
+### Changed
+
+- Running GTAVI-Bench without administrator rights is now a clear warning in the launcher (owner, 2026-12-05): "Not running as administrator: no frame-time CSV" for a port with its own frame log, and "Not running as administrator: no frame-time CSV, no per-frame times" for a port without one. Both say that no `frame-time-log.csv` (the PresentMon-format log) will be written, both use the warning colours (the blue "More data with administrator rights" note is gone), and both keep the **Restart GTAVI-Bench as administrator** button. The pre-run warning says the same: "No frame-time CSV (frame-time-log.csv, PresentMon format): Bench writes it only when it runs as administrator."
+
 ## [1.0.8] - 2026-12-05
 
 ### Added

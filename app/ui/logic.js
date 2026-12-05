@@ -401,11 +401,12 @@
   /** The bottom bar's "Run with elevated privileges" button and its one short line. Shown under
    *  the service's rule (lv.elevate: this account may not capture, the port logs no frames, the
    *  layer isn't unsupported); a message from a declined or failed relaunch replaces the line. */
-  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this port gives 5-second averages only: no per-frame times, no stutter and no PresentMon-format frame-time log.";
+  const ELEVATE_TEXT = "Windows only lets programs running as administrator read the game's frame presentation. Without it, this run writes no frame-time CSV (frame-time-log.csv, PresentMon format), and this port gives 5-second averages only: no per-frame times and no stutter figures.";
   // the soft offer: the port logs its own frames (the service sends the marker "more-data")
+  const ELEVATE_TITLE = "Not running as administrator: no frame-time CSV, no per-frame times";
   const ELEVATE_SOFT = "more-data";
-  const ELEVATE_SOFT_TITLE = "More data with administrator rights";
-  const ELEVATE_SOFT_TEXT = "Without administrator rights, Bench can't record present events: frame times come from the port's own log and no PresentMon-format frame-time log is written. As administrator, Bench times every frame from Windows present events, the same way for every port, and adds displayed and dropped frames, display latency and the presentation mode.";
+  const ELEVATE_SOFT_TITLE = "Not running as administrator: no frame-time CSV";
+  const ELEVATE_SOFT_TEXT = "Windows only lets programs running as administrator read the game's frame presentation, so this run won't write the frame-time CSV (frame-time-log.csv, PresentMon format) or count displayed and dropped frames. Frame times still come from the port's own log. Restart as administrator to get them.";
   function elevateButton(lv, msg, hideSoft) {
     if (!lv || !lv.elevate) return { shown: false, soft: false, title: "", note: "" };
     if (lv.elevate === ELEVATE_SOFT) {
@@ -413,7 +414,7 @@
       if (hideSoft) return { shown: false, soft: true, title: "", note: "" };
       return { shown: true, soft: true, title: ELEVATE_SOFT_TITLE, note: msg || ELEVATE_SOFT_TEXT };
     }
-    return { shown: true, soft: false, title: "Frame times won't be precise", note: msg || ELEVATE_TEXT };
+    return { shown: true, soft: false, title: ELEVATE_TITLE, note: msg || ELEVATE_TEXT };
   }
 
   /** What save_config writes: the launcher's choices, with the kept port while the field is empty

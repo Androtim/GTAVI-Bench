@@ -140,7 +140,7 @@ fn frame_log_warning(profile: &layers::Profile, present_capture: bool) -> Option
     }
     let s = |k: &str| profile.cap(k).map(|v| !vstr(v).is_empty()).unwrap_or(false);
     Some(if s("frame_log") {
-        json!({"code": "NO_FRAME_TIME_LOG", "text": "No PresentMon-format frame-time log: Bench writes one only when it runs as administrator. \
+        json!({"code": "NO_FRAME_TIME_LOG", "text": "No frame-time CSV (frame-time-log.csv, PresentMon format): Bench writes it only when it runs as administrator. \
                 Frame times still come from the port's own log."})
     } else if s("frame_log_summary") {
         json!({"code": "NO_FRAME_TIMES", "text": "No per-frame times: this port logs none, and Bench needs administrator rights to time every frame \

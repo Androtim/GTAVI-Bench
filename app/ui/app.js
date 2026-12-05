@@ -316,7 +316,7 @@ To run it exactly: ${ne.hint}` : ""),
   function renderElevate(lv) {
     const e = L.elevateButton(lv, elevateMsg, !!(cfg.advanced && cfg.advanced.hideElevateOffer));
     $("elevate-banner").hidden = !e.shown;
-    $("elevate-banner").classList.toggle("soft", e.soft);
+    $("elevate-banner").classList.toggle("soft", false); // both are warnings (owner, 2026-12-05)
     $("elevate-title").textContent = e.title;
     $("elevate-hide").hidden = !e.soft;
     $("elevate").disabled = !!st.running;
