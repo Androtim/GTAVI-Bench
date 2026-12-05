@@ -88,6 +88,45 @@ pub fn find_signature(buf: &[u8], sig: &Signature) -> Vec<usize> {
     out
 }
 
+/// Scan [start, start+len) for `sig` in `chunk`-byte windows that overlap by `sig.len() - 1`, so a
+/// match across a window border is found. `read` returns the bytes only when the whole range was
+/// read; a window that can't be read whole is scanned span by span over `spans(lo, hi)`, the
+/// readable parts of the window (adjacent ones merged), so a match in a partly readable window is
+/// neither missed nor, by its absence, makes another match look unique.
+pub(crate) fn scan_chunked(start: u64, len: u64, sig: &Signature, max_hits: usize, chunk: u64,
+                           read: &dyn Fn(u64, usize) -> Option<Vec<u8>>, spans: &dyn Fn(u64, u64) -> Vec<(u64, u64)>) -> Vec<u64> {
+    let overlap = (sig.len() as u64).saturating_sub(1);
+    let mut hits: Vec<u64> = Vec::new();
+    let add = |base: u64, buf: &[u8], hits: &mut Vec<u64>| {
+        for o in find_signature(buf, sig) {
+            let a = base + o as u64;
+            if !hits.contains(&a) {
+                hits.push(a);
+            }
+        }
+    };
+    let end = start.saturating_add(len);
+    let mut at = start;
+    while at < end && hits.len() < max_hits {
+        let n = (end - at).min(chunk + overlap);
+        match read(at, n as usize) {
+            Some(buf) if buf.len() == n as usize => add(at, &buf, &mut hits),
+            _ => {
+                for (lo, hi) in spans(at, at + n) {
+                    let (lo, hi) = (lo.max(at), hi.min(at + n));
+                    if hi > lo && hi - lo >= sig.len() as u64 {
+                        if let Some(buf) = read(lo, (hi - lo) as usize).filter(|b| b.len() as u64 == hi - lo) {
+                            add(lo, &buf, &mut hits);
+                        }
+                    }
+                }
+            }
+        }
+        at += chunk;
+    }
+    hits
+}
+
 // ------------------------------------------------------------------ process memory
 
 #[link(name = "ntdll", kind = "raw-dylib")]
@@ -225,26 +264,38 @@ impl ProcessMemory {
         out
     }
 
-    /// Scan [start, start+len) for `sig` in 1 MiB chunks with overlap; unreadable pages are skipped.
+    /// Scan [start, start+len) for `sig` in 1 MiB chunks with overlap. A chunk that can't be read
+    /// whole is walked by region and its readable parts scanned; unreadable pages are skipped.
     pub fn scan_range(&self, start: u64, len: u64, sig: &Signature, max_hits: usize) -> Vec<u64> {
-        const CHUNK: u64 = 1 << 20;
-        let overlap = sig.len() as u64 - 1;
-        let mut hits = Vec::new();
-        let mut at = start;
-        let end = start + len;
-        while at < end && hits.len() < max_hits {
-            let n = (end - at).min(CHUNK + overlap);
-            if let Ok(buf) = self.read(at, n as usize) {
-                for o in find_signature(&buf, sig) {
-                    let a = at + o as u64;
-                    if !hits.contains(&a) {
-                        hits.push(a);
-                    }
+        scan_chunked(start, len, sig, max_hits, 1 << 20, &|a, n| self.read(a, n).ok(), &|lo, hi| self.readable_spans(lo, hi))
+    }
+
+    /// The readable parts of [lo, hi) (committed, not guard or no-access), adjacent regions merged.
+    fn readable_spans(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+        let mut out: Vec<(u64, u64)> = Vec::new();
+        let mut addr = lo;
+        while addr < hi {
+            let mut mbi = MEMORY_BASIC_INFORMATION::default();
+            let n = unsafe { VirtualQueryEx(self.h.0, Some(addr as *const _), &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+            if n == 0 {
+                break;
+            }
+            let next = (mbi.BaseAddress as u64).saturating_add(mbi.RegionSize as u64);
+            let prot = mbi.Protect.0;
+            let unreadable = prot & 0x100 != 0 || prot & 0x01 != 0 || prot == 0;
+            if mbi.State == MEM_COMMIT && !unreadable {
+                let (a, b) = (addr, next.min(hi));
+                match out.last_mut() {
+                    Some(last) if last.1 == a => last.1 = b,
+                    _ => out.push((a, b)),
                 }
             }
-            at += CHUNK;
+            if next <= addr {
+                break;
+            }
+            addr = next;
         }
-        hits
+        out
     }
 
     /// Find `sig` in the named module (case-insensitive name), else in all committed executable regions.
@@ -1620,12 +1671,9 @@ impl CameraPin {
         }
         {
             let _s = self.mem.suspend()?;
-            for s in &self.sites {
-                if self.mem.read(s.addr, s.original.len())? == s.original {
-                    self.mem.write(s.addr, &s.patch, true)?;
-                }
-            }
-            self.pinned = true;
+            // `pinned` is set before the first write, so a failure at a later site still leaves
+            // the earlier ones to `restore` / Drop / the undo plan (they put back only patch bytes)
+            patch_sites(&self.mem, &self.sites, &mut self.pinned)?;
             if let Some(p) = pose {
                 self.mem.write(self.frame_addr, p, false)?;
             }
@@ -1690,21 +1738,71 @@ impl CameraPin {
     }
 
     /// Put the clock flag and the original bytes back where the patch is (suspended for the writes).
+    /// Every site is tried; `pinned` is cleared only when none is left patched, so Drop tries the
+    /// rest again. Err names every site not put back (a warning for the run, with its reason).
     pub fn restore(&mut self) -> crate::Result<Vec<(String, SiteState)>> {
         let clock = self.restore_clock();
-        self.pinned = false;
-        {
-            let _s = self.mem.suspend()?;
-            for s in &self.sites {
-                if self.mem.read(s.addr, s.patch.len())? == s.patch {
-                    self.mem.write(s.addr, &s.original, true)?;
+        let errors = match self.mem.suspend() {
+            Ok(_s) => unpatch_sites(&self.mem, &self.sites),
+            Err(e) => vec![format!("the process could not be suspended for the writes: {e}")],
+        };
+        if errors.is_empty() {
+            self.pinned = false;
+            self.reference = None;
+        }
+        match (errors.is_empty(), clock) {
+            (true, Ok(())) => Ok(self.site_states()),
+            (true, Err(c)) => Err(format!("the clock was not put back: {c}").into()),
+            (false, c) => Err(format!("camera sites not put back ({}){}", errors.join("; "),
+                                      c.err().map(|c| format!("; the clock was not put back: {c}")).unwrap_or_default()).into()),
+        }
+    }
+}
+
+/// Memory the camera sites are patched in: the game's ([`ProcessMemory`]) or a test's.
+pub(crate) trait SiteMemory {
+    fn read_bytes(&self, addr: u64, n: usize) -> crate::Result<Vec<u8>>;
+    fn write_bytes(&self, addr: u64, data: &[u8], code: bool) -> crate::Result<()>;
+}
+
+impl SiteMemory for ProcessMemory {
+    fn read_bytes(&self, addr: u64, n: usize) -> crate::Result<Vec<u8>> {
+        self.read(addr, n)
+    }
+    fn write_bytes(&self, addr: u64, data: &[u8], code: bool) -> crate::Result<()> {
+        self.write(addr, data, code)
+    }
+}
+
+/// Patch every site holding its original bytes. `pinned` turns true before the first write is
+/// attempted (a write that fails half way may still have changed bytes), so every site written so
+/// far is restorable when a later one fails.
+pub(crate) fn patch_sites(mem: &dyn SiteMemory, sites: &[Site], pinned: &mut bool) -> crate::Result<()> {
+    for s in sites {
+        if mem.read_bytes(s.addr, s.original.len())? == s.original {
+            *pinned = true;
+            mem.write_bytes(s.addr, &s.patch, true)?;
+        }
+    }
+    Ok(())
+}
+
+/// Put the original bytes back at every site that holds its patch; every site is tried. Returns
+/// why each site that may still hold its patch was not put back (empty: none is left patched).
+pub(crate) fn unpatch_sites(mem: &dyn SiteMemory, sites: &[Site]) -> Vec<String> {
+    let mut errors = Vec::new();
+    for s in sites {
+        match mem.read_bytes(s.addr, s.patch.len()) {
+            Ok(cur) if cur == s.patch => {
+                if let Err(e) = mem.write_bytes(s.addr, &s.original, true) {
+                    errors.push(format!("{}: {e}", s.name));
                 }
             }
+            Ok(_) => {}
+            Err(e) => errors.push(format!("{}: {e}", s.name)),
         }
-        self.reference = None;
-        clock?;
-        Ok(self.site_states())
     }
+    errors
 }
 
 /// What [`CameraPin::restore`] would write back, as plain data another thread can apply with its
@@ -2579,5 +2677,142 @@ mod tests {
         assert_eq!(pe64_size_of_image(&h), Some(0x0123_4000));
         h[0] = b'X';
         assert_eq!(pe64_size_of_image(&h), None);
+    }
+}
+
+#[cfg(test)]
+mod site_and_scan_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Fake process memory: bytes from `base`, some unreadable or unwritable.
+    struct FakeMem {
+        base: u64,
+        bytes: RefCell<Vec<u8>>,
+        unreadable: Vec<(u64, u64)>,
+        unwritable: Vec<u64>,
+    }
+
+    impl FakeMem {
+        fn new(base: u64, n: usize) -> FakeMem {
+            FakeMem { base, bytes: RefCell::new(vec![0; n]), unreadable: vec![], unwritable: vec![] }
+        }
+        fn blocked(&self, a: u64, n: usize) -> bool {
+            self.unreadable.iter().any(|&(lo, hi)| a < hi && a + n as u64 > lo)
+        }
+        fn get(&self, a: u64, n: usize) -> Vec<u8> {
+            let o = (a - self.base) as usize;
+            self.bytes.borrow()[o..o + n].to_vec()
+        }
+        fn put(&self, a: u64, d: &[u8]) {
+            let o = (a - self.base) as usize;
+            self.bytes.borrow_mut()[o..o + d.len()].copy_from_slice(d);
+        }
+        /// Readable parts of [lo, hi), as VirtualQueryEx would give them.
+        fn spans(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+            let mut out: Vec<(u64, u64)> = vec![];
+            for a in lo..hi {
+                if !self.blocked(a, 1) {
+                    match out.last_mut() {
+                        Some(l) if l.1 == a => l.1 = a + 1,
+                        _ => out.push((a, a + 1)),
+                    }
+                }
+            }
+            out
+        }
+    }
+
+    impl SiteMemory for FakeMem {
+        fn read_bytes(&self, a: u64, n: usize) -> crate::Result<Vec<u8>> {
+            if self.blocked(a, n) {
+                return Err(format!("read at {a:#x} failed").into());
+            }
+            Ok(self.get(a, n))
+        }
+        fn write_bytes(&self, a: u64, d: &[u8], _code: bool) -> crate::Result<()> {
+            if self.unwritable.contains(&a) {
+                return Err(format!("write at {a:#x} failed").into());
+            }
+            self.put(a, d);
+            Ok(())
+        }
+    }
+
+    fn site(name: &str, addr: u64) -> Site {
+        Site { name: name.into(), addr, original: vec![0x0f, 0x29], patch: vec![0x90, 0x90] }
+    }
+
+    #[test]
+    fn a_failed_pin_leaves_the_written_sites_restorable() {
+        let mem = FakeMem::new(0x1000, 0x40);
+        let sites = [site("a", 0x1000), site("b", 0x1010)];
+        for s in &sites {
+            mem.put(s.addr, &s.original);
+        }
+        let mut mem = mem;
+        mem.unwritable = vec![0x1010];
+        let mut pinned = false;
+        assert!(patch_sites(&mem, &sites, &mut pinned).is_err());
+        assert!(pinned, "site a was written: the pin must be undoable");
+        assert_eq!(mem.get(0x1000, 2), sites[0].patch);
+        // the restore puts a back and leaves b (never patched) alone
+        mem.unwritable.clear();
+        assert!(unpatch_sites(&mem, &sites).is_empty());
+        assert_eq!(mem.get(0x1000, 2), sites[0].original);
+        assert_eq!(mem.get(0x1010, 2), sites[1].original);
+        // nothing patched at all: not pinned
+        let mut pinned = false;
+        let mut other = FakeMem::new(0x1000, 0x40);
+        other.unreadable = vec![(0x1000, 0x1002)];
+        assert!(patch_sites(&other, &sites, &mut pinned).is_err());
+        assert!(!pinned);
+    }
+
+    #[test]
+    fn the_restore_tries_every_site_and_names_the_ones_left() {
+        let mut mem = FakeMem::new(0x1000, 0x40);
+        let sites = [site("a", 0x1000), site("b", 0x1010), site("c", 0x1020)];
+        for s in &sites {
+            mem.put(s.addr, &s.patch);
+        }
+        mem.unreadable = vec![(0x1000, 0x1002)];
+        mem.unwritable = vec![0x1010];
+        let errors = unpatch_sites(&mem, &sites);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(errors[0].starts_with("a:") && errors[1].starts_with("b:"), "{errors:?}");
+        assert_eq!(mem.get(0x1020, 2), sites[2].original, "a failure at a and b does not stop c");
+        // the second try (Drop) finishes the job
+        mem.unreadable.clear();
+        mem.unwritable.clear();
+        assert!(unpatch_sites(&mem, &sites).is_empty());
+        assert!(sites.iter().all(|s| mem.get(s.addr, 2) == s.original));
+    }
+
+    #[test]
+    fn the_scan_walks_a_partly_readable_chunk() {
+        let base = 0x10_000u64;
+        let mem = FakeMem::new(base, 256);
+        let sig = Signature::exact(&[0xde, 0xad, 0xbe, 0xef]);
+        // one match in a chunk with an unreadable hole, one across the 64-byte chunk border
+        mem.put(base + 10, &[0xde, 0xad, 0xbe, 0xef]);
+        mem.put(base + 126, &[0xde, 0xad, 0xbe, 0xef]);
+        mem.put(base + 200, &[0xde, 0xad, 0xbe, 0xef]);
+        let mut mem = mem;
+        mem.unreadable = vec![(base + 30, base + 40), (base + 210, base + 220)];
+        let read = |a: u64, n: usize| mem.read_bytes(a, n).ok();
+        let spans = |lo: u64, hi: u64| mem.spans(lo, hi);
+        let mut hits = scan_chunked(base, 256, &sig, 16, 64, &read, &spans);
+        hits.sort();
+        assert_eq!(hits, vec![base + 10, base + 126, base + 200]);
+        // a match cut by the hole is no match
+        mem.put(base + 28, &[0xde, 0xad, 0xbe, 0xef]);
+        assert!(!scan_chunked(base, 256, &sig, 16, 64, &read, &spans).contains(&(base + 28)));
+        // a match across the chunk border inside a partly readable window is still found
+        mem.unreadable.push((base + 100, base + 104));
+        let read = |a: u64, n: usize| mem.read_bytes(a, n).ok();
+        let spans = |lo: u64, hi: u64| mem.spans(lo, hi);
+        let hits = scan_chunked(base, 256, &sig, 16, 64, &read, &spans);
+        assert!(hits.contains(&(base + 126)), "{hits:x?}");
     }
 }

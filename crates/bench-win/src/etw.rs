@@ -27,7 +27,7 @@ pub const SESSION_NAME: &str = "GTAVI-Bench presents";
 const PROBE_NAME: &str = "GTAVI-Bench rights probe";
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_ALREADY_EXISTS: u32 = 183;
-/// A capture whose unknown presents exceed this share does not count as measured.
+/// A capture whose unknown presents exceed this share is measured with a warning.
 pub const MAX_UNKNOWN_SHARE: f64 = 0.05;
 
 fn guid(p: Provider) -> GUID {
@@ -539,6 +539,30 @@ impl Drop for PresentCapture {
     }
 }
 
+/// What a capture's counts mean: (why it gave no frame times, a warning to show with the frame
+/// times it gave). Only missing data fails it (no present, or none followed to the screen); lost
+/// events or buffers and presents that could not be followed are a warning that says how many,
+/// and the displayed presents are still the frame times (1.0.19: they used to be thrown away).
+pub fn capture_verdict(presented: u64, displayed: u64, unknown: u64, events_lost: Option<u32>, buffers_lost: Option<u32>) -> (Option<String>, Option<String>) {
+    if presented == 0 {
+        return (Some("the capture saw no present of the game's process".into()), None);
+    }
+    if displayed == 0 {
+        return (Some(format!("none of the game's {presented} presents could be followed to the screen")), None);
+    }
+    let mut w = vec![];
+    let (ev, buf) = (events_lost.unwrap_or(0), buffers_lost.unwrap_or(0));
+    if ev > 0 || buf > 0 {
+        w.push(format!("the event session lost {ev} events and {buf} buffers, so some frames may be missing from the frame times"));
+    }
+    let share = unknown as f64 / presented as f64;
+    if share > MAX_UNKNOWN_SHARE {
+        w.push(format!("{unknown} of {presented} presents ({:.1} %, more than {:.0} %) could not be followed to the screen or a drop",
+                       share * 100.0, MAX_UNKNOWN_SHARE * 100.0));
+    }
+    (None, (!w.is_empty()).then(|| w.join("; ")))
+}
+
 impl CaptureOutcome {
     pub fn to_epoch(&self, qpc: i64) -> f64 {
         self.epoch0 + (qpc - self.qpc0) as f64 / self.freq.max(1) as f64
@@ -551,7 +575,6 @@ impl CaptureOutcome {
         let c = presents::record_counts(&self.records);
         let csv = presents::presents_csv(&self.records, self.freq, &|q| self.to_epoch(q));
         let csv_ok = std::fs::write(run_dir.join("presents.csv"), csv).is_ok();
-        let unknown_share = if c.presented > 0 { c.unknown as f64 / c.presented as f64 } else { 0.0 };
         let mut info = json!({
             "source": if self.source == "etw" { "etw-native" } else { "etw-native (synthetic test events)" },
             "providers": Provider::ALL.iter().map(|p| p.name()).collect::<Vec<_>>(),
@@ -563,18 +586,10 @@ impl CaptureOutcome {
             "tracker": serde_json::to_value(&self.stats).unwrap_or(Value::Null),
             "file": if csv_ok { json!("presents.csv") } else { Value::Null },
         });
-        let fail = if c.presented == 0 {
-            Some("the capture saw no present of the game's process".to_string())
-        } else if c.displayed == 0 {
-            Some(format!("none of the game's {} presents could be followed to the screen", c.presented))
-        } else if unknown_share > MAX_UNKNOWN_SHARE {
-            Some(format!("{} of {} presents ({:.1} %) could not be followed to the screen or a drop (limit {:.0} %)", c.unknown, c.presented,
-                         unknown_share * 100.0, MAX_UNKNOWN_SHARE * 100.0))
-        } else if self.events_lost.unwrap_or(0) > 0 || self.buffers_lost.unwrap_or(0) > 0 {
-            Some(format!("the session lost events ({} events, {} buffers): counts would be incomplete", self.events_lost.unwrap_or(0), self.buffers_lost.unwrap_or(0)))
-        } else {
-            None
-        };
+        let (fail, warning) = capture_verdict(c.presented as u64, c.displayed as u64, c.unknown as u64, self.events_lost, self.buffers_lost);
+        if let Some(w) = warning {
+            info["warning"] = json!(w);
+        }
         if let Some(why) = fail {
             info["status"] = json!("failed");
             info["reason"] = json!(why);
@@ -602,6 +617,20 @@ impl CaptureOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_events_are_a_warning_not_a_failure() {
+        assert_eq!(capture_verdict(1000, 990, 2, Some(0), Some(0)), (None, None));
+        let (fail, w) = capture_verdict(1000, 900, 100, Some(3), Some(1));
+        assert!(fail.is_none(), "the frames are kept");
+        let w = w.expect("a warning");
+        assert!(w.contains("lost 3 events and 1 buffers") && w.contains("100 of 1000 presents (10.0 %"), "{w}");
+        // lost counts unknown (the session's stop failed): no warning from them
+        assert_eq!(capture_verdict(1000, 1000, 0, None, None), (None, None));
+        // only missing data fails
+        assert!(capture_verdict(0, 0, 0, Some(5), Some(0)).0.is_some());
+        assert!(capture_verdict(10, 0, 10, Some(0), Some(0)).0.is_some());
+    }
 
     #[test]
     fn layouts_match_this_systems_manifests() {

@@ -20,9 +20,10 @@ use windows::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESHOWWINDOW,
-    STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList, OpenProcess, ResumeThread,
+    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+    EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, InternalGetWindowText, GetClientRect, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
@@ -423,6 +424,40 @@ fn set_job_cpu_rate(job: &OwnedHandle, rate: Option<u32>) -> Result<(), String> 
     }.map_err(|e| e.to_string())
 }
 
+/// A one-handle `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`: the only handle a started process inherits.
+struct HandleList {
+    buf: Vec<u64>,
+    handles: Box<[HANDLE; 1]>,
+}
+
+impl HandleList {
+    /// None when the list can't be made (the launch then goes on as before).
+    unsafe fn new(h: HANDLE) -> Option<HandleList> {
+        unsafe {
+            let mut size = 0usize;
+            let _ = InitializeProcThreadAttributeList(None, 1, None, &mut size);
+            if size == 0 {
+                return None;
+            }
+            let mut buf = vec![0u64; size.div_ceil(8)];
+            InitializeProcThreadAttributeList(Some(LPPROC_THREAD_ATTRIBUTE_LIST(buf.as_mut_ptr() as *mut _)), 1, None, &mut size).ok()?;
+            let me = HandleList { buf, handles: Box::new([h]) }; // the Vec's storage does not move
+            UpdateProcThreadAttribute(me.list(), 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, Some(me.handles.as_ptr() as *const _),
+                                      std::mem::size_of::<HANDLE>(), None, None).ok()?;
+            Some(me)
+        }
+    }
+    fn list(&self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
+        LPPROC_THREAD_ATTRIBUTE_LIST(self.buf.as_ptr() as *mut _)
+    }
+}
+
+impl Drop for HandleList {
+    fn drop(&mut self) {
+        unsafe { DeleteProcThreadAttributeList(self.list()) }
+    }
+}
+
 /// [`launch`] at a priority class.
 pub fn launch_at(spec: &LaunchSpec, priority: Priority) -> crate::Result<Launched> {
     launch_capped(spec, priority, None).map(|(p, _)| p)
@@ -472,21 +507,32 @@ pub fn launch_capped(spec: &LaunchSpec, priority: Priority, cpu_rate: Option<u32
         let cwd = spec.cwd.as_ref().map(|c| wide_os(c.as_os_str()));
         let exe = wide_os(spec.exe.as_os_str());
         let mut pi = PROCESS_INFORMATION::default();
+        // 1.0.19: the game inherits only its output handle, not every inheritable handle Bench has
+        // open (without the list, all of them). Should the list not be made, the old way still starts it.
+        let handle_list = out_handle.as_ref().and_then(|h| HandleList::new(h.0));
+        let mut flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | priority.class();
+        let mut six = STARTUPINFOEXW { StartupInfo: si, lpAttributeList: LPPROC_THREAD_ATTRIBUTE_LIST(std::ptr::null_mut()) };
+        if let Some(l) = &handle_list {
+            six.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+            six.lpAttributeList = l.list();
+            flags |= EXTENDED_STARTUPINFO_PRESENT;
+        }
         CreateProcessW(
             crate::util::pcwstr(&exe),
             Some(PWSTR(cmd.as_mut_ptr())),
             None,
             None,
             out_handle.is_some(),
-            CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | priority.class(),
+            flags,
             Some(envb.as_ptr() as *const _),
             match &cwd {
                 Some(c) => crate::util::pcwstr(c),
                 None => windows::core::PCWSTR::null(),
             },
-            &si,
+            &six.StartupInfo,
             &mut pi,
         )?;
+        drop(handle_list);
         drop(out_handle); // the child has its own copy
         let thread = OwnedHandle(pi.hThread);
         let process = OwnedHandle(pi.hProcess);
@@ -542,6 +588,18 @@ impl CloseMethod {
 /// The share of the close timeout given to the profile's method before the other one is posted.
 pub const CLOSE_FALLBACK_SHARE: f64 = 1.0 / 3.0;
 
+/// What is left of the close timeout after `elapsed`: always waited, whether or not the fallback
+/// request could be posted.
+fn rest_of_close_timeout(timeout: Duration, elapsed: Duration) -> Duration {
+    timeout.saturating_sub(elapsed)
+}
+
+/// `CloseResult::fallback`: "<method> after <s> s", with the reason when it could not be posted.
+fn fallback_note(other: CloseMethod, elapsed: Duration, posted: bool) -> String {
+    let base = format!("{} after {:.1} s", other.name(), elapsed.as_secs_f64());
+    if posted { base } else { format!("{base} not posted (PostMessageW failed: the window is gone); waited for the exit") }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CloseResult {
     pub pid: u32,
@@ -577,9 +635,11 @@ pub fn close_gracefully_with(p: &Launched, timeout: Duration, method: CloseMetho
             res.close_via = Some(why);
             let t0 = Instant::now();
             p.wait(timeout.mul_f64(CLOSE_FALLBACK_SHARE));
-            if p.running() && method.other().post(hwnd_of(&w)) {
-                res.fallback = Some(format!("{} after {:.1} s", method.other().name(), t0.elapsed().as_secs_f64()));
-                p.wait(timeout.saturating_sub(t0.elapsed()));
+            if p.running() {
+                // 1.0.19: the rest of the timeout is waited even when the fallback can't be posted
+                // (the window is already gone while the game still writes its caches).
+                res.fallback = Some(fallback_note(method.other(), t0.elapsed(), method.other().post(hwnd_of(&w))));
+                p.wait(rest_of_close_timeout(timeout, t0.elapsed()));
             }
             res.graceful = !p.running();
             res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
@@ -628,9 +688,9 @@ pub fn close_pid_gracefully_with(pid: u32, timeout: Duration, method: CloseMetho
             res.close_via = Some(why);
             let t0 = Instant::now();
             res.graceful = exited(ms(timeout.mul_f64(CLOSE_FALLBACK_SHARE)));
-            if !res.graceful && method.other().post(hwnd_of(&w)) {
-                res.fallback = Some(format!("{} after {:.1} s", method.other().name(), t0.elapsed().as_secs_f64()));
-                res.graceful = exited(ms(timeout.saturating_sub(t0.elapsed())));
+            if !res.graceful {
+                res.fallback = Some(fallback_note(method.other(), t0.elapsed(), method.other().post(hwnd_of(&w))));
+                res.graceful = exited(ms(rest_of_close_timeout(timeout, t0.elapsed())));
             }
             res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
         }
@@ -721,6 +781,17 @@ pub fn raise_current_thread() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_waits_the_rest_whether_or_not_the_fallback_posts() {
+        let t = Duration::from_secs(30);
+        let first = t.mul_f64(CLOSE_FALLBACK_SHARE);
+        assert_eq!(rest_of_close_timeout(t, first), Duration::from_secs(20));
+        assert_eq!(rest_of_close_timeout(t, Duration::from_secs(31)), Duration::ZERO);
+        assert_eq!(fallback_note(CloseMethod::ScClose, first, true), "sc-close after 10.0 s");
+        let not = fallback_note(CloseMethod::WmClose, first, false);
+        assert!(not.starts_with("wm-close after 10.0 s") && not.contains("PostMessageW failed"), "{not}");
+    }
 
     #[test]
     fn quoting() {
