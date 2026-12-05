@@ -1196,6 +1196,10 @@ impl Service for RealService {
         out.lines.push("shader warm-up: nothing translates the whole game's shaders or builds the whole pipeline book before the game; \
                         the in-game warm-up route translates the shaders and makes the pipelines it uses \
                         (a port with a list of the pipelines earlier runs drew with makes only those first)".into());
+        if let Some(base) = bench_core::prewarm::Spec::from_profile(&prof.data) {
+            let used = bench_core::prewarm::Spec::used_from_profile(&prof.data);
+            out.lines.push(bench_core::prewarm::before_game_line(&base, used.as_ref(), &crate::prewarmrun::cache_facts(&cache_dir)));
+        }
         if let Some(l) = crate::prewarmrun::full_preload_retired_line(&cfg, self.load_config().map(|c| c.advanced.full_preload).unwrap_or(false)) {
             out.lines.push(l);
         }

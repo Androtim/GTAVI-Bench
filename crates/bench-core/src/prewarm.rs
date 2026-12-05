@@ -336,6 +336,30 @@ pub fn does_whole_game_translation(s: &Spec) -> Option<String> {
     None
 }
 
+/// The plan's line on what runs before the game (1.0.17), in plain words, for a cache that is not
+/// warm, from the profile's specs and what the cache holds now.
+pub fn before_game_line(base: &Spec, used: Option<&Spec>, facts: &CacheFacts) -> String {
+    let cmd = |c: &Command| format!("`{}`", c.args.join(" "));
+    let mut parts: Vec<String> = base.commands.iter().map(|c| if c.needs_book {
+        format!("{} (only with a pipeline book in the cache; {})", cmd(c), if facts.book { "there is one" } else { "there is none yet: skipped" })
+    } else {
+        cmd(c)
+    }).collect();
+    if parts.is_empty() {
+        parts.push("nothing".into());
+    }
+    let mut line = format!("before the game (cache not warm): {}", parts.join(", "));
+    if let Some(u) = used.filter(|u| u.mode == Mode::Commands && !u.commands.is_empty()) {
+        line += &format!("; {} instead when the cache holds a pipeline book and a list of at least {} pipelines earlier runs drew with, and none made yet (now: {}, {} listed)",
+                         u.commands.iter().map(cmd).collect::<Vec<_>>().join(", "), u.used_min,
+                         if facts.book { "a book" } else { "no book" }, facts.used_lines);
+    }
+    if !base.retired.is_empty() {
+        line += &format!("; never run: {} (it would translate the whole game)", base.retired.join(", "));
+    }
+    line
+}
+
 /// The `--set NAME=VALUE` pairs of a launch's argv (`set_flag`: the profile's `[launch] set_flag`),
 /// in order; none without a set flag.
 pub fn set_pairs(argv: &[String], set_flag: Option<&str>) -> Vec<(String, String)> {
@@ -2271,6 +2295,22 @@ mod tests {
         assert!(does_whole_game_translation(&one(json!({"mode": "commands", "commands": [{"name": "t", "args": ["shaders", "g"]}]}))).is_some());
         assert_eq!(does_whole_game_translation(&one(json!({"mode": "commands", "commands": [{"name": "warm", "args": ["warm", "--used"], "needs_book": true}]}))), None);
         assert_eq!(does_whole_game_translation(&one(json!({"mode": "commands"}))), None);
+    }
+
+    /// 1.0.17: the plan's line on what runs before the game, in plain words.
+    #[test]
+    fn the_plan_says_what_runs_before_the_game() {
+        let none = CacheFacts { book: false, used_lines: 0, made_pipelines: false };
+        let prof = victory_table();
+        let (b, u) = (Spec::from_profile(&prof).unwrap(), Spec::used_from_profile(&prof).unwrap());
+        let l = before_game_line(&b, Some(&u), &none);
+        assert!(l.starts_with("before the game (cache not warm): nothing; `warm --used` instead when the cache holds a pipeline book and a list of at least 1000"), "{l}");
+        assert!(l.ends_with("(now: no book, 0 listed)"), "{l}");
+        let env = Spec::from_profile(&json!({"prewarm": {"mode": "commands", "commands": [
+            {"name": "shaders", "args": ["shaders", "{game_dir}"]}, {"name": "warm", "args": ["warm", "--used"], "needs_book": true}]}})).unwrap();
+        let l = before_game_line(&env, None, &none);
+        assert_eq!(l, "before the game (cache not warm): `warm --used` (only with a pipeline book in the cache; there is none yet: skipped); \
+                       never run: shaders shaders {game_dir} (it would translate the whole game)");
     }
 
     #[test]
