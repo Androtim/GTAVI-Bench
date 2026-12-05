@@ -1162,7 +1162,7 @@ mod release_tests {
         let plan = crate::layers::launch_plan(&d.profile, &indexmap::IndexMap::new(), &crate::layers::LaunchPaths { layer_exe: "C:/Users/Alex/larp/bin/larp.exe",
             game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") }, None);
         assert_eq!(plan.argv, vec!["C:/Users/Alex/larp/bin/larp.exe", "run", "G/game.exe", "--execute"]);
-        assert_eq!(plan.env["LARP_FSR_PATH"], "C:/Users/Alex/larp/bin/fsr");
+        assert_eq!(plan.env["LARP_FSR_PATH"], "C:/Users/Alex/larp/bin\\fsr");   // a backslash: LoadLibraryExW joins it
         assert_eq!(plan.env["LARP_INPUT_SCRIPT"], "R/input-script.txt");
     }
 

@@ -267,7 +267,7 @@ def test_larp_maps_every_preset_and_flags_what_it_cannot_set():
     assert any("needs DLSS or FSR" in u for u in map_settings(p, fg).unsupported)
     lp = get("larp").launch_plan(resolve(load_preset("portwatch")).settings, "L/larp.exe", "G/game.exe", "R", "C", "S", "H")
     assert lp.argv == ["L/larp.exe", "run", "G/game.exe", "--execute", "--console", "series-x"]
-    assert lp.env["LARP_FSR_PATH"] == "L/fsr" and lp.env["LARP_CACHE_DIR"] == "C" and lp.env["LARP_DATA_DIR"] == "S"
+    assert lp.env["LARP_FSR_PATH"] == "L\\fsr" and lp.env["LARP_CACHE_DIR"] == "C" and lp.env["LARP_DATA_DIR"] == "S"
 
 @pytest.mark.parametrize("name", ["benchmark-save-v1.0", "first"])
 def test_bundled_save_matches_its_hash_list(name):

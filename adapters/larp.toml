@@ -44,7 +44,7 @@ self_title_press = "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
 "{P}_INPUT_SCRIPT" = "{run}/input-script.txt"
-"{P}_FSR_PATH" = "{layer}/fsr"  # AMD's FidelityFX DLLs: the release ships them in bin\fsr (launch.ps1); FSR needs the folder named (larp-gpu ffx.rs)
+"{P}_FSR_PATH" = '{layer}\fsr'  # AMD's FidelityFX DLLs: the release ships them in bin\fsr (launch.ps1); FSR needs the folder named (larp-gpu ffx.rs:329). A backslash: it is joined into a LoadLibraryExW path with LOAD_WITH_ALTERED_SEARCH_PATH, which wants backslashes
 [[launch.write_file]]           # read once when its input hub starts (larp-hle gameinput/script.rs); a bad line refuses the whole script
 path = "{run}/input-script.txt"
 text = """

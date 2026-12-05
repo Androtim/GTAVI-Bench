@@ -6,6 +6,32 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.18] - 2026-12-05
+
+### Added
+
+- **A profile for larp**, CNF's "Community Enhanced Fork" of VIctory (`adapters/larp.toml`, status unverified). It was read from its public source (commit `85b5b41`) and its 2026-12-05 release. **Everything below is unverified in game.**
+  - **Detection:** `larp.exe` and its strings (`LARP_CACHE_DIR`, `LARP_DATA_DIR`, `LARP_INPUT_SCRIPT`, `larp-image-`). This also works when the release folder is picked: its `bin\larp.exe` is found. The launcher shows it as Partial (amber) until a run in game.
+  - **Launch:** `larp.exe run <game> --execute --console <series-x|series-s>`. The port gets its own cache, data and `LOCALAPPDATA` folders under Bench's home and the run, and the user's own `LARP_*` variables are left out.
+  - **Settings, through its variables:**
+    - Output resolution: `LARP_RESOLUTION`.
+    - Upscaler: `LARP_UPSCALER` (DLSS or FSR; the game's own upscaling for "title").
+    - Upscaler mode: `LARP_UPSCALER_SCALE` (Quality 0.6667, Balanced 0.58, Performance 0.5, Ultra Performance 0.3333; DLAA as 1 with DLSS).
+    - Frame generation: `LARP_FRAME_GENERATION` and `LARP_FRAME_GENERATOR`, up to 4x.
+    - Frame-rate cap: `LARP_FRAME_RATE`, 30, 40 or 60 (what larp's release allows). "No cap" runs at 60 and is shown as a `SETTINGS_UNCONTROLLED` warning.
+    - Ray tracing has no switch: it is left to the game, with the same warning.
+    - XeSS, a picture without an upscaler, borderless, and 5x/6x frame generation are refused by name.
+  - **Title screen:** larp has no key file. Bench writes a timed pad script (`LARP_INPUT_SCRIPT`) that presses A every 5 to 30 s for up to 20 minutes. larp gives the game no input while it remakes the pipelines of earlier runs, so the presses that land after that pass the title.
+  - **Runtimes:**
+    - NVIDIA's DLSS files: `LARP_DLSS_PATH`, found in the release's `bin\dlss`. If they are not found, the run is flagged `DLSS_UNAVAILABLE`.
+    - AMD's FSR files: `LARP_FSR_PATH` = `bin\fsr`.
+  - **Frame times:** from Windows' present events when Bench can read them, else larp's 5 s stats line. Its "(<n> being made)" pipeline count is read too.
+  - **Camera and clock:** pinned from outside, as for the other VIctory-family ports. The game image (`larp-image-*.dll`) is found by the camera map's bytes.
+  - **PortWatch:** read from its "DLSS: feature made render=… output=…" line.
+  - **Shader cache:** larp's list (`pipelines/created-pipelines.bin`) and its one-file-per-pipeline folder (`pipelines/blobs/`) are read; new profile key `[shader_cache] compiled_dir`. Nothing is built before the game: larp's only such step translates every shader of the game, and is never used. A cold cache is warmed in game.
+  - **Closing:** larp is closed with the window's close message, as larp ends the game on it.
+- Profiles may name the port executable's folder as `{layer}` in their launch variables.
+
 ## [1.0.17] - 2026-12-05
 
 ### Changed
