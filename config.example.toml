@@ -80,12 +80,14 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 
 [prewarm]                     # shader pre-warm (docs/DESIGN.md, "Shader pre-warm"), for profiles with a [prewarm] table
 # enabled = true              # false: every launch as before (no seed, no launch change, no pre-launch commands)
-# full_preload = false       # true: a port with a full preload ([prewarm.full], e.g. longroad's LONGROAD_PRELOAD=1) builds every
-#                             # pipeline ever recorded before the game (slow, tens of minutes; only needed for free play). Off:
-#                             # "Warm shaders and run" translates the game's shaders only and the warm-up route makes what it uses
+# full_preload = false        # RETIRED (1.0.13): read and ignored. No port builds its whole pipeline book through Bench:
+#                             # "Warm shaders and run" translates the game's shaders (or preloads only the pipelines earlier runs
+#                             # drew with) and the in-game warm-up route makes the pipelines it uses
 # preload_jobs = 0            # threads/processes for the port's own shader preload (its switch, e.g. VICTORY_PRELOAD_JOBS);
 #                             # 0: your own variable if set, else half the logical processors (at least 2). The port and the
-#                             # pre-launch commands run below normal priority until the measured pass (1.0.12)
+#                             # pre-launch commands run below normal priority until the measured pass (1.0.12), and under a
+#                             # processor limit of that share of the PC (the Job's hard cap, children included) until the
+#                             # port's game window opens (1.0.13); the warm-up route and the measured pass run without it
 # seed_from = []              # more GTAVI-Bench cache folders (or folders holding them) to seed a cold cache from, e.g.
 #                             # ['%LOCALAPPDATA%\GTAVI-bench\gtavibench-val1\cache']; besides the cache root's own folders and
 #                             # the tool's cache registry. Only stamped Bench caches of the same profile (the play cache is play_seed's)

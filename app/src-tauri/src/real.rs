@@ -1140,7 +1140,20 @@ impl Service for RealService {
             out.lines.push(l);
         }
         out.lines.push(cap.line());
+        out.lines.push(cap.cpu_line());
         out.lines.push(bench_core::preloadcap::PRIORITY_NOTE.to_string());
+        // 1.0.13 (owner, 2026-12-05: "for all layers: never build all shaders"): no full preload
+        out.lines.push("shader warm-up: no port builds its whole pipeline book through Bench; the pre-launch commands translate shaders \
+                        (or preload only the pipelines earlier runs drew with), and the in-game warm-up route makes the pipelines it uses".into());
+        if let Some(l) = crate::prewarmrun::full_preload_retired_line(&cfg, self.load_config().map(|c| c.advanced.full_preload).unwrap_or(false)) {
+            out.lines.push(l);
+        }
+        // a port that preloads its whole book by itself (Arbor-mix's locked builds): its mark, read
+        // here only (a plan never writes it)
+        if let Some(dir) = crate::prewarmrun::port_mark_dir(&prof, &home) {
+            let mark = bench_win::shadercache::arbor_preload_mark(&dir, &layer_exe, &game_exe, &cache_dir);
+            out.lines.push(shadercache::preload_skip_line(Some(&mark), &dir.to_string_lossy()));
+        }
         out.lines.push(format!("play log: {}", if extras.play_log_is_stdout { "<run folder>\\stdout.txt (the port's stderr)".to_string() }
             else if let Some(p) = prof.data["launch"]["play_log_stdout"].as_str() { format!("the path after {p:?} on its stdout") } else { "none".into() }));
         out.lines.push(format!("title press: {}", match lp.files.keys().find(|k| k.ends_with("_keys_file")) {
@@ -1874,11 +1887,12 @@ mod port_cache_tests {
         let fx = fixture("standard-victory-locked", &[("pipelines/known-pipelines.bin", 3 * MB), ("pipelines/host-pipelines.bin", MB),
             ("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.bin", MB)],
             Some(json!({"complete": false, "percent": 1.0, "why": "no frame from the port before the world-entry timeout"})));
-        // no mark yet: the port preloads when it starts
+        // no mark yet: partial by its stamp (1.0.13: Bench writes the mark before the launch, so the
+        // port no longer preloads first)
         let v = state("victory-locked", &fx);
         assert_eq!(v["state"], "partial", "{v}");
         assert_eq!(v["evidence"]["layer_files"]["preload_mark_for_this_exe"], "missing");
-        assert!(cache_check(&v).message.starts_with("The port preloads its shaders when it starts"), "{}", cache_check(&v).message);
+        assert!(!cache_check(&v).message.contains("The port preloads its shaders"), "{}", cache_check(&v).message);
         // the mark the port writes: <home>/localappdata/victory/preloaded/<key>, holding the book's size
         let marks = fx.home.join("localappdata").join("victory").join("preloaded");
         std::fs::create_dir_all(&marks).unwrap();
@@ -1887,11 +1901,21 @@ mod port_cache_tests {
         let v = state("victory-locked", &fx);
         assert_eq!(v["state"], "warm", "{v}");
         assert_eq!(cache_check(&v).state, CacheState::Warm);
-        // the book grew by 5 %: it preloads again
+        // the book grew by 5 %: the port would preload again, but Bench rewrites the mark first;
+        // the stamp's unfinished warm-up decides
         std::fs::write(fx.cache.join("pipelines/known-pipelines.bin"), vec![7u8; 3 * MB + 3 * MB / 20]).unwrap();
         let v = state("victory-locked", &fx);
         assert_eq!((v["state"].as_str(), v["evidence"]["layer_files"]["preload_mark_for_this_exe"].as_str()), (Some("partial"), Some("outdated")));
-        assert!(cache_check(&v).message.contains("grew by 5 %"), "{}", cache_check(&v).message);
+        assert!(!cache_check(&v).message.contains("grew by 5 %"), "{}", cache_check(&v).message);
+        // a mark Bench wrote (to skip the port's full preload) is no finished preload: not warm
+        let w = bench_win::shadercache::write_arbor_preload_mark(&marks, &fx.exe, &fx.game, &fx.cache, &[], "t").unwrap();
+        assert!(w.written);
+        let v = state("victory-locked", &fx);
+        assert_eq!((v["state"].as_str(), v["evidence"]["layer_files"]["preload_mark_for_this_exe"].as_str()), (Some("partial"), Some("match")));
+        assert_eq!(v["evidence"]["layer_files"]["preload_mark_by_bench"], true);
+        // the plan line reads it and writes nothing
+        let line = shadercache::preload_skip_line(Some(&bench_win::shadercache::arbor_preload_mark(&marks, &fx.exe, &fx.game, &fx.cache)), "M");
+        assert!(line.starts_with("the port's own full preload is skipped"), "{line}");
         // the reference profile (a locked exe detected as `victory` by an older tool) never looks for it
         assert_eq!(state("victory", &fx)["evidence"]["layer_files"].get("preload_mark_for_this_exe"), None);
     }

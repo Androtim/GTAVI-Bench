@@ -203,11 +203,9 @@ mode = "commands"               # "Warm shaders and run": the game's shaders tra
 name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (25,772 in about 2 min); skipped when the cache holds them all
 args = ["shaders", "{game_dir}"]
 launch_set_env = true           # play puts its --set values in the environment before it translates (prepare), and `shaders` takes play's other defaults itself (main.rs apply_defaults): the ray-tracing switches are part of the key (shader_cache.rs build(): KEYED, BVH_MISS with the builder, HW_RT)
-[variant.prewarm.full]          # opt-in only ([prewarm] full_preload, the launcher's "Precompile every shader of the game first")
-mode = "play-preload"           # with this switch play runs `darner preload <game> --all` (preload_ui.rs) for a cache whose book has no made pipelines: every pipeline of the book (a play-seeded book of 88,825: 76,631 to make, about 50 min at 25/s; run 20261204-174101)
-omit_set = ["{P}_WARMUP_RESTART"]
-set = { "{P}_FIRST_START_PRELOAD" = "1" }   # Darner preloads only with this switch (prepare puts --set values in the environment before preload_needed reads it)
-requires_exe_string = "has no pipelines made for this version"
+# no full preload (1.0.13): {P}_FIRST_START_PRELOAD=1 (play then runs `darner preload <game> --all`, every
+# pipeline of the book, 76,631 in run 20261204-174101) is never set; without it play.rs preload_needed()
+# preloads nothing (owner build 8a7ff4c, play.rs:2061 and 2208)
 [variant.capabilities]
 frame_log = "csv-header"
 [variant.upscaling]
@@ -259,9 +257,8 @@ mode = "commands"               # "Warm shaders and run": the game's shaders tra
 name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (about 2.5 min, 25,776 shaders); skipped when the cache holds them all
 args = ["shaders", "{game_dir}"]
 env = { "{P}_EARLY_DEPTH" = "1" }   # a play default (play.rs DEFAULTS) that is part of the translation's key (shader_cache.rs build()): without it play translates again
-[variant.prewarm.full]          # opt-in only ([prewarm] full_preload, the launcher's "Precompile every shader of the game first")
-mode = "explicit-preload"       # the restart key stays: without it a first start with frame generation restarts on a timer
-cold_env = { "{P}_PRELOAD" = "1" }  # read from the environment before prepare; forces shaders + every known pipeline (83,553) + library, so only for a cache that is not warm
+# no full preload (1.0.13): {P}_PRELOAD=1 (shaders + every known pipeline, 83,553, + library) is never set;
+# play preloads only with it or --preload (main.rs:423, 87feabe)
 [variant.upscaling]
 vendors = ["nvidia", "amd", "intel"]   # README.md:3; its launcher picks by 0x10de / 0x1002 / 0x8086
 upscalers = { dlss = ["dlaa", "quality", "balanced", "performance"], fsr = [], xess = [] }

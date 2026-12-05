@@ -64,6 +64,20 @@ The benchmark game save is built in. The tool copies it into each run. It never 
    to load. The benchmark itself takes about 4 minutes.
 4. It closes the game, builds the report and prints where it is.
 
+### Shaders and your processor
+
+- **No port builds its whole pipeline book through GTAVI-Bench.** The warm-up is an in-game pass
+  over the benchmark route: the port builds only the pipelines the route uses. Where a port can
+  build its own list of the pipelines it used before, that list goes first. Arbor-mix's locked
+  builds would build every pipeline before their window opens; GTAVI-Bench writes the port's
+  "already preloaded" mark in its own private folder for the port (never yours) before each
+  launch, so they skip it. The launch plan says so.
+- **Processor limit.** Until the game window opens, the port and the pre-launch shader commands
+  get at most the share of your processors set by **Preload jobs** in Settings > Advanced (half
+  your logical processors by default, `--preload-jobs N` in the CLI). The limit is lifted when the
+  window opens: the warm-up route and the measured shots run without it. If Windows refuses the
+  limit, the run goes on with a warning.
+
 ## The PortWatch preset
 
 The **PortWatch** preset follows the PortWatch test criteria: the game draws a **3840x2160**

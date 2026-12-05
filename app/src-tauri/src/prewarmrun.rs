@@ -114,14 +114,47 @@ pub(crate) fn translator_of(profile: &layers::Profile, exe_tokens: Option<&[Stri
     prewarm::translator_match(cache_translator, stamp_tokens.as_deref(), exe_tokens)
 }
 
-/// The full preload is asked (opt-in, off by default: owner, 2026-12-04): the launcher's setting
-/// or `[prewarm] full_preload = true`.
-pub(crate) fn full_preload_asked(cfg: &Value, setting: bool) -> bool {
-    setting || cfg["prewarm"]["full_preload"].as_bool() == Some(true)
+/// The retired full preload (1.0.13, owner 2026-12-05: "for all layers: never build all shaders"):
+/// a config's `[prewarm] full_preload = true` (or an old saved launcher setting) is read and ignored;
+/// the plan line saying so, None when nothing asks for it.
+pub(crate) fn full_preload_retired_line(cfg: &Value, setting: bool) -> Option<String> {
+    (setting || cfg["prewarm"]["full_preload"].as_bool() == Some(true)).then(|| {
+        "[prewarm] full_preload is retired (1.0.13): read and ignored; no port builds its whole pipeline book through Bench, \
+         the in-game warm-up route makes the pipelines it uses".to_string()
+    })
+}
+
+/// The marks folder of a port whose own full preload Bench skips by writing its preload mark
+/// before each launch (`[shader_cache] write_preload_mark`, Arbor-mix's locked builds: 1.0.13), in
+/// Bench's home for this port (`home`). None for every other profile.
+pub(crate) fn port_mark_dir(profile: &layers::Profile, home: &Path) -> Option<PathBuf> {
+    let sc = profile.data.get("shader_cache")?;
+    if sc.get("write_preload_mark").and_then(|v| v.as_bool()) != Some(true) || sc.get("preload_mark_key").and_then(|v| v.as_str()) != Some("exe-title-book") {
+        return None;
+    }
+    let marks = sc.get("preload_marks").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty())?;
+    let mut vals = IndexMap::new();
+    vals.insert("home".to_string(), home.to_string_lossy().into_owned());
+    Some(PathBuf::from(layers::expand(marks, &vals)))
+}
+
+/// Before a real launch (never a plan): writes the port's preload mark in Bench's home so its full
+/// preload is skipped ([`port_mark_dir`]); the user's own caches and homes are never written
+/// ([`owner_roots`]). The event to record (None: the profile has no such mark).
+pub(crate) fn skip_port_preload(profile: &layers::Profile, home: &Path, layer_exe: &Path, game_exe: &Path, cache_dir: &Path, when_utc: &str) -> Option<Value> {
+    let dir = port_mark_dir(profile, home)?;
+    let forbidden: Vec<PathBuf> = owner_roots(profile).into_iter().map(PathBuf::from).collect();
+    Some(match bench_win::shadercache::write_arbor_preload_mark(&dir, layer_exe, game_exe, cache_dir, &forbidden, when_utc) {
+        Ok(w) => json!({"event": "port-preload-skipped", "ok": true, "mark": w.mark.to_string_lossy(), "before": w.before, "written": w.written,
+                        "book_bytes": w.book_bytes,
+                        "note": "the port's own preload of its whole pipeline book is skipped (its mark in Bench's home); the warm-up route makes the pipelines it uses"}),
+        Err(e) => json!({"event": "port-preload-skipped", "ok": false, "error": e,
+                         "warning": "the port's preload mark could not be written: it may preload its whole pipeline book before its window (processor limit on)"}),
+    })
 }
 
 /// The plan, or None when the profile has no `[prewarm]` table or `[prewarm] enabled = false`.
-/// `full_preload`: the opt-in full preload ([`full_preload_asked`]).
+/// `full_preload`: the retired opt-in, ignored ([`full_preload_retired_line`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, layer_exe: &Path, game_exe: &Path, croot: &Path, cache_dir: &Path,
                    cache_state: &str, full_preload: bool) -> Option<Plan> {
@@ -138,9 +171,8 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
         None => (true, Value::Null),
     };
     let (gate_ok, gate) = gate_of(&spec);
-    // the port's own preload of the used list only, for a cache whose list is long enough (never
-    // with the opt-in: that is the full one)
-    let used = (!spec.full).then(|| prewarm::Spec::used_from_profile(&profile.data)).flatten().map(|u| {
+    // the port's own preload of the used list only, for a cache whose list is long enough
+    let used = prewarm::Spec::used_from_profile(&profile.data).map(|u| {
         let g = if u.requires_exe_string == spec.requires_exe_string { gate_ok } else { gate_of(&u).0 };
         (u, g)
     });
@@ -153,7 +185,7 @@ pub(crate) fn plan(cfg: &Value, tool_home: &Path, profile: &layers::Profile, lay
     // something precompiles before the game: the port's own preload (with its text), the
     // explicit switch, or the commands
     let preloads = gate_ok && (!spec.commands.is_empty() || spec.mode != prewarm::Mode::Commands);
-    let mut rec = json!({"mode": spec.mode, "full_preload": {"asked": full_preload, "available": spec.full_available, "used": spec.full},
+    let mut rec = json!({"mode": spec.mode, "full_preload": {"asked": full_preload, "available": false, "used": false, "retired": "1.0.13: never"},
                          "used_preload": {"available": spec.used_available, "min": used.as_ref().map(|u| u.0.used_min), "gate_ok": used.as_ref().map(|u| u.1)},
                          "gate": gate, "gate_ok": gate_ok, "cache_state": cache_state, "preload_max_s": Value::Null,
                          "seed": Value::Null, "skip_warmup": Value::Null, "path": Value::Null});
@@ -419,6 +451,9 @@ pub(crate) struct CmdEnv {
     pub reusable: bool,
     /// the launch's `--set` pairs (bench_core::prewarm::set_pairs), for a command with `launch_set_env`
     pub set_pairs: Vec<(String, String)>,
+    /// the Job's processor hard cap for each command (1.0.13, bench_core::preloadcap::Cap::cpu_rate):
+    /// covers the command's children (the driver's compile processes) too; None: no limit
+    pub cpu_rate: Option<u32>,
 }
 
 /// A command's environment: the launch's, then its `--set` pairs (`launch_set_env`), then the
@@ -604,9 +639,18 @@ pub(crate) fn run_commands(plan: &Plan, ce: &CmdEnv, run_dir: &Path, cache_dir: 
         let count_now = || if ce.reusable { count_shader_files(cache_dir) } else { count_shader_files_since(cache_dir, since) };
         let t0 = now();
         ev(json!({"event": "prewarm-command-start", "name": c.name, "args": args, "t": t0, "files": at_start, "files_reusable": ce.reusable}));
-        // below normal, children included (1.0.12): a precompile can't starve the PC
-        let p = match winproc::launch_at(&spec, winproc::Priority::BelowNormal) {
-            Ok(p) => p,
+        // below normal, children included (1.0.12), and the Job's processor hard cap for the whole
+        // command (1.0.13): a precompile can't starve the PC, with or without a jobs switch
+        let p = match winproc::launch_capped(&spec, winproc::Priority::BelowNormal, ce.cpu_rate) {
+            Ok((p, cap_err)) => {
+                ev(json!({"event": "cpu-limit", "for": c.name, "cpu_rate": ce.cpu_rate, "ok": cap_err.is_none(), "error": cap_err,
+                          "applied": p.cpu_rate()}));
+                if let Some(e) = cap_err {
+                    ev(json!({"event": "warning", "code": "CPU_LIMIT_NOT_SET",
+                              "text": format!("The processor limit could not be set for the port's {} command ({e}); it runs below normal priority only.", c.name)}));
+                }
+                p
+            }
             Err(e) => {
                 let r = json!({"name": c.name, "args": args, "outcome": "not_started", "error": e.to_string()});
                 ev(json!({"event": "prewarm-command", "record": r}));
@@ -827,6 +871,45 @@ pub(crate) fn seed_from_play(offer: &PlayOffer, profile: &layers::Profile, layer
 }
 
 #[cfg(test)]
+mod nofull_tests {
+    use super::*;
+
+    fn profile(id: &str) -> layers::Profile {
+        let src = bench_core::defs::Source::embedded();
+        layers::load_profiles(&src).unwrap().get(id).unwrap_or_else(|| panic!("no profile {id}")).clone()
+    }
+
+    /// 1.0.13: only the locked build's own full preload is skipped by its mark, written in Bench's
+    /// home for the port (never anywhere for the other profiles, which have no such preload).
+    #[test]
+    fn the_locked_builds_mark_goes_in_benchs_home_only() {
+        let d = std::env::temp_dir().join(format!("gtavi-bench-nofull-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("cache").join("home-victory-locked");
+        let dir = port_mark_dir(&profile("victory-locked"), &home).expect("the locked build's marks");
+        assert_eq!(dir, PathBuf::from(format!("{}/localappdata/victory/preloaded", home.to_string_lossy())));
+        for id in ["victory", "victory-menu", "minivi", "darner", "longroad", "hitman-v7", "revictory", "leonida"] {
+            assert_eq!(port_mark_dir(&profile(id), &home), None, "{id}");
+        }
+        let (game, cache, exe) = (d.join("G").join("game_scarlett_master.exe"), d.join("cache").join("standard-victory-locked"), d.join("Arbor-mix-pw.exe"));
+        std::fs::create_dir_all(game.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(cache.join("pipelines")).unwrap();
+        std::fs::write(&game, b"t").unwrap();
+        std::fs::write(&exe, b"locked").unwrap();
+        std::fs::write(cache.join("pipelines").join("known-pipelines.bin"), vec![1u8; 4096]).unwrap();
+        let e = skip_port_preload(&profile("victory-locked"), &home, &exe, &game, &cache, "t").unwrap();
+        assert_eq!((e["ok"].as_bool(), e["written"].as_bool(), e["book_bytes"].as_u64()), (Some(true), Some(true), Some(4096)), "{e}");
+        assert!(e["mark"].as_str().unwrap().starts_with(&dir.to_string_lossy().into_owned()), "{e}");
+        assert!(skip_port_preload(&profile("victory"), &home, &exe, &game, &cache, "t").is_none());
+        // the retired opt-in: a line when something still asks for it, nothing otherwise
+        assert!(full_preload_retired_line(&json!({"prewarm": {"full_preload": true}}), false).is_some_and(|l| l.contains("retired")));
+        assert!(full_preload_retired_line(&json!({}), true).is_some());
+        assert!(full_preload_retired_line(&json!({}), false).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
 mod precount_tests {
     use super::*;
     use std::time::{Duration, SystemTime};
@@ -838,7 +921,7 @@ mod precount_tests {
         let mut base = std::collections::BTreeMap::new();
         base.insert("DARNER_CACHE_DIR".to_string(), r"C:\Users\Alex\Documents\GTAVI-Bench\cache\standard-darner".to_string());
         let ce = CmdEnv { exe: PathBuf::from("darner.exe"), cwd: None, env: base, env_clear: true, desktop: None, vals: IndexMap::new(),
-                          expect: None, reusable: true,
+                          expect: None, reusable: true, cpu_rate: None,
                           set_pairs: vec![("DARNER_BVH_BUILDER".into(), "1".into()), ("DARNER_KEYS_FILE".into(), "R/keys.txt".into())] };
         let mut c = prewarm::Command { name: "shaders".into(), args: vec!["shaders".into(), "{game_dir}".into()], needs_book: false,
                                        env: vec![("DARNER_BVH_BUILDER".into(), "0".into())], launch_set_env: true };

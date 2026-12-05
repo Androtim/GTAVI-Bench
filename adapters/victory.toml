@@ -58,7 +58,11 @@ make_dirs = ["{home}/localappdata/{p}"]
 "{P}_HOME" = "{home}/localappdata/{p}"   # the harness's own home (never the user's): keeps the port's warm-up marks between runs
 "{P}_CACHE_DIR" = "{cache}"
 "{P}_DATA_DIR" = "{save}"
-[launch.runtime]                # NVIDIA's DLSS runtime (Streamline): the port looks in {P}_HOME/nvidia-sdk, and the
+# NVIctory (apps/victory/src/main.rs:466-476): without it `play` opens its warm-up dialog, a precompile
+# before the window (launcher.rs run_warm_dialog), on every start; read from the environment before
+# prepare. Other builds ignore it (1.0.13: no port builds shaders before the window by itself)
+"{P}_SKIP_WARM_DIALOG" = "1"
+[launch.runtime]               # NVIDIA's DLSS runtime (Streamline): the port looks in {P}_HOME/nvidia-sdk, and the
                                 # harness's home has none, so the harness finds the user's copy and names it
                                 # ({localappdata} here is the tool's own environment: the user's folder, only read)
 env = "{P}_STREAMLINE_DIR"
@@ -269,10 +273,7 @@ launch_set_env = true           # `shaders` takes play's defaults and the menu f
 [variant.prewarm.used]          # taken instead when the cache holds a book, a used list (early-pipelines.txt) of at least 1000 pipelines and no compiled ones (bench_core::prewarm::choose_path)
 mode = "play-preload"           # without the restart key play's preload runs `victory preload <game>`: shaders, then only the pipelines earlier runs drew with (main.rs preload_used: warm.rs used_pipelines_recorded, USED_LIST_MIN 1000), then the library; a few minutes
 omit_set = ["{P}_WARMUP_RESTART"]
-used_min = 1000                 # below it that preload makes every pipeline of the book (tens of minutes): never without the opt-in
-[variant.prewarm.full]          # opt-in only ([prewarm] full_preload, the launcher's "Precompile every shader of the game first")
-mode = "play-preload"           # the old launch of a cache that is not warm: the restart key left out, play preloads a book without made pipelines (every pipeline of the book unless a used list of 1000 exists)
-omit_set = ["{P}_WARMUP_RESTART"]
+used_min = 1000                 # below it that preload makes every pipeline of the book (tens of minutes): never (1.0.13: no port builds its whole book through Bench)
 [variant.capabilities]
 camera_pin = "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)"
 clock_pin = "external: the title's clock-pause flag (same map)"
@@ -399,17 +400,23 @@ camera_pin = "external: in-memory patch of the title's camera publish (camera ma
 clock_pin = "external: the title's clock-pause flag (same map)"
 [variant.launch]
 # play.rs forced_preload: before the window, on a first start, a new version or many new pipelines
-# (10 to 30 minutes), printed on stdout; the window wait goes on while it runs
+# (10 to 30 minutes), printed on stdout; the window wait goes on while it runs. Never under Bench
+# since 1.0.13 (write_preload_mark below); kept for a mark that could not be written
 preload_in_stdout = true
 [variant.shader_cache]
-# play.rs forced_preload: a locked build preloads before its window unless {P}_HOME/preloaded/<key>
-# holds the pipeline book's size from its last preload and the book has not grown past 2 % or shrunk
-# by a tenth since; <key> is the first 16 hex of BLAKE3(exe bytes, the title's folder, the book's
-# path), so another exe, title copy or cache folder preloads again. Its home is {P}_HOME (play::KEPT),
-# the tool's home here (checked on the owner's mark: home-victory/localappdata/victory/preloaded,
-# 2026-12-05 run after a 19.8 min preload)
+# play.rs forced_preload: a locked build preloads its WHOLE pipeline book (`preload`: shaders, `warm`
+# of every pipeline, no used list; 85,882 pipelines, about 38 min, 2026-12-05) before its window
+# unless {P}_HOME/preloaded/<key> holds a number m with m - m/10 <= book size <= m + m/50 (the book's
+# size in bytes, "<n>\r\n"); <key> is the first 16 hex of BLAKE3(exe bytes, the title's folder, the
+# book's path). It is checked at every start. Its home is {P}_HOME (play::KEPT), the tool's private
+# home here (checked on the owner's mark: home-victory/localappdata/victory/preloaded, 2026-12-05)
 preload_marks = "{home}/localappdata/{p}/preloaded"
 preload_mark_key = "exe-title-book"
+# 1.0.13 (owner, 2026-12-05: "never build all shaders"): before every launch Bench writes that mark
+# in its own home with the book's size now, so forced_preload is skipped and the in-game warm-up
+# route makes the pipelines it uses (bench_win::shadercache::write_arbor_preload_mark; never in the
+# user's own home). A mark Bench wrote is not taken as a finished preload (its .gtavi-bench file)
+write_preload_mark = true
 # no `warmed` mark: its warm-up restart only runs with frame generation on, which no locked profile
 # has; the reference's marks would call every locked cache stale
 warm_marks = ""
@@ -473,9 +480,7 @@ args = ["shaders", "{game_dir}"]
 # BVH_MISS, NAN_SCRUB and EARLY_DEPTH, with play's values; without all four `play` translates again
 env = { "{P}_EARLY_DEPTH" = "1", "{P}_NAN_SCRUB" = "1", "{P}_BVH_MISS" = "1", "{P}_EXACT64" = "71883e40620a567a+7168dd781ca7efb9" }
 launch_set_env = true
-[variant.prewarm.full]
-mode = "explicit-preload"
-cold_env = { "{P}_PRELOAD" = "1" }   # main.rs reads it before play's prepare() clears VICTORY_*: shaders, every known pipeline (warm), then the library
+# no full preload (1.0.13): {P}_PRELOAD=1 (main.rs: shaders, every known pipeline, the library) is never set
 [variant.shader_cache]
 # no `warmed` mark under Bench: play.rs writes <home>/warmed/<blake3> only for its warm-up restart,
 # which needs frame generation and which Bench turns off ({P}_WARMUP_RESTART=0); its `shaders`,

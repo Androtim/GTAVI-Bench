@@ -693,10 +693,9 @@ pub struct AdvancedSettings {
     pub keep_raw: bool,
     /// Write `<base>-mosaic.jpg` of the shots' stills (`[output] stills_mosaic`, `--stills-mosaic`).
     pub stills_mosaic: bool,
-    /// "Precompile every shader of the game first" (`[prewarm] full_preload`, `--full-preload`): a
-    /// layer with a full preload (longroad's `LONGROAD_PRELOAD=1`) builds every pipeline ever
-    /// recorded before the game starts. Off by default: "Warm shaders and run" translates the
-    /// shaders only and the warm-up route makes the pipelines it uses (owner, 2026-12-04).
+    /// Retired in 1.0.13 (owner, 2026-12-05: "for all layers: never build all shaders"): an old
+    /// saved "Precompile every shader of the game first" is read and ignored; no port builds its
+    /// whole pipeline book through Bench (the plan says so when it is still set).
     #[serde(default)]
     pub full_preload: bool,
     /// "Preload jobs" (`[prewarm] preload_jobs`, `--preload-jobs`): threads and processes for the

@@ -351,6 +351,28 @@ impl Launched {
         }
     }
 
+    /// The Job's processor limit (1.0.13): `Some(rate)` caps everything in the Job (this process
+    /// and every child, the driver's compile processes included) at `rate` hundredths of a percent
+    /// of the whole PC's processor time (a hard cap: `JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP`);
+    /// `None` lifts it, leaving nothing behind (no affinity, no other limit). Err: Windows refused
+    /// (an old Windows, or a Job this one is nested in that forbids it).
+    pub fn set_cpu_rate(&self, rate: Option<u32>) -> Result<(), String> {
+        set_job_cpu_rate(&self.job, rate)
+    }
+
+    /// The Job's processor hard cap now, in hundredths of a percent (None: no cap, or unreadable).
+    pub fn cpu_rate(&self) -> Option<u32> {
+        use windows::Win32::System::JobObjects::{QueryInformationJobObject, JobObjectCpuRateControlInformation, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
+                                                 JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP};
+        let mut info = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION::default();
+        unsafe {
+            QueryInformationJobObject(Some(self.job.0), JobObjectCpuRateControlInformation, &mut info as *mut _ as *mut _,
+                                      std::mem::size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32, None).ok()?;
+            let on = info.ControlFlags.0 & JOB_OBJECT_CPU_RATE_CONTROL_ENABLE.0 != 0 && info.ControlFlags.0 & JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP.0 != 0;
+            on.then_some(info.Anonymous.CpuRate)
+        }
+    }
+
     /// Forced stop of this process and its children (the Job), nothing else.
     pub fn kill(&self) {
         unsafe {
@@ -386,13 +408,37 @@ impl Priority {
     }
 }
 
+fn set_job_cpu_rate(job: &OwnedHandle, rate: Option<u32>) -> Result<(), String> {
+    use windows::Win32::System::JobObjects::{JobObjectCpuRateControlInformation, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOB_OBJECT_CPU_RATE_CONTROL,
+                                             JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP};
+    let mut info = JOBOBJECT_CPU_RATE_CONTROL_INFORMATION::default();
+    if let Some(r) = rate {
+        info.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL(JOB_OBJECT_CPU_RATE_CONTROL_ENABLE.0 | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP.0);
+        // 1..=10000: hundredths of a percent of all the processors
+        info.Anonymous.CpuRate = r.clamp(1, 10_000);
+    }
+    unsafe {
+        SetInformationJobObject(job.0, JobObjectCpuRateControlInformation, &info as *const _ as *const _,
+                                std::mem::size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32)
+    }.map_err(|e| e.to_string())
+}
+
 /// [`launch`] at a priority class.
 pub fn launch_at(spec: &LaunchSpec, priority: Priority) -> crate::Result<Launched> {
+    launch_capped(spec, priority, None).map(|(p, _)| p)
+}
+
+/// [`launch_at`] with the Job's processor hard cap (`cpu_rate`: hundredths of a percent of the PC,
+/// [`Launched::set_cpu_rate`]) set before the process runs its first instruction, so its children
+/// are covered from the start. The second value: why the cap could not be set (the process still
+/// starts: a warning, never a refusal).
+pub fn launch_capped(spec: &LaunchSpec, priority: Priority, cpu_rate: Option<u32>) -> crate::Result<(Launched, Option<String>)> {
     unsafe {
         let job = OwnedHandle(CreateJobObjectW(None, windows::core::PCWSTR::null())?);
         let mut lim = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, &lim as *const _ as *const _, std::mem::size_of_val(&lim) as u32)?;
+        let cap_error = cpu_rate.and_then(|r| set_job_cpu_rate(&job, Some(r)).err());
 
         let mut si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
         si.dwFlags = STARTF_USESHOWWINDOW;
@@ -450,7 +496,7 @@ pub fn launch_at(spec: &LaunchSpec, priority: Priority) -> crate::Result<Launche
         }
         ResumeThread(thread.0);
         note_started(pi.dwProcessId);
-        Ok(Launched { pid: pi.dwProcessId, process, job })
+        Ok((Launched { pid: pi.dwProcessId, process, job }, cap_error))
     }
 }
 

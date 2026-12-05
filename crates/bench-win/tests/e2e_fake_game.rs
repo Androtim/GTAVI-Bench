@@ -326,8 +326,40 @@ fn below_normal_start_then_normal() {
     };
     let p = launch_at(&spec, Priority::BelowNormal).unwrap();
     assert_eq!(p.priority(), Some(Priority::BelowNormal));
+    assert_eq!(p.cpu_rate(), None, "no processor limit unless asked");
     assert!(p.set_priority(Priority::Normal));
     assert_eq!(p.priority(), Some(Priority::Normal));
+    p.kill();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 1.0.13: the port's Job gets the processor hard cap before its first instruction (its children
+/// with it) and loses it when the game window opens: nothing of it is left for the measured pass.
+#[test]
+fn processor_limit_set_at_launch_then_lifted() {
+    use bench_win::winproc::{launch_capped, Priority};
+    let dir = tmp("cpurate");
+    let spec = LaunchSpec {
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_fake_game")),
+        args: vec!["--ready-file".into(), dir.join("ready.txt").to_string_lossy().into_owned(), "--exit-after".into(), "20".into()],
+        cwd: Some(dir.clone()),
+        env: [("GTAVI_BENCH_FAKE".to_string(), "1".to_string())].into(),
+        ..Default::default()
+    };
+    let (p, err) = launch_capped(&spec, Priority::BelowNormal, Some(5000)).unwrap();
+    // a Windows that refuses (nested Job): a warning for the run, never a refusal; the process runs
+    match err {
+        None => assert_eq!(p.cpu_rate(), Some(5000)),
+        Some(e) => eprintln!("the processor limit was refused here: {e}"),
+    }
+    assert!(p.running());
+    assert_eq!(p.priority(), Some(Priority::BelowNormal));
+    // the window opened: lifted, then the measured pass at normal priority
+    p.set_cpu_rate(None).unwrap();
+    assert_eq!(p.cpu_rate(), None);
+    assert!(p.set_priority(Priority::Normal));
+    assert_eq!(p.priority(), Some(Priority::Normal));
+    assert!(p.running());
     p.kill();
     let _ = std::fs::remove_dir_all(&dir);
 }

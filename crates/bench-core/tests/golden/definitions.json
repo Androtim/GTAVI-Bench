@@ -6653,17 +6653,7 @@
        ],
        "launch_set_env": true
       }
-     ],
-     "full": {
-      "mode": "play-preload",
-      "omit_set": [
-       "DARNER_WARMUP_RESTART"
-      ],
-      "set": {
-       "DARNER_FIRST_START_PRELOAD": "1"
-      },
-      "requires_exe_string": "has no pipelines made for this version"
-     }
+     ]
     },
     "frame_log": {
      "kind": "csv-header",
@@ -7454,13 +7444,7 @@
         "LONGROAD_EARLY_DEPTH": "1"
        }
       }
-     ],
-     "full": {
-      "mode": "explicit-preload",
-      "cold_env": {
-       "LONGROAD_PRELOAD": "1"
-      }
-     }
+     ]
     },
     "evidence": [
      {
@@ -7970,7 +7954,8 @@
       "LOCALAPPDATA": "{home}/localappdata",
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
-      "VICTORY_DATA_DIR": "{save}"
+      "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_SKIP_WARM_DIALOG": "1"
      },
      "runtime": {
       "env": "VICTORY_STREAMLINE_DIR",
@@ -8286,12 +8271,6 @@
        "VICTORY_WARMUP_RESTART"
       ],
       "used_min": 1000
-     },
-     "full": {
-      "mode": "play-preload",
-      "omit_set": [
-       "VICTORY_WARMUP_RESTART"
-      ]
      }
     },
     "frame_log": {
@@ -8431,7 +8410,8 @@
       "LOCALAPPDATA": "{home}/localappdata",
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
-      "VICTORY_DATA_DIR": "{save}"
+      "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_SKIP_WARM_DIALOG": "1"
      },
      "runtime": {
       "env": "VICTORY_STREAMLINE_DIR",
@@ -8860,7 +8840,8 @@
       "LOCALAPPDATA": "{home}/localappdata",
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
-      "VICTORY_DATA_DIR": "{save}"
+      "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_SKIP_WARM_DIALOG": "1"
      },
      "runtime": {
       "env": "VICTORY_STREAMLINE_DIR",
@@ -9327,7 +9308,8 @@
       "LOCALAPPDATA": "{home}/localappdata",
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
-      "VICTORY_DATA_DIR": "{save}"
+      "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_SKIP_WARM_DIALOG": "1"
      },
      "runtime": {
       "env": "VICTORY_STREAMLINE_DIR",
@@ -9410,7 +9392,8 @@
       ]
      },
      "preload_marks": "{home}/localappdata/victory/preloaded",
-     "preload_mark_key": "exe-title-book"
+     "preload_mark_key": "exe-title-book",
+     "write_preload_mark": true
     },
     "upscaling": {
      "vendors": [
@@ -9751,6 +9734,7 @@
       "VICTORY_HOME": "{home}/localappdata/victory",
       "VICTORY_CACHE_DIR": "{cache}",
       "VICTORY_DATA_DIR": "{save}",
+      "VICTORY_SKIP_WARM_DIALOG": "1",
       "VICTORY_NO_CONSOLE": "1"
      },
      "runtime": {
@@ -10073,13 +10057,7 @@
        },
        "launch_set_env": true
       }
-     ],
-     "full": {
-      "mode": "explicit-preload",
-      "cold_env": {
-       "VICTORY_PRELOAD": "1"
-      }
-     }
+     ]
     },
     "evidence": [
      {
@@ -27125,7 +27103,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -27290,7 +27269,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -27456,7 +27436,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -27634,7 +27615,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -27799,7 +27781,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -27964,7 +27947,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -28128,7 +28112,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -28304,7 +28289,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -28469,7 +28455,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -28633,7 +28620,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -28798,7 +28786,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -28976,7 +28965,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -29143,7 +29133,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -29308,7 +29299,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -29474,7 +29466,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -29652,7 +29645,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -29820,7 +29814,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -29986,7 +29981,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -30152,7 +30148,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",
@@ -30331,7 +30328,8 @@
     "LOCALAPPDATA": "H/localappdata",
     "VICTORY_HOME": "H/localappdata/victory",
     "VICTORY_CACHE_DIR": "C",
-    "VICTORY_DATA_DIR": "S"
+    "VICTORY_DATA_DIR": "S",
+    "VICTORY_SKIP_WARM_DIALOG": "1"
    },
    "settings_file": {
     "path": "H/localappdata/victory/victory-settings.txt",

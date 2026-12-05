@@ -76,11 +76,11 @@ pub struct Spec {
     pub seed_shaders: bool,
     /// the port executable must contain this text for `play-preload` (otherwise the old behaviour)
     pub requires_exe_string: Option<String>,
-    /// The profile has a `[prewarm.full]` table: the port's full preload (every shader, then every
-    /// pipeline ever recorded), opt-in only (`[prewarm] full_preload`, the launcher setting).
+    /// Retired in 1.0.13 (owner, 2026-12-05: "for all layers: never build all shaders"): always
+    /// false. A `[prewarm.full]` table is never read and no setting turns a full preload on.
     #[serde(default)]
     pub full_available: bool,
-    /// The full preload is what this spec does (the opt-in was on and the profile has one).
+    /// Retired in 1.0.13: always false (kept for old records).
     #[serde(default)]
     pub full: bool,
     /// The profile has a `[prewarm.used]` table: the port's own preload of only the pipelines an
@@ -112,21 +112,17 @@ fn strings(v: Option<&Value>) -> Vec<String> {
 
 impl Spec {
     /// The profile's `[prewarm]` table (prefix placeholders already substituted), None without one
-    /// or with an unknown mode. The full preload stays off ([`Spec::from_profile_with`]).
+    /// or with an unknown mode. A `[prewarm.full]` table is never read: the full preload is retired
+    /// (1.0.13, owner 2026-12-05: "for all layers: never build all shaders").
     pub fn from_profile(data: &Value) -> Option<Spec> {
-        Spec::from_profile_with(data, false)
+        let base = data.get("prewarm")?;
+        Spec::from_table(&overlay(base, None))
     }
 
-    /// The same; `full_preload`: the opt-in (owner, 2026-12-04: "Warm shaders and run" translates
-    /// the game's shaders only, the route makes the pipelines it uses) puts the profile's
-    /// `[prewarm.full]` keys over the others (a full preload that is not commands runs none).
-    pub fn from_profile_with(data: &Value, full_preload: bool) -> Option<Spec> {
-        let base = data.get("prewarm")?;
-        let full_t = base.get("full").filter(|f| f.is_object());
-        let full = full_preload && full_t.is_some();
-        let mut s = Spec::from_table(&overlay(base, if full { full_t } else { None }))?;
-        s.full = full;
-        Some(s)
+    /// The same; `_full_preload` (the retired opt-in) is ignored: no port builds its whole
+    /// pipeline book through Bench.
+    pub fn from_profile_with(data: &Value, _full_preload: bool) -> Option<Spec> {
+        Spec::from_profile(data)
     }
 
     /// The profile's `[prewarm.used]` keys over its `[prewarm]` ones: the port's own preload of the
@@ -160,7 +156,7 @@ impl Spec {
             seed: t.get("seed").and_then(|v| v.as_bool()).unwrap_or(true),
             seed_shaders: t.get("seed_shaders").and_then(|v| v.as_bool()).unwrap_or(true),
             requires_exe_string: t.get("requires_exe_string").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
-            full_available: t.get("full").is_some_and(|f| f.is_object()),
+            full_available: false,
             full: false,
             used_available: t.get("used").is_some_and(|f| f.is_object()),
             used: false,
@@ -179,9 +175,7 @@ impl Spec {
     /// uses), `translate-and-warm-used` (`shaders` then `warm --used`: the used list only),
     /// `commands`, else `port-preload`.
     pub fn path_name(&self) -> &'static str {
-        if self.full {
-            "full-preload"
-        } else if self.used {
+        if self.used {
             "used-preload"
         } else if self.mode == Mode::Commands {
             if self.commands.iter().all(|c| c.name == "shaders") {
@@ -242,9 +236,6 @@ pub fn choose_path(base: &Spec, used: Option<&Spec>, facts: &CacheFacts, cache_w
                                                  "made_pipelines": facts.made_pipelines, "used_min": used.map(|u| u.used_min)});
     if cache_warm {
         return (false, rec("none", "the shader cache is warm: nothing precompiles".into()));
-    }
-    if base.full {
-        return (false, rec(base.path_name(), "the full preload was asked (opt-in)".into()));
     }
     let Some(u) = used else {
         return (false, rec(base.path_name(), "the profile's own pre-warm".into()));
@@ -2081,32 +2072,27 @@ mod tests {
     }
 
     #[test]
-    fn the_full_preload_is_opt_in() {
-        // longroad's table, prefix substituted
+    fn the_full_preload_is_retired() {
+        // longroad's old table, prefix substituted: a `[prewarm.full]` left in a profile is never read
         let prof = json!({"prewarm": {"mode": "commands",
             "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "env": {"LONGROAD_EARLY_DEPTH": "1"}}],
             "full": {"mode": "explicit-preload", "cold_env": {"LONGROAD_PRELOAD": "1"}}}});
         let s = Spec::from_profile(&prof).unwrap();
         assert_eq!(s.mode, Mode::Commands);
-        assert!(s.full_available && !s.full && s.cold_env.is_empty());
+        assert!(!s.full_available && !s.full && s.cold_env.is_empty());
         assert_eq!(s.commands.len(), 1);
         assert_eq!(s.commands[0].env, vec![("LONGROAD_EARLY_DEPTH".to_string(), "1".to_string())]);
         assert!(s.steps.is_empty());
-        // the default launch sets no full-preload variable
-        let mut env = IndexMap::new();
-        let mut argv: Vec<String> = vec!["longroad.exe".into(), "play".into()];
-        adjust_launch(&mut argv, &mut env, Some("--set"), &s, false, true);
-        assert!(!env.contains_key("LONGROAD_PRELOAD"));
-        // opted in: the port's own full preload, no commands
+        // the old opt-in changes nothing: no full-preload variable, the same spec
         let f = Spec::from_profile_with(&prof, true).unwrap();
-        assert_eq!(f.mode, Mode::ExplicitPreload);
-        assert!(f.full && f.commands.is_empty());
-        assert_eq!(f.steps, three_steps());
-        adjust_launch(&mut argv, &mut env, Some("--set"), &f, false, true);
-        assert_eq!(env.get("LONGROAD_PRELOAD").map(String::as_str), Some("1"));
-        // a profile without a full table ignores the opt-in
-        let v = Spec::from_profile_with(&json!({"prewarm": {"mode": "play-preload"}}), true).unwrap();
-        assert!(!v.full && !v.full_available && v.mode == Mode::PlayPreload);
+        assert_eq!(f, s);
+        for spec in [&s, &f] {
+            let mut env = IndexMap::new();
+            let mut argv: Vec<String> = vec!["longroad.exe".into(), "play".into()];
+            adjust_launch(&mut argv, &mut env, Some("--set"), spec, false, true);
+            assert!(!env.contains_key("LONGROAD_PRELOAD"));
+            assert_eq!(does_full_preload(spec, "LONGROAD"), None);
+        }
     }
 
     /// The VIctory family's table (kilo-nvidia, VIctory-NVIDIA; prefix substituted).
@@ -2130,7 +2116,7 @@ mod tests {
         let base = Spec::from_profile(&prof).unwrap();
         let used = Spec::used_from_profile(&prof).unwrap();
         assert_eq!((base.mode, base.path_name()), (Mode::Commands, "translate-only"));
-        assert!(base.full_available && base.used_available && !base.full && !base.used);
+        assert!(!base.full_available && base.used_available && !base.full && !base.used);
         assert!(base.commands.len() == 1 && base.commands[0].launch_set_env);
         assert_eq!((used.mode, used.path_name(), used.used_min), (Mode::PlayPreload, "used-preload", 1000));
         assert!(used.commands.is_empty() && used.used && !used.full);
@@ -2179,21 +2165,20 @@ mod tests {
     }
 
     #[test]
-    fn victory_full_preload_only_with_the_opt_in() {
+    fn victory_full_preload_is_unreachable() {
+        // the old `full` table (play's preload of the whole book) is never taken, opt-in or not
         let prof = victory_table();
         let f = Spec::from_profile_with(&prof, true).unwrap();
-        assert!(f.full && !f.used && f.commands.is_empty());
-        assert_eq!((f.mode, f.path_name()), (Mode::PlayPreload, "full-preload"));
-        assert_eq!(f.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
-        // opted in, the used table is not looked at
-        let (take, rec) = choose_path(&f, None, &CacheFacts { book: true, used_lines: 0, made_pipelines: false }, false);
+        assert!(!f.full && !f.used && f.commands.len() == 1);
+        assert_eq!((f.mode, f.path_name()), (Mode::Commands, "translate-only"));
+        let (take, rec) = choose_path(&f, Some(&Spec::used_from_profile(&prof).unwrap()),
+                                      &CacheFacts { book: true, used_lines: 0, made_pipelines: false }, false);
         assert!(!take);
-        assert_eq!(rec["taken"], "full-preload");
+        assert_eq!(rec["taken"], "translate-only");
         let mut argv = victory_argv();
         adjust_launch(&mut argv, &mut IndexMap::new(), Some("--set"), &f, false, true);
-        assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART=")));
-        // the structural check: the opted-in spec is a full preload, the others are not
-        assert!(does_full_preload(&f, "VICTORY").is_some());
+        assert!(argv.iter().any(|a| a == "VICTORY_WARMUP_RESTART=0"), "the restart key stays: play preloads nothing");
+        assert!(does_full_preload(&f, "VICTORY").is_none());
         assert!(does_full_preload(&Spec::from_profile(&prof).unwrap(), "VICTORY").is_none());
         assert!(does_full_preload(&Spec::used_from_profile(&prof).unwrap(), "VICTORY").is_none());
     }

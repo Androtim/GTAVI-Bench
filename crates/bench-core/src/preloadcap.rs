@@ -99,10 +99,31 @@ impl Cap {
         }
     }
 
+    /// The hard processor limit (1.0.13) on the Job of the pre-launch commands and of the port until
+    /// its game window opens: `jobs` of the `logical` processors' time, in hundredths of a percent
+    /// (Windows' `CpuRate`). It covers every child process (the driver's compile processes, a
+    /// port's `warm`/`preload` children), with or without a jobs switch. None: no limit (jobs at
+    /// least the logical processors).
+    pub fn cpu_rate(&self) -> Option<u32> {
+        let logical = self.logical.max(1);
+        (self.jobs < logical).then(|| ((u64::from(self.jobs.max(1)) * 10_000 / u64::from(logical)) as u32).clamp(100, 10_000))
+    }
+
+    /// The plan line for the processor limit.
+    pub fn cpu_line(&self) -> String {
+        match self.cpu_rate() {
+            Some(r) => format!("processor limit: the pre-launch commands and the port until its game window opens (its own preload and every child \
+                                process) get at most {} % of the processors ({} of {} logical, the preload jobs setting); lifted when the window \
+                                opens: the warm-up route and the measured pass run without it", r / 100, self.jobs, self.logical),
+            None => format!("processor limit: none ({} preload jobs for {} logical processors)", self.jobs, self.logical),
+        }
+    }
+
     /// The run.json record.
     pub fn record(&self) -> serde_json::Value {
         serde_json::json!({"env": self.env, "jobs": self.jobs_applied(), "source": self.source, "logical_processors": self.logical,
-                           "priority": "below-normal until the measured pass"})
+                           "priority": "below-normal until the measured pass",
+                           "cpu_rate": self.cpu_rate(), "cpu_limit": "the Job's hard cap until the game window opens"})
     }
 }
 
@@ -177,6 +198,23 @@ mod tests {
         assert!(env.is_empty() && cap.jobs_applied().is_none());
         assert!(cap.line().contains("no switch"));
         assert_eq!(jobs_env(&prof(Some(""))), None);
+    }
+
+    #[test]
+    fn the_processor_limit_follows_the_jobs() {
+        // half of 24: 50 % of the PC (CpuRate 5000), for every port, switch or not
+        for env in [Some("VICTORY_PRELOAD_JOBS"), None] {
+            let cap = plan(&prof(env), 0, 24, &|_| None);
+            assert_eq!(cap.cpu_rate(), Some(5000));
+            assert!(cap.cpu_line().contains("at most 50 %") && cap.cpu_line().contains("lifted when the window"), "{}", cap.cpu_line());
+            assert_eq!(cap.record()["cpu_rate"], 5000);
+        }
+        // the Advanced setting moves it; as many jobs as processors: no limit
+        assert_eq!(plan(&prof(None), 6, 24, &|_| None).cpu_rate(), Some(2500));
+        assert_eq!(plan(&prof(None), 24, 24, &|_| None).cpu_rate(), None);
+        assert_eq!(plan(&prof(None), 1, 200, &|_| None).cpu_rate(), Some(100), "at least 1 %");
+        // a two-thread PC: MIN_JOBS 2 of 2, no limit
+        assert_eq!(plan(&prof(None), 0, 2, &|_| None).cpu_rate(), None);
     }
 
     #[test]

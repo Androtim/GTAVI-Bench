@@ -215,9 +215,8 @@ pub struct LaunchArgs {
     /// Also write `<run>-mosaic.jpg`: every shot's still, labelled with its name and fps
     #[arg(long)]
     pub stills_mosaic: bool,
-    /// Precompile every shader of the game first (the port's full preload: slow, minutes; only
-    /// needed for free play). Off by default ([prewarm] full_preload)
-    #[arg(long)]
+    /// Retired in 1.0.13: accepted and ignored (no port builds its whole pipeline book through Bench)
+    #[arg(long, hide = true)]
     pub full_preload: bool,
     /// Jobs for the port's own shader preload (threads and processes; its switch, e.g.
     /// VICTORY_PRELOAD_JOBS). 0 or absent: Advanced settings, else your own variable, else half the
@@ -547,6 +546,9 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         }
         return Ok(1);
     }
+    if a.full_preload {
+        writeln!(out, "--full-preload is retired (1.0.13): ignored; no port builds its whole pipeline book through Bench")?;
+    }
     if !a.run {
         writeln!(out, "plan ready; add --run to start it")?;
         return Ok(0);
@@ -555,7 +557,8 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let mut advanced = cfg.advanced;
     advanced.keep_raw |= a.keep_raw;
     advanced.stills_mosaic |= a.stills_mosaic;
-    advanced.full_preload |= a.full_preload;
+    // the retired full preload (1.0.13) is never asked, whatever an old saved setting says
+    advanced.full_preload = false;
     if let Some(n) = a.preload_jobs.filter(|n| *n > 0) {
         advanced.preload_jobs = n;
     }

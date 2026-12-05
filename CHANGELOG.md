@@ -6,6 +6,17 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.13] - 2026-12-05
+
+### Fixed
+
+- **A port's warm-up could still freeze the PC by building its whole pipeline book** (twice on 2026-12-05, Arbor-mix). No port builds every pipeline through Bench any more:
+  - **The full preload is retired.** The launcher's "Shader warm-up" checkbox and the profiles' full-preload tables (victory, MiniVI, Darner, longroad) are gone. `[prewarm] full_preload` in a config is read and ignored, and the launch plan says it is retired; the CLI's `--full-preload` is accepted, ignored and says so. The warm-up is the in-game route pass: the port builds the pipelines the route uses, and where a port can build its list of pipelines used earlier (`warm --used`), that list goes first.
+  - **Arbor-mix locked builds (fps, pw) no longer preload everything before their window.** They run a full preload at every start unless their "preloaded" mark matches the pipeline book. Bench now writes that mark before each launch, in Bench's private home for the port (never your `%LOCALAPPDATA%\victory`), with the book's current size, and records the write beside it so a mark Bench wrote is never taken as a finished preload. The launch plan shows it. If the mark can't be written, the run goes on with a warning (`PORT_PRELOAD_NOT_SKIPPED`).
+  - **NVIctory's warm-up dialog is skipped** (`VICTORY_SKIP_WARM_DIALOG=1` for the `play` family): it offered a precompile before the window and could stall an unattended run.
+- **A hard processor limit for every port.** The pre-launch shader commands and the port, until its game window opens, run in a Windows job with a CPU rate hard cap: preload jobs over logical processors (half by default), set by Advanced settings → **Preload jobs** or `--preload-jobs N`. It is lifted when the window opens, so the in-game warm-up and the measured pass run without it (and it is checked again at the measured pass's start). If Windows refuses the limit, the run goes on with a warning (`CPU_LIMIT_NOT_SET`). The launch plan shows the limit; run events record it (`cpu-limit`, `cpu-limit-lifted`).
+- Verified by unit and end-to-end tests (fake game: limit set at launch, read back, lifted); **unverified in game**, on Arbor-mix locked builds in particular.
+
 ## [1.0.12] - 2026-12-05
 
 ### Fixed

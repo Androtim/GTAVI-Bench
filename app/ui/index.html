@@ -220,10 +220,8 @@
           <label class="check"><input id="adv-keep-raw" type="checkbox"><span>Keep the raw files (data/) next to the run's HTML</span></label>
           <label for="adv-mosaic">Stills mosaic</label>
           <label class="check"><input id="adv-mosaic" type="checkbox"><span>Also save a mosaic of the shots' stills (about 3840 px wide)</span></label>
-          <label for="adv-full-preload">Shader warm-up</label>
-          <label class="check"><input id="adv-full-preload" type="checkbox"><span>Precompile every shader of the game first (slow, minutes; only needed for free play)</span></label>
           <label for="adv-preload-jobs">Preload jobs</label>
-          <div class="row"><input id="adv-preload-jobs" type="number" min="0" max="256" step="1"><span class="muted">threads for the port's own shader preload; 0 = automatic (half your logical processors, at least 2). The port runs below normal priority until the measured pass.</span></div>
+          <div class="row"><input id="adv-preload-jobs" type="number" min="0" max="256" step="1"><span class="muted">threads for the port's own shader preload, and the processor limit (that share of the processors) for the pre-launch commands and the port until its game window opens; 0 = automatic (half your logical processors, at least 2). The port runs below normal priority until the measured pass. No port ever builds its whole pipeline book: the warm-up route makes the pipelines it uses.</span></div>
           <label for="adv-sound">When a test ends</label>
           <label class="check"><input id="adv-sound" type="checkbox"><span>Play a sound</span></label>
           <label for="adv-presentmon">PresentMon</label>

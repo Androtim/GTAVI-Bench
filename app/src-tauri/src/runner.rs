@@ -649,8 +649,11 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         None
     } else {
         crate::prewarmrun::plan(&cfg, &svc.home, &profile, &layer_exe, &game_exe, &croot, &cache_dir, &cache_word,
-                                crate::prewarmrun::full_preload_asked(&cfg, req.advanced.full_preload)).map(Arc::new)
+                                crate::prewarmrun::full_preload_retired_line(&cfg, req.advanced.full_preload).is_some()).map(Arc::new)
     };
+    if let Some(l) = crate::prewarmrun::full_preload_retired_line(&cfg, req.advanced.full_preload) {
+        warmup_decision["full_preload_retired"] = json!(l);
+    }
     let portwatch_note = pw_plan.as_ref().map(|p| p.note.clone());
     let mapping = layers::map_settings(&profile, &resolved.settings);
     if !mapping.unsupported.is_empty() {
@@ -778,6 +781,17 @@ pub(crate) fn preload_jobs_setting(advanced: u32, cfg: &Value) -> u32 {
 fn to_normal_priority(proc: &winproc::Launched, ev: &EventLog, when: &str) {
     let ok = proc.set_priority(winproc::Priority::Normal);
     ev.ev(json!({"event": "priority", "priority": "normal", "ok": ok, "when": when, "t": now()}));
+    // the processor limit went when the window opened; checked again: none in the measured pass
+    if proc.cpu_rate().is_some() {
+        lift_cpu_limit(proc, ev, when);
+    }
+}
+
+/// The Job's processor hard cap off (1.0.13): when the game window opens, and again at the
+/// measured pass's start if it is still there. Nothing of it remains (no affinity was changed).
+fn lift_cpu_limit(proc: &winproc::Launched, ev: &EventLog, when: &str) {
+    let r = proc.set_cpu_rate(None);
+    ev.ev(json!({"event": "cpu-limit-lifted", "ok": r.is_ok(), "error": r.err(), "cpu_rate_now": proc.cpu_rate(), "when": when, "t": now()}));
 }
 
 fn spawn_helper<T: Send + 'static>(name: String, f: impl FnOnce() -> T + Send + 'static) -> std::io::Result<std::thread::JoinHandle<T>> {
@@ -2757,6 +2771,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     crate::prewarmrun::reusable_shader_files(&ctx.cache_dir, &svc_state), None),
                 reusable: bench_core::prewarm::shader_files_reusable(&svc_state).0,
                 set_pairs: bench_core::prewarm::set_pairs(&lp.argv, launch_spec["set_flag"].as_str()),
+                cpu_rate: ctx.preload_cap.cpu_rate(),
             };
             let stop = || ctl.cancel.load(Ordering::SeqCst);
             let recs = crate::prewarmrun::run_commands(p, &ce, &run_dir, &ctx.cache_dir, &now, &stop, &|v: Value| { ev.ev(v); }, &mut |name: &str, prog: &st::PreloadProgress| {
@@ -2869,10 +2884,32 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         cwd: extras.cwd.as_ref().map(PathBuf::from).or_else(|| ctx.layer_exe.parent().map(Path::to_path_buf)),
         env, env_clear, stdout_path: Some(run_dir.join("stdout.txt")), desktop: ctx.desktop.clone(),
     };
+    // a port that preloads its whole pipeline book by itself before its window (Arbor-mix's locked
+    // builds): its own mark, written in Bench's home before every launch, makes it skip that (1.0.13,
+    // owner 2026-12-05: "never build all shaders"); the warm-up route makes what it uses
+    if let Some(e) = crate::prewarmrun::skip_port_preload(prof, &ctx.home, &ctx.layer_exe, &ctx.game_exe, &ctx.cache_dir,
+                                                          &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()) {
+        if e["ok"] == false {
+            ev.ev(json!({"event": "warning", "code": "PORT_PRELOAD_NOT_SKIPPED", "text": e["warning"].as_str().unwrap_or_default(),
+                         "error": e["error"].clone()}));
+        }
+        ev.ev(e);
+    }
     // below normal until the measured pass (1.0.12): the port's preload and its warm-up (children
-    // included) can't starve the PC; [`to_normal_priority`] puts it back before anything is measured
-    let proc = match winproc::launch_at(&spec, winproc::Priority::BelowNormal) {
-        Ok(p) => p,
+    // included) can't starve the PC; [`to_normal_priority`] puts it back before anything is measured.
+    // The Job's processor hard cap (1.0.13) holds the port and every child until its game window
+    // opens ([`lift_cpu_limit`]): nothing of it is left for the warm-up route or the measured pass
+    let cpu_rate = ctx.preload_cap.cpu_rate();
+    let proc = match winproc::launch_capped(&spec, winproc::Priority::BelowNormal, cpu_rate) {
+        Ok((p, cap_err)) => {
+            ev.ev(json!({"event": "cpu-limit", "for": "port", "cpu_rate": cpu_rate, "ok": cap_err.is_none(), "error": cap_err, "applied": p.cpu_rate(),
+                         "until": "the game window opens"}));
+            if let Some(e) = cap_err {
+                ev.ev(json!({"event": "warning", "code": "CPU_LIMIT_NOT_SET",
+                             "text": format!("The processor limit could not be set on the port ({e}); its start runs below normal priority only.")}));
+            }
+            p
+        }
         Err(e) => {
             out.reason = Some(format!("the port could not be started: {e}"));
             ev.ev(json!({"event": "failed", "reason": out.reason}));
@@ -3214,6 +3251,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             std::thread::sleep(Duration::from_millis(250));
         };
         window_visible = win.visible;
+        // the pre-window phase is over: the processor limit goes (the warm-up route would stutter under it)
+        lift_cpu_limit(&proc, &ev, "the game window opened");
         // a preload expected or seen: its record (a console read for nothing else leaves none)
         if let Some(t) = pw_tail.as_mut().filter(|t| pw_expect.is_some() || t.watch.started_s.is_some()) {
             for e in t.poll(now()) {

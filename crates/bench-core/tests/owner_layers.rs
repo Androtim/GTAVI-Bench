@@ -76,18 +76,15 @@ fn darner_warm_and_run_translates_only() {
     assert_eq!(p.data["launch"]["preload_window_classes"], serde_json::json!(["DarnerPreload"]));
     let s = Spec::from_profile(&p.data).unwrap();
     assert_eq!(s.mode, Mode::Commands);
-    assert!(s.full_available && !s.full);
+    assert!(!s.full_available && !s.full);
     assert_eq!(s.commands.len(), 1);
     assert_eq!((s.commands[0].name.as_str(), s.commands[0].args.clone()), ("shaders", vec!["shaders".to_string(), "{game_dir}".into()]));
     assert!(s.commands[0].launch_set_env && !s.commands[0].needs_book);
     assert!(s.set.is_empty() && s.omit_set.is_empty(), "no first-start preload: {:?}", s.set);
     assert!(s.requires_exe_string.is_none());
-    let f = Spec::from_profile_with(&p.data, true).unwrap();
-    assert_eq!(f.mode, Mode::PlayPreload);
-    assert!(f.full && f.commands.is_empty());
-    assert_eq!(f.set, vec![("DARNER_FIRST_START_PRELOAD".to_string(), "1".to_string())]);
-    assert_eq!(f.omit_set, vec!["DARNER_WARMUP_RESTART".to_string()]);
-    assert_eq!(f.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
+    // the retired opt-in (1.0.13): the same spec, no first-start preload switch
+    assert_eq!(Spec::from_profile_with(&p.data, true).unwrap(), s);
+    assert!(p.data["prewarm"].get("full").is_none(), "no [prewarm.full] table left");
     // longroad and VIctory translate only too
     assert_eq!(Spec::from_profile(&plan("longroad").0.data).unwrap().mode, Mode::Commands);
     assert_eq!(Spec::from_profile(&plan("victory").0.data).unwrap().mode, Mode::Commands);
@@ -108,7 +105,7 @@ fn victory_warm_and_run_translates_only() {
     assert!(s.commands[0].launch_set_env && !s.commands[0].needs_book);
     assert!(s.set.is_empty() && s.omit_set.is_empty() && s.cold_env.is_empty());
     assert_eq!(s.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
-    assert!(s.full_available && s.used_available && !s.full);
+    assert!(!s.full_available && s.used_available && !s.full);
     // the launch: the restart key stays for the cold cache without a list
     let set = bench_core::prewarm::set_pairs(&lp.argv, Some("--set"));
     assert!(set.iter().any(|(k, v)| k == "VICTORY_WARMUP_RESTART" && v == "0"), "{set:?}");
@@ -127,12 +124,10 @@ fn victory_warm_and_run_translates_only() {
     let mut argv = lp.argv.clone();
     adjust_launch(&mut argv, &mut env, Some("--set"), &u, false, true);
     assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART")), "{argv:?}");
-    // opted in: play's preload of the book
-    let f = Spec::from_profile_with(&p.data, true).unwrap();
-    assert_eq!((f.mode, f.path_name()), (Mode::PlayPreload, "full-preload"));
-    assert!(f.commands.is_empty() && f.full);
-    assert_eq!(f.omit_set, vec!["VICTORY_WARMUP_RESTART".to_string()]);
-    assert_eq!(f.requires_exe_string, s.requires_exe_string);
+    // the retired opt-in (1.0.13): the same spec, play's preload of the book never asked
+    assert_eq!(Spec::from_profile_with(&p.data, true).unwrap(), s);
+    // NVIctory's warm-up dialog (a precompile before the window) is skipped by its own switch
+    assert_eq!(lp.env.get("VICTORY_SKIP_WARM_DIALOG").map(String::as_str), Some("1"));
 }
 
 /// No profile makes every pipeline before the game without the opt-in (owner, 2026-12-04: "Warm
@@ -158,10 +153,10 @@ fn no_profile_does_a_full_preload_without_the_opt_in() {
             assert_eq!(does_full_preload(u, prefix), None, "{id}: [prewarm.used]");
             assert!(u.used_min >= bench_core::prewarm::USED_LIST_MIN, "{id}");
         }
-        if let Some(f) = Spec::from_profile_with(&p.data, true).filter(|f| f.full) {
-            assert!(base.as_ref().is_some_and(|b| b.full_available), "{id}");
-            assert!(does_full_preload(&f, prefix).is_some() || f.mode == bench_core::prewarm::Mode::Commands, "{id}: the opt-in");
-        }
+        // the full preload is retired (1.0.13): no `[prewarm.full]` table, and the old opt-in
+        // changes nothing
+        assert!(p.data.get("prewarm").and_then(|t| t.get("full")).is_none(), "{id}: a [prewarm.full] table");
+        assert_eq!(Spec::from_profile_with(&p.data, true), base, "{id}: the retired opt-in");
         // the plain launch (no pre-warm adjustment): a `play` front-end keeps its restart key
         let argv: Vec<String> = p.data["launch"]["argv"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
         let set = p.data["launch"]["set"].as_object().cloned().unwrap_or_default();
@@ -233,7 +228,7 @@ fn minivi_plan() {
     assert_eq!(env.get("VICTORY_EXACT64").map(String::as_str), Some("71883e40620a567a+7168dd781ca7efb9"));
     assert!(s.commands[0].launch_set_env);
     let f = Spec::from_profile_with(&p.data, true).unwrap();
-    assert!(f.full && f.cold_env.iter().any(|(k, v)| k == "VICTORY_PRELOAD" && v == "1"));
+    assert!(!f.full && !f.cold_env.iter().any(|(k, _)| k == "VICTORY_PRELOAD"), "the retired opt-in");
     // no warm-up mark is ever written under Bench, and the reference's home is not its play cache
     assert_eq!(p.data["shader_cache"]["warm_marks"], "");
     assert_eq!(p.data["shader_cache"]["play_cache"]["candidates"], serde_json::json!([]));

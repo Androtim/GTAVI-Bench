@@ -157,11 +157,59 @@ pub fn arbor_preload_key(layer_exe: &Path, game_exe: &Path, cache_dir: &Path) ->
 pub fn arbor_preload_mark(marks_dir: &Path, layer_exe: &Path, game_exe: &Path, cache_dir: &Path) -> bench_core::shadercache::PreloadMark {
     let book_bytes = std::fs::metadata(book_as_port_sees_it(cache_dir)).map(|m| m.len()).unwrap_or(0);
     let Some(key) = arbor_preload_key(layer_exe, game_exe, cache_dir) else {
-        return bench_core::shadercache::PreloadMark { state: "unknown".into(), marked_bytes: None, book_bytes };
+        return bench_core::shadercache::PreloadMark { state: "unknown".into(), marked_bytes: None, book_bytes, by_bench: false };
     };
     // the port: read_to_string, trim, parse as a u64; anything else is no mark
     let marked = std::fs::read_to_string(marks_dir.join(&key)).ok().and_then(|t| t.trim().parse::<u64>().ok());
-    bench_core::shadercache::PreloadMark { state: bench_core::shadercache::preload_verdict(marked, book_bytes).into(), marked_bytes: marked, book_bytes }
+    // Bench's own record beside it: the mark still holds what Bench wrote (the port rewrites the
+    // mark only after a preload of its own)
+    let by_bench = marked.is_some() && std::fs::read_to_string(marks_dir.join(format!("{key}{}", bench_core::shadercache::BENCH_MARK_SUFFIX))).ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .is_some_and(|v| v["mark_bytes"].as_u64() == marked);
+    bench_core::shadercache::PreloadMark { state: bench_core::shadercache::preload_verdict(marked, book_bytes).into(), marked_bytes: marked, book_bytes, by_bench }
+}
+
+/// What [`write_arbor_preload_mark`] did.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct MarkWrite {
+    /// the mark file
+    pub mark: std::path::PathBuf,
+    /// the verdict before ("match" | "missing" | "outdated")
+    pub before: String,
+    /// the mark was (re)written; false: it already passed
+    pub written: bool,
+    /// the book's size the mark holds now
+    pub book_bytes: u64,
+}
+
+/// 1.0.13 (owner, 2026-12-05: "never build all shaders"): makes Arbor-mix's locked build skip its
+/// forced preload of the whole pipeline book. Before a launch, when its mark for this exe, title
+/// and cache is missing or would not pass, writes it in `marks_dir` (Bench's private home, never
+/// the user's: `forbidden` lists the roots it must not be under) holding the book's size now, as
+/// the port writes it ("<n>\r\n"), with Bench's own record beside it. Called before every launch,
+/// so a book that grew past 2 % during the last warm-up never makes the next start preload.
+/// Err: not written (the port may then preload: the caller warns).
+pub fn write_arbor_preload_mark(marks_dir: &Path, layer_exe: &Path, game_exe: &Path, cache_dir: &Path, forbidden: &[std::path::PathBuf],
+                                when_utc: &str) -> Result<MarkWrite, String> {
+    let norm = |p: &Path| p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let dir = norm(marks_dir);
+    if let Some(r) = forbidden.iter().map(|r| norm(r)).filter(|r| !r.is_empty()).find(|r| dir == *r || dir.starts_with(&format!("{r}\\"))) {
+        return Err(format!("the mark folder {} is in the user's own data ({r}): never written", marks_dir.display()));
+    }
+    let now = arbor_preload_mark(marks_dir, layer_exe, game_exe, cache_dir);
+    let key = arbor_preload_key(layer_exe, game_exe, cache_dir).ok_or_else(|| format!("{} could not be read", layer_exe.display()))?;
+    let mark = marks_dir.join(&key);
+    if now.state == "match" {
+        return Ok(MarkWrite { mark, before: now.state, written: false, book_bytes: now.marked_bytes.unwrap_or(now.book_bytes) });
+    }
+    std::fs::create_dir_all(marks_dir).map_err(|e| format!("{}: {e}", marks_dir.display()))?;
+    std::fs::write(&mark, format!("{}\r\n", now.book_bytes)).map_err(|e| format!("{}: {e}", mark.display()))?;
+    let rec = serde_json::json!({"schema": "gtavi-bench/port-preload-mark/1", "mark_bytes": now.book_bytes, "written_utc": when_utc,
+        "why": "written by GTAVI-Bench so the port skips its preload of the whole pipeline book; not a finished preload",
+        "before": now.state, "before_bytes": now.marked_bytes});
+    let _ = std::fs::write(marks_dir.join(format!("{key}{}", bench_core::shadercache::BENCH_MARK_SUFFIX)),
+                           serde_json::to_string_pretty(&rec).unwrap_or_default());
+    Ok(MarkWrite { mark, before: now.state, written: true, book_bytes: now.book_bytes })
 }
 
 // ---- shader pre-warm (bench_core::prewarm) -----------------------------------------------------
@@ -552,6 +600,50 @@ mod tests {
         assert_eq!(arbor_preload_mark(&marks, &exe, &game, &d.join("cache").join("standard")).state, "missing");
         // no port exe: not checked
         assert_eq!(arbor_preload_mark(&marks, &d.join("none.exe"), &game, &cache).state, "unknown");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 1.0.13: Bench writes the port's mark in its own home so its full preload is skipped, rewrites
+    /// it when the book outgrew it, leaves a passing mark alone and never writes in the user's home.
+    #[test]
+    fn bench_writes_the_arbor_mark_in_its_own_home_only() {
+        let d = tempfile_dir("arbor-mark-write");
+        let (game_dir, cache) = (d.join("GTAVI-Game"), d.join("cache").join("standard-victory-locked"));
+        let bench_marks = d.join("GTAVI-bench").join("home").join("localappdata").join("victory").join("preloaded");
+        let user_home = d.join("Users").join("Alex").join("AppData").join("Local").join("victory");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::create_dir_all(cache.join("pipelines")).unwrap();
+        let game = game_dir.join("game_scarlett_master.exe");
+        std::fs::write(&game, b"title").unwrap();
+        let exe = d.join("Arbor-mix-pw.exe");
+        std::fs::write(&exe, b"locked port 2").unwrap();
+        let key = arbor_preload_key(&exe, &game, &cache).unwrap();
+        let forbidden = vec![user_home.clone(), d.join("GTAVI-owner-layers")];
+        // the user's own home: refused, nothing written
+        let e = write_arbor_preload_mark(&user_home.join("preloaded"), &exe, &game, &cache, &forbidden, "t").unwrap_err();
+        assert!(e.contains("user's own data"), "{e}");
+        assert!(!user_home.exists());
+        // no book yet: a mark of 0, which the port passes (0..=0 holds 0)
+        let w = write_arbor_preload_mark(&bench_marks, &exe, &game, &cache, &forbidden, "t").unwrap();
+        assert_eq!((w.before.as_str(), w.written, w.book_bytes), ("missing", true, 0));
+        assert_eq!(std::fs::read_to_string(bench_marks.join(&key)).unwrap(), "0\r\n");
+        let m = arbor_preload_mark(&bench_marks, &exe, &game, &cache);
+        assert_eq!((m.state.as_str(), m.by_bench), ("match", true));
+        // the warm-up wrote the book: grown past 2 %, rewritten before the next launch
+        std::fs::write(cache.join("pipelines/known-pipelines.bin"), vec![0u8; 5000]).unwrap();
+        assert_eq!(arbor_preload_mark(&bench_marks, &exe, &game, &cache).state, "outdated");
+        let w = write_arbor_preload_mark(&bench_marks, &exe, &game, &cache, &forbidden, "t").unwrap();
+        assert_eq!((w.before.as_str(), w.written, w.book_bytes), ("outdated", true, 5000));
+        assert_eq!(std::fs::read_to_string(bench_marks.join(&key)).unwrap(), "5000\r\n");
+        // exactly the port's rule: m - m/10 ..= m + m/50
+        assert_eq!(bench_core::shadercache::preload_verdict(Some(5000), 5100), "match");
+        assert_eq!(bench_core::shadercache::preload_verdict(Some(5000), 5101), "outdated");
+        // passing: left alone
+        let w = write_arbor_preload_mark(&bench_marks, &exe, &game, &cache, &forbidden, "t").unwrap();
+        assert!(!w.written);
+        // a mark the port wrote after a preload of its own (no Bench record): not Bench's
+        std::fs::remove_file(bench_marks.join(format!("{key}{}", bench_core::shadercache::BENCH_MARK_SUFFIX))).unwrap();
+        assert!(!arbor_preload_mark(&bench_marks, &exe, &game, &cache).by_bench);
         let _ = std::fs::remove_dir_all(&d);
     }
 

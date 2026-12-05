@@ -49,6 +49,25 @@ pub struct PreloadMark {
     pub marked_bytes: Option<u64>,
     /// the pipeline book's size now (0: no book)
     pub book_bytes: u64,
+    /// Bench wrote this mark (1.0.13: so the port skips its full preload), not the port after a
+    /// preload: it says nothing about compiled pipelines
+    #[serde(default)]
+    pub by_bench: bool,
+}
+
+/// The file beside a mark Bench wrote (`<key>` + this): the port reads only `<key>`.
+pub const BENCH_MARK_SUFFIX: &str = ".gtavi-bench.json";
+
+/// The plan line for a port whose own full preload Bench skips by its mark (1.0.13).
+pub fn preload_skip_line(mark: Option<&PreloadMark>, marks_dir: &str) -> String {
+    let now = match mark {
+        Some(m) if m.state == "match" && !m.by_bench => "its own mark passes now (a finished preload)".to_string(),
+        Some(m) if m.state == "unknown" => "the mark's key could not be computed (the port or the title could not be read): WARNING: the port may preload its whole pipeline book before its window".to_string(),
+        Some(m) => format!("the mark is {} now; Bench writes it with the book's size ({} bytes) before the launch", m.state, m.book_bytes),
+        None => "Bench writes it with the book's size before the launch".to_string(),
+    };
+    format!("the port's own full preload is skipped: its preload mark in Bench's home ({marks_dir}) is rewritten before each launch, so \
+             the in-game warm-up route makes only the pipelines it uses; {now}")
 }
 
 /// Arbor-mix's rule for its own preload mark (apps/victory/src/play.rs `forced_preload`, 350fbe0):
@@ -271,7 +290,12 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
             lf["preload_mark_for_this_exe"] = json!(pm.state);
             lf["preload_mark_book_bytes"] = json!(pm.marked_bytes);
             lf["pipeline_book_bytes"] = json!(pm.book_bytes);
-            if pm.state == "match" && ev["build_match"] != "match" {
+            if pm.by_bench {
+                lf["preload_mark_by_bench"] = json!(true);
+            }
+            if pm.state == "match" && pm.by_bench {
+                // written by Bench so the port skips its full preload (1.0.13): no preload happened
+            } else if pm.state == "match" && ev["build_match"] != "match" {
                 // the mark's key holds this executable's bytes, the title's folder and this
                 // cache's pipeline book: a stamp left by another build does not outweigh it
                 ev["build_match"] = json!("match");
@@ -311,8 +335,11 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
             return finish("unknown", ev, notes);
         }
     }
-    let preload_done = l.preload_mark.as_ref().is_some_and(|p| p.state == "match");
-    let preload_pending = l.preload_mark.as_ref().filter(|p| p.state == "missing" || p.state == "outdated");
+    let preload_done = l.preload_mark.as_ref().is_some_and(|p| p.state == "match" && !p.by_bench);
+    // a port whose own full preload Bench skips by writing its mark before the launch
+    // (`write_preload_mark`, 1.0.13): a missing or outdated mark no longer means it preloads first
+    let bench_skips = spec.get("write_preload_mark").and_then(|v| v.as_bool()) == Some(true);
+    let preload_pending = l.preload_mark.as_ref().filter(|p| !bench_skips && (p.state == "missing" || p.state == "outdated"));
     let state = if ev["build_match"] == "mismatch" {
         if !notes.iter().any(|n| n.starts_with("warm mark missing")) {
             notes.push("made by another port executable".into());
@@ -744,7 +771,7 @@ mod tests {
     fn arbors_finished_preload_is_warm_and_a_missing_or_outdated_one_is_not() {
         let spec = json!({"kind": "victory-pipelines", "min_bytes": 1048576});
         let sha = "e56f85a026aafafd7c3b67a350e31c4e4d306907ab21249a9d4a171534b6c3a4";
-        let pm = |state: &str, marked: Option<u64>, book: u64| Some(PreloadMark { state: state.into(), marked_bytes: marked, book_bytes: book });
+        let pm = |state: &str, marked: Option<u64>, book: u64| Some(PreloadMark { state: state.into(), marked_bytes: marked, book_bytes: book, by_bench: false });
         // the mark matches: warm, whatever the earlier warm-up's stamp says (1 %)
         let v = classify(&arbor_listing(pm("match", Some(50_330_441), 50_330_441), sha), &spec, Some(&json!({})), Some(sha), "<cache>");
         assert_eq!(v["state"], "warm", "{v}");
@@ -766,6 +793,20 @@ mod tests {
         let v = classify(&arbor_listing(None, sha), &spec, Some(&json!({})), Some(sha), "<cache>");
         assert_eq!(v["state"], "partial");
         assert_eq!(partial_percent(&v["evidence"]["partial"]), Some(1.0));
+        // 1.0.13: Bench writes the mark before the launch (`write_preload_mark`): a missing or
+        // outdated mark is no preload to come, and a mark Bench wrote is no finished preload
+        let skip = json!({"kind": "victory-pipelines", "min_bytes": 1048576, "write_preload_mark": true});
+        for p in [pm("missing", None, 50_330_441), pm("outdated", Some(40_000_000), 50_330_441)] {
+            let v = classify(&arbor_listing(p, sha), &skip, Some(&json!({})), Some(sha), "<cache>");
+            assert_eq!(v["state"], "partial");
+            assert_eq!(partial_percent(&v["evidence"]["partial"]), Some(1.0), "the stamp's stopped warm-up decides: {v}");
+        }
+        let by_bench = Some(PreloadMark { state: "match".into(), marked_bytes: Some(50_330_441), book_bytes: 50_330_441, by_bench: true });
+        let v = classify(&arbor_listing(by_bench.clone(), sha), &skip, Some(&json!({})), Some(sha), "<cache>");
+        assert_eq!((v["state"].as_str(), v["evidence"]["layer_files"]["preload_mark_by_bench"].as_bool()), (Some("partial"), Some(true)), "{v}");
+        let line = preload_skip_line(by_bench.as_ref(), "H");
+        assert!(line.contains("rewritten before each launch") && !line.contains("WARNING"), "{line}");
+        assert!(preload_skip_line(Some(&PreloadMark { state: "unknown".into(), ..Default::default() }), "H").contains("WARNING"));
     }
 
     /// HITMAN-V7's cache (cache\standard-hitman-v7, 2026-12-04): its launch sets
