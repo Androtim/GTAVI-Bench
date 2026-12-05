@@ -7401,6 +7401,24 @@
        "windowed": "0",
        "borderless": "1"
       }
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "hardware"
+      },
+      "channel": "set",
+      "key": "LONGROAD_BVH_BUILDER",
+      "value": "0"
+     },
+     {
+      "setting": "ray_tracing",
+      "when": {
+       "ray_tracing": "hardware"
+      },
+      "channel": "set",
+      "key": "LONGROAD_AMBIENT",
+      "value": "0"
      }
     ],
     "constraint": [
@@ -7425,6 +7443,12 @@
        "framegen_type": "fsr4"
       },
       "message": "longroad's --fg-type offers auto, dlss and fsr"
+     },
+     {
+      "forbid": {
+       "ray_tracing": "software"
+      },
+      "message": "longroad's ray tracing is the card's own (DXR, LONGROAD_HW_RT): hardware only"
      }
     ],
     "id": "longroad",
@@ -13133,9 +13157,10 @@
    "channels": {
     "menu": {},
     "set": {
-     "LONGROAD_BVH_BUILDER": "1",
+     "LONGROAD_BVH_BUILDER": "0",
      "LONGROAD_HW_RT": "1",
-     "LONGROAD_FULLSCREEN": "1"
+     "LONGROAD_FULLSCREEN": "1",
+     "LONGROAD_AMBIENT": "0"
     },
     "env": {},
     "cli": {
@@ -13152,7 +13177,7 @@
     "upscaler_mode": "none",
     "framegen": "none",
     "framegen_type": "cli:--fg-type=auto",
-    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
+    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1; set:LONGROAD_BVH_BUILDER=0; set:LONGROAD_AMBIENT=0",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
    },
@@ -16397,9 +16422,10 @@
    "channels": {
     "menu": {},
     "set": {
-     "LONGROAD_BVH_BUILDER": "1",
+     "LONGROAD_BVH_BUILDER": "0",
      "LONGROAD_HW_RT": "1",
-     "LONGROAD_FULLSCREEN": "1"
+     "LONGROAD_FULLSCREEN": "1",
+     "LONGROAD_AMBIENT": "0"
     },
     "env": {},
     "cli": {
@@ -16413,7 +16439,7 @@
     "upscaler_mode": "none",
     "framegen": "none",
     "framegen_type": "cli:--fg-type=auto",
-    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
+    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1; set:LONGROAD_BVH_BUILDER=0; set:LONGROAD_AMBIENT=0",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
    },
@@ -19663,9 +19689,10 @@
    "channels": {
     "menu": {},
     "set": {
-     "LONGROAD_BVH_BUILDER": "1",
+     "LONGROAD_BVH_BUILDER": "0",
      "LONGROAD_HW_RT": "1",
-     "LONGROAD_FULLSCREEN": "1"
+     "LONGROAD_FULLSCREEN": "1",
+     "LONGROAD_AMBIENT": "0"
     },
     "env": {},
     "cli": {
@@ -19682,7 +19709,7 @@
     "upscaler_mode": "none",
     "framegen": "none",
     "framegen_type": "cli:--fg-type=auto",
-    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
+    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1; set:LONGROAD_BVH_BUILDER=0; set:LONGROAD_AMBIENT=0",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
    },
@@ -22917,9 +22944,10 @@
    "channels": {
     "menu": {},
     "set": {
-     "LONGROAD_BVH_BUILDER": "1",
+     "LONGROAD_BVH_BUILDER": "0",
      "LONGROAD_HW_RT": "1",
-     "LONGROAD_FULLSCREEN": "1"
+     "LONGROAD_FULLSCREEN": "1",
+     "LONGROAD_AMBIENT": "0"
     },
     "env": {},
     "cli": {
@@ -22936,7 +22964,7 @@
     "upscaler_mode": "none",
     "framegen": "none",
     "framegen_type": "cli:--fg-type=auto",
-    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
+    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1; set:LONGROAD_BVH_BUILDER=0; set:LONGROAD_AMBIENT=0",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
    },
@@ -26179,9 +26207,10 @@
    "channels": {
     "menu": {},
     "set": {
-     "LONGROAD_BVH_BUILDER": "1",
+     "LONGROAD_BVH_BUILDER": "0",
      "LONGROAD_HW_RT": "1",
-     "LONGROAD_FULLSCREEN": "1"
+     "LONGROAD_FULLSCREEN": "1",
+     "LONGROAD_AMBIENT": "0"
     },
     "env": {},
     "cli": {
@@ -26199,7 +26228,7 @@
     "upscaler_mode": "none",
     "framegen": "cli:--framegen=2",
     "framegen_type": "cli:--fg-type=dlss",
-    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1",
+    "ray_tracing": "set:LONGROAD_BVH_BUILDER=1; set:LONGROAD_HW_RT=1; set:LONGROAD_BVH_BUILDER=0; set:LONGROAD_AMBIENT=0",
     "frame_cap_fps": "cli:--fps=1000",
     "window_mode": "set:LONGROAD_FULLSCREEN=1"
    },
