@@ -1276,7 +1276,10 @@ impl Service for RealService {
                 None => format!("key file ({k})"),
             },
             _ if prof.data.pointer("/launch/self_title_press").map(|v| !vstr(v).is_empty()).unwrap_or(false) =>
-                format!("the port's own automation: {}", vstr(&prof.data["launch"]["self_title_press"])),
+                format!("the port's own automation: {}{}", vstr(&prof.data["launch"]["self_title_press"]),
+                    if prof.data.pointer("/title_press/memory").and_then(|v| v.as_bool()) == Some(true) {
+                        "; Bench's own press in the title's memory goes first when the camera map has a measured title_press entry"
+                    } else { "" }),
             _ => "none".into(),
         }));
         out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),

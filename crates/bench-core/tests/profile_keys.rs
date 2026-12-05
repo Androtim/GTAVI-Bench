@@ -43,6 +43,7 @@ const READ: &[&str] = &[
     "prewarm.used.used_min", "prewarm.used.steps",
     // the rest
     "camera", "camera.base_log_regex",
+    "title_press", "title_press.memory", "title_press.after_log",
     "frame_log", "frame_log.kind", "frame_log.switch", "frame_log.columns", "frame_log.note",
     "upscaling", "upscaling.note", "upscaling.upscalers", "upscaling.vendors", "upscaling.fixed_by_build", "upscaling.fixed_output",
     "upscaling.fixed_output_when",

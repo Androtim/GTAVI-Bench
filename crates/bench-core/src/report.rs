@@ -1534,6 +1534,13 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("KEY_FILE_NOT_TAKEN", "warn", format!("the port did not take Bench's key file ({}), so the title screen was left to the user",
             e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
+    // Bench's own title press (bench_win::mempress, a measured camera-map entry): it could not be made
+    // or was never seen held, so the port's own channel (larp: its timed pad script) or the user
+    // passed the title. Nothing stays written in the port; a warning with its reason, never invalid
+    if let Some(e) = run.event("title-press-memory-failed", &[]) {
+        flags.add("MEMORY_PRESS_FAILED", "warn", format!("Bench's own title press failed ({}), so the port's own presses passed the title screen",
+            e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
     let gate_of = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("stream-gate") && e["phase"] == json!("end") && e["segment"] == json!(id));
     // the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
     let mut steady: Vec<(f64, f64)> = vec![];

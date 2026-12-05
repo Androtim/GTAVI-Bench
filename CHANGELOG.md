@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+### Title press
+
+- **Bench's own title press, in the title's memory** (`bench_win::mempress`, docs/DESIGN.md "Bench's own title press"). For a port with no key file, Bench can press A by writing the title's pad field in the process it started, after the port takes input (larp: once its pipeline hold is over), with the port's own presses kept as the fallback. It needs a measured `title_press` entry in the camera map; **none is shipped yet, so nothing changes for users**. Unverified in game. Any failure leaves nothing written and is a warning with its reason (`MEMORY_PRESS_FAILED`). New profile keys `[title_press] memory` and `after_log` (larp has both).
+- larp's plan no longer says "Press A yourself" beside "the port presses A itself": it says larp's pad script presses (unverified in game), and to press A only if the game stays on the title screen (`PORT_PRESSES_A`). The run says the same while it waits for the world.
+
 ## [1.0.19] - 2026-12-05
 
 **Nothing in this version has been run in game.** It is checked by unit, report and end-to-end tests with a fake game, and by a plan-only `launch` (no `--run`) for larp.

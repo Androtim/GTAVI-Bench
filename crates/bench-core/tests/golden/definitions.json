@@ -10193,6 +10193,10 @@
       ]
      }
     },
+    "title_press": {
+     "memory": true,
+     "after_log": "pipelines: every queued one is made, the title gets its input"
+    },
     "capabilities": {
      "settings": [
       "console_profile",
