@@ -372,7 +372,7 @@
    *  2026-12-04: "no port should be filled in by default"). The saved port stays in the
    *  config file (the CLI uses it) until the user picks one here: keptLayer. */
   function startupConfig(saved, start) {
-    const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, advanced: {} }, saved || {});
+    const cfg = Object.assign({ layerPath: "", gamePath: "", presetId: "", overrides: {}, outputDir: "", overlay: true, video: false, evidenceScreenshot: true, advanced: {} }, saved || {});
     let keptLayer = cfg.layerPath || "";
     cfg.layerPath = "";
     // an elevated relaunch carries the launcher's layer, preset and game on its command line

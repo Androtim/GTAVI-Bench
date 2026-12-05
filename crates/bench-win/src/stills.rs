@@ -78,9 +78,23 @@ struct Job {
     shot_end: f64,
 }
 
+/// The evidence screenshot's picture (owner, 2026-12-05): the full-size grab of one shot's still
+/// (its middle), kept in memory until the run has ended; resized and saved then, never during the
+/// measured pass.
+pub struct EvidenceFrame {
+    pub shot: String,
+    pub frame: FullFrame,
+    /// as [`Still::method`]
+    pub method: String,
+    pub taken: f64,
+}
+
 #[derive(Default)]
 struct State {
     queued: usize,
+    /// the shot whose first still is also kept at full size ([`Stills::keep_evidence`])
+    evidence_shot: Option<String>,
+    evidence: Option<EvidenceFrame>,
     done: Vec<Still>,
     /// The shot's still, downscaled BGR, for the contact sheet: (title, w, h, bgr).
     thumbs: Vec<(String, u32, u32, Vec<u8>)>,
@@ -247,7 +261,17 @@ impl Stills {
                             }
                             drop(luma);
                             let (tw, th, bgr) = shrink_bgr(&f.bgra, f.width, f.height, MAX_JPEG_WIDTH);
-                            drop(f);
+                            // the evidence screenshot's shot: its first still is kept at full size
+                            let keep = job.n == 0 && {
+                                let g = st.0.lock().unwrap_or_else(|e| e.into_inner());
+                                g.evidence_shot.as_deref() == Some(job.shot.as_str()) && g.evidence.is_none()
+                            };
+                            if keep {
+                                st.0.lock().unwrap_or_else(|e| e.into_inner()).evidence =
+                                    Some(EvidenceFrame { shot: job.shot.clone(), frame: f, method: method.into(), taken });
+                            } else {
+                                drop(f);
+                            }
                             let name = format!("{}-{}.jpg", safe_name(&job.shot), job.n);
                             match write_jpeg(&d2.join(&name), &bgr, tw, th, 3) {
                                 Ok(()) => s.file = Some(format!("stills/{name}")),
@@ -284,6 +308,27 @@ impl Stills {
                 self.state.0.lock().unwrap_or_else(|e| e.into_inner()).queued -= 1;
             }
         }
+    }
+
+    /// Keep the first still of `shot` at full size too, for the evidence screenshot (None: none).
+    pub fn keep_evidence(&self, shot: Option<&str>) {
+        self.state.0.lock().unwrap_or_else(|e| e.into_inner()).evidence_shot = shot.map(String::from);
+    }
+
+    /// The evidence screenshot's full-size picture, once the queued stills are done (waits at most
+    /// `limit`); None when its shot gave no picture or none was asked for.
+    pub fn take_evidence(&self, limit: Duration) -> Option<EvidenceFrame> {
+        let (m, cv) = &*self.state;
+        let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+        let until = Instant::now() + limit;
+        while g.queued > 0 {
+            let now = Instant::now();
+            if now >= until {
+                break;
+            }
+            g = cv.wait_timeout(g, until - now).map(|r| r.0).unwrap_or_else(|e| e.into_inner().0);
+        }
+        g.evidence.take()
     }
 
     /// Wait (at most `limit`) for the queued stills, then judge `segment`'s.
@@ -331,6 +376,35 @@ impl Stills {
     }
 }
 
+/// The evidence screenshot's file, beside the run's HTML (kept when data/ goes).
+pub const EVIDENCE_FILE: &str = "evidence-screenshot.png";
+
+/// Save the evidence screenshot as `run_dir/<EVIDENCE_FILE>`: the window capture resized to the
+/// run's output resolution `target` with Lanczos-3 when it is smaller
+/// ([`bench_core::resample::evidence_size`]), as is otherwise. Returns its record (the file, the
+/// saved size, the capture's own size, "upscaled from WxH" when resized), or why it was not saved.
+pub fn write_evidence(run_dir: &Path, ev: &EvidenceFrame, target: Option<(u32, u32)>, shot_title: Option<&str>) -> std::result::Result<serde_json::Value, String> {
+    use bench_core::resample;
+    let f = &ev.frame;
+    let (w, h) = (f.width, f.height);
+    if w == 0 || h == 0 || f.bgra.len() < (w * h * 4) as usize {
+        return Err(format!("the picture is empty ({w}x{h})"));
+    }
+    let rgb: Vec<u8> = f.bgra.chunks_exact(4).flat_map(|c| [c[2], c[1], c[0]]).collect();
+    let (dw, dh) = resample::evidence_size(w, h, target);
+    let resized = (dw, dh) != (w, h);
+    let out = if resized { resample::lanczos3_resize(&rgb, w, h, 3, dw, dh) } else { rgb };
+    let png = resample::png_rgb(&out, dw, dh)?;
+    std::fs::write(run_dir.join(EVIDENCE_FILE), &png).map_err(|e| format!("{EVIDENCE_FILE}: {e}"))?;
+    Ok(serde_json::json!({
+        "file": EVIDENCE_FILE, "shot": ev.shot, "shot_title": shot_title, "source": "window",
+        "width": dw, "height": dh, "captured_width": w, "captured_height": h,
+        "upscaled_from": resized.then(|| format!("{w}x{h}")), "filter": resized.then_some("Lanczos-3"),
+        "target": target.map(|(a, b)| format!("{a}x{b}")), "method": ev.method, "taken": ev.taken,
+        "note": if resized { "the game window's picture (Windows Graphics Capture), resized to the run's output resolution" } else { "the game window's picture (Windows Graphics Capture) at its own size" },
+    }))
+}
+
 /// A shot's still from the run's video (the last resort, after the recorder has finished the
 /// MP4): the frame at `video_s`, saved as `stills/<shot>-0.jpg`; (file relative to the run folder,
 /// width, height). `want`: the recorder's output size.
@@ -365,6 +439,38 @@ mod tests {
             }
         }
         FullFrame { width: w, height: h, bgra }
+    }
+
+    #[test]
+    fn the_evidence_shot_is_kept_full_size_and_upscaled_to_the_output() {
+        let dir = std::env::temp_dir().join(format!("bench-win-evidence-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = Stills::start_with(&dir, move |_| Ok(Grabbed { frame: frame(320, 176, 0), fresh: true }));
+        st.keep_evidence(Some("house-yard-wide"));
+        st.grab("kitchen", "Kitchen", "kitchen", 0, epoch() + 60.0);
+        st.grab("house-yard-wide", "House", "house-yard-wide", 1, epoch() + 60.0);
+        st.grab("house-yard-wide", "House", "house-yard-wide", 0, epoch() + 60.0);
+        let ev = st.take_evidence(Duration::from_secs(20)).expect("the evidence shot's first still is kept");
+        assert_eq!((ev.shot.as_str(), ev.frame.width, ev.frame.height), ("house-yard-wide", 320, 176));
+        // 320x176 is 1.82: a little off 16:9, so resized to the output size exactly
+        let rec = write_evidence(&dir, &ev, Some((640, 360)), Some("House")).unwrap();
+        assert_eq!((rec["width"].as_u64(), rec["height"].as_u64()), (Some(640), Some(360)));
+        assert_eq!(rec["upscaled_from"], "320x176");
+        assert_eq!(rec["captured_width"], 320);
+        let png = std::fs::read(dir.join(EVIDENCE_FILE)).unwrap();
+        assert_eq!(bench_core::canvas::decode_png_rgba(&png).unwrap().0, 640);
+        // as large as the output already: saved as is, nothing said about upscaling
+        let rec = write_evidence(&dir, &ev, Some((320, 176)), None).unwrap();
+        assert!(rec["upscaled_from"].is_null());
+        assert_eq!(rec["width"], 320);
+        // no evidence shot asked for: nothing kept
+        let st2 = Stills::start_with(&dir, move |_| Ok(Grabbed { frame: frame(64, 36, 0), fresh: true }));
+        st2.grab("house-yard-wide", "House", "house-yard-wide", 0, epoch() + 60.0);
+        assert!(st2.take_evidence(Duration::from_secs(20)).is_none());
+        drop(st.finish(Duration::from_secs(20)));
+        drop(st2.finish(Duration::from_secs(20)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

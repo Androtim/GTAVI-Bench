@@ -174,7 +174,9 @@ mod sample {
             rep["provenance"]["layer"]["identity"] = crate::layerid::identify(std::path::Path::new(&exe), fam.as_deref(), None);
         }
         let thumbs = shot_stills(&rep, &raw, 480);
-        let png = bench_core::card::render(&rep, backdrop.as_ref(), &thumbs, "GTAVI-Bench 0.3.0").unwrap();
+        // GTAVI_SAMPLE_TOOL: the footer's tool line (the run's own version)
+        let tool = std::env::var("GTAVI_SAMPLE_TOOL").unwrap_or_else(|_| "GTAVI-Bench 0.3.0".into());
+        let png = bench_core::card::render(&rep, backdrop.as_ref(), &thumbs, &tool).unwrap();
         std::fs::write(&out, png).unwrap();
         let tiles: Vec<(String, Rgb)> = bench_core::mosaic::tiles(&rep).into_iter().filter_map(|(p, l)| decode(&raw.join(p)).ok().map(|i| (l, i))).collect();
         if let Some(m) = bench_core::mosaic::render(&tiles) {

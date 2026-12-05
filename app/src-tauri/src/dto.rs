@@ -402,6 +402,10 @@ pub struct RunRequest {
     /// Record the game window's video (Windows Graphics Capture; `[video] enabled`).
     #[serde(default = "yes")]
     pub video: bool,
+    /// "Produce evidence screenshot" (owner, 2026-12-05; on by default): one screenshot of the
+    /// path's evidence shot, at the run's output resolution, beside the HTML.
+    #[serde(default = "yes")]
+    pub evidence_screenshot: bool,
     /// The decision for this run: `Warm` = warm up first, `Proceed` = run anyway.
     #[serde(default)]
     pub warmup: WarmupMode,
@@ -685,6 +689,8 @@ pub struct UserConfig {
     pub output_dir: String,
     pub overlay: bool,
     pub video: bool,
+    /// "Produce evidence screenshot" in the main menu (on by default).
+    pub evidence_screenshot: bool,
     pub advanced: AdvancedSettings,
 }
 
@@ -698,6 +704,7 @@ impl Default for UserConfig {
             output_dir: String::new(),
             overlay: true,
             video: false,
+            evidence_screenshot: true,
             advanced: AdvancedSettings::default(),
         }
     }
@@ -766,4 +773,23 @@ pub struct ReportFromRunRequest {
 pub struct BuiltReport {
     pub json: String,
     pub errors: Vec<String>,
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+
+    #[test]
+    fn produce_evidence_screenshot_is_on_by_default() {
+        // a fresh config, and an older saved config without the key
+        assert!(UserConfig::default().evidence_screenshot);
+        let old: UserConfig = serde_json::from_str(r#"{"overlay": true, "video": false}"#).unwrap();
+        assert!(old.evidence_screenshot);
+        let off: UserConfig = serde_json::from_str(r#"{"evidenceScreenshot": false}"#).unwrap();
+        assert!(!off.evidence_screenshot);
+        // a run request without it (an older launcher or script) asks for it
+        let req: RunRequest = serde_json::from_str(r#"{"layerPath": "l", "gamePath": "g", "presetId": "p", "outputDir": "o"}"#).unwrap();
+        assert!(req.evidence_screenshot);
+        assert_eq!(serde_json::to_value(UserConfig::default()).unwrap()["evidenceScreenshot"], true);
+    }
 }

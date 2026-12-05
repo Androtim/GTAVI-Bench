@@ -448,6 +448,11 @@ pub fn check_path_semantics(d: &Value) -> Vec<String> {
             }
         }
     }
+    if let Some(e) = d.get("evidence_screenshot_shot").and_then(Value::as_str) {
+        if !path_shots(d).iter().any(|s| s["id"].as_str() == Some(e)) {
+            out.push(format!("evidence_screenshot_shot: '{e}' is not one of the path's shots"));
+        }
+    }
     if s_of(d, "status") == Some("scouted") {
         if let Some(m) = poses.as_object() {
             for (name, p) in m {
@@ -560,6 +565,14 @@ pub fn check_shots(d: &Value) -> Vec<String> {
 }
 
 /// The path's shots; a 1.0.0 path without them has one implicit shot per measured segment.
+/// The shot whose middle is saved as the evidence screenshot (`evidence_screenshot_shot`, owner,
+/// 2026-12-05: the house yard and drive); absent or unknown: the path's first shot.
+pub fn evidence_shot(d: &Value) -> Option<String> {
+    let shots = path_shots(d);
+    let ids: Vec<&str> = shots.iter().filter_map(|s| s["id"].as_str()).collect();
+    d.get("evidence_screenshot_shot").and_then(Value::as_str).filter(|e| ids.contains(e)).or(ids.first().copied()).map(String::from)
+}
+
 pub fn path_shots(d: &Value) -> Vec<Value> {
     if let Some(s) = d.get("shots").filter(|v| !v.is_null()) {
         return s.as_array().cloned().unwrap_or_default();
@@ -638,4 +651,22 @@ pub fn save_manifest(name: &str) -> Option<Vec<(String, String)>> {
         let (h, p) = l.split_once(' ')?;
         Some((h.to_string(), p.trim_start_matches('*').to_string()))
     }).collect())
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+
+    #[test]
+    fn the_evidence_shot_is_the_paths_setting_else_its_first_shot() {
+        let d = json!({"evidence_screenshot_shot": "b", "shots": [{"id": "a"}, {"id": "b"}], "segments": []});
+        assert_eq!(evidence_shot(&d).as_deref(), Some("b"));
+        assert!(!check_path_semantics(&d).iter().any(|e| e.contains("evidence_screenshot_shot")));
+        // unknown: said by the semantic checks, and the first shot is used
+        let bad = json!({"evidence_screenshot_shot": "zz", "shots": [{"id": "a"}, {"id": "b"}], "segments": []});
+        assert_eq!(evidence_shot(&bad).as_deref(), Some("a"));
+        assert!(check_path_semantics(&bad).iter().any(|e| e.contains("evidence_screenshot_shot")));
+        let none = json!({"shots": [{"id": "a"}], "segments": []});
+        assert_eq!(evidence_shot(&none).as_deref(), Some("a"));
+    }
 }

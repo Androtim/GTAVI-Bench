@@ -38,6 +38,9 @@ fn the_standard_path_is_ten_unique_real_shots_in_253_s() {
     assert_eq!(d["schema"], "gtavi-bench/camera-path/1.3.0");
     assert_eq!(d["status"], "scouted");
     assert_eq!(defs::check_path_semantics(&d), Vec::<String>::new());
+    // the evidence screenshot's shot (owner, 2026-12-05): the house yard and drive, one setting
+    assert_eq!(d["evidence_screenshot_shot"], "house-yard-wide");
+    assert_eq!(defs::evidence_shot(&d).as_deref(), Some("house-yard-wide"));
     assert_eq!(defs::validate_against(&d, "camera-path.schema.json"), Vec::<String>::new());
 
     let shots = defs::path_shots(&d);

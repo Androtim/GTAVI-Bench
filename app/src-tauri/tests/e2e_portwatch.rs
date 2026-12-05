@@ -62,7 +62,7 @@ fn run_case(d: &Path, desk: Option<&TestDesktop>) -> Case {
     });
     let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "portwatch".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
-        overlay: false, video: true, warmup: WarmupMode::Proceed, advanced: AdvancedSettings::default() };
+        overlay: false, video: true, evidence_screenshot: true, warmup: WarmupMode::Proceed, advanced: AdvancedSettings::default() };
     let (tx, rx) = mpsc::channel();
     let sink = Arc::new(Collect { progress: Mutex::new(vec![]), done: Mutex::new(Some(tx)) });
     svc.start_run(req, sink).unwrap();
