@@ -185,10 +185,14 @@ def test_release_launcher_beside_the_layer_is_skipped():
 def test_renamed_release_exe_is_identified_by_its_strings():
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
-        d = det(exe(t / "a/MiniVI.exe", *PLAY))
+        d = det(exe(t / "a/CustomVI.exe", *PLAY))
         s = support(d, vendors=NVIDIA, platform="windows")
-        assert d.profile.id == "victory-menu" and d.exe.name == "MiniVI.exe"
-        assert any(r.startswith("renamed executable (MiniVI.exe)") for r in s["reasons"]) and s["level"] == "partial"
+        assert d.profile.id == "victory-menu" and d.exe.name == "CustomVI.exe"
+        assert any(r.startswith("renamed executable (CustomVI.exe)") for r in s["reasons"]) and s["level"] == "partial"
+        d = det(exe(t / "m/MiniVI.exe", *PLAY, "minivi-play-", "VICTORY_NAN_SCRUB"))
+        s = support(d, vendors=NVIDIA, platform="windows", present_capture=True)
+        assert d.profile.id == "minivi" and d.exe.name == "MiniVI.exe"
+        assert s["level"] == "ok" and not s["reasons"]
         d = det(exe(t / "b/runner/LinkoArts-VI.exe", "DARNER_KEYS_FILE", "DARNER_DATA_DIR", "darner-settings.txt", "DARNER_BENCH_CSV", "Log: "))
         assert d.profile.id == "darner"
         d = det(t / "b")                                                     # the release folder itself

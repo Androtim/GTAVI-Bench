@@ -400,3 +400,49 @@ note = "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality 
 repo = "github.com/0Arbor0/Arbor-mix"
 commit = "350fbe0e9077f8d502fb3d9b36976da550292570"
 note = "static read 2026-12-05: apps/victory/src/locked.rs (profiles), play.rs prepare() (KEPT, --set dropped, VICTORY_LOCKED), main.rs (only play/preload/warm/get-dlss/get-d3d12), crates/victory-hle/src/modules/gameinput.rs:1511 (VICTORY_KEYS_FILE read from the environment only); README: release exes are locked builds"
+
+[[variant]]                     # MiniVI: the F1b play front-end with MiniVI.exe binary name and shader pre-warm
+id = "minivi"
+status = "supported"            # F1b play front-end (no per-frame log, so Bench measures frame times from present events)
+title = "MiniVI (VIctory play front-end, MiniVI.exe): frame times measured by Bench"
+[variant.detect]
+exe_names = ["MiniVI.exe"]
+files = ["apps/victory/src/play.rs", "docs/asset-policy.md"]
+files_required = ["docs/asset-policy.md"]
+absent_files = ["crates/victory-gpu/src/host/frame_log.rs"]
+lacks = ["crates/victory-gpu/src/host/frame_log.rs"]
+text_markers = { "README.md" = "MiniVI" }
+priority = 6
+exe_strings_required = ["minivi-play-"]
+[variant.detect.exe_strings]
+"minivi-play-" = 4              # MiniVI's play log filename prefix (apps/victory/src/play.rs)
+"VICTORY_NAN_SCRUB" = 1         # play.rs default; part of the translator cache key
+"{P}_BENCH_CSV" = -3
+[[variant.constraint]]
+forbid = { framegen_type = "fsr4" }
+message = "MiniVI's --fg-type offers auto, dlss and fsr"
+[variant.prewarm]
+mode = "commands"
+[[variant.prewarm.commands]]
+name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
+args = ["shaders", "{game_dir}"]
+env = { "{P}_EARLY_DEPTH" = "1", "{P}_NAN_SCRUB" = "1" }
+launch_set_env = true
+[variant.prewarm.full]
+mode = "explicit-preload"
+cold_env = { "{P}_PRELOAD" = "1" }
+[variant.upscaling]
+vendors = ["nvidia", "amd", "intel"]
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = [], xess = [] }
+note = "DLSS on NVIDIA; on AMD and Intel it runs the game's own upscaling (FSR is frame generation only)"
+[variant.capabilities]
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
+[[variant.evidence]]
+repo = "github.com/Androtim/MiniVI"
+commit = "714cf5ff9c28af87d916caacc781162d6e6e0405"
+note = "apps/victory/src/play.rs (play front-end, FG_TYPES auto|dlss|fsr, minivi-play- log prefix, VICTORY_EARLY_DEPTH=1, VICTORY_NAN_SCRUB=1), apps/victory/src/main.rs (shaders, preload, VICTORY_PRELOAD=1), crates/victory-gpu/src/shader_cache.rs (TRANSLATOR_ENV_KEYS); no BENCH_CSV"
+[[variant.known_build]]
+sha256 = "17707fba592ac3f53474fbba62f4f15f5185dd4b87ef1994b909b479d730a2ca"
+commit = "714cf5ff9c28af87d916caacc781162d6e6e0405"
+repo = "https://github.com/Androtim/MiniVI"
