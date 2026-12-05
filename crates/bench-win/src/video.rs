@@ -1450,17 +1450,33 @@ pub fn grab_frame(hwnd: isize, source: Source, timeout: Duration) -> Result<Grab
     }
 }
 
+/// The part of a captured image to copy: `crop` (x, y, w, h of the client area) trimmed to the
+/// image's content size and to its texture's own size. None when nothing of it is in the image.
+fn copy_box(crop: (i32, i32, i32, i32), content: (i32, i32), tex: (u32, u32)) -> Option<(u32, u32, u32, u32)> {
+    let iw = (content.0.max(0) as u32).min(tex.0);
+    let ih = (content.1.max(0) as u32).min(tex.1);
+    let (x0, y0) = (crop.0.max(0) as u32, crop.1.max(0) as u32);
+    if x0 >= iw || y0 >= ih {
+        return None;
+    }
+    Some((x0, y0, (crop.2.max(1) as u32).min(iw - x0), (crop.3.max(1) as u32).min(ih - y0)))
+}
+
 /// The client area of a captured frame, read back at full size.
 unsafe fn read_client(device: &ID3D11Device, ctx: &ID3D11DeviceContext,
                       hwnd: HWND, f: &windows::Graphics::Capture::Direct3D11CaptureFrame) -> Result<FullFrame> {
     unsafe {
         let cs = f.ContentSize()?;
         let tex: ID3D11Texture2D = f.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()?;
-        let (cx, cy, w, h) = client_crop(hwnd).unwrap_or((0, 0, cs.Width, cs.Height));
-        let (cx, cy) = (cx.max(0), cy.max(0));
-        let (w, h) = (w.min(cs.Width - cx).max(1), h.min(cs.Height - cy).max(1));
+        let crop = client_crop(hwnd).unwrap_or((0, 0, cs.Width, cs.Height));
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         tex.GetDesc(&mut desc);
+        // trimmed to the captured image itself (after a resize the window's size and the image's
+        // differ): a box outside the image copies nothing, which would be a black picture
+        let (cx, cy, w, h) = copy_box(crop, (cs.Width, cs.Height), (desc.Width, desc.Height)).ok_or_else(|| crate::Error(format!(
+            "the game window's client area ({},{} {}x{}) lies outside the captured image ({}x{}, content {}x{}): the window was resized",
+            crop.0, crop.1, crop.2, crop.3, desc.Width, desc.Height, cs.Width, cs.Height)))?;
+        let (cx, cy, w, h) = (cx as i32, cy as i32, w as i32, h as i32);
         let sd = D3D11_TEXTURE2D_DESC {
             Width: w as u32, Height: h as u32, MipLevels: 1, ArraySize: 1, Format: desc.Format,
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_STAGING, BindFlags: 0,
@@ -1600,6 +1616,21 @@ pub fn png_size(path: &Path) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_copy_box_stays_inside_the_captured_image() {
+        // the window as captured: client area at (8,31), 1920x1080 in a 1936x1119 image
+        assert_eq!(copy_box((8, 31, 1920, 1080), (1936, 1119), (1936, 1119)), Some((8, 31, 1920, 1080)));
+        // the window grew, the pool's texture did not: trimmed to the texture, not the content size
+        assert_eq!(copy_box((8, 31, 2560, 1440), (2576, 1479), (1936, 1119)), Some((8, 31, 1928, 1088)));
+        // the window shrank: trimmed to the content
+        assert_eq!(copy_box((8, 31, 1920, 1080), (1296, 759), (1936, 1119)), Some((8, 31, 1288, 728)));
+        // the client area starts outside the image: nothing to copy, no black picture
+        assert_eq!(copy_box((2000, 31, 100, 100), (1936, 1119), (1936, 1119)), None);
+        assert_eq!(copy_box((0, 0, 100, 100), (0, 0), (1936, 1119)), None);
+        // a negative origin counts from the image's edge
+        assert_eq!(copy_box((-4, -4, 10, 10), (100, 100), (100, 100)), Some((0, 0, 10, 10)));
+    }
 
     #[test]
     fn output_size_caps_width_keeps_aspect_and_is_even() {
