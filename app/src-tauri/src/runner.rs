@@ -387,7 +387,8 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     // "Yes, warnings"); a setting left out is the port's own default
     let (kept, skipped) = layers::drop_unsupported(&profile, &resolved.settings);
     if !skipped.is_empty() {
-        let keys: Vec<String> = resolved.settings.keys().filter(|k| !kept.contains_key(*k)).cloned().collect();
+        // dropped, or set to the value the port imposes (Series S: its 1920x1080)
+        let keys: Vec<String> = resolved.settings.iter().filter(|(k, v)| kept.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
         start_warnings.push(json!({"code": "SETTINGS_SKIPPED", "skipped": keys, "why": skipped,
             "text": format!("This port cannot apply: {}. The run goes ahead without {} (the port's own default).",
                             skipped.join(", "), if keys.len() == 1 { "it" } else { "them" })}));

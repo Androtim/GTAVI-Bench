@@ -87,7 +87,12 @@ fn play_mode_menu_world_close_cache() {
     assert_eq!(std::fs::metadata(&known).unwrap().len(), 4096);
     assert_eq!(std::fs::metadata(&host).unwrap().len(), (1 << 20) + 4096);
     let text = std::fs::read_to_string(&log).unwrap();
-    assert!(text.contains("# console=series-x build=release switches: VICTORY_FRAME_INTERVAL_US=16667"), "{text}");
+    // the switch line lists every `--set` the port took, the key file and the per-frame log too
+    // (as the real `play` does: Arbor-mix renamed-exe detection reads it)
+    let switches = text.lines().find(|l| l.starts_with("# console=series-x build=release switches: ")).unwrap_or_else(|| panic!("{text}"));
+    for sw in ["VICTORY_FRAME_INTERVAL_US=16667", "VICTORY_KEYS_FILE=", "VICTORY_BENCH_CSV="] {
+        assert!(switches.contains(sw), "{sw}: {switches}");
+    }
     assert!(text.contains("presenting to a window width=2560 height=1440"));
     assert!(text.contains("image mapped base=0x"));
     let rows = std::fs::read_to_string(&csv).unwrap();

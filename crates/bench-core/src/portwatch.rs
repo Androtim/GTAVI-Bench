@@ -1202,6 +1202,15 @@ mod tests {
         let ok = layers::resolve_for(&load(), &IndexMap::new(), Some("nvidia")).settings;
         let p = layers::get_profile("victory", &defs::Source::embedded()).unwrap();
         assert_eq!(layers::drop_unsupported(&p, &ok), (ok.clone(), vec![]));
+        // Series S at 2560x1440: the resolution is left to the port (its 1920x1080), never the console
+        // profile dropped, which would leave the resolution and the upscaler with no rule to map them
+        let mut s_1440 = ok.clone();
+        s_1440.insert("console_profile".into(), json!("series-s"));
+        s_1440.insert("output_resolution".into(), json!("2560x1440"));
+        let (kept, skipped) = layers::drop_unsupported(&p, &s_1440);
+        assert_eq!(skipped, vec!["the Series S profile's picture is 1920x1080".to_string()]);
+        assert!(kept["output_resolution"] == json!("1920x1080") && kept["console_profile"] == json!("series-s"), "{kept:?}");
+        assert!(layers::map_settings(&p, &kept).unsupported.is_empty(), "{:?}", layers::map_settings(&p, &kept).unsupported);
     }
 
     #[test]

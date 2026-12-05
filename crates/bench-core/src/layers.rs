@@ -414,32 +414,66 @@ pub fn constraint_violations(profile: &Profile, settings: &IndexMap<String, Valu
 
 /// The settings without what this port cannot apply (owner, 2026-12-04, "Yes, warnings": a run
 /// skips such settings and goes ahead with the rest, warned): every `unsupported` entry of
-/// [`map_settings`] removed by leaving its setting to the port's own default. A value no rule
-/// offers drops that setting; a constraint drops the last of its `forbid` (or `when`) settings, one
-/// at a time until the rest are accepted. Returns the settings kept and the entries skipped (their
-/// messages, as `unsupported` words them); entries nothing can remove stay unsupported.
+/// [`map_settings`] resolved by leaving a setting to the port. A value no rule offers drops that
+/// setting. A broken constraint is resolved one at a time until the rest are accepted, by the
+/// change that leaves the fewest unsupported entries (the earlier on a tie): its `require` settings
+/// set to what the port requires (the port's own value: Series S at 2560x1440 runs at its
+/// 1920x1080), else one of its `forbid`/`when` settings dropped. So a skip never takes others with
+/// it (dropping `console_profile` would leave the resolution and upscaler with no rule to map
+/// them). Returns the settings kept (with any value the port imposes) and the entries skipped
+/// (their messages, as `unsupported` words them); entries nothing can resolve stay unsupported.
 pub fn drop_unsupported(profile: &Profile, settings: &IndexMap<String, Value>) -> (IndexMap<String, Value>, Vec<String>) {
     let mut kept = settings.clone();
     let mut skipped: Vec<String> = vec![];
     for _ in 0..=settings.len() {
         let m = map_settings(profile, &kept);
         let Some(msg) = m.unsupported.first().cloned() else { break };
-        let by_value = kept.keys().find(|k| msg.starts_with(&format!("{k}="))).cloned();
+        let by_value = kept.keys().find(|k| msg.starts_with(&format!("{k}="))).map(|k| {
+            let mut t = kept.clone();
+            t.shift_remove(k);
+            t
+        });
         let by_rule = || profile.data.get("constraint").and_then(|v| v.as_array()).into_iter().flatten().find_map(|c| {
-            let table = match c.get("forbid") {
-                Some(f) if matches(Some(f), &kept) => f,
-                Some(_) => return None,
-                None if matches(c.get("when"), &kept) && !matches(c.get("require"), &kept) => c.get("when")?,
-                None => return None,
-            };
             let word = str_of(c, "message").map(String::from).unwrap_or_default();
             if !word.is_empty() && word != msg {
                 return None;
             }
-            table.as_object()?.keys().rev().find(|k| kept.contains_key(*k)).cloned()
+            let mut trials: Vec<IndexMap<String, Value>> = vec![];
+            let drops = |t: &Value, trials: &mut Vec<IndexMap<String, Value>>| {
+                for k in t.as_object().into_iter().flat_map(|o| o.keys().rev()).filter(|k| kept.contains_key(*k)) {
+                    let mut t = kept.clone();
+                    t.shift_remove(k);
+                    trials.push(t);
+                }
+            };
+            match c.get("forbid") {
+                Some(f) if matches(Some(f), &kept) => drops(f, &mut trials),
+                Some(_) => return None,
+                None if matches(c.get("when"), &kept) && !matches(c.get("require"), &kept) => {
+                    // the port's own value: what the constraint requires (a list: its first)
+                    if let Some(req) = c.get("require").and_then(|r| r.as_object()) {
+                        let mut t = kept.clone();
+                        for (k, v) in req {
+                            if !matches(Some(&serde_json::json!({ k.clone(): v.clone() })), &t) {
+                                t.insert(k.clone(), v.as_array().and_then(|a| a.first()).unwrap_or(v).clone());
+                            }
+                        }
+                        trials.push(t);
+                    }
+                    if let Some(w) = c.get("when") {
+                        drops(w, &mut trials);
+                    }
+                }
+                None => return None,
+            }
+            trials.into_iter().map(|t| (map_settings(profile, &t).unsupported.len(), t))
+                .enumerate().min_by_key(|(i, (n, _))| (*n, *i)).map(|(_, (_, t))| t)
         });
-        let Some(key) = by_value.or_else(by_rule) else { break };
-        kept.shift_remove(&key);
+        let Some(next) = by_value.or_else(by_rule) else { break };
+        if next == kept {
+            break;
+        }
+        kept = next;
         skipped.push(msg);
     }
     (kept, skipped)

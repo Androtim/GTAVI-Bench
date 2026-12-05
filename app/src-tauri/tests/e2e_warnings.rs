@@ -104,8 +104,8 @@ fn a_setting_the_port_cannot_apply_is_skipped_and_the_run_goes_ahead() {
     assert!(r.warned.iter().any(|w| w.starts_with("This port cannot apply: the Series S profile's picture is 1920x1080.")), "{:?}", r.warned);
     let w = r.events.iter().find(|e| e["event"] == "warning").expect("a warning event");
     assert_eq!(w["code"], "SETTINGS_SKIPPED", "{w}");
-    assert_eq!(w["skipped"], serde_json::json!(["console_profile"]), "{w}");
+    assert_eq!(w["skipped"], serde_json::json!(["output_resolution"]), "{w}");
     assert_eq!(warn_flag(&r.report, "SETTINGS_SKIPPED")["severity"], "warn");
-    assert_eq!(r.report["run"]["warnings"][0]["skipped"], serde_json::json!(["console_profile"]), "{}", r.report["run"]);
-    assert_eq!(bench_core::report::start_warning_words(&r.report), vec!["settings skipped: console_profile".to_string()]);
+    assert_eq!(r.report["run"]["warnings"][0]["skipped"], serde_json::json!(["output_resolution"]), "{}", r.report["run"]);
+    assert_eq!(bench_core::report::start_warning_words(&r.report), vec!["settings skipped: output_resolution".to_string()]);
 }
