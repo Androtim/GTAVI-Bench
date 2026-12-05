@@ -6,6 +6,19 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-05
+
+### Fixed
+
+- **Invalid is only a tag** (owner, 2026-12-05). A run measured in full showed every shot "Invalid", the score "Not measured" and no reason when one run-wide invalid flag was raised (a third-party 1.0.8 run on an Arbor-mix locked build). Now every measured shot counts in the playable %, the average fps and every score part, valid or not, whatever its flags (camera moved, focus, softened image included); only a shot without frame times stays out. Invalid shots keep their red Invalid tag and their numbers, undimmed. The label says "1 shot flagged invalid" instead of "1 shot dropped"; an invalid run's total is still marked provisional with its reason. The highest average fps counts every measured shot.
+- The result image never said why a run was invalid when the reason was run-wide (a flag with no shot, such as `PRESET_MISMATCH`). The legend's Invalid line now starts with the run's own reasons, code and detail ("whole run: preset mismatch (PRESET_MISMATCH): upscaler: run 'dlss', wanted 'fsr'"), then each invalid shot's.
+- Arbor-mix locked builds (`victory-locked`) were judged against preset settings they cannot apply: their built-in output and upscaler, read back from the play log, made `PRESET_MISMATCH` (invalid) on any preset that asked for something else. A setting the port's profile cannot set is now `SETTINGS_UNCONTROLLED` (a warning: "ran at its own defaults"), never a mismatch, on every port. Unverified in game.
+
+### Changed
+
+- A port's first run estimates its load times from other ports' recorded loading on this machine (`load-stats.json`: launch to title, title to world), else from realistic defaults (title 26, world 42, settle 26, camera 10 s), instead of fixed 60/90/60 s: a MiniVI short run's estimate goes from 363 s to about 233 s (241 s actual).
+- MiniVI no longer gets three switches it does not have (`VICTORY_LIVE_FILE`, `VICTORY_SCRIPTED_INPUT_ONLY`, `VICTORY_ADVISOR_FIRST`).
+
 ## [1.0.9] - 2026-12-05
 
 ### Changed
