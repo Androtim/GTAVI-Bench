@@ -51,6 +51,14 @@ pub const FAULT_HANG_AFTER_CLOSE: &str = "hang-after-close";
 pub const FAULT_UNPIN_MID_RUN: &str = "unpin-mid-run";
 /// The flag and failure prefix of a run without a verified camera pin.
 pub const CAMERA_NOT_PINNED: &str = "CAMERA_NOT_PINNED";
+/// The refusal of a run whose launch would name the user's own layer data (never allowed).
+pub const OWNER_DATA_NAMED: &str = "OWNER_DATA_NAMED";
+
+/// The words of that refusal, naming the variables (prewarmrun::owner_data_named).
+fn owner_data_refusal(named: &[String]) -> String {
+    format!("The run was not started: {} would name your own layer data (its folder under %LOCALAPPDATA% or the owner-layer \
+             folders), which a test run must never use. Remove that from the port's profile or your environment.", named.join(", "))
+}
 /// How long the game runs after pinning before the pin is read back.
 const PIN_SETTLE: Duration = Duration::from_millis(300);
 /// A warm-up pass has no time limit (owner, 2026-12-04: "manual cancellation only"): its waits use this
@@ -368,9 +376,12 @@ pub(crate) struct RunPlan {
     /// The camera map the pin uses (None only with a `blocker`).
     pub camera_map: Option<PathBuf>,
     pub warnings: Vec<Value>,
-    /// Why the run is refused before the launch ([`camera_refusal`]): the launcher disables Run
-    /// with these words, `start` returns them as its error.
+    /// Why the run is refused before the launch ([`camera_refusal`], or a launch variable naming
+    /// the user's own layer data): the launcher disables Run with these words, `start` returns
+    /// them as its error.
     pub blocker: Option<String>,
+    /// The blocker's code: CAMERA_NOT_PINNED or OWNER_DATA_NAMED.
+    pub blocker_code: &'static str,
     /// Checks made for the plan that the run records as events at its start, warned or not
     /// (1.0.19: `nv-shader-heap`, [`nv_heap_check`]).
     pub start_events: Vec<Value>,
@@ -381,7 +392,8 @@ pub(crate) struct RunPlan {
 /// game the launcher or config.toml knows is used, or none (the launcher's plan). The shader
 /// cache is not part of it: [`cache_warning`] is added by the caller, which knows the cache as
 /// the run will find it.
-pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: bool, preset_id: &str, overrides: &Overrides) -> ServiceResult<RunPlan> {
+pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: bool, preset_id: &str, overrides: &Overrides,
+                       output_dir: &str) -> ServiceResult<RunPlan> {
     if !layer.exists() {
         return Err(err("unsupported-layer", "No port picked (or the path does not exist)."));
     }
@@ -460,6 +472,28 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
         .map(|why| if profile.has("camera_pin") { map_problem.unwrap_or(why) } else { why })
         .map(|why| camera_refusal(&why));
     let camera_map = if blocker.is_some() { None } else { camera_map };
+    let mut blocker_code = CAMERA_NOT_PINNED;
+    // the user's own layer data must stay out of the run: a launch variable (or the start folder)
+    // that names it refuses the run, for the CLI and the launcher alike (one check:
+    // prewarmrun::owner_data_named, the seed guard's folders). The launch as the run makes it,
+    // in this port build's own cache and home (read only)
+    let blocker = blocker.or_else(|| {
+        let (out_root, _) = svc.out_root(output_dir);
+        let croot = svc.cache_root(&out_root);
+        let dirs = svc.port_dirs(&croot, &out_root, &profile, Some(&layer_exe));
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        let run = out_root.join("<run folder>");
+        let (le, ge, rd, cd, hd, sd) = (s(&layer_exe), game_exe.as_deref().map(s).unwrap_or_default(), s(&run), s(&dirs.cache), s(&dirs.home),
+                                        s(&run.join("data")));
+        let paths = layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd, save_dir: Some(&sd), home_dir: Some(&hd) };
+        let lp = layers::launch_plan(&profile, &resolved.settings, &paths, None);
+        let extras = layers::launch_extras(&profile, &paths);
+        let named = crate::prewarmrun::owner_data_named(&profile, &lp.env, extras.cwd.as_deref());
+        (!named.is_empty()).then(|| {
+            blocker_code = OWNER_DATA_NAMED;
+            owner_data_refusal(&named)
+        })
+    });
     // nothing presses A for this port
     let scenario = defs::load_scenario(&svc.scenario_id(), &svc.src).map_err(|e| err("io", e.to_string()))?;
     warnings.extend(press_a_warning(&profile, &scenario.data));
@@ -486,22 +520,25 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
     let (heap_warning, heap_event) = nv_heap_check(&profile, &exe_path, nvidia, &bench_win::nvdrs::shader_heap);
     warnings.extend(heap_warning);
     start_events.extend(heap_event);
-    Ok(RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings, blocker, start_events })
+    Ok(RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings, blocker, blocker_code, start_events })
 }
 
 /// The warnings the launcher shows before Run (and again on the confirm) for this port, game
 /// folder and preset: [`plan_run`]'s, and the shader cache's as Run would find it. Empty when no
 /// run could start (the launcher says why elsewhere). `short_run`: the cache is judged for the short
 /// run's shot set, as the cache banner judges it (a cache a short warm-up made is warm for it only).
-pub(crate) fn plan_warnings(svc: &RealService, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool)
-    -> Vec<PlanWarning> {
-    let Ok(plan) = plan_run(svc, layer, game, false, preset_id, overrides) else { return vec![] };
+/// `output`: the results folder the run would use (CLI `--output`), else the saved one. Nothing is
+/// written ([`RealService::port_dirs`] only reads).
+pub(crate) fn plan_warnings(svc: &RealService, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool,
+                            output: Option<&str>) -> Vec<PlanWarning> {
+    let cfg_out = output.map(str::to_string)
+        .unwrap_or_else(|| crate::service::Service::load_config(svc).ok().map(|c| c.output_dir).unwrap_or_default());
+    let Ok(plan) = plan_run(svc, layer, game, false, preset_id, overrides, &cfg_out) else { return vec![] };
     // a refusal comes first: the launcher disables Run with its words
     if let Some(b) = &plan.blocker {
-        return vec![PlanWarning { code: CAMERA_NOT_PINNED.into(), text: b.clone(), blocks: true }];
+        return vec![PlanWarning { code: plan.blocker_code.into(), text: b.clone(), blocks: true }];
     }
     let mut w = plan.warnings;
-    let cfg_out = crate::service::Service::load_config(svc).ok().map(|c| c.output_dir).unwrap_or_default();
     let (out_root, _) = svc.out_root(&cfg_out);
     let croot = svc.cache_root(&out_root);
     // the port build's own cache and home, as the run would pick them (docs/DESIGN.md, "Cache and home per port")
@@ -932,11 +969,12 @@ pub(crate) fn apply_port_switches(argv: &mut Vec<String>, env: &mut IndexMap<Str
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
     // everything known before the launch, warnings included: the same plan the launcher showed
     // before Run (plan_warnings)
-    let RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings: mut start_warnings, blocker, start_events } =
-        plan_run(svc, Path::new(&req.layer_path), Path::new(&req.game_path), true, &req.preset_id, &req.overrides)?;
+    let RunPlan { det, profile, layer_exe, game_exe, preset, resolved, pw_plan, camera_map, warnings: mut start_warnings, blocker, blocker_code,
+                  start_events } =
+        plan_run(svc, Path::new(&req.layer_path), Path::new(&req.game_path), true, &req.preset_id, &req.overrides, &req.output_dir)?;
     // refused before anything is launched (the launcher said so and disabled Run)
     if let Some(b) = blocker {
-        return Err(err("camera-not-pinned", b));
+        return Err(err(if blocker_code == OWNER_DATA_NAMED { "owner-data-named" } else { "camera-not-pinned" }, b));
     }
     let game_exe = game_exe.ok_or_else(|| err("bad-game-folder", "The game folder does not hold the game executable."))?;
     let ctx_profile_family = family_of(&profile.title, &profile.id);
@@ -963,7 +1001,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let (out_root, out_label) = svc.out_root(&req.output_dir);
     let croot = svc.cache_root(&out_root);
     // this port build's own cache and home (docs/DESIGN.md, "Cache and home per port")
-    let dirs = svc.port_dirs(&croot, &out_root, &profile, Some(&layer_exe));
+    let dirs = svc.port_dirs_for_run(&croot, &out_root, &profile, Some(&layer_exe));
     let cache_folders = dirs.event();
     let (cache_dir, home) = (dirs.cache, dirs.home);
     let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, Some(&game_exe), shot_set);

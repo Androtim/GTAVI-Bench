@@ -472,8 +472,14 @@ impl RealService {
     /// "Cache and home per port"): one pair per port build, never shared between two ports, so two
     /// forks never mix (or delete, as HITMAN-V7's own launcher does) one another's pipelines and
     /// marks. `out_root` holds the runs that tell whose the folders made before this are.
+    /// A port build's cache and home, read only (plans, the launcher's checks): nothing is written.
     pub(crate) fn port_dirs(&self, croot: &Path, out_root: &Path, profile: &layers::Profile, layer_exe: Option<&Path>) -> crate::portdirs::PortDirs {
-        crate::portdirs::resolve(croot, out_root, &self.scenario_id(), profile, layer_exe)
+        crate::portdirs::resolve(croot, out_root, &self.scenario_id(), profile, layer_exe, false)
+    }
+
+    /// The same for a run's start, which records the decision in the folder map.
+    pub(crate) fn port_dirs_for_run(&self, croot: &Path, out_root: &Path, profile: &layers::Profile, layer_exe: Option<&Path>) -> crate::portdirs::PortDirs {
+        crate::portdirs::resolve(croot, out_root, &self.scenario_id(), profile, layer_exe, true)
     }
 }
 
@@ -1034,7 +1040,12 @@ impl Service for RealService {
 
     fn plan_warnings_for(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool)
         -> ServiceResult<Vec<PlanWarning>> {
-        Ok(crate::runner::plan_warnings(self, layer, game, preset_id, overrides, short_run))
+        Ok(crate::runner::plan_warnings(self, layer, game, preset_id, overrides, short_run, None))
+    }
+
+    fn plan_warnings_in(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool, output: Option<&str>)
+        -> ServiceResult<Vec<PlanWarning>> {
+        Ok(crate::runner::plan_warnings(self, layer, game, preset_id, overrides, short_run, output))
     }
 
     fn old_caches(&self, layer: Option<&Path>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {
@@ -1264,27 +1275,15 @@ impl Service for RealService {
         }));
         out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),
             prof.capabilities()["frame_log_summary"].as_str().map(|s| format!("; summary {s}")).unwrap_or_default()));
-        // the user's own layer data must stay out of the run (NVIDIA's runtime files are only loaded,
-        // never written: naming the user's copy is allowed)
-        let lad = std::env::var("LOCALAPPDATA").unwrap_or_default();
-        let owner_victory = format!("{}\\", Path::new(&lad).join("victory").to_string_lossy().to_lowercase());
-        // the upscaler runtime the profile names (AMD's FidelityFX, Intel's XeSS, NVIDIA's DLSS files) is only loaded as well
-        let runtime_env = prof.data.pointer("/launch/runtime/env").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        // `[launch] read_only_env`: variables naming a folder of the port's own program files, only
-        // loaded from (larp's LARP_FSR_PATH = <port folder>\fsr, AMD's FidelityFX DLLs), like the runtime above
-        let read_only: Vec<String> = prof.data.pointer("/launch/read_only_env").and_then(|v| v.as_array()).into_iter().flatten()
-            .filter_map(|v| v.as_str().map(String::from)).collect();
-        let touches_owner = lp.env.iter().filter(|(k, _)| (runtime_env.is_empty() || **k != runtime_env) && !read_only.iter().any(|r| r.eq_ignore_ascii_case(k)))
-            .map(|(_, v)| v).chain(extras.cwd.iter()).any(|v| {
-            let v = format!("{}\\", v.replace('/', "\\").to_lowercase());
-            let runtime = v.contains("\\nvidia-sdk\\") || v.contains("\\streamline\\");
-            !runtime && ((!lad.is_empty() && v.starts_with(&owner_victory)) || v.contains("\\gtavi-owner-layers\\"))
-        });
+        // the user's own layer data must stay out of the run: the check runner::plan_run makes for
+        // the launcher too (prewarmrun::owner_data_named; the runtime and read_only_env are exempt)
+        let named = crate::prewarmrun::owner_data_named(&prof, &lp.env, extras.cwd.as_deref());
         let redirected = lp.env.contains_key("LOCALAPPDATA");
         out.lines.push(format!("isolation: home {}, cache {}, save copy in the run folder, LOCALAPPDATA {}{}", hd, cd,
-            if redirected { "redirected" } else { "the user's (not redirected)" }, if touches_owner { "; WARNING: a variable names the user's own layer data" } else { "" }));
-        if touches_owner {
-            out.blockers.push("a launch variable names the user's own layer data (never allowed)".into());
+            if redirected { "redirected" } else { "the user's (not redirected)" },
+            if named.is_empty() { String::new() } else { format!("; WARNING: {} names the user's own layer data", named.join(", ")) }));
+        if !named.is_empty() {
+            out.blockers.push(format!("a launch variable names the user's own layer data (never allowed): {}", named.join(", ")));
         }
         // PortWatch: the game's output must be able to reach 3840x2160
         if portwatch::is_portwatch(&preset) {

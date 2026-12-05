@@ -93,14 +93,44 @@ pub(crate) fn register(registry: &Path, cache_dir: &Path, profile: &str, when_ut
     let _ = std::fs::write(registry, serde_json::to_string_pretty(&json!({"schema": "gtavi-bench/cache-registry/1", "caches": list})).unwrap_or_default());
 }
 
-/// The owner's own caches: never a seed source.
-fn owner_roots(profile: &layers::Profile) -> Vec<String> {
+/// The user's own layer data folders (%LOCALAPPDATA%\victory, revictory, leonida,
+/// GTAVI-owner-layers and the profile's own prefix folder): never a seed source, never named by a
+/// launch ([`owner_data_named`]).
+pub(crate) fn owner_roots(profile: &layers::Profile) -> Vec<String> {
     let Ok(local) = std::env::var("LOCALAPPDATA") else { return vec![] };
     let mut names = vec!["victory".to_string(), "revictory".into(), "leonida".into(), "GTAVI-owner-layers".into()];
     if let Some(p) = profile.data.get("prefix").and_then(|v| v.as_str()).filter(|p| !p.is_empty()) {
         names.push(p.to_lowercase());
     }
     names.into_iter().map(|n| Path::new(&local).join(n).to_string_lossy().into_owned()).collect()
+}
+
+/// The launch variables (and "the start folder") that name the user's own layer data: a value
+/// under one of [`owner_roots`] or in a `gtavi-owner-layers` folder. Exempt: the upscaler runtime
+/// the profile names (`[launch.runtime] env`; NVIDIA's DLSS files, AMD's, Intel's: only loaded),
+/// `[launch] read_only_env` (a folder of the port's own program files, only loaded from: larp's
+/// LARP_FSR_PATH), and NVIDIA SDK/Streamline folders. Empty: nothing of the user's is named.
+/// The plan refuses the run otherwise (runner::plan_run, the CLI plan's isolation line).
+pub(crate) fn owner_data_named(profile: &layers::Profile, env: &indexmap::IndexMap<String, String>, cwd: Option<&str>) -> Vec<String> {
+    owner_data_named_in(profile, env, cwd, &owner_roots(profile))
+}
+
+fn owner_data_named_in(profile: &layers::Profile, env: &indexmap::IndexMap<String, String>, cwd: Option<&str>, roots: &[String]) -> Vec<String> {
+    let norm = |v: &str| format!("{}\\", v.replace('/', "\\").trim_end_matches('\\').to_lowercase());
+    let roots: Vec<String> = roots.iter().map(|r| norm(r)).collect();
+    let names = |v: &str| {
+        let v = norm(v);
+        let runtime = v.contains("\\nvidia-sdk\\") || v.contains("\\streamline\\");
+        !runtime && (roots.iter().any(|r| v.starts_with(r)) || v.contains("\\gtavi-owner-layers\\"))
+    };
+    let runtime_env = profile.data.pointer("/launch/runtime/env").and_then(|v| v.as_str()).unwrap_or("");
+    let read_only: Vec<&str> = profile.data.pointer("/launch/read_only_env").and_then(|v| v.as_array()).into_iter().flatten()
+        .filter_map(|v| v.as_str()).collect();
+    env.iter()
+        .filter(|(k, _)| (runtime_env.is_empty() || !k.eq_ignore_ascii_case(runtime_env)) && !read_only.iter().any(|r| r.eq_ignore_ascii_case(k)))
+        .filter(|(_, v)| names(v)).map(|(k, _)| k.clone())
+        .chain(cwd.filter(|c| names(c)).map(|_| "the start folder".to_string()))
+        .collect()
 }
 
 /// The translator of a cache folder against this executable (F), "unknown" for a port whose
@@ -966,6 +996,30 @@ mod nofull_tests {
     fn profile(id: &str) -> layers::Profile {
         let src = bench_core::defs::Source::embedded();
         layers::load_profiles(&src).unwrap().get(id).unwrap_or_else(|| panic!("no profile {id}")).clone()
+    }
+
+    /// 1.0.19 review: one check for the CLI plan and the launcher's runs, over the seed guard's
+    /// folders (victory, revictory, leonida, GTAVI-owner-layers, the profile's prefix folder).
+    #[test]
+    fn a_launch_that_names_the_users_layer_data_is_found_and_program_folders_are_exempt() {
+        let larp = profile("larp");
+        let roots: Vec<String> = ["victory", "revictory", "leonida", "GTAVI-owner-layers", "larp"].iter()
+            .map(|n| format!(r"C:\Users\Alex\AppData\Local\{n}")).collect();
+        let env = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<indexmap::IndexMap<_, _>>();
+        let ours = env(&[("LARP_CACHE_DIR", r"C:\Users\Alex\Documents\GTAVI-Bench\cache\standard-larp"), ("LOCALAPPDATA", r"C:\B\home/localappdata")]);
+        assert!(owner_data_named_in(&larp, &ours, Some(r"C:\B\run"), &roots).is_empty());
+        for dir in [r"C:\Users\Alex\AppData\Local\revictory\cache", r"C:\Users\Alex\AppData\Local\leonida", "C:/Users/Alex/AppData/Local/larp/data",
+                    r"C:\Users\Alex\AppData\Local\victory\cache", r"D:\x\GTAVI-owner-layers\darner\home"] {
+            assert_eq!(owner_data_named_in(&larp, &env(&[("LARP_DATA_DIR", dir)]), None, &roots), vec!["LARP_DATA_DIR".to_string()], "{dir}");
+        }
+        // the start folder too
+        assert_eq!(owner_data_named_in(&larp, &ours, Some(r"C:\Users\Alex\AppData\Local\larp"), &roots), vec!["the start folder".to_string()]);
+        // a folder that only starts with a root's name is not under it
+        assert!(owner_data_named_in(&larp, &env(&[("LARP_X", r"C:\Users\Alex\AppData\Local\victory-other")]), None, &roots).is_empty());
+        // exempt: read_only_env (larp's FSR DLLs beside its exe), the runtime switch, NVIDIA SDK folders
+        let exempt = env(&[("LARP_FSR_PATH", r"C:\Users\Alex\AppData\Local\larp\bin\fsr"), ("LARP_DLSS_PATH", r"C:\Users\Alex\AppData\Local\larp\bin\dlss"),
+                           ("LARP_SL", r"C:\Users\Alex\AppData\Local\victory\nvidia-sdk\x")]);
+        assert!(owner_data_named_in(&larp, &exempt, None, &roots).is_empty());
     }
 
     /// 1.0.13: only the locked build's own full preload is skipped by its mark, written in Bench's

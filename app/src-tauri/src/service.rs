@@ -138,6 +138,14 @@ pub trait Service: Send + Sync + 'static {
         self.plan_warnings(layer, game, preset_id, overrides)
     }
 
+    /// The same for the results folder `output` (CLI `launch --output`; None: the saved one), where
+    /// the run would find its cache. The default ignores it.
+    fn plan_warnings_in(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool, output: Option<&str>)
+        -> ServiceResult<Vec<PlanWarning>> {
+        let _ = output;
+        self.plan_warnings_for(layer, game, preset_id, overrides, short_run)
+    }
+
     /// Start a run in the background and return at once. One run at a time
     /// (`code: "busy"` otherwise). Events go to `sink`; `finished` is always called.
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle>;

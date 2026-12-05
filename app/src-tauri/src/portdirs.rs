@@ -77,9 +77,11 @@ pub(crate) fn first_run(out_root: &Path, profile: &str) -> Option<portdirs::Firs
 }
 
 /// The folders of `profile`'s port build `layer_exe` (see the module): the map's entry, the
-/// profile's legacy folders for the port that made them, else its own; the decision is written to
-/// the map once. Without a port exe: the profile's legacy folders (nothing is written).
-pub(crate) fn resolve(croot: &Path, out_root: &Path, scenario: &str, profile: &layers::Profile, layer_exe: Option<&Path>) -> PortDirs {
+/// profile's legacy folders for the port that made them, else its own. `write`: the decision is
+/// written to the map once (a run's start only); a plan, the launcher's cache check or its
+/// warnings only read (the same facts give the same decision, and nothing is created). Without a
+/// port exe: the profile's legacy folders (nothing is written).
+pub(crate) fn resolve(croot: &Path, out_root: &Path, scenario: &str, profile: &layers::Profile, layer_exe: Option<&Path>, write: bool) -> PortDirs {
     let (lc, lh) = portdirs::legacy_names(scenario, &profile.id);
     let Some(exe) = layer_exe else {
         return PortDirs { cache: croot.join(lc), home: croot.join(lh), how: "no port exe".into(),
@@ -102,7 +104,7 @@ pub(crate) fn resolve(croot: &Path, out_root: &Path, scenario: &str, profile: &l
             .and_then(|c| bench_win::shadercache::read_stamp(&croot.join(c)))
             .and_then(|s| s["layer_exe_sha256"].as_str().map(String::from));
         if let Some(c) = portdirs::claim_shared(&map, &profile.id, &id, &shared, sha.as_deref(), stamp_sha.as_deref(), &now) {
-            if let Some(m) = &c.map {
+            if let Some(m) = c.map.as_ref().filter(|_| write) {
                 let _ = write_map(croot, m);
             }
             return PortDirs { cache: croot.join(&c.cache), home: croot.join(&c.home), how: c.how, why: c.why, port: key };
@@ -112,7 +114,7 @@ pub(crate) fn resolve(croot: &Path, out_root: &Path, scenario: &str, profile: &l
     let first = if portdirs::needs_first_run(&map, &key, &lc, lce, lhe) { first_run(out_root, &profile.id) } else { None };
     let facts = portdirs::Facts { map: &map, legacy_cache_exists: lce, legacy_home_exists: lhe, first_run: first };
     let c = portdirs::choose(scenario, &profile.id, &id, sha.as_deref(), &facts, &now);
-    if let Some(m) = &c.map {
+    if let Some(m) = c.map.as_ref().filter(|_| write) {
         // a map that cannot be written: the same decision is made again next time (same facts)
         let _ = write_map(croot, m);
     }
@@ -173,25 +175,25 @@ mod tests {
         run(&out, "20261205-012222-arbor-standard-portwatch", "victory", &sha(&fps));
         run(&out, "20261205-060042-arbor-standard-portwatch", "victory-locked", &sha(&fps));
         // Arbor's plain build first: folders of its own
-        let a = resolve(&croot, &out, "standard", &profile("victory"), Some(&plain));
+        let a = resolve(&croot, &out, "standard", &profile("victory"), Some(&plain), true);
         let id = portdirs::port_id(&plain.to_string_lossy());
         assert_eq!(a.names(), (format!("standard-victory-arbor-{}", id.hash8), format!("home-victory-arbor-{}", id.hash8)));
         assert_eq!(a.how, "new");
         assert!(!a.cache.exists(), "resolving makes no folder");
         // kilo-nvidia keeps standard and home-victory, untouched
-        let k = resolve(&croot, &out, "standard", &profile("victory"), Some(&kilo));
+        let k = resolve(&croot, &out, "standard", &profile("victory"), Some(&kilo), true);
         assert_eq!((k.names(), k.how.as_str()), (("standard".into(), "home-victory".into()), "legacy"));
         assert_eq!(std::fs::read(croot.join("standard").join("keep.bin")).unwrap(), b"kilo");
         // Arbor's locked build keeps the victory-locked pair, Darner its own
-        let l = resolve(&croot, &out, "standard", &profile("victory-locked"), Some(&fps));
+        let l = resolve(&croot, &out, "standard", &profile("victory-locked"), Some(&fps), true);
         assert_eq!((l.names(), l.how.as_str()), (("standard-victory-locked".into(), "home-victory-locked".into()), "legacy"));
-        let dn = resolve(&croot, &out, "standard", &profile("darner"), Some(&darner));
+        let dn = resolve(&croot, &out, "standard", &profile("darner"), Some(&darner), true);
         assert_eq!(dn.names(), ("standard-darner".into(), "home-darner".into()));
         // written once: the next time it is the map's, with the same folders
         let map = read_map(&croot);
         assert_eq!(map["schema"], portdirs::MAP_SCHEMA);
         assert_eq!(map["ports"].as_object().unwrap().len(), 4);
-        let k2 = resolve(&croot, &out, "standard", &profile("victory"), Some(&kilo));
+        let k2 = resolve(&croot, &out, "standard", &profile("victory"), Some(&kilo), true);
         assert_eq!((&k2.cache, k2.how.as_str()), (&k.cache, "mapped"));
         let e = k2.event();
         assert_eq!((e["event"].as_str(), e["cache"].as_str(), e["home"].as_str()), (Some("cache-folders"), Some("standard"), Some("home-victory")));
@@ -211,12 +213,12 @@ mod tests {
         let croot = out.join("cache");
         let a = exe(d.path(), r"a\VIctory-NVIDIA\victory.exe", b"a");
         let b = exe(d.path(), r"b\Arbor-mix\victory.exe", b"b");
-        let ra = resolve(&croot, &out, "standard", &profile("victory"), Some(&a));
-        let rb = resolve(&croot, &out, "standard", &profile("victory"), Some(&b));
+        let ra = resolve(&croot, &out, "standard", &profile("victory"), Some(&a), true);
+        let rb = resolve(&croot, &out, "standard", &profile("victory"), Some(&b), true);
         assert_ne!(ra.cache, rb.cache);
         assert_ne!(ra.home, rb.home);
         assert!(ra.names().0.starts_with("standard-victory-victory-nvidia-"), "{:?}", ra.names());
-        let none = resolve(&croot, &out, "standard", &profile("victory"), None);
+        let none = resolve(&croot, &out, "standard", &profile("victory"), None, true);
         assert_eq!(none.names(), ("standard".into(), "home-victory".into()));
     }
 
@@ -236,20 +238,35 @@ mod tests {
         write_map(&croot, &json!({"schema": portdirs::MAP_SCHEMA, "ports": {portdirs::map_key("victory-locked", &shared):
             {"profile": "victory-locked", "port": shared.slug, "cache": sc, "home": sh, "how": "new"}}})).unwrap();
         let lp = profile("victory-locked");
-        let f = resolve(&croot, &out, "standard", &lp, Some(&fps));
-        let p = resolve(&croot, &out, "standard", &lp, Some(&pw));
+        let f = resolve(&croot, &out, "standard", &lp, Some(&fps), true);
+        let p = resolve(&croot, &out, "standard", &lp, Some(&pw), true);
         assert_eq!((p.names(), p.how.as_str()), ((sc.clone(), sh.clone()), "claimed"));
         assert_ne!(f.cache, p.cache);
         assert_ne!(f.home, p.home);
         assert_eq!(f.how, "new");
         assert!(f.names().0.starts_with("standard-victory-locked-arbor-mix-fps-v1-0-1-"), "{:?}", f.names());
         // mapped from now on
-        assert_eq!(resolve(&croot, &out, "standard", &lp, Some(&pw)).how, "mapped");
-        assert_eq!(resolve(&croot, &out, "standard", &lp, Some(&fps)).cache, f.cache);
+        assert_eq!(resolve(&croot, &out, "standard", &lp, Some(&pw), true).how, "mapped");
+        assert_eq!(resolve(&croot, &out, "standard", &lp, Some(&fps), true).cache, f.cache);
         // a profile whose settings are not compiled in keeps one pair per port folder
-        let a = resolve(&croot, &out, "standard", &profile("victory"), Some(&fps));
-        let b = resolve(&croot, &out, "standard", &profile("victory"), Some(&pw));
+        let a = resolve(&croot, &out, "standard", &profile("victory"), Some(&fps), true);
+        let b = resolve(&croot, &out, "standard", &profile("victory"), Some(&pw), true);
         assert_eq!(a.cache, b.cache);
+    }
+
+    /// A plan, the launcher's cache check and its warnings only read: no map, no cache root made;
+    /// the run's start then makes the same decision and writes it.
+    #[test]
+    fn resolving_for_a_plan_writes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("out");
+        let croot = out.join("cache");
+        let a = exe(d.path(), r"a\VIctory-NVIDIA\victory.exe", b"a");
+        let plan = resolve(&croot, &out, "standard", &profile("victory"), Some(&a), false);
+        assert!(!croot.exists(), "a plan made the cache root");
+        let run = resolve(&croot, &out, "standard", &profile("victory"), Some(&a), true);
+        assert_eq!((plan.cache, plan.home), (run.cache.clone(), run.home.clone()));
+        assert!(croot.join(portdirs::MAP_FILE).is_file());
     }
 
     #[test]
