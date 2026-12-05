@@ -1906,7 +1906,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "run_summary": summary,
         "host_context": host,
         "validity": {"valid": run_valid, "flags": flags.out()},
-        "recording": {"video": run.video},
+        "recording": match crate::runfolder::evidence_screenshot(&run.folder) {
+            Some(e) => json!({"video": run.video, "evidence_screenshot": e}),
+            None => json!({"video": run.video}),
+        },
         "notes": notes,
     });
     // Python's dict literal has "save" twice in provenance: the later value wins, the first position stays

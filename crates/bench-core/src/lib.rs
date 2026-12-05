@@ -32,6 +32,7 @@ pub mod pyfmt;
 pub mod ready;
 pub mod title;
 pub mod report;
+pub mod resample;
 pub mod retention;
 pub mod runfolder;
 pub mod segcols;

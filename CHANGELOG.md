@@ -4,6 +4,13 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Added
+
+- The result image shows three run facts (owner), in a right half beside the info lines, which now wrap to the left half: time played (the game process's time from launch to exit), the highest average fps (the best counted shot, named) and VRAM used by the game (dedicated, peak, with its median; shared GPU memory said apart, never added). A caption names the process the figures are for; each says "not measured" when its source is missing. The RAM card adds Task Manager's figure for the game ("Task Manager's Memory column: 8.1 GiB peak", the private working set).
+- "Produce evidence screenshot" in the launcher's main menu, on by default (`--no-evidence-screenshot` on the CLI): one screenshot of the house yard and drive at the middle of its measured window, saved as `evidence-screenshot.png` beside the HTML at the run's output resolution. A window capture smaller than that is resized to it (Lanczos-3), and the report and the result image say "upscaled from WxH". The shot is one setting in the path (`evidence_screenshot_shot`).
+
 ## [1.0.7] - 2026-12-05
 
 ### Changed

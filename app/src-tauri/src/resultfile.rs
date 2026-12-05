@@ -71,6 +71,8 @@ pub fn get(run_dir: &Path) -> Option<Finalized> {
 fn is_ours(name: &str) -> bool {
     (name.starts_with("GTAVI-Bench ") && (name.ends_with(".html") || name.ends_with(".png") || name.ends_with("-mosaic.jpg")))
         || name == bench_core::pmlog::FILE
+        // the evidence screenshot stays beside the HTML (kept when data/ goes)
+        || name == bench_win::stills::EVIDENCE_FILE
 }
 
 /// Move every top-level entry of the run folder into data/ (the port's own `data` folder as

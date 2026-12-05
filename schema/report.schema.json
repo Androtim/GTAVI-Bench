@@ -1640,6 +1640,60 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "evidence_screenshot": {
+          "type": "object",
+          "description": "Additive (2026-12-05): the evidence screenshot (\"Produce evidence screenshot\", on by default): the path's evidence_screenshot_shot at its steady moment (the shot's middle, the grab of its still), saved after the measured pass as file (evidence-screenshot.png beside the HTML). source window: the game window's picture (Windows Graphics Capture) at captured_width x captured_height; when smaller than the run's output resolution (target) it is resized to it with filter Lanczos-3 and upscaled_from says from what size. width x height: the saved file. file null with error: not saved, and why.",
+          "required": [
+            "file"
+          ],
+          "properties": {
+            "file": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "present": {
+              "type": "boolean"
+            },
+            "shot": {
+              "type": "string"
+            },
+            "shot_title": {
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "window",
+                "port"
+              ]
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            },
+            "captured_width": {
+              "type": "integer"
+            },
+            "captured_height": {
+              "type": "integer"
+            },
+            "upscaled_from": {
+              "type": "string"
+            },
+            "filter": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
         "frame_time_log": {
           "type": "object",
           "description": "Additive (2026-12-04): the run's frame-time log in PresentMon's CSV format, written when the run folder is finished. file: frame-time-log.csv beside the HTML (kept by the retention), or null with reason (e.g. Bench not run as administrator). source: bench (Bench's own present capture, the columns PresentMon 2.6.0 writes with --v1_metrics, the measured pass of the main swap chain) or presentmon (the user's PresentMon CSV, copied unchanged). full_capture: data/frame-time-log-full.csv (the whole capture; a raw file).",

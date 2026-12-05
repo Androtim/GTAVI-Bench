@@ -575,7 +575,8 @@ To run it exactly: ${ne.hint}` : ""),
 
   async function startRun(warmup, only) {
     const req = { layerPath: cfg.layerPath, gamePath: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides,
-      outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, video: cfg.video, warmup, advanced: cfg.advanced };
+      outputDir: cfg.outputDir || info.defaultOutputDir, overlay: cfg.overlay, video: cfg.video,
+      evidenceScreenshot: cfg.evidenceScreenshot, warmup, advanced: cfg.advanced };
     finished = false;
     warmOnly = only;
     warmingFor = only ? warmKey() : "";
@@ -858,12 +859,14 @@ To run it exactly: ${ne.hint}` : ""),
     $("output").value = cfg.outputDir || info.defaultOutputDir; $("output").placeholder = info.defaultOutputDir;
     $("overlay").checked = cfg.overlay;
     $("video").checked = cfg.video;
+    $("evidence-screenshot").checked = cfg.evidenceScreenshot;
     fillPresetSelect();
 
     bindInput("layer", "layerPath"); bindInput("game", "gamePath"); bindInput("output", "outputDir");
     $("preset").addEventListener("change", () => setField("presetId", $("preset").value));
     $("overlay").addEventListener("change", () => setField("overlay", $("overlay").checked));
     $("video").addEventListener("change", () => setField("video", $("video").checked));
+    $("evidence-screenshot").addEventListener("change", () => setField("evidenceScreenshot", $("evidence-screenshot").checked));
     $("browse-layer").addEventListener("click", () => browse("layer-file", "layerPath", cfg.layerPath));
     $("browse-layer-more").addEventListener("click", (e) => { e.stopPropagation(); $("browse-layer-menu").hidden = !$("browse-layer-menu").hidden; });
     document.querySelectorAll("#browse-layer-menu button").forEach((b) => b.addEventListener("click", () => {

@@ -367,6 +367,29 @@ fn video_details(folder: &Path, meta: &Value, v: &mut Value) {
     }
 }
 
+/// The evidence screenshot's record (stills.json `evidence`, owner 2026-12-05) for the report's
+/// `recording.evidence_screenshot`: its file (beside the HTML; the run folder during the run, the
+/// folder above data/ after it), the saved and captured sizes and "upscaled from WxH" when
+/// resized. A record whose file is gone keeps its sizes with `present: false`; None: none asked.
+pub fn evidence_screenshot(folder: &Path) -> Option<Value> {
+    let sj: Value = serde_json::from_str(&read_text(&folder.join("stills.json"))).ok()?;
+    let e = sj.get("evidence").filter(|e| e.is_object())?;
+    let keep = ["file", "shot", "shot_title", "source", "width", "height", "captured_width", "captured_height", "upscaled_from", "filter", "target", "error"];
+    let mut m = serde_json::Map::new();
+    for k in keep {
+        if let Some(v) = e.get(k).filter(|v| !v.is_null()) {
+            m.insert(k.into(), v.clone());
+        }
+    }
+    if let Some(f) = e["file"].as_str() {
+        let present = folder.join(f).is_file() || folder.parent().is_some_and(|p| p.join(f).is_file());
+        m.insert("present".into(), json!(present));
+    } else {
+        m.insert("file".into(), Value::Null);
+    }
+    Some(Value::Object(m))
+}
+
 /// The shot a listed still belongs to, from its file name: `stills/<shot>-0.jpg` (the stills
 /// worker's first still, 2026-12-04: the `<shot>.jpg` copy is no longer written) or an older
 /// run's `stills/<shot>.jpg`.

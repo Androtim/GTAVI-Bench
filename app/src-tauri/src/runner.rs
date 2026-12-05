@@ -236,6 +236,9 @@ pub(crate) struct Ctx {
     overlay_hide: bool,
     /// Record the game window (`[video] enabled` and the launcher's checkbox).
     video: bool,
+    /// "Produce evidence screenshot" (owner, 2026-12-05; on by default): the path's
+    /// `evidence_screenshot_shot` at its steady moment, saved beside the HTML.
+    evidence_screenshot: bool,
     video_opt: bench_win::video::VideoOptions,
     /// The window's PresentMon path (Settings, Advanced); empty: config.toml, then PATH.
     presentmon_path: String,
@@ -500,6 +503,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         saves_root: cfg["saves"]["root"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from),
         overlay: req.overlay, overlay_hide: req.advanced.overlay_hide_during_measurement,
         video: video_wanted(req.video, &cfg),
+        evidence_screenshot: req.evidence_screenshot,
         video_opt: video_options(&cfg),
         presentmon_path: req.advanced.presentmon_path.clone(),
         ready_timeout_s: (req.advanced.readiness_timeout_s > 0).then_some(f64::from(req.advanced.readiness_timeout_s)),
@@ -1272,6 +1276,37 @@ struct Sampler {
 
 /// Whether this run records the game window: off unless the launcher's checkbox (or `--video`) asks
 /// for it, or the tool config says `[video] enabled = true` (how an unattended harness turns it on).
+/// Save the evidence screenshot after the measured pass (never during it): the window capture of
+/// the path's evidence shot, resized to the run's output resolution when smaller (Lanczos-3), as
+/// `evidence-screenshot.png` beside the HTML. Its record goes to stills.json `evidence` (the report's
+/// `recording.evidence_screenshot`); without a picture the record says why, and an event says so.
+fn evidence_screenshot(ctx: &Ctx, run_dir: &Path, frame: Option<bench_win::stills::EvidenceFrame>, ev: &EventLog) -> Value {
+    let shot = defs::evidence_shot(&ctx.path.data);
+    let title = shot.as_deref().and_then(|id| defs::path_shots(&ctx.path.data).into_iter().find(|s| s["id"].as_str() == Some(id)))
+        .and_then(|s| s["title"].as_str().map(String::from));
+    let target = ctx.settings.get("output_resolution").and_then(Value::as_str).and_then(bench_core::resample::parse_size);
+    let rec = match frame {
+        None => json!({"file": null, "shot": shot, "error": "no picture of the shot was taken (the stills worker gave none for it)"}),
+        Some(f) => match bench_win::stills::write_evidence(run_dir, &f, target, title.as_deref()) {
+            Ok(r) => r,
+            Err(e) => json!({"file": null, "shot": shot, "error": e}),
+        },
+    };
+    let mut e = json!({"event": "evidence-screenshot"});
+    if let (Some(m), Some(r)) = (e.as_object_mut(), rec.as_object()) {
+        for k in ["file", "shot", "width", "height", "captured_width", "captured_height", "upscaled_from", "error"] {
+            if let Some(v) = r.get(k) {
+                m.insert(k.into(), v.clone());
+            }
+        }
+    }
+    if rec["file"].is_null() {
+        e["severity"] = json!("warn");
+    }
+    ev.ev(e);
+    rec
+}
+
 fn video_wanted(requested: bool, cfg: &Value) -> bool {
     requested || cfg["video"]["enabled"].as_bool().unwrap_or(false)
 }
@@ -3014,7 +3049,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ev.ev(json!({"event": "recorder", "status": "not started", "error": video_error}));
         }
         if win.visible && !warmup_pass {
-            stills = Some(bench_win::stills::Stills::start(win.hwnd, pid, ctx.video_opt.source, &run_dir));
+            let st = bench_win::stills::Stills::start(win.hwnd, pid, ctx.video_opt.source, &run_dir);
+            // the evidence screenshot: the full-size grab of its shot's still (the shot's middle)
+            if ctx.evidence_screenshot {
+                st.keep_evidence(defs::evidence_shot(&ctx.path.data).as_deref());
+            }
+            stills = Some(st);
         }
         // the progress overlay on the game window only: never on a hidden, minimised, tiny, helper or
         // preload window, which would leave it on the desktop (owner, 2026-12-04: it sat over
@@ -4430,6 +4470,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                              "softened": null, "samples": 0, "detail": "no still could be taken"}));
             }
         }
+        let evidence_frame = if ctx.evidence_screenshot { st.take_evidence(Duration::from_secs(10)) } else { None };
         let (all, contact) = st.finish(Duration::from_secs(20));
         let mut grab: Vec<f64> = all.iter().filter(|s| s.error.is_none()).map(|s| s.grab_ms).collect();
         grab.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -4441,9 +4482,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                             "width": s.width, "height": s.height})).collect();
         // no hero tag on the path: no hero still (the score card picks its own)
         let hero_rec = hero.as_ref().and_then(|h| shots_rec.iter().find(|r| r["shot"] == json!(h)).cloned());
-        let doc = json!({"schema": "gtavi-bench/stills/1", "note": "shot stills grabbed from the game window (not the video): the middle of each measured segment, and 1.5 s before its end",
+        let mut doc = json!({"schema": "gtavi-bench/stills/1", "note": "shot stills grabbed from the game window (not the video): the middle of each measured segment, and 1.5 s before its end",
                          "shots": shots_rec, "all": all, "contact_sheet": contact, "hero": hero_rec, "errors": errors,
                          "grab_ms": {"median": grab.get(grab.len() / 2), "max": grab.last()}});
+        if ctx.evidence_screenshot {
+            doc["evidence"] = evidence_screenshot(&ctx, &run_dir, evidence_frame, &ev);
+        }
         let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
         ev.ev(json!({"event": "stills", "taken": all.len() - errors.len(), "errors": errors.len(), "contact_sheet": contact,
                      "hero": doc["hero"]["file"], "grab_ms_median": doc["grab_ms"]["median"], "grab_ms_max": doc["grab_ms"]["max"]}));

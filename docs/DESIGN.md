@@ -1650,10 +1650,45 @@ and a violet-to-teal hairline border. Without stills the card uses the dark desi
 **Tiles.**
 
 - Score, average fps, load to world.
-- RAM used (the "Game RAM" tile): the game process's working set median (what is resident in RAM) in large type, with
-  private working set, private commit and dedicated VRAM median/peak under it (the private working
-  set alone excludes shared and mapped pages and misled the owner: 5.5 GiB beside a 12.2 GiB working
-  set and 25.3 GiB commit in hud1; scoring is unchanged) ("not measured" when missing).
+- RAM used (the "Game RAM" tile): the game process's private commit median in large type, with its
+  working set median/peak and Task Manager's figure (the private working set, peak) under it ("not
+  measured" when missing). Dedicated VRAM is in the run facts.
+
+**Info block and run facts** (owner, 2026-12-05). Under the port's name the card is split in two
+halves. The left half holds the info lines (the machine and bottleneck, the frame-time numbers, the
+game process's paging, the PC's available RAM, the start warnings and where the frame times came
+from), wrapped at their " · " parts to the half's width, each in its own colour. The right half
+holds three compact run-fact cards under a tiny caption naming the process ("THIS RUN · VICTORY.EXE:
+GAME + PORT IN ONE PROCESS"; the game's own process, never the whole PC). Each card shows a value, a
+label and one small line, or "not measured" when its source is missing:
+
+- Time played: the game process's time from launch to exit (`run.timeline_s`: launch to the first
+  3D frame, to the measuring start, to the close), e.g. "6 min 44 s".
+- Highest average fps: the best counted shot's average fps, with the shot's name.
+- VRAM used by the game: dedicated GPU memory, peak (`run_summary.memory.gpu_dedicated_gib`), with
+  its median; shared GPU memory is said beside it, never added to it.
+
+The game's RAM stays in the one RAM card at the top right: private commit (large), the working set
+(median / peak) and "Task Manager's Memory column: 8.1 GiB peak", the private working set, which is
+Task Manager's Details > Memory column for the game's exe. Under the facts, discreetly, the evidence
+screenshot's size when one was saved ("Evidence screenshot (House, yard and drive from across the
+lot): 3840x2160, upscaled from 2458x1353").
+
+**Evidence screenshot.** "Produce evidence screenshot" in the launcher's main menu (on by default, saved in the config;
+`--no-evidence-screenshot` on the CLI) saves one screenshot of the path's `evidence_screenshot_shot`
+(the standard path: `house-yard-wide`, the house yard and drive) as `evidence-screenshot.png` beside
+the HTML. It is the full-size grab of that shot's still, at the middle of its measured window, kept
+in memory and saved after the measured pass (never encoded while measuring).
+
+The grab is the game window's picture (Windows Graphics Capture), so its size is the window's client
+area. When that is smaller than the run's output resolution it is resized to it with a Lanczos-3
+filter: to the output size itself when the window is within 3 % of its shape (a port that stretches
+its output to the window, as DXGI's default scaling does), otherwise fitted inside it keeping its own
+shape. A capture already as large stays as is. The record (stills.json `evidence`, the report's
+`recording.evidence_screenshot`) gives the saved size, the captured size, `upscaled_from` and the
+filter. No release port lets a tool outside it read its own full-size frame today (kilo-nvidia only
+in diagnostics builds, Darner only with its `bench-remote` feature); `source: "port"` is kept for
+when one does.
 
 **The playable bar** runs to 60 fps (200 %), with ticks and one row of milestone labels.
 

@@ -68,6 +68,239 @@ fn short_cpu(m: &str) -> String {
     m.replace("AMD ", "").replace("Intel(R) Core(TM) ", "Core ").replace(" Processor", "").replace("-Core", "-core").trim().to_string()
 }
 
+/// Not measured: shown instead of a number, never a made-up value.
+pub const NOT_MEASURED: &str = "not measured";
+
+/// Seconds the game process ran, launch to exit: the report's timeline (launch to the first 3D
+/// frame, to the measuring start, to the close; the close is the process's exit). None when a
+/// part is missing (a crash before the world, an old report).
+pub fn time_played_s(rep: &Value) -> Option<f64> {
+    let tl = |a: &str, b: &str| f(rep, &format!("/run/timeline_s/{a}")).or_else(|| f(rep, &format!("/run/timeline_s/{b}")));
+    let s = tl("launch_to_first_3d_frame_s", "launch_to_world_s")? + tl("first_3d_frame_to_t0_s", "world_to_t0_s")? + f(rep, "/run/timeline_s/t0_to_close_s")?;
+    (s > 0.0).then_some(s)
+}
+
+/// "6 min 44 s", "48 s", "1 h 02 min".
+pub fn duration_words(s: f64) -> String {
+    let t = s.round() as i64;
+    match t {
+        t if t < 60 => format!("{t} s"),
+        t if t < 3600 => format!("{} min {:02} s", t / 60, t % 60),
+        t => format!("{} h {:02} min", t / 3600, (t % 3600) / 60),
+    }
+}
+
+/// The best shot's average fps and its name: the highest `frame_time.mean_fps` among the shots
+/// counted in the score (any measured shot when none is valid).
+pub fn best_shot_fps(rep: &Value) -> Option<(f64, String)> {
+    let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().collect();
+    let pick = |valid_only: bool| shots.iter().filter(|s| !valid_only || s["valid"] == true)
+        .filter_map(|s| f(s, "/frame_time/mean_fps").map(|v| (v, s["title"].as_str().filter(|t| !t.is_empty()).or(s["id"].as_str()).unwrap_or("shot").to_string())))
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    pick(true).or_else(|| pick(false))
+}
+
+/// One of the card's four run facts: a big value, a label and a detail line, all plain words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fact {
+    pub value: String,
+    pub label: String,
+    pub detail: String,
+    pub measured: bool,
+}
+
+/// Whose memory the figures are: "victory.exe: game + port in one process" (the game's own
+/// process, never the whole PC).
+pub fn process_words(rep: &Value) -> String {
+    let name = s(rep, "/process_scope/process_name");
+    let combined = s(rep, "/process_scope/label").is_some_and(|l| l.contains("combined"));
+    match (name, combined) {
+        (Some(n), true) => format!("{n}: game + port in one process"),
+        (Some(n), false) => format!("{n}: the game's own process"),
+        (None, _) => "the game's own process".into(),
+    }
+}
+
+/// The card's run facts, in order: time played, highest average fps, VRAM used by the game
+/// (dedicated, peak; shared GPU memory said separately, never added). Each says "not measured"
+/// when its source is missing. The game's RAM is the RAM card's ([`task_manager_line`]).
+pub fn facts(rep: &Value) -> Vec<Fact> {
+    let mem = |k: &str, w: &str| (s(rep, &format!("/run_summary/memory/{k}/status")).is_none_or(|st| st == "measured"))
+        .then(|| f(rep, &format!("/run_summary/memory/{k}/{w}"))).flatten();
+    let nm = |label: &str, detail: &str| Fact { value: NOT_MEASURED.into(), label: label.into(), detail: detail.into(), measured: false };
+    let mut out = vec![];
+    out.push(match time_played_s(rep) {
+        Some(t) => Fact { value: duration_words(t), label: "Time played".into(), detail: "game running, launch to exit".into(), measured: true },
+        None => nm("Time played", "game running, launch to exit"),
+    });
+    out.push(match best_shot_fps(rep) {
+        Some((v, name)) => Fact { value: format!("{v:.1} fps"), label: "Highest average fps".into(), detail: format!("best shot: {name}"), measured: true },
+        None => nm("Highest average fps", "the best shot's average"),
+    });
+    let shared = match (mem("gpu_shared_gib", "peak"), mem("gpu_shared_gib", "median")) {
+        (Some(p), _) => format!("shared GPU memory {p:.1} GiB peak, not added"),
+        (None, Some(m)) => format!("shared GPU memory {m:.1} GiB median, not added"),
+        _ => "shared GPU memory not measured".into(),
+    };
+    out.push(match (mem("gpu_dedicated_gib", "peak"), mem("gpu_dedicated_gib", "median")) {
+        (Some(p), m) => Fact { value: format!("{p:.1} GiB"), label: "VRAM used by the game (dedicated, peak)".into(),
+            detail: match m { Some(m) => format!("median {m:.1} GiB  \u{00b7}  {shared}"), None => shared }, measured: true },
+        (None, Some(m)) => Fact { value: format!("{m:.1} GiB"), label: "VRAM used by the game (dedicated, median)".into(), detail: shared, measured: true },
+        _ => nm("VRAM used by the game (dedicated)", &shared),
+    });
+    out
+}
+
+/// The RAM card's Task Manager line (owner, 2026-12-05): the game process's private working set,
+/// which is Task Manager's Details > Memory column for the game's exe, peak (median when only that).
+pub fn task_manager_line(rep: &Value) -> String {
+    let st = s(rep, "/run_summary/memory/private_working_set_gib/status");
+    let get = |w: &str| st.is_none_or(|x| x == "measured").then(|| f(rep, &format!("/run_summary/memory/private_working_set_gib/{w}"))).flatten();
+    match (get("peak"), get("median")) {
+        (Some(p), _) => format!("Task Manager's Memory column: {p:.1} GiB peak"),
+        (None, Some(m)) => format!("Task Manager's Memory column: {m:.1} GiB median"),
+        _ => format!("Task Manager's Memory column: {NOT_MEASURED}"),
+    }
+}
+
+/// The evidence screenshot's discreet card note: "Evidence screenshot (House, yard and drive):
+/// 3840x2160, upscaled from 2458x1353"; None without one.
+pub fn evidence_note(rep: &Value) -> Option<String> {
+    let e = rep.pointer("/recording/evidence_screenshot").filter(|e| e.is_object())?;
+    let (w, h) = (e["width"].as_u64()?, e["height"].as_u64()?);
+    let shot = e["shot_title"].as_str().or(e["shot"].as_str());
+    let mut t = format!("Evidence screenshot{}: {w}x{h}", shot.map(|s| format!(" ({s})")).unwrap_or_default());
+    match e["upscaled_from"].as_str() {
+        Some(src) => t.push_str(&format!(", upscaled from {src}")),
+        None if e["source"] == "port" => t.push_str(", the port's own frame"),
+        None => {}
+    }
+    Some(t)
+}
+
+/// The info block's two halves (units): the facts' width on the right, the gap between the halves.
+const FACTS_W: f32 = 330.0;
+const INFO_GAP: f32 = 18.0;
+/// The three fact cards: the first card's top (from the card's top), each card's height and gap.
+const FACTS_Y: f32 = 170.0;
+const FACT_H: f32 = 34.0;
+const FACT_GAP: f32 = 5.0;
+/// The info lines (left half): the first line's baseline, the line step and the font size.
+const INFO_Y: f32 = 219.0;
+const INFO_STEP: f32 = 15.0;
+const INFO_SIZE: f32 = 10.0;
+const SEP: &str = "  \u{00b7}  ";
+
+/// Pack labelled pieces (text, colour) into lines at most `max_w` wide, a " · " between pieces on
+/// one line; a piece wider than a line is broken between words. Each group starts a new line.
+fn wrap_pieces(c: &Canvas, font: &ab_glyph::FontArc, size: f32, groups: &[Vec<(String, u32)>], max_w: f32) -> Vec<Vec<(String, u32)>> {
+    let w = |t: &str| c.measure(font, size, t, 0.0);
+    let mut out: Vec<Vec<(String, u32)>> = vec![];
+    for g in groups.iter().filter(|g| !g.is_empty()) {
+        let mut line: Vec<(String, u32)> = vec![];
+        let mut used = 0.0;
+        for (text, col) in g {
+            // the piece's words, so an over-long piece breaks between them
+            let mut words: Vec<String> = vec![];
+            if w(text) <= max_w {
+                words.push(text.clone());
+            } else {
+                let mut cur = String::new();
+                for word in text.split(' ') {
+                    let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+                    if !cur.is_empty() && w(&next) > max_w {
+                        words.push(cur);
+                        cur = word.to_string();
+                    } else {
+                        cur = next;
+                    }
+                }
+                if !cur.is_empty() {
+                    words.push(cur);
+                }
+            }
+            for (i, part) in words.into_iter().enumerate() {
+                let sep = if line.is_empty() { "" } else if i == 0 { SEP } else { " " };
+                let pw = w(sep) + w(&part);
+                if !line.is_empty() && used + pw > max_w {
+                    out.push(std::mem::take(&mut line));
+                    used = 0.0;
+                    line.push((part.clone(), *col));
+                    used += w(&part);
+                } else {
+                    line.push((format!("{sep}{part}"), *col));
+                    used += pw;
+                }
+            }
+        }
+        if !line.is_empty() {
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// The left half's info lines, wrapped to `max_w`: (text, colour) pieces per line.
+fn info_lines(c: &Canvas, fonts: &Fonts, rep: &Value, d: &score::Display, max_w: f32) -> Vec<Vec<(String, u32)>> {
+    let grey = |t: String| (t, GREY);
+    let mut groups: Vec<Vec<(String, u32)>> = vec![];
+    // the machine (GPU with its VRAM, CPU) and the bottleneck
+    let mut mach = vec![];
+    if let Some(g) = &d.gpu {
+        mach.push(grey(g.clone()));
+    }
+    if let Some(cpu) = s(rep, "/system/cpu/model") {
+        mach.push(grey(short_cpu(cpu)));
+    }
+    if let Some(bn) = &d.bottleneck {
+        mach.push(grey(bn.text.clone()));
+    }
+    groups.push(mach);
+    // the frame-time numbers (the run's row leaves the streaming shots out: said), then paging
+    let ft = &rep["run_summary"]["frame_time"];
+    let mut timing = vec![];
+    if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
+        timing.push(grey(format!("frame time {m:.1} ms median, {p:.1} ms p95")));
+    }
+    if let Some(l) = f(ft, "/low_1pct_fps") {
+        timing.push(grey(format!("1 % low {l:.1} fps")));
+    }
+    if !timing.is_empty() && crate::report::excludes_streaming(rep) {
+        timing.push(grey(crate::report::EXCLUDING_STREAMING.to_string()));
+    }
+    groups.push(timing);
+    if let Some(p) = &d.paging {
+        groups.push(vec![(p.text.clone(), if p.high { AMBER } else { GREY })]);
+    }
+    // the PC's available RAM: host context, never the game's usage; amber when it ran low
+    if let Some(pc) = &d.pc_ram {
+        let col = if pc.low { AMBER } else { GREY };
+        let mut g = vec![];
+        if let Some(t) = pc.total_gib {
+            g.push((format!("PC: {t:.0} GB RAM"), col));
+        }
+        if let Some(a) = pc.at_start_gib {
+            g.push((format!("{a:.1} GiB available at start"), col));
+        }
+        match (pc.median_gib, pc.lowest_gib) {
+            (Some(m), Some(l)) => g.push((format!("{m:.1} GiB median, {l:.1} GiB lowest available while measuring"), col)),
+            (Some(m), None) => g.push((format!("{m:.1} GiB median available while measuring"), col)),
+            _ => {}
+        }
+        if pc.low {
+            g.push(("low: explains hitches and paging".into(), AMBER));
+        }
+        groups.push(g);
+    }
+    // what the run started with despite it (amber), then where the frame times came from
+    let mut last: Vec<(String, u32)> = crate::report::start_warning_words(rep).into_iter().map(|w| (w, AMBER)).collect();
+    if let Some(line) = crate::report::frame_time_card_line(rep).filter(|l| !l.is_empty()) {
+        last.push(grey(line));
+    }
+    groups.push(last);
+    wrap_pieces(c, &fonts.regular, INFO_SIZE, &groups, max_w)
+}
+
 /// The fps the playable bar runs to: 60 (200 %), or more for faster runs (never full at once).
 fn bar_max_fps(fps: f64) -> f64 {
     if fps <= 57.0 { 60.0 } else { ((fps * 1.1) / 30.0).ceil() * 30.0 }
@@ -92,7 +325,19 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let strip = Strip::of(rep);
     // vertical layout (units from the card's top); the strip's height is added to the image
     let strip_h = strip.as_ref().map(|t| t.height()).unwrap_or(0.0);
-    let (bar_y, bh) = (322.0, 18.0);
+    // the info block is split in two (owner, 2026-12-05): the info lines on the left, wrapped to
+    // its width; the three run facts stacked on the right. The bar goes under the taller half.
+    let (lx, rx) = (32.0 + 34.0, 32.0 + 896.0 - 34.0);
+    let facts_x = rx - FACTS_W;
+    let info = {
+        let m = Canvas::new(8, 8, SCALE, Rgba::hex(BG));
+        info_lines(&m, &fonts, rep, &d, facts_x - INFO_GAP - lx)
+    };
+    let facts_list = facts(rep);
+    let ev_note = evidence_note(rep);
+    let info_last = INFO_Y + (info.len().max(1) as f32 - 1.0) * INFO_STEP;
+    let facts_end = FACTS_Y + facts_list.len() as f32 * (FACT_H + FACT_GAP) - FACT_GAP + if ev_note.is_some() { 12.0 } else { 0.0 };
+    let (bar_y, bh) = ((info_last + 54.0).max(facts_end + 48.0).max(322.0), 18.0);
     let strip_y = bar_y + bh + 44.0;
     let parts_y = if strip.is_some() { strip_y + strip_h + 14.0 } else { strip_y };
     // the badge legend (only the badges visible on this card) sits between the score parts and the footer
@@ -145,11 +390,11 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     }
     // the port: its name (and release) as the most prominent text after the %, then its identity
     let (layer_head, layer_detail) = crate::layerid::card_lines(rep);
-    let (hs, ht) = c.fit(dp, 18.0, 12.0, &layer_head, -0.3, 520.0);
+    let (hs, ht) = c.fit(dp, 18.0, 12.0, &layer_head, -0.3, facts_x - INFO_GAP - lx);
     let hw = c.measure(dp, hs, &ht, -0.3);
     c.text(dp, hs, lx, cy + 164.0, &ht, Paint::Linear { x0: lx, y0: 0.0, x1: lx + hw.max(1.0), y1: 0.0, c0: Rgba::hex(TEAL), c1: Rgba::hex(VIOLET) }, -0.3);
     if !layer_detail.is_empty() {
-        let (ds, dt) = c.fit(r, 10.5, 8.5, &layer_detail, 0.0, 520.0);
+        let (ds, dt) = c.fit(r, 10.5, 8.5, &layer_detail, 0.0, facts_x - INFO_GAP - lx);
         c.text(r, ds, lx, cy + 181.0, &dt, solid(GREY), 0.0);
     }
     // preset and settings: names bold white, the rest grey, and a chip. A closest-PortWatch run
@@ -189,69 +434,46 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         let bx = x + 10.0;
         let bw = not_exact_badge(&mut c, &fonts, bx, y1);
         let line = crate::portwatch::short_line(ms);
-        let (ls, lt) = c.fit(md, 10.5, 7.5, &line, 0.0, rx - bx - bw - 10.0);
+        let (ls, lt) = c.fit(md, 10.5, 7.5, &line, 0.0, facts_x - INFO_GAP - bx - bw - 10.0);
         c.text(md, ls, bx + bw + 10.0, y1 - 0.5, &lt, solid(AMBER), 0.0);
     }
-    // the machine (GPU with its VRAM, CPU) and the bottleneck; then the frame-time numbers and
-    // the game process's paging (amber when high); the PC's RAM on its own line
-    let mut mach = vec![];
-    if let Some(g) = &d.gpu {
-        mach.push(g.clone());
-    }
-    if let Some(cpu) = s(rep, "/system/cpu/model") {
-        mach.push(short_cpu(cpu));
-    }
-    if let Some(bn) = &d.bottleneck {
-        mach.push(bn.text.clone());
-    }
-    let (sz, t) = c.fit(r, 10.5, 8.5, &mach.join("  \u{00b7}  "), 0.0, rx - lx);
-    c.text(r, sz, lx, cy + 220.0, &t, solid(GREY), 0.0);
-    let ft = &rep["run_summary"]["frame_time"];
-    let mut timing = vec![];
-    if let (Some(m), Some(p)) = (f(ft, "/median_ms"), f(ft, "/p95_ms")) {
-        timing.push(format!("frame time {m:.1} ms median, {p:.1} ms p95"));
-    }
-    if let Some(l) = f(ft, "/low_1pct_fps") {
-        timing.push(format!("1 % low {l:.1} fps"));
-    }
-    // the run's row leaves the streaming shots out (they are measured on their own): said here
-    if !timing.is_empty() && crate::report::excludes_streaming(rep) {
-        timing.push(crate::report::EXCLUDING_STREAMING.to_string());
-    }
-    let sep = "  \u{00b7}  ";
-    let first = timing.join(sep);
-    let page = d.paging.as_ref().map(|p| (if first.is_empty() { p.text.clone() } else { format!("{sep}{}", p.text) }, p.high));
-    let full = format!("{first}{}", page.as_ref().map(|p| p.0.as_str()).unwrap_or(""));
-    let (sz, _) = c.fit(r, 10.5, 8.5, &full, 0.0, rx - lx);
-    let w0 = if first.is_empty() { 0.0 } else { c.text(r, sz, lx, cy + 236.0, &first, solid(GREY), 0.0) };
-    if let Some((pt, high)) = page {
-        c.text(r, sz, lx + w0, cy + 236.0, &pt, solid(if high { AMBER } else { GREY }), 0.0);
-    }
-    // the PC's available RAM (host context, never the game's usage): amber when it ran low
-    if let Some(pc) = &d.pc_ram {
-        let (col, extra) = if pc.low { (AMBER, "  \u{00b7}  low: explains hitches and paging") } else { (GREY, "") };
-        let (sz, t) = c.fit(r, 10.0, 8.0, &format!("{}{extra}", pc.text), 0.0, rx - lx);
-        c.text(r, sz, lx, cy + 252.0, &t, solid(col), 0.0);
+    // the info lines (left half): the machine and bottleneck, the frame-time numbers and the game
+    // process's paging (amber when high), the PC's available RAM (host context, never the game's
+    // usage; amber when it ran low), the start warnings (amber) and where the frame times came from
+    for (i, line) in info.iter().enumerate() {
+        let y = cy + INFO_Y + i as f32 * INFO_STEP;
+        let mut x = lx;
+        for (t, col) in line {
+            x += c.text(r, INFO_SIZE, x, y, t, solid(*col), 0.0);
+        }
     }
 
-    // where the frame times came from; "(run as administrator)" only when Bench ran elevated and they are
-    // its present events, nothing about elevation otherwise (owner, 2026-12-04)
-    // what the run started with despite it (owner, 2026-12-04: "Yes, warnings"), amber, first on
-    // that line: "camera not pinned: not comparable to pinned runs", the settings skipped, PortWatch
-    // not matched
-    let warn = crate::report::start_warning_words(rep).join("  \u{00b7}  ");
-    let line = crate::report::frame_time_card_line(rep).unwrap_or_default();
-    if !warn.is_empty() || !line.is_empty() {
-        let sep = if warn.is_empty() || line.is_empty() { "" } else { "  \u{00b7}  " };
-        let (sz, _) = c.fit(r, 10.0, 8.0, &format!("{warn}{sep}{line}"), 0.0, rx - lx);
-        let mut x = lx;
-        if !warn.is_empty() {
-            let (ws, wt) = c.fit(r, sz, 7.0, &format!("{warn}{sep}"), 0.0, rx - lx);
-            x += c.text(r, ws, x, cy + 268.0, &wt, solid(AMBER), 0.0);
+    // the run facts (right half, owner 2026-12-05): time played, highest average fps, VRAM used by
+    // the game; a tiny caption over them names the process the memory figure belongs to
+    {
+        let caption = format!("THIS RUN  \u{00b7}  {}", process_words(rep).to_uppercase());
+        let (cs, ct) = c.fit(md, 7.0, 6.0, &caption, 0.6, FACTS_W);
+        c.text(md, cs, facts_x, cy + FACTS_Y - 6.0, &ct, solid(DIM), 0.6);
+        for (i, fa) in facts_list.iter().enumerate() {
+            let y = cy + FACTS_Y + i as f32 * (FACT_H + FACT_GAP);
+            c.rounded_rect(facts_x, y, FACTS_W, FACT_H, 9.0, Paint::Solid(Rgba::hex(TILE).a(0.96)));
+            let iw = FACTS_W - 20.0;
+            let vw = if fa.measured {
+                let (vs, vt) = c.fit(dp, 14.0, 10.0, &fa.value, -0.4, iw * 0.45);
+                c.text(dp, vs, facts_x + 10.0, y + 16.0, &vt, solid(WHITE), -0.4)
+            } else {
+                c.text(dp, 11.0, facts_x + 10.0, y + 15.5, &fa.value, solid(DIM), 0.0)
+            };
+            let (ls, lt) = c.fit(b, 8.5, 7.0, &fa.label, 0.0, iw - vw - 8.0);
+            c.text(b, ls, facts_x + 18.0 + vw, y + 15.5, &lt, solid(0xd2d6e0), 0.0);
+            let (ds, dt) = c.fit(r, 7.5, 6.5, &fa.detail, 0.0, iw);
+            c.text(r, ds, facts_x + 10.0, y + 28.0, &dt, solid(GREY), 0.0);
         }
-        if !line.is_empty() && x < rx - 40.0 {
-            let (ls, lt) = c.fit(r, sz, 7.0, &line, 0.0, rx - x);
-            c.text(r, ls, x, cy + 268.0, &lt, solid(GREY), 0.0);
+        // the evidence screenshot, discreetly, under the facts
+        if let Some(note) = &ev_note {
+            let y = cy + FACTS_Y + facts_list.len() as f32 * (FACT_H + FACT_GAP) - FACT_GAP + 10.0;
+            let (ns, nt) = c.fit(r, 7.5, 6.0, note, 0.0, FACTS_W);
+            c.text(r, ns, facts_x, y, &nt, solid(DIM), 0.0);
         }
     }
 
@@ -300,8 +522,10 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
                     (Some(a), None) | (None, Some(a)) => format!("{a:.1}"),
                     _ => "not measured".into(),
                 };
-                let l1 = format!("In RAM now {}  \u{00b7}  private {} GiB", pair(g.ws_median, g.ws_peak), pair(g.private_ws_median, g.private_ws_peak));
-                let l2 = format!("Dedicated VRAM {} GiB  (median / peak)", pair(g.vram_median, g.vram_peak));
+                // the one RAM card (owner, 2026-12-05): the working set, then Task Manager's figure
+                // (the private working set); VRAM is in the run facts
+                let l1 = format!("Working set {} GiB (median / peak)", pair(g.ws_median, g.ws_peak));
+                let l2 = task_manager_line(rep);
                 let (s1, t1) = c.fit(r, 8.5, 7.0, &l1, 0.0, iw);
                 c.text(r, s1, x + 12.0, ty + 57.0, &t1, solid(GREY), 0.0);
                 let (s2, t2) = c.fit(r, 8.5, 7.0, &l2, 0.0, iw);
@@ -310,6 +534,8 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
             None => {
                 c.text(dp, 15.0, x + 12.0, ty + 34.0, "not measured", solid(DIM), 0.0);
                 c.text(r, 9.5, x + 12.0, ty + 54.0, "RAM committed \u{00b7} game process", solid(GREY), 0.0);
+                let (s2, t2) = c.fit(r, 8.5, 7.0, &task_manager_line(rep), 0.0, iw);
+                c.text(r, s2, x + 12.0, ty + 69.0, &t2, solid(GREY), 0.0);
             }
         }
     }
@@ -837,6 +1063,135 @@ mod tests {
         // not one flat colour: the card and its text were drawn
         let first = &px[..4];
         assert!(px.chunks_exact(4).any(|p| p != first));
+    }
+
+    /// The 2026-12-04 23:14 landing13 run's numbers (its report.json), trimmed to what the facts read.
+    fn facts_report() -> Value {
+        json!({
+            "run": {"timeline_s": {"launch_to_window_s": 19.804, "launch_to_first_3d_frame_s": 69.758, "first_3d_frame_to_ready_s": 21.016,
+                                   "first_3d_frame_to_t0_s": 30.944, "t0_to_close_s": 302.831}},
+            "process_scope": {"pid": 32196, "process_name": "victory.exe", "label": "combined game+port (the title runs inside the port's process)"},
+            "run_summary": {"memory": {
+                "private_working_set_gib": {"status": "measured", "median": 7.524, "peak": 8.149},
+                "working_set_gib": {"status": "measured", "median": 16.594, "peak": 17.423},
+                "private_commit_gib": {"status": "measured", "median": 26.079, "peak": 27.388},
+                "gpu_dedicated_gib": {"status": "measured", "median": 12.491, "peak": 12.973},
+                "gpu_shared_gib": {"status": "measured", "median": 3.671, "peak": 4.347}}},
+            "shots": [
+                {"id": "kitchen-dolly", "title": "Kitchen, slow dolly toward the fridge", "valid": true, "frame_time": {"mean_fps": 22.652}},
+                {"id": "house-yard-wide", "title": "House, yard and drive from across the lot", "valid": true, "frame_time": {"mean_fps": 15.989}},
+                {"id": "dropped", "title": "A dropped shot", "valid": false, "frame_time": {"mean_fps": 90.0}}
+            ]})
+    }
+
+    #[test]
+    fn time_played_is_launch_to_exit() {
+        let r = facts_report();
+        // 69.758 + 30.944 + 302.831: the launch event to the kill event of that run (403.53 s)
+        assert!((time_played_s(&r).unwrap() - 403.533).abs() < 1e-6);
+        let f = &facts(&r)[0];
+        assert_eq!((f.value.as_str(), f.label.as_str(), f.detail.as_str()), ("6 min 44 s", "Time played", "game running, launch to exit"));
+        assert_eq!(duration_words(48.4), "48 s");
+        assert_eq!(duration_words(3725.0), "1 h 02 min");
+        // an older report's names
+        let old = json!({"run": {"timeline_s": {"launch_to_world_s": 60.0, "world_to_t0_s": 30.0, "t0_to_close_s": 300.0}}});
+        assert_eq!(time_played_s(&old), Some(390.0));
+        // a part missing (no exit): not measured, never a guess
+        let mut r2 = r.clone();
+        r2["run"]["timeline_s"]["t0_to_close_s"] = Value::Null;
+        assert_eq!(time_played_s(&r2), None);
+        let f = &facts(&r2)[0];
+        assert_eq!((f.value.as_str(), f.measured), (NOT_MEASURED, false));
+    }
+
+    #[test]
+    fn highest_average_is_the_best_counted_shot() {
+        let r = facts_report();
+        // the dropped shot's 90 fps is not counted
+        assert_eq!(best_shot_fps(&r), Some((22.652, "Kitchen, slow dolly toward the fridge".to_string())));
+        let f = &facts(&r)[1];
+        assert_eq!((f.value.as_str(), f.label.as_str()), ("22.7 fps", "Highest average fps"));
+        assert_eq!(f.detail, "best shot: Kitchen, slow dolly toward the fridge");
+        // no valid shot: the best measured one; no fps at all: not measured
+        let only_dropped = json!({"shots": [{"id": "x", "valid": false, "frame_time": {"mean_fps": 12.0}}]});
+        assert_eq!(best_shot_fps(&only_dropped), Some((12.0, "x".to_string())));
+        let none = json!({"shots": [{"id": "x", "valid": true, "frame_time": {}}]});
+        assert_eq!(facts(&none)[1].value, NOT_MEASURED);
+    }
+
+    #[test]
+    fn vram_is_dedicated_peak_with_shared_said_apart() {
+        let r = facts_report();
+        let f = &facts(&r)[2];
+        assert_eq!((f.value.as_str(), f.label.as_str()), ("13.0 GiB", "VRAM used by the game (dedicated, peak)"));
+        assert_eq!(f.detail, "median 12.5 GiB  \u{00b7}  shared GPU memory 4.3 GiB peak, not added");
+        // never the sum of the two
+        assert!(!f.value.contains("17.3"));
+        let mut r2 = r.clone();
+        r2["run_summary"]["memory"]["gpu_dedicated_gib"] = json!({"status": "not_measured", "median": null, "peak": null});
+        r2["run_summary"]["memory"]["gpu_shared_gib"] = json!({"status": "not_measured"});
+        let f = &facts(&r2)[2];
+        assert_eq!((f.value.as_str(), f.measured), (NOT_MEASURED, false));
+        assert_eq!(f.detail, "shared GPU memory not measured");
+    }
+
+    #[test]
+    fn ram_is_the_private_working_set_task_managers_column() {
+        let r = facts_report();
+        // the one RAM card's line: the private working set, Task Manager's Details > Memory column
+        assert_eq!(task_manager_line(&r), "Task Manager's Memory column: 8.1 GiB peak");
+        let mut med = r.clone();
+        med["run_summary"]["memory"]["private_working_set_gib"] = json!({"status": "measured", "median": 7.524});
+        assert_eq!(task_manager_line(&med), "Task Manager's Memory column: 7.5 GiB median");
+        let mut nm = r.clone();
+        nm["run_summary"]["memory"]["private_working_set_gib"] = json!({"status": "not_measured", "median": 1.0, "peak": 2.0});
+        assert_eq!(task_manager_line(&nm), "Task Manager's Memory column: not measured");
+        // no RAM fact: three facts, each "not measured" on a bare report
+        assert_eq!(facts(&r).len(), 3);
+        // the game's own process, said once over the facts: one process for game and port here
+        assert_eq!(process_words(&r), "victory.exe: game + port in one process");
+        assert_eq!(process_words(&json!({})), "the game's own process");
+        let bare = json!({});
+        let fs = facts(&bare);
+        assert!(fs.iter().all(|f| f.value == NOT_MEASURED && !f.measured), "{fs:?}");
+        assert_eq!(fs.iter().map(|f| f.label.as_str()).collect::<Vec<_>>(),
+                   ["Time played", "Highest average fps", "VRAM used by the game (dedicated)"]);
+    }
+
+    #[test]
+    fn info_lines_wrap_within_the_left_half_and_keep_their_colours() {
+        let fonts = Fonts::load();
+        let m = Canvas::new(8, 8, SCALE, Rgba::hex(BG));
+        let mut r = facts_report();
+        r["host_context"] = json!({"before_test": {"available_physical_mib": {"median": 17000.0}},
+            "available_physical_mib": {"median": 614.0}, "available_physical_lowest_mib": 205.0});
+        r["system"] = json!({"ram": {"total_gib": 31.9}, "cpu": {"model": "AMD Ryzen 9 5900X 12-Core Processor"}});
+        let d = score::display(&r);
+        let w = 480.0;
+        let lines = info_lines(&m, &fonts, &r, &d, w);
+        assert!(!lines.is_empty());
+        for l in &lines {
+            let t: String = l.iter().map(|p| p.0.as_str()).collect();
+            assert!(m.measure(&fonts.regular, INFO_SIZE, &t, 0.0) <= w + 0.5, "too wide: {t}");
+        }
+        // the low PC RAM reads amber, wrapped or not, and every word is kept
+        let all: String = lines.iter().flatten().map(|p| p.0.as_str()).collect();
+        assert!(all.contains("low: explains hitches and paging") && all.contains("0.2 GiB lowest available while measuring"), "{all}");
+        assert!(lines.iter().flatten().filter(|p| p.0.contains("available")).all(|p| p.1 == AMBER));
+    }
+
+    #[test]
+    fn evidence_note_is_discreet_and_honest() {
+        assert_eq!(evidence_note(&json!({})), None);
+        let up = json!({"recording": {"evidence_screenshot": {"file": "evidence-screenshot.png", "width": 3840, "height": 2160,
+            "shot_title": "House, yard and drive from across the lot", "upscaled_from": "2458x1353", "source": "window"}}});
+        assert_eq!(evidence_note(&up).unwrap(), "Evidence screenshot (House, yard and drive from across the lot): 3840x2160, upscaled from 2458x1353");
+        let port = json!({"recording": {"evidence_screenshot": {"width": 3840, "height": 2160, "source": "port", "shot": "s"}}});
+        assert_eq!(evidence_note(&port).unwrap(), "Evidence screenshot (s): 3840x2160, the port's own frame");
+        // not saved: no note
+        assert_eq!(evidence_note(&json!({"recording": {"evidence_screenshot": {"file": null, "error": "x"}}})), None);
+        let png = render(&up, None, &[], "t").unwrap();
+        assert_eq!(crate::canvas::decode_png_rgba(&png).unwrap().0, W * 2);
     }
 
     #[test]

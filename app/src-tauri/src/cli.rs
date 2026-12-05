@@ -183,6 +183,10 @@ pub struct LaunchArgs {
     /// Do not record the game window's video (the default; `[video] enabled = true` in config.toml overrides)
     #[arg(long)]
     pub no_video: bool,
+    /// Do not produce the evidence screenshot (one screenshot of the path's evidence shot at the
+    /// run's output resolution; on by default, the launcher's "Produce evidence screenshot")
+    #[arg(long)]
+    pub no_evidence_screenshot: bool,
     /// Same as --warm-then-run (kept for older scripts): warm the shaders, then measure in the same game process
     #[arg(long, conflicts_with = "no_warmup")]
     pub warmup: bool,
@@ -541,7 +545,8 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let sink = Arc::new(ConsoleSink { out: Mutex::new(Box::new(std::io::stdout())), done: Mutex::new(Some(tx)), last_phase: Mutex::new(None) });
     let h = svc.start_run(RunRequest {
         layer_path: layer, game_path: game, preset_id: preset, overrides, output_dir: output,
-        overlay: !a.no_overlay, video: a.video || (!a.no_video && cfg.video), warmup, advanced,
+        overlay: !a.no_overlay, video: a.video || (!a.no_video && cfg.video),
+        evidence_screenshot: !a.no_evidence_screenshot && cfg.evidence_screenshot, warmup, advanced,
     }, sink)?;
     writeln!(out, "run {} -> {}", h.run_id, h.run_folder)?;
     let r = rx.recv()?;

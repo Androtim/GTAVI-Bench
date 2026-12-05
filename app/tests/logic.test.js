@@ -257,6 +257,13 @@ test("startup: a saved port is not filled in, but stays in the config file until
   assert.equal(L.startupConfig(undefined).keptLayer, "");
 });
 
+test("startup: \"Produce evidence screenshot\" is on by default and a saved choice is kept", () => {
+  assert.equal(L.startupConfig(null).cfg.evidenceScreenshot, true, "a fresh config has it on");
+  assert.equal(L.startupConfig({ overlay: true }).cfg.evidenceScreenshot, true, "an older saved config (no such key) has it on");
+  assert.equal(L.startupConfig({ evidenceScreenshot: false }).cfg.evidenceScreenshot, false, "the user's off is kept");
+  assert.equal(L.configToSave(L.startupConfig(null).cfg, "").evidenceScreenshot, true, "it is saved with the config");
+});
+
 test("PortWatch refusal before Run: shown under the preset, Run greyed out", () => {
   const s = base();
   const msg = "PortWatch needs a 3840x2160 desktop: the Windows desktop is 2560x1440, and this port draws at the desktop's size. GTAVI-Bench never changes Windows' display settings; to run PortWatch:\n1. In the NVIDIA Control Panel, turn on DSR.\n2. Set the display resolution to 3840x2160.\n3. Click Run.";
