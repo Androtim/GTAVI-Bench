@@ -267,7 +267,7 @@ def test_larp_release_is_its_own_profile_with_its_pad_script():
         script = launch["write_file"][0]
         assert script["path"] == launch["env"]["LARP_INPUT_SCRIPT"]
         steps = [ln for ln in script["text"].splitlines() if ln and not ln.startswith("#")]
-        assert steps[0] == "10s press A" and steps[-1] == "1200s press A"
+        assert steps[0] == "10s press A" and steps[-1] == "1800s press A"   # as long as a warm-up pass waits for the world
         assert all(ln.endswith("s press A") and ln.split("s ")[0].isdigit() for ln in steps)   # its script.rs line form
 
 

@@ -154,9 +154,17 @@ def classify(cache_dir: Path | None, spec: dict | None, layer_exe: Path | None =
                 ev["build_match"] = "mismatch"
                 ev["notes"].append("the layer has not finished a first-start preload for this executable")
         if not compiled:
-            out["state"] = "stale" if book.is_file() else "cold"
-            ev["notes"].append("pipeline book present but no compiled pipelines (the layer's own sign of a cache "
-                               "made for another version)" if book.is_file() else "no compiled pipelines")
+            # a folder of compiled pipelines (larp): a list with none compiled yet is a first start cut short
+            stale = book.is_file() and not compiled_dir
+            out["state"] = "stale" if stale else "cold"
+            if stale:
+                ev["notes"].append("pipeline book present but no compiled pipelines (the layer's own sign of a cache "
+                                   "made for another version)")
+            elif book.is_file():
+                ev["notes"].append("pipeline list present, but no compiled pipelines yet (the port makes them from the list "
+                                   "at its next start)")
+            else:
+                ev["notes"].append("no compiled pipelines")
             return out
     elif not kind:
         ev["notes"].append("the profile does not describe this layer's cache files: contents not checked")

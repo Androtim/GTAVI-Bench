@@ -66,6 +66,13 @@ fn warmup_wait_cap_s(measured_s: Option<f64>) -> f64 {
         _ => 1200.0,
     }
 }
+
+/// The run's waits when the scenario's `[timeouts]` does not set them (seconds).
+fn timeout_defaults() -> Value {
+    json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0,
+           "post_run_s": 240.0, "run_slack_s": 1800.0,
+           "warmup_drain_s": 300.0})
+}
 /// What the whole-run watchdog allows a port's own shader preload (it has no limit of its own).
 const PRELOAD_WATCHDOG_S: f64 = 6.0 * 3600.0;
 /// Wait lengths seen in this session's passes (streaming gates, the camera setup): the next pass's
@@ -2812,9 +2819,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // post_run_s: after the game has closed, the most the rest may take (recorder, collectors,
     // report) before the watchdog ends the run; run_slack_s: added to the sum of every phase's
     // limit for the whole run's
-    let tmo_def = json!({"window_s": 240.0, "world_entry_s": 600.0, "ready_s": 360.0, "close_graceful_s": 90.0, "play_log_s": 30.0,
-                         "post_run_s": 240.0, "run_slack_s": 1800.0,
-                         "warmup_drain_s": 300.0});
+    let tmo_def = timeout_defaults();
     let merged = |base: &Value, over: Option<&Value>| {
         let mut b = base.as_object().cloned().unwrap_or_default();
         for (k, v) in over.and_then(|o| o.as_object()).into_iter().flatten() {
@@ -6527,6 +6532,26 @@ mod plan_tests {
         let mut other = larp.clone();
         other.data["launch"].as_object_mut().unwrap().remove("nv_shader_heap_min_mb");
         assert_eq!(nv_heap_check(&other, r"C:\Users\Alex\v\victory.exe", true, &read(None, HeapSource::Unset)), (None, None));
+    }
+
+    /// larp has no key file: its own timed pad script presses A, and larp drops (does not queue)
+    /// presses while it makes its pipelines (tens of thousands on a cold first start). The script
+    /// must go on as long as Bench waits for the world: from the start, the window wait and then
+    /// the world wait, both doubled on a warm-up pass.
+    #[test]
+    fn larps_pad_script_lasts_as_long_as_bench_waits_for_the_world() {
+        let larp = profile("larp");
+        let text = larp.data["launch"]["write_file"][0]["text"].as_str().expect("larp's pad script");
+        let last = text.lines().filter_map(|l| l.trim().strip_suffix("s press A")).filter_map(|n| n.parse::<f64>().ok()).fold(0.0, f64::max);
+        let (sc, def) = (scenario(), timeout_defaults());
+        let t = |k: &str| sc["timeouts"][k].as_f64().or_else(|| def[k].as_f64()).unwrap();
+        let measured = t("window_s") + t("world_entry_s");
+        let warm_up = warmup_wait_cap_s(Some(t("window_s"))) + warmup_wait_cap_s(Some(t("world_entry_s")));
+        assert!(warm_up >= measured);
+        assert!(last >= warm_up, "the pad script ends at {last} s, Bench waits up to {warm_up} s for the world");
+        // and no gap longer than 30 s after the first minute
+        let times: Vec<f64> = text.lines().filter_map(|l| l.trim().strip_suffix("s press A")).filter_map(|n| n.parse().ok()).collect();
+        assert!(times.windows(2).all(|w| w[1] > w[0] && (w[0] < 60.0 || w[1] - w[0] <= 30.0)), "{times:?}");
     }
 }
 

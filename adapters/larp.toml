@@ -40,7 +40,7 @@ scrub_env = ["{P}_"]            # the user's own LARP_* switches stay out (its l
 make_dirs = ["{home}/localappdata"]
 read_only_env = ["{P}_FSR_PATH"]   # a folder of the port's own program files (AMD's DLLs beside larp.exe), only loaded from: not the user's layer data
 nv_shader_heap_min_mb = 1024      # before Run, NVIDIA's shader heap for larp.exe (driver setting 0x001ABC0F) is read from the driver's profiles, never changed; below this: warning NV_SHADER_HEAP_DEFAULT
-self_title_press = "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1200 s after the start"
+self_title_press = "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1800 s after the start (as long as Bench waits for the world on a warm-up pass)"
 [launch.env]
 "LOCALAPPDATA" = "{home}/localappdata"   # its default %LOCALAPPDATA%\larp\{cache,data} land in the tool's home if a switch is ever missed
 "NO_COLOR" = "1"
@@ -156,6 +156,26 @@ text = """
 1140s press A
 1170s press A
 1200s press A
+1230s press A
+1260s press A
+1290s press A
+1320s press A
+1350s press A
+1380s press A
+1410s press A
+1440s press A
+1470s press A
+1500s press A
+1530s press A
+1560s press A
+1590s press A
+1620s press A
+1650s press A
+1680s press A
+1710s press A
+1740s press A
+1770s press A
+1800s press A
 """
 [launch.runtime]                # NVIDIA's DLSS files: the release ships them in bin\dlss and names the folder (launch.ps1 LARP_DLSS_PATH)
 env = "{P}_DLSS_PATH"
@@ -191,8 +211,8 @@ min_bytes = 1048576
 # owner 2026-12-05: "never build all shaders"); a cold cache is warmed in game (warm-then-run)
 
 [notes]
-input = "no key file, so the tool cannot press A when it sees the title screen. Instead the tool writes a timed pad script (LARP_INPUT_SCRIPT: '<s>s press A' lines, pad slot 0) that presses A on a fixed schedule up to 20 minutes after the start. larp gives the title pads at rest while it holds input for its pipeline queue (gameinput.rs held_at_menu: until the queue has been empty 3 s), so presses in that time are lost and later ones pass the title. Presses after world entry are pad A in the world, before and during the shots (the camera and clock are pinned from outside). Unverified in game: the title may need presses at other moments, and A in the world is assumed harmless."
-frame_rate = "LARP_FRAME_RATE sets the title's own frame-rate field (the frame interval it asks for and the least step of its game clock); its release allows 30, 40 or 60. 'No cap' (frame_cap_fps = 0) is run at 60, the highest its release offers, and flagged as not set by the tool (SETTINGS_UNCONTROLLED)"
+input = "no key file, so the tool cannot press A when it sees the title screen. Instead the tool writes a timed pad script (LARP_INPUT_SCRIPT: '<s>s press A' lines, pad slot 0) that presses A on a fixed schedule up to 30 minutes after the start, the longest Bench waits for the world (a warm-up pass: twice the 240 s window wait plus twice the 600 s world wait). larp gives the title pads at rest while it holds input for its pipeline queue (gameinput.rs held_at_menu: until the queue has been empty 3 s; a cold first start makes tens of thousands of pipelines), so presses in that time are dropped, not queued, and later ones pass the title. Presses after world entry are pad A in the world, before and during the shots (the camera and clock are pinned from outside). Unverified in game: the title may need presses at other moments, and A in the world is assumed harmless."
+frame_rate = "LARP_FRAME_RATE sets the title's own frame-rate cap (video.frameRateLimit: the frame interval it asks for and the least step of its game clock); larp takes any whole number from 1 to 1000 from the variable (larp-hle settings.rs env()), its release launcher offers 30, 40 or 60. Presents use sync interval 0 with tearing allowed where the system offers it (larp-gpu host.rs TEARING), so there the cap is what holds the rate; where tearing is not offered the display's refresh holds them too. 'No cap' (frame_cap_fps = 0) is run at 1000, the highest larp takes (a 1 ms frame interval the title never reaches): 0 is refused by the variable, and unset leaves the cap the title's own settings hold (the sync-interval rate applies only while that cap is 0, which neither the variable nor settings.ini can set). Unverified in game: the title's clock and simulation above 60 frames a second"
 upscaler = "LARP_UPSCALER dlss or fsr with LARP_UPSCALER_SCALE (quality 0.6667, balanced 0.58, performance 0.5, ultra performance 0.3333, DLAA 1); 'title' is LARP_UPSCALER=off (the title's own upscaling at two thirds). No native mode without an upscaler"
 ray_tracing = "no switch: larp's ray tracing fields are untested and have no variable; left to the title (SETTINGS_UNCONTROLLED)"
 intro = "the tool passes -skipToIIS after `--` (argv_tail), as larp's release launcher does, to skip the intro video; unverified in game"
@@ -270,13 +290,7 @@ values = { dlss = "dlss", fsr = "fsr" }
 setting = "frame_cap_fps"
 channel = "env"
 key = "{P}_FRAME_RATE"
-values = { "0" = "60", "30" = "30", "40" = "40", "60" = "60" }
-
-[[map]]
-setting = "frame_cap_fps"
-when = { frame_cap_fps = 0 }
-channel = "uncontrolled"        # no 'no cap': run at 60 (notes.frame_rate), flagged
-value = ""
+values = { "0" = "1000", "30" = "30", "40" = "40", "60" = "60" }   # 'no cap': 1000, the highest larp takes (notes.frame_rate)
 
 [[map]]
 setting = "window_mode"

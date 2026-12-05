@@ -250,9 +250,10 @@ def test_larp_maps_every_preset_and_flags_what_it_cannot_set():
         m = map_settings(p, s)
         if s["upscaler"] == "dlss":
             assert m.unsupported == [], (i, m.unsupported)
-            # no ray-tracing switch; 'no cap' runs at the release's highest cap (60) and is flagged
-            assert set(m.uncontrolled) == {"ray_tracing", "frame_cap_fps"}, (i, m.uncontrolled)
-            assert m.channels["env"]["LARP_FRAME_RATE"] == "60" and m.channels["env"]["LARP_UPSCALER"] == "dlss"
+            # no ray-tracing switch; 'no cap' is LARP_FRAME_RATE=1000, the highest larp takes (1.0.19 review)
+            assert set(m.uncontrolled) == {"ray_tracing"}, (i, m.uncontrolled)
+            want = "1000" if s["frame_cap_fps"] == 0 else str(s["frame_cap_fps"])
+            assert m.channels["env"]["LARP_FRAME_RATE"] == want and m.channels["env"]["LARP_UPSCALER"] == "dlss", i
         else:
             assert m.unsupported, i                     # XeSS: not offered, refused by name
     pw = map_settings(p, resolve(load_preset("portwatch")).settings)

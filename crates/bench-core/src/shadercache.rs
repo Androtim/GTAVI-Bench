@@ -326,12 +326,18 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
                 ev["partial"] = w;
                 return finish("partial", ev, notes);
             }
-            notes.push(if book_present {
+            // a port with a folder of compiled pipelines (larp) writes its list when it creates a
+            // pipeline and the compiled one later: a list with none compiled yet is a first start
+            // cut short, not a cache made for another version
+            let stale = book_present && compiled_dir.is_none();
+            notes.push(if stale {
                 "pipeline book present but no compiled pipelines (the port's own sign of a cache made for another version)".into()
+            } else if book_present {
+                "pipeline list present, but no compiled pipelines yet (the port makes them from the list at its next start)".into()
             } else {
                 "no compiled pipelines".into()
             });
-            return finish(if book_present { "stale" } else { "cold" }, ev, notes);
+            return finish(if stale { "stale" } else { "cold" }, ev, notes);
         }
     } else if kind.is_empty() {
         notes.push("the profile does not describe this port's cache files: contents not checked".into());
@@ -717,7 +723,10 @@ mod tests {
         let listing = |entries| CacheListing { configured: true, exists: true, entries, ..Default::default() };
         let cold_list = listing(vec![f("pipelines/created-pipelines.bin", 2 << 20), f("pipelines/created-shaders.bin", 4096), f("pipelines/blobs/ab/empty", 0)]);
         let v = classify(&cold_list, &spec, None, None, "<cache>");
-        assert_eq!(v["state"], "stale", "the list without compiled pipelines: {v}");
+        // the list without compiled pipelines: a first start cut short, not another version's cache
+        assert_eq!(v["state"], "cold", "the list without compiled pipelines: {v}");
+        assert!(v["evidence"]["notes"].to_string().contains("no compiled pipelines yet"), "{v}");
+        assert!(!v["evidence"]["notes"].to_string().contains("another version"), "{v}");
         assert_eq!(v["evidence"]["layer_files"]["compiled_pipeline_files"], 0);
         let warm_list = listing(vec![f("pipelines/created-pipelines.bin", 2 << 20), f("pipelines/blobs/ab/cdef0123", 9000),
                                      f("pipelines/blobs/01/23456789", 7000), f("pipelines/host-pipelines.bin", 5)]);

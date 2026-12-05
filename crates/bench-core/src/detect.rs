@@ -1157,7 +1157,7 @@ mod release_tests {
             game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") });
         let (path, text) = &ex.write_files[0];
         assert_eq!(path, "R/input-script.txt");
-        assert!(text.lines().any(|l| l == "10s press A") && text.lines().any(|l| l == "1200s press A"), "{text}");
+        assert!(text.lines().any(|l| l == "10s press A") && text.lines().any(|l| l == "1800s press A"), "{text}");
         assert!(ex.play_log_is_stdout && ex.scrub_env == vec!["LARP_".to_string()]);
         let plan = crate::layers::launch_plan(&d.profile, &indexmap::IndexMap::new(), &crate::layers::LaunchPaths { layer_exe: "C:/Users/Alex/larp/bin/larp.exe",
             game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") }, None);

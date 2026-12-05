@@ -52,7 +52,9 @@ def test_larp_layout_counts_its_blob_files():
         put(d / "list-only", "pipelines/created-pipelines.bin", 2 * MIB)
         put(d / "list-only", "pipelines/host-pipelines.bin", MIB)      # not larp's: never counted
         s = classify(d / "list-only", spec)
-        assert s["state"] == "stale" and s["evidence"]["layer_files"]["compiled_pipeline_files"] == 0
+        # a first start cut short, not another version's cache (1.0.19 review)
+        assert s["state"] == "cold" and s["evidence"]["layer_files"]["compiled_pipeline_files"] == 0
+        assert any("no compiled pipelines yet" in n for n in s["evidence"]["notes"]), s
         put(d / "warm", "pipelines/created-pipelines.bin", 2 * MIB)
         put(d / "warm", "pipelines/blobs/ab/cdef0123", 9000)
         put(d / "warm", "pipelines/blobs/01/23456789", 7000)
