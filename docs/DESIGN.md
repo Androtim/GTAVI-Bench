@@ -1134,6 +1134,15 @@ other port in its own pair, and gives the plain Arbor-mix build new folders. The
 stamp already written into `standard` stay there: kilo-nvidia's next run sees another build's stamp,
 calls the cache `stale`, and **Warm shaders and run** warms it again. Nothing is deleted.
 
+A build whose settings are compiled in (`[upscaling] fixed_by_build`: Arbor-mix's locked releases,
+whose fps and pw exes sit side by side in one folder) is a port per exe since 1.0.16: its id is the
+exe's name, slugged, plus the first 8 hex digits of the SHA-256 of the exe's full path in lower case
+(`standard-victory-locked-arbor-mix-pw-v1-0-1-<hash8>`). The pair its folder's builds shared before goes
+to the build whose stamp is in that cache (`how` = `claimed`; the old entry gets `claimed_by`); the
+others get new folders. Such a build's cache is judged by its build alone, never by the preset's
+settings, which it never takes: a finished warm-up stays warm whatever preset the next run picks
+(before 1.0.16 another preset read it `stale`, and Run was refused until it was warmed again).
+
 **During the run.** Where the profile names a compile source (reference family: the 5 s stats
 line's `(<n> being made)`, the number of pipelines compiling at that moment; assumed but
 unverified for the other VIctory-derived families), the report counts, per segment, the stats lines
@@ -1444,7 +1453,7 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `SHOT_NOT_READY` | warn (shot) | a stats line inside the measured window shows under 1,000 draws a frame, or the `shot-check` as it started failed (draws, pipelines being made, a uniform picture or the loading screen's) |
 | `LONG_STALL` | warn (shot) | a frame of 2 s or more falls in the measured window of a shot that was ready at its start (not a streaming shot): a real stall of the layer or game, counted in the shot's frame-time, smoothness and stutter statistics (a frame straddling the window end counts too); the shot stays valid and its card shows a STALL chip |
 | `MANUAL_START` | warn | the timeline was started by hand (`start.now`) |
-| `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken) |
+| `TITLE_PRESS_RETRIED` | info | the title screen needed more than one press (the first was not taken); a press sent after the title was already left is no retry, and since 1.0.16 a retry waits until the draw counts read reach `retry_s` past the press (the play log is read late) |
 | `LOAD_CACHE_NOT_WARM` | info | the shader cache was not warm at launch: the run's load times and loading performance compare only with runs that started with the same cache state |
 | `TITLE_GATE_MANUAL` | warn | the title screen was left, but not within `title_retry_s` of one of the tool's presses (a press by hand, or the game moved on by itself) |
 | `TITLE_NOT_REACHED` | run failure | no title screen within `title_timeout_s` of the layer's first frame: no report, the run result carries the flag |
@@ -1465,7 +1474,7 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `CLOCK_NOT_PINNED` | warn | the game clock moved during a measured segment |
 | `STREAM_NOT_SETTLED` | warn (shot) | after a far jump, the world had not finished streaming in within `[stream] timeout_s` (20 s); the shot counts and its card shows a STREAMING badge |
 | `STREAM_FOCUS_NOT_SET` | warn | the streaming focus could not be pointed at the camera (no focus in the map, not found, or turned off): the world streamed around the player |
-| `HUD_VISIBLE` (warn, no badge: owner 2026-12-04, listed with the flags only), `IDLE_CAMERA_ACTIVE` and `IDLE_CAMERA_NOT_ACTIVE` (info, never on the card; the map expects the idle camera off because the profile settings turn it off) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera) |
+| `HUD_VISIBLE` (warn, no badge: owner 2026-12-04, listed with the flags only), `IDLE_CAMERA_ACTIVE` and `IDLE_CAMERA_NOT_ACTIVE` (info, never on the card; the map expects the idle camera off because the profile settings turn it off) | shot | picture check on the shot's stills (`image-check` event): the HUD (minimap, money) or letterbox bars (the title's idle camera). Only the game's minimap and money text count as the HUD: on-screen prompts (phone, TV, button hints) and the port's own FPS counter are not looked for, and the event's detail says so (1.0.16) |
 | `IMAGE_SOFTENED` | warn | picture check, held shots only: the later stills' sharpness is below 0.7 of the first one's (the idle camera's depth of field keeps about 0.56) |
 | `PROFILE_SETTINGS_NOT_SET` | warn | the title's profile settings (no idle camera, HUD off) could not be written into the run's save copy (`profile-settings` event) |
 | `KEY_FILE_NOT_TAKEN` | warn | the port's play log never showed it took Bench's key file (`[launch] keys_taken_log`, Arbor-mix's locked releases: a lower-case `victory_KEYS_FILE`) within 10 s of the first press Bench would send: no press was sent and the title screen was left to the user (`key-file-not-taken` event) |
@@ -1478,7 +1487,7 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `FRAME_SOURCES_DISAGREE` | warn | the Windows present events (the frame-time source) and the port's own per-frame log disagree in a measured segment: medians over max(1 ms, 5 %) or p95s over max(2 ms, 10 %) apart (`frame_time_source.cross_check`) |
 | `SAMPLES_DROPPED`, `MEMORY_NOT_SAMPLED` | warn | memory sample gaps over 3 intervals / no samples |
 | `HOST_NOT_QUIET` | warn | (no longer raised: nothing waits for a quiet PC; old reports keep it) no quiet window (`[gates]` disk_quiet_s, disk_busy_max_pct, max_host_cpu_pct) came within `quiet_timeout_s` (600 s by default): the test started anyway; the flag gives the CPU and disk averages over the wait (`host-not-quiet` event) |
-| `HOST_LOAD`, `DISK_ACTIVITY` | warn | host CPU median over 90 %, or a volume's busy median over 50 % in a segment |
+| `HOST_LOAD`, `DISK_ACTIVITY` | warn | host CPU median over 90 %, or a volume's busy median over 50 % in a segment (the busiest disk of each sample; the host context's figure is the median over the whole measured run, so a shot's can be far higher) |
 | `LAYER_MEMORY_PRESSURE` | warn | the layer reported host memory pressure (it then limits streaming) |
 | `UNGRACEFUL_EXIT` | warn | the game did not exit on the close request |
 | `VIDEO_MISSING` | warn | no recording, with the recorder's reason (turned off, window hidden, capture or encoder refused) |

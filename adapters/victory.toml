@@ -415,10 +415,22 @@ preload_in_stdout = true
 # seen in the plain Arbor-mix run of 2026-12-05 09:14, play log lines 33-34). Presses wait for it;
 # without it by the title screen, Bench tells the user to press A (KEY_FILE_NOT_TAKEN)
 keys_taken_log = "keys are read from a file as it grows"
+# 1.0.16: nothing a locked build drops is passed. play.rs prepare() clears {P}_PRELOAD_JOBS (not in
+# KEPT) and never reads the F1 menu's settings file: neither is set or written (the preload cap
+# keeps its priority and processor limits, which act from outside)
+preload_jobs_env = ""
+settings_file = ""
 [variant.launch.set]
-# `--set` is dropped by a locked build: the key file goes through the environment instead ("" here
-# removes the switch from the command line, layers::launch_plan)
+# `--set` is dropped by a locked build (play.rs prepare: "--set is left out"): none goes on its
+# command line ("" removes the switch, layers::launch_plan). The key file goes through the
+# environment instead; the live file, input and advisor switches would be dropped (1.0.15 still
+# passed five of them)
 "{P}_KEYS_FILE" = ""
+"{P}_WARMUP_RESTART" = ""
+"{P}_MOUSE_CAPTURE" = ""
+"{P}_LIVE_FILE" = ""
+"{P}_SCRIPTED_INPUT_ONLY" = ""
+"{P}_ADVISOR_FIRST" = ""
 [variant.launch.env]
 # the ONLY lower-case variable Bench passes (owner, 2026-12-05): the lock keeps the build's settings
 # as measured, and a key file changes none of them. Any other lower-case {p}_* name would get around

@@ -139,6 +139,23 @@ fn the_title_gate_against_the_fake_game() {
     assert_eq!(kill[0]["graceful"], true, "{}", kill[0]);
 }
 
+/// 1.0.16 (runs of 2026-12-05 11:37 and 11:46, Bench 1.0.13): a port's process stopped from
+/// outside (exit code 0xFFFFFFFF, nothing in its log, no dump) is said as such, with its exit code
+/// and phase, never "the game crashed (exception 0xFFFFFFFF)".
+#[test]
+fn a_port_stopped_from_outside_is_not_called_a_crash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = run_case(tmp.path(), "title_after_s = 1000\nend_after_s = 4\nend_code = 4294967295\n");
+    assert_eq!(c.run.status, RunStatus::Failed, "{:?}", c.run);
+    let failure = c.run_json["failure"].as_str().unwrap_or("").to_string();
+    assert!(failure.contains("exit code 0xFFFFFFFF") && failure.contains("closed from outside or by the user"), "{failure}");
+    assert!(!failure.contains("crashed") && !failure.contains("world-entry timeout"), "{failure}");
+    assert!(events(&c, "crash").is_empty(), "{:?}", c.events);
+    let ended = events(&c, "port-ended");
+    assert_eq!(ended.len(), 1, "{:?}", c.events);
+    assert_eq!((ended[0]["closed_from_outside"].as_bool(), ended[0]["stage"].as_str()), (Some(true), Some("loading")), "{}", ended[0]);
+}
+
 /// Defect 30 (Run 12, longroad): behind its loading screen the port drew thousands a frame while it
 /// made pipelines in bursts, with a 0 count between bursts, in longroad's stats-line wording. Ready
 /// must wait for the counts to stay at 0 (ready_compile_quiet_s), so it comes after the loading

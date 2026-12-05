@@ -116,6 +116,9 @@ pub struct TitleGate {
     pub left_t: Option<f64>,
     pub left_draws: Option<f64>,
     pub world_first: bool,
+    /// The newest sample's time: draw counts read from a log arrive late, so a retry waits until
+    /// they reach `retry_s` past the press (1.0.16).
+    pub newest_t: Option<f64>,
 }
 
 impl TitleGate {
@@ -125,6 +128,7 @@ impl TitleGate {
 
     /// One draw-count sample at host epoch `t`.
     pub fn feed(&mut self, t: f64, draws: f64) {
+        self.newest_t = Some(self.newest_t.map_or(t, |n| n.max(t)));
         if self.left_t.is_some() {
             return;
         }
@@ -174,10 +178,24 @@ impl TitleGate {
         match presses.last() {
             None => Action::Press,
             Some(&p) if now - p >= self.crit.retry_s => {
+                // 1.0.16 (run of 2026-12-05 12:45: press 1 passed the title, press 2 went out 5 s
+                // after it was left, its draws not read yet): again only when the draw counts read
+                // reach `retry_s` past the press and still show the title; with no new count for
+                // another `retry_s`, as before
+                let seen = self.newest_t.is_some_and(|n| n - p >= self.crit.retry_s);
+                if !seen && now - p < 2.0 * self.crit.retry_s {
+                    return Action::Wait;
+                }
                 if (presses.len() as u32) < self.crit.max_presses { Action::Press } else { Action::Exhausted }
             }
             _ => Action::Wait,
         }
+    }
+
+    /// The presses sent before the title was left (all of them while it was not): a press that went
+    /// out after it, its draw counts not read yet, was not needed and is no retry.
+    pub fn presses_before_left(&self, presses: &[f64]) -> usize {
+        presses.iter().filter(|&&p| self.left_t.is_none_or(|l| p <= l + 0.05)).count()
     }
 
     /// How the gate was passed: "tool press" (within `retry_s` + `change_s` of one of the tool's
@@ -203,6 +221,7 @@ impl TitleGate {
             "criteria": serde_json::to_value(&self.crit).unwrap_or(Value::Null),
             "first_drawn_s": rel(self.first_drawn_t), "detected_s": rel(self.detected_t), "title_draws": self.title_draws,
             "presses": presses.len(), "press_times_s": presses.iter().map(|p| rel(Some(*p))).collect::<Vec<_>>(),
+            "presses_before_left": self.presses_before_left(presses),
             "left_s": rel(self.left_t), "left_draws": self.left_draws,
             "passed_by": self.passed_by(presses),
         })
@@ -302,14 +321,42 @@ mod tests {
         let mut g = TitleGate::new(crit());
         run(&mut g, 0.0, 1.0, |_| 22.0);
         assert_eq!(g.next(1.0, 0.0, &[]), Action::Press);
-        run(&mut g, 1.0, 3.0, |_| 22.0);
+        run(&mut g, 1.0, 3.1, |_| 22.0);
         assert_eq!(g.next(2.9, 0.0, &[1.0]), Action::Wait);
         assert_eq!(g.next(3.0, 0.0, &[1.0]), Action::Press);
+        run(&mut g, 3.1, 5.1, |_| 22.0);
         assert_eq!(g.next(5.0, 0.0, &[1.0, 3.0]), Action::Press);
+        run(&mut g, 5.1, 7.1, |_| 22.0);
         assert_eq!(g.next(7.0, 0.0, &[1.0, 3.0, 5.0]), Action::Exhausted);
         // the owner presses later: passed, not by the tool
-        run(&mut g, 3.0, 20.0, |t| if t < 19.0 { 22.0 } else { 0.0 });
+        run(&mut g, 7.1, 20.0, |t| if t < 19.0 { 22.0 } else { 0.0 });
         assert_eq!(g.passed_by(&[1.0, 3.0, 5.0]), Some("not after a tool press"));
+        assert_eq!(g.presses_before_left(&[1.0, 3.0, 5.0]), 3);
+    }
+
+    /// Run of 2026-12-05 12:45 (Arbor-mix-pw, its draws from the play log, read seconds late):
+    /// press 1 passed the title, but its draw counts had not been read when `retry_s` was up.
+    /// No second press goes out until the counts read reach `retry_s` past the press; a press
+    /// that went out after the title was left is no retry.
+    #[test]
+    fn a_retry_waits_for_the_draw_counts_of_its_time() {
+        let mut g = TitleGate::new(crit());
+        run(&mut g, 0.0, 1.0, |_| 22.0);
+        assert_eq!(g.next(1.0, 0.0, &[]), Action::Press);
+        // the counts read stop at 1.5 s (the log is late); the title was left at 1.6 s
+        run(&mut g, 1.0, 1.5, |_| 22.0);
+        assert_eq!(g.next(3.1, 0.0, &[1.0]), Action::Wait, "the counts of 3 s are not read yet");
+        run(&mut g, 1.5, 3.2, |t| if t < 1.6 { 22.0 } else { 0.0 });
+        assert_eq!(g.next(3.2, 0.0, &[1.0]), Action::Passed);
+        assert_eq!(g.passed_by(&[1.0]), Some("tool press"));
+        // a press that went out after the title was left counts in `presses`, not as a retry
+        assert_eq!(g.presses_before_left(&[1.0, 3.0]), 1);
+        assert_eq!(g.record(Some(0.0), &[1.0, 3.0])["presses_before_left"], 1);
+        // no count at all for another retry_s: pressed again as before (a frozen log)
+        let mut g = TitleGate::new(crit());
+        run(&mut g, 0.0, 1.0, |_| 22.0);
+        assert_eq!(g.next(3.5, 0.0, &[1.0]), Action::Wait);
+        assert_eq!(g.next(5.0, 0.0, &[1.0]), Action::Press);
     }
 
     #[test]

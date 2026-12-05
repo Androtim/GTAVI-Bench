@@ -514,7 +514,8 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let mut warmup = if a.warmup_only { WarmupMode::Only } else if a.warm_then_run || a.warmup { WarmupMode::WarmThenMeasure }
         else if a.no_warmup { WarmupMode::Proceed } else if cfg.advanced.warmup == WarmupMode::Proceed { WarmupMode::Proceed } else { WarmupMode::Ask };
     if blockers.is_empty() {
-        let c = svc.check_shader_cache_for(Path::new(&layer), Path::new(&game), &preset, &overrides, a.short)?;
+        // 1.0.16: the cache under --output, the one the run would use
+        let c = svc.check_shader_cache_in(Path::new(&layer), Path::new(&game), &preset, &overrides, a.short, a.output.as_deref())?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
         let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Partial => "partial", CacheState::Unknown => "unknown" };
         match crate::runner::warmup_decision(word, warmup) {
@@ -529,13 +530,15 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         }
     }
     if det.support.level != SupportLevel::Unsupported {
-        let pv = svc.launch_preview(Path::new(&layer), Path::new(&game), &preset)?;
+        let pv = svc.launch_preview_in(Path::new(&layer), Path::new(&game), &preset, a.output.as_deref())?;
         if !pv.lines.is_empty() {
             writeln!(out, "launch plan:")?;
             for l in &pv.lines {
                 // --preload-jobs wins over the saved setting the preview read
                 let l = match (a.preload_jobs.filter(|n| *n > 0), l.strip_prefix("preload jobs: ").and_then(|r| r.split_once('='))) {
                     (Some(n), Some((k, _))) => format!("preload jobs: {k}={n} (--preload-jobs)"),
+                    // --no-mosaic wins over the saved setting too
+                    _ if a.no_mosaic && l.starts_with("stills mosaic: ") => "stills mosaic: not made (--no-mosaic)".to_string(),
                     _ => l.clone(),
                 };
                 writeln!(out, "  {l}")?;

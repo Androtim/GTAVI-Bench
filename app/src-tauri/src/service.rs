@@ -69,6 +69,14 @@ pub trait Service: Send + Sync + 'static {
         self.check_shader_cache(layer, game, preset_id, overrides)
     }
 
+    /// The same check against the cache under `output` (the CLI's `--output`) instead of the
+    /// saved results folder: a plan reads the folders the run would use (1.0.16).
+    fn check_shader_cache_in(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool, output: Option<&str>)
+        -> ServiceResult<ShaderCacheCheck> {
+        let _ = output;
+        self.check_shader_cache_for(layer, game, preset_id, overrides, short_run)
+    }
+
     /// Seed the Bench shader cache (cold, stale or partial) from the owner's play cache for this
     /// layer: the play cache is only read; the copy goes beside the Bench cache, then into place.
     /// `progress(done bytes, total bytes)` as it copies. Refused while a run is going.
@@ -97,6 +105,13 @@ pub trait Service: Send + Sync + 'static {
     /// isolation, and what would stop the run (e.g. a camera that cannot be pinned).
     fn launch_preview(&self, _layer: &Path, _game: &Path, _preset_id: &str) -> ServiceResult<LaunchPreview> {
         Ok(LaunchPreview::default())
+    }
+
+    /// [`Service::launch_preview`] with the folders under `output` (the CLI's `--output`) instead of
+    /// the saved results folder (1.0.16: the plan names the folders the run would use).
+    fn launch_preview_in(&self, layer: &Path, game: &Path, preset_id: &str, output: Option<&str>) -> ServiceResult<LaunchPreview> {
+        let _ = output;
+        self.launch_preview(layer, game, preset_id)
     }
 
     /// Every warning a run of `preset_id` with this port and game would start with, worked out as

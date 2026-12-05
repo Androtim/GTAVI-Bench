@@ -9293,14 +9293,14 @@
       "{game_exe}"
      ],
      "set_flag": "--set",
-     "settings_file": "{home}/localappdata/victory/victory-settings.txt",
+     "settings_file": "",
      "settings_file_format": "name=value",
      "play_log_stdout": "Log: ",
      "cwd": "{run}",
      "scrub_env": [
       "VICTORY_"
      ],
-     "preload_jobs_env": "VICTORY_PRELOAD_JOBS",
+     "preload_jobs_env": "",
      "make_dirs": [
       "{home}/localappdata/victory"
      ],
@@ -9342,12 +9342,12 @@
       ]
      },
      "set": {
-      "VICTORY_WARMUP_RESTART": "0",
-      "VICTORY_MOUSE_CAPTURE": "0",
+      "VICTORY_WARMUP_RESTART": "",
+      "VICTORY_MOUSE_CAPTURE": "",
       "VICTORY_KEYS_FILE": "",
-      "VICTORY_LIVE_FILE": "{run}/live.txt",
-      "VICTORY_SCRIPTED_INPUT_ONLY": "1",
-      "VICTORY_ADVISOR_FIRST": "0"
+      "VICTORY_LIVE_FILE": "",
+      "VICTORY_SCRIPTED_INPUT_ONLY": "",
+      "VICTORY_ADVISOR_FIRST": ""
      },
      "preload_in_stdout": true,
      "keys_taken_log": "keys are read from a file as it grows"

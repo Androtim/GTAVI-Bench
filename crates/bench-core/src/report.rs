@@ -607,6 +607,16 @@ fn camera_block(run: &RunData, a: f64, b: f64) -> Value {
            "clock_hms": if hms.len() == 1 { json!(hms[0]) } else { Value::Null }})
 }
 
+/// A disk column's name in words: `disk_busy_pct` is the busiest physical disk of each sample
+/// (100 - % Idle Time), `<x>_disktime_pct` one disk's.
+pub fn disk_label(col: &str) -> String {
+    match col.strip_suffix("_disktime_pct") {
+        _ if col == "disk_busy_pct" => "busiest disk".into(),
+        Some(d) => format!("disk {d}"),
+        None => col.into(),
+    }
+}
+
 fn disk_cols(run: &RunData, a: f64, b: f64) -> IndexMap<String, Vec<f64>> {
     let mut out: IndexMap<String, Vec<f64>> = IndexMap::new();
     for r in &run.disk {
@@ -1328,7 +1338,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 let why = e["detail"].as_str().map(|d| format!(" ({d})")).unwrap_or_default();
                 // owner, 2026-12-04: the HUD is a warning (the shot keeps its place in the score, the card shows
                 // a HUD badge); the idle camera's letterbox is information only; a softened picture is a warning
-                for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "warn", "the HUD shows in the shot's picture"),
+                for (key, code, sev, what) in [("hud_visible", "HUD_VISIBLE", "warn", "the game's HUD (minimap or money text) shows in the shot's picture"),
                                                ("letterbox", "IDLE_CAMERA_ACTIVE", "info", "letterbox bars in the shot's picture: the title's idle camera"),
                                                ("softened", "IMAGE_SOFTENED", "warn", "the shot's picture is softened (depth of field or blur)")] {
                     // softened is judged on held shots only: a moving shot's view changes between its stills
@@ -1546,7 +1556,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             }
             for (col, vals) in disk_cols(run, a, b) {
                 if !vals.is_empty() && median(&vals) > DISK_BUSY_WARN_PCT {
-                    flags.add("DISK_ACTIVITY", "warn", format!("{col} median {:.0}% busy", median(&vals)), Some(id));
+                    // 1.0.16: says its window, so it agrees with the host context's run-wide median
+                    flags.add("DISK_ACTIVITY", "warn", format!("{} {:.0} % busy (median over this shot; the host context's figure is the \
+                        median over the whole measured run)", disk_label(&col), median(&vals)), Some(id));
                     sf.push("DISK_ACTIVITY");
                 }
             }
@@ -1757,7 +1769,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     let title_gate = meta.pointer("/navigation/title").filter(|v| v.is_object()).cloned();
     if let Some(tg) = title_gate.as_ref() {
-        let n = tg.get("presses").and_then(|v| v.as_u64()).unwrap_or(0);
+        // 1.0.16: only the presses sent before the title was left count (a press that went out
+        // after it, its draw counts not yet read, was no retry: run of 2026-12-05 12:45)
+        let n = tg.get("presses_before_left").or(tg.get("presses")).and_then(|v| v.as_u64()).unwrap_or(0);
         if n > 1 {
             flags.add("TITLE_PRESS_RETRIED", "info", format!("the title screen needed {n} presses (the first was not taken)"), None);
         }

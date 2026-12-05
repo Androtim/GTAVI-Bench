@@ -6,6 +6,24 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.16] - 2026-12-05
+
+### Fixed
+
+- **Arbor-mix's locked release builds (fps, pw) no longer ask for a new warm-up when only the preset changed, and the two builds no longer share one cache.** Before, a cache warmed with one preset was "stale" for any other preset, though these builds play their own built-in settings, and Run was refused until it was warmed again. The fps and pw exes, side by side in one folder, also shared one shader cache and one home, so each one's warm-up made the other's cache "stale" (another build's stamp).
+  - These builds' cache is now judged by the build alone. Each locked exe gets its own cache and home. The folders the two shared go to the build that warmed them; the other build starts with new folders (nothing is moved or deleted).
+  - Unit tests only. **Unverified in game.**
+- **A port that is closed from outside is no longer called a crash.** Exit code `0xFFFFFFFF` (Task Manager, `taskkill`, a closed window) used to be reported as "The port crashed", and a port that ended before its first frame as a world-entry timeout. Now the run says in plain words that the port's process ended, with the exit code and the phase ("while loading", "during the run"), and says "crashed" only with crash evidence: an exception code, a crash dump, or the port's own crash line. Fake-game end-to-end test. **Unverified in game.**
+- **Moving the port's data folder aside at the end of a run no longer fails on a file the port still holds.** Bench now waits up to 10 s for every process of the port to end, and retries the move for 5 s while a file is still held (`os error 32` in a 2026-12-05 run; `os error 5` was not reproduced, it would have the same cause). If it still fails, the folder is put back as it was, and it stays a note, never a failed run. Unit tests. **Unverified in game.**
+- **No `TITLE_PRESS_RETRIED` after the first press worked.** The draw counts come from the play log, read seconds late: Bench sent a second press, and reported a retry, though the title had already been left. A retry now waits until the counts read reach 10 s past the press, and a press sent after the title was left no longer counts as a retry. Unit tests. **Unverified in game.**
+- **Locked builds get nothing they drop.** No `--set` switch (1.0.15 still passed five, `VICTORY_LIVE_FILE` among them), no menu settings file and no `VICTORY_PRELOAD_JOBS` (the build clears it; the priority and processor limits still apply). The lower-case key file is unchanged. The plan says "the build's own; Bench sets none" instead of "upscalers the tool can set: DLSS…", and `detect` says "launched with the build's own settings" instead of "Works: 0 of 9 applied". Unit tests. **Unverified in game.**
+- **`launch` without `--run` names the folders under `--output`.** The plan used the saved results folder for its cache check and folders even when `--output` named another. It now uses `--output`, and lists the results folder, the run folder, the port's home, the shader cache and the preload mark.
+- **The plan says whether the stills mosaic will be made** (on by default; off with `--no-mosaic` or the main screen's checkbox).
+- **Clearer `DISK_ACTIVITY`:** the warning says the busiest disk's median over the shot, and the host context says its figure is the median over the whole measured run, so a shot at 86 % and a run at 7.6 % no longer look like a contradiction.
+- **Clearer HUD check:** it looks for the game's minimap and money text only. Its detail and `HUD_VISIBLE` now say so: on-screen prompts (phone, TV) and the port's own FPS counter are not looked for.
+- CHANGELOG: the 1.0.1, 1.0.2 and 1.0.3 headers carry their dates (never released separately; included in 1.0.4).
+- Not run in game: **unverified in game**.
+
 ## [1.0.15] - 2026-12-05
 
 ### Fixed
@@ -161,7 +179,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 - No first-start explainer panel in a run of those ports: with a private home every Bench home's first run of a build would have shown kilo-nvidia's 60 s "first start of a new build" performance panel over the picture. `--set VICTORY_ADVISOR_FIRST=0` turns it off (checked by the port before it writes its mark).
 - The `generic` profile (refused before launch today: no camera pin) gets the same isolation as the env-only VIctory profiles: a private `LOCALAPPDATA`, `VICTORY_HOME`, cache and save folders, inherited `VICTORY_*` removed, the run folder as the working folder.
 
-## [1.0.3] - Unreleased
+## [1.0.3] - 2026-12-04 (not released separately; included in 1.0.4)
 
 ### Changed
 
@@ -175,7 +193,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 - The stills worker follows a game that closes its window and opens another (it looks up the process's game window again when the window it had is gone); before, every later still failed with "the game window is gone".
 - A frame spanning a segment boundary counts in one measured segment at most: the one holding its present time. The tail rule (a frame still in progress at a segment's end counts there) applies only when the frame presents in no measured segment, so a stall presented in a shot is no longer also the tail frame of the segment before it.
 
-## [1.0.2] - Unreleased
+## [1.0.2] - 2026-12-04 (not released separately; included in 1.0.4)
 
 ### Fixed
 
@@ -186,7 +204,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 - Present events were called "too sparse" in a shot whose start a stall covered (run 20261204-202724: "257 presents over 12.6 s against the port's 260 frames over 16.0 s"). The game was stalled when Bench's present capture started, so the capture's first present was the stall's end, 3.3 s into the shot, and the 10 s frame before it was unknown to the presents. The time before the capture's first present (back to 1 s before it) now comes from the port's own log (`presents::fill_capture_start`), so the presents cover the shot like the port's log does and keep the stall in its statistics.
 - A long frame (at least 0.1 s) under way at a segment's start counts from the segment's start, and a frame in progress at a segment's end that presents after it starts the segment no later than its start: the same 10 s stall gave its shot `SEGMENT_INCOMPLETE` (the shot's frames seemed to start 3.3 s in) and the settle before it a `start_s` of 5.279 after its `end_s` of 2.0.
 
-## [1.0.1] - Unreleased
+## [1.0.1] - 2026-12-04 (not released separately; included in 1.0.4)
 
 ### Changed
 

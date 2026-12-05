@@ -48,7 +48,8 @@
 //! `self_start_s` (the user's own press: the title is left this
 //! long after the first frame, key file or not; default never); `title_draws` (the title draws this
 //! many a frame instead of landing11's 11/22/0 cycle: a title the gate cannot see; default 0 = the
-//! cycle).
+//! cycle); `end_after_s` and `end_code` (the process ends that long after its start with that exit
+//! code and writes nothing: a port stopped from outside, 4294967295 for TerminateProcess(-1)).
 //! A `fake-frame-ms.txt` next to the game exe (read every 100 ms; a number of ms) sets the frame
 //! interval from then on (default 16.667): a test changes the frame rate mid-run with it.
 
@@ -400,6 +401,11 @@ mod play {
         title_draws: u32,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
         frame_ms_file: Option<PathBuf>,
+        /// `end_after_s` and `end_code` (1.0.16): the process ends this long after its start with
+        /// this exit code, no log line, no dump, as a port stopped from outside leaves it
+        /// (TerminateProcess(-1): 4294967295)
+        end_after_s: Option<f64>,
+        end_code: u32,
     }
 
     fn boot_mode(game_exe: Option<&String>) -> Boot {
@@ -421,6 +427,8 @@ mod play {
                 "locked_keys" => b.locked_ignores_lower_keys = v == "0",
                 "self_start_s" => b.self_start_s = v.parse().ok(),
                 "title_draws" => b.title_draws = v.parse().unwrap_or(0),
+                "end_after_s" => b.end_after_s = v.parse().ok(),
+                "end_code" => b.end_code = v.parse().unwrap_or(0),
                 "close" => CLOSE_MODE.store(match v { "sc" => 1, "wm" => 2, _ => 0 }, Ordering::SeqCst),
                 _ => {}
             }
@@ -638,6 +646,16 @@ mod play {
             std::thread::sleep(Duration::from_secs_f64(limit.max(0.0)));
             std::process::exit(3);
         });
+        if let Some(s) = boot.end_after_s {
+            let code = boot.end_code;
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs_f64(s.max(0.0)));
+                // TerminateProcess on itself: the exit code a stop from outside leaves, nothing written
+                unsafe {
+                    let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), code);
+                }
+            });
+        }
         let csv = sets.get(&format!("{px}_BENCH_CSV")).filter(|v| !v.is_empty()).map(PathBuf::from);
         // Arbor-mix's locked `play` (fddcfab play.rs:1070-1073) clears only names that start with the
         // upper-case prefix, and its input module reads `{P}_KEYS_FILE` in any case (Windows'

@@ -57,6 +57,9 @@ pub const FIRST_S: f64 = 1.0;
 pub const HUD_MAP_MIN: f64 = 2.2;
 /// ... or a money-text score (`hud_text`, % of the text box) at least this.
 pub const HUD_TEXT_MIN: f64 = 0.3;
+/// What the HUD check does not look for (1.0.16, in the `image-check` detail and HUD_VISIBLE's
+/// reason): only the game's minimap and money text count as the HUD.
+pub const HUD_SCOPE: &str = "on-screen prompts (phone, TV, button hints) and the port's own FPS counter are not looked for";
 /// HUD_VISIBLE for a window: at least this share of its samples (and [`IDLE_MIN_SAMPLES`]).
 pub const HUD_MIN_SHARE: f64 = 0.5;
 /// Minimap panel edges as shares of the picture (1.0.2.1 at 16:9): left and right edge columns, top
@@ -277,11 +280,13 @@ impl Verdict {
     pub fn hud_visible(&self) -> bool {
         self.hud >= self.min_hits.max(1) && self.hud as f64 >= HUD_MIN_SHARE * self.samples as f64
     }
-    /// One line for the `image-check` event.
+    /// One line for the `image-check` event. 1.0.16: it says what the HUD check looks for (the
+    /// game's minimap and money text), so a "no HUD" verdict is never read as "nothing drawn over
+    /// the picture" (check-1015: phone and TV prompts and the port's FPS counter were in the stills).
     pub fn detail(&self) -> String {
         let f = |v: Option<f64>, p: usize| v.map(|x| format!("{x:.p$}")).unwrap_or_else(|| "-".into());
-        format!("{} samples; letterbox {}; HUD {} (minimap score {}, money text {}%); sharpness {} first second, {} rest",
-                self.samples, self.letterboxed, self.hud, f(self.hud_map, 1), f(self.hud_text, 2), f(self.sharpness_first, 0), f(self.sharpness_rest, 0))
+        format!("{} samples; letterbox in {}; game HUD (minimap or money text) in {} (minimap score {}, money text {}%; {}); sharpness {} first second, {} rest",
+                self.samples, self.letterboxed, self.hud, f(self.hud_map, 1), f(self.hud_text, 2), HUD_SCOPE, f(self.sharpness_first, 0), f(self.sharpness_rest, 0))
     }
 }
 

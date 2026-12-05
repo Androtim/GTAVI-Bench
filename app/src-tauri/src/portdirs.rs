@@ -85,16 +85,32 @@ pub(crate) fn resolve(croot: &Path, out_root: &Path, scenario: &str, profile: &l
         return PortDirs { cache: croot.join(lc), home: croot.join(lh), how: "no port exe".into(),
                           why: "no port executable: the profile's own folders".into(), port: String::new() };
     };
-    let id = portdirs::port_id(&exe.to_string_lossy());
+    // 1.0.16: a build with its settings compiled in gets folders per exe (two locked releases side
+    // by side in one folder shared one cache and one home before)
+    let per_exe = bench_core::portwatch::fixed_by_build(profile);
+    let shared = portdirs::port_id(&exe.to_string_lossy());
+    let id = if per_exe { portdirs::exe_port_id(&exe.to_string_lossy()) } else { shared.clone() };
     let sha = bench_win::clues::sha256_file_cached(exe);
     let _g = MAP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let map = read_map(croot);
     let key = portdirs::map_key(&profile.id, &id);
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let now = bench_core::report::utc(Some(secs)).as_str().unwrap_or_default().to_string();
+    if per_exe {
+        // the shared folders stay with the build that warmed them (its cache stamp's exe)
+        let stamp_sha = map["ports"][portdirs::map_key(&profile.id, &shared)]["cache"].as_str()
+            .and_then(|c| bench_win::shadercache::read_stamp(&croot.join(c)))
+            .and_then(|s| s["layer_exe_sha256"].as_str().map(String::from));
+        if let Some(c) = portdirs::claim_shared(&map, &profile.id, &id, &shared, sha.as_deref(), stamp_sha.as_deref(), &now) {
+            if let Some(m) = &c.map {
+                let _ = write_map(croot, m);
+            }
+            return PortDirs { cache: croot.join(&c.cache), home: croot.join(&c.home), how: c.how, why: c.why, port: key };
+        }
+    }
     let (lce, lhe) = (croot.join(&lc).is_dir(), croot.join(&lh).is_dir());
     let first = if portdirs::needs_first_run(&map, &key, &lc, lce, lhe) { first_run(out_root, &profile.id) } else { None };
     let facts = portdirs::Facts { map: &map, legacy_cache_exists: lce, legacy_home_exists: lhe, first_run: first };
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-    let now = bench_core::report::utc(Some(secs)).as_str().unwrap_or_default().to_string();
     let c = portdirs::choose(scenario, &profile.id, &id, sha.as_deref(), &facts, &now);
     if let Some(m) = &c.map {
         // a map that cannot be written: the same decision is made again next time (same facts)
@@ -202,6 +218,38 @@ mod tests {
         assert!(ra.names().0.starts_with("standard-victory-victory-nvidia-"), "{:?}", ra.names());
         let none = resolve(&croot, &out, "standard", &profile("victory"), None);
         assert_eq!(none.names(), ("standard".into(), "home-victory".into()));
+    }
+
+    /// 1.0.16: two locked releases in one folder; the pw build warmed the folders they shared.
+    #[test]
+    fn two_locked_builds_in_one_folder_never_share_and_the_warmer_keeps_its_cache() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("out");
+        let croot = out.join("cache");
+        let fps = exe(d.path(), r"arbor\builds\v1.0.1\Arbor-mix-fps-v1.0.1.exe", b"fps");
+        let pw = exe(d.path(), r"arbor\builds\v1.0.1\Arbor-mix-pw-v1.0.1.exe", b"pw");
+        // 1.0.15's map: one entry for the port folder, its cache stamped by the pw build
+        let shared = portdirs::port_id(&pw.to_string_lossy());
+        let (sc, sh) = (format!("standard-victory-locked-{}", shared.key()), format!("home-victory-locked-{}", shared.key()));
+        std::fs::create_dir_all(croot.join(&sc)).unwrap();
+        bench_win::shadercache::write_stamp(&croot.join(&sc), &json!({"layer_exe_sha256": sha(&pw), "settings_key": "x"})).unwrap();
+        write_map(&croot, &json!({"schema": portdirs::MAP_SCHEMA, "ports": {portdirs::map_key("victory-locked", &shared):
+            {"profile": "victory-locked", "port": shared.slug, "cache": sc, "home": sh, "how": "new"}}})).unwrap();
+        let lp = profile("victory-locked");
+        let f = resolve(&croot, &out, "standard", &lp, Some(&fps));
+        let p = resolve(&croot, &out, "standard", &lp, Some(&pw));
+        assert_eq!((p.names(), p.how.as_str()), ((sc.clone(), sh.clone()), "claimed"));
+        assert_ne!(f.cache, p.cache);
+        assert_ne!(f.home, p.home);
+        assert_eq!(f.how, "new");
+        assert!(f.names().0.starts_with("standard-victory-locked-arbor-mix-fps-v1-0-1-"), "{:?}", f.names());
+        // mapped from now on
+        assert_eq!(resolve(&croot, &out, "standard", &lp, Some(&pw)).how, "mapped");
+        assert_eq!(resolve(&croot, &out, "standard", &lp, Some(&fps)).cache, f.cache);
+        // a profile whose settings are not compiled in keeps one pair per port folder
+        let a = resolve(&croot, &out, "standard", &profile("victory"), Some(&fps));
+        let b = resolve(&croot, &out, "standard", &profile("victory"), Some(&pw));
+        assert_eq!(a.cache, b.cache);
     }
 
     #[test]

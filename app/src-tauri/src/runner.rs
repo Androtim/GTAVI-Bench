@@ -517,6 +517,35 @@ fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
+/// A crash dump written since `since` (epoch seconds) for the port (1.0.16, crash evidence for
+/// bench_core::crash): any `.dmp` in the run folder, or one named after the port's exe in
+/// Windows Error Reporting's folders (the user's `%LOCALAPPDATA%\CrashDumps`, read only, and the
+/// one in the port's private home). Its file name, or None. Nothing is opened or moved.
+pub(crate) fn crash_dump_since(layer_exe: &Path, dirs: &[PathBuf], since: f64) -> Option<String> {
+    let exe = layer_exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut all: Vec<(PathBuf, bool)> = dirs.iter().map(|d| (d.clone(), false)).collect();
+    if let Some(l) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        all.push((PathBuf::from(l).join("CrashDumps"), true));
+    }
+    for (dir, wer) in all {
+        let named = wer || dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("CrashDumps"));
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let lower = name.to_lowercase();
+            if !lower.ends_with(".dmp") || (named && (exe.is_empty() || !lower.starts_with(&exe))) {
+                continue;
+            }
+            let modified = e.metadata().ok().and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+            if modified >= since {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
 fn err(code: &str, msg: impl Into<String>) -> ServiceError {
     ServiceError::new(code, msg)
 }
@@ -2495,7 +2524,9 @@ pub(crate) fn merge_partial(mut b: Value, prior: Option<&Value>, has_content: bo
 /// else could say the cache is incomplete. The pass's end replaces it.
 fn mark_warmup_started(ctx: &Ctx, layer_sha: &str, prof_id: &str, ev: &EventLog) {
     if let Some(old) = bench_win::shadercache::read_stamp(&ctx.cache_dir) {
-        let same = old["layer_exe_sha256"].as_str() == Some(layer_sha) && old["settings_key"] == shadercache::stamp("", &json!(ctx.settings), "", "")["settings_key"];
+        // a build with its settings compiled in: its build alone (1.0.16, real::cache_settings)
+        let same = old["layer_exe_sha256"].as_str() == Some(layer_sha) && (bench_core::portwatch::fixed_by_build(&ctx.profile)
+            || old["settings_key"] == shadercache::stamp("", &json!(ctx.settings), "", "")["settings_key"]);
         if same && old["warmup"]["complete"] != false {
             return;
         }
@@ -3620,7 +3651,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         frames_file.clone().unwrap_or_default()));
                     break;
                 }
-                if !proc.running() || cancelled() || Instant::now() > deadline {
+                // 1.0.16: a process that ended is said so (its exit code and phase, below), never
+                // "no frame before the timeout" (run of 2026-12-05 11:46: ended from outside 12 s in)
+                if !proc.running() {
+                    return Err("the process exited before its first frame".into());
+                }
+                if cancelled() {
+                    return Err("cancelled".into());
+                }
+                if Instant::now() > deadline {
                     return Err("no frame from the port before the world-entry timeout".into());
                 }
                 // the title wait's time so far goes on while the first frame is awaited
@@ -4947,14 +4986,22 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         }
         let log_path = run_dir.join("stdout.txt");
         let text = std::fs::read(&log_path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-        match bench_core::crash::detect(proc.exit_code(), &text) {
+        let after = window_opened_t.get().map(|w| (now() - w).max(0.0));
+        let stage = if e.contains("world") || e.contains("title") || e.contains("window") || e.contains("first frame") { "loading" } else { "running" };
+        // 1.0.16: "crashed" only with crash evidence (an exception exit code, the log's exception
+        // line, a crash dump); a process ended from outside is said as such (crate::crash)
+        let dump = crash_dump_since(&ctx.layer_exe, &[run_dir.clone(), ctx.home.join("localappdata").join("CrashDumps")], t_launch);
+        let code = proc.exit_code();
+        match bench_core::crash::detect_with_dump(code, &text, dump.as_deref()) {
             Some(c) => {
-                let after = window_opened_t.get().map(|w| (now() - w).max(0.0));
-                let msg = c.message(after, if e.contains("world") || e.contains("title") || e.contains("window") { "loading" } else { "running" });
+                let msg = c.message(after, stage);
                 ev.ev(c.record(Some(&log_path.to_string_lossy())));
                 format!("{msg} Crash log: {}", log_path.to_string_lossy())
             }
-            None => e,
+            None => {
+                ev.ev(bench_core::crash::ended_record(code, stage));
+                format!("{} Step: {e}.", bench_core::crash::ended_message(code, after, stage))
+            }
         }
     });
     if let Err(e) = body {
@@ -5195,6 +5242,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     kill["event"] = json!("kill");
     ev.ev(kill);
     bench_win::emergency::disarm();
+    // 1.0.16: a process the port started (a compile worker, a crash reporter) can hold files of the
+    // run folder a moment after the port ended (os error 5 or 32 when the folder is tidied, run of
+    // 2026-12-05 11:46): its Job is waited on, bounded; the tidy-up retries as well
+    // (resultfile::move_raw). Nothing is stopped here.
+    if !proc.wait_all_exited(Duration::from_secs(10)) {
+        ev.ev(json!({"event": "port-children", "gone": false, "waited_s": 10,
+                     "note": "a process the port started still ran 10 s after the port; the run goes on"}));
+    }
     wd.step("after the game closed", post_run_s);
     if ctx.fault.as_deref() == Some(FAULT_HANG_AFTER_CLOSE) {
         // tests only: a post-run call that never returns (defect 23); the watchdog ends the run
@@ -5326,8 +5381,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let prior_partial = if warm_phase { None } else { shadercache::keep_prior_warmup(prior_stamp.as_ref().and_then(|s| s.get("warmup"))) };
     // a short run's warm-up warms only its shots' places: its block says so, unless the cache was
     // already warm for every shot (shadercache::for_shot_set reads it before the next run)
+    // (a build with its settings compiled in: its build alone, 1.0.16, real::cache_settings)
     let prior_full_warm = shadercache::full_warm_stamp(prior_stamp.as_ref(), prior_stamp.as_ref().is_some_and(|o| o["layer_exe_sha256"].as_str() == Some(layer_sha.as_str())
-        && o["settings_key"] == shadercache::stamp("", &json!(ctx.settings), "", "")["settings_key"]));
+        && (bench_core::portwatch::fixed_by_build(&ctx.profile) || o["settings_key"] == shadercache::stamp("", &json!(ctx.settings), "", "")["settings_key"])));
     let set_id = defs::shot_set_of(&ctx.path.data).map(|_| defs::shot_set_id(&ctx.path.data));
     let warm_block_now = if warmup_pass || (wtm && !wtm_complete) {
         let snap = pr.warm.borrow_mut().as_mut().map(|w| w.progress(now(), pr.timed_s.get()));

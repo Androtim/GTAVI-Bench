@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 pub const DATA: &str = "data";
 /// The port's own data folder (VICTORY_DATA_DIR = `<run>/data`), moved aside as this inside `data/`.
@@ -75,20 +76,43 @@ fn is_ours(name: &str) -> bool {
         || name == bench_win::stills::EVIDENCE_FILE
 }
 
+/// How long a rename refused with "access denied" (os error 5) or "in use" (os error 32) is tried
+/// again: a process the port started can hold a file of the run folder a moment after the port
+/// ended (1.0.16; run of 2026-12-05 11:46: stdout.txt, os error 32).
+pub(crate) const RENAME_RETRY: Duration = Duration::from_secs(5);
+
+/// `std::fs::rename`, tried again for up to `limit` while Windows says the file is held (os error
+/// 5 or 32); any other error at once.
+pub(crate) fn rename_retry(from: &Path, to: &Path, limit: Duration) -> std::io::Result<()> {
+    let t0 = std::time::Instant::now();
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if matches!(e.raw_os_error(), Some(5) | Some(32)) && t0.elapsed() < limit => std::thread::sleep(Duration::from_millis(100)),
+            r => return r,
+        }
+    }
+}
+
 /// Move every top-level entry of the run folder into data/ (the port's own `data` folder as
 /// data/layer-data). All or nothing: on any failure what moved goes back. Returns the names moved.
 fn move_raw(run_dir: &Path) -> Result<Vec<String>, String> {
     let data = run_dir.join(DATA);
     let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
+    let aside = run_dir.join(".layer-data-moving");
     let undo = |moved: &[(PathBuf, PathBuf)]| {
         for (from, to) in moved.iter().rev() {
-            let _ = std::fs::rename(to, from);
+            // the port's data folder goes back where the new, still empty data/ is (1.0.16: before,
+            // the rename back failed on it and left `.layer-data-moving` behind)
+            if *to == aside {
+                let _ = std::fs::remove_file(data.join(".gtavi-bench-raw"));
+                let _ = std::fs::remove_dir(&data);
+            }
+            let _ = rename_retry(to, from, RENAME_RETRY);
         }
     };
     // the port's data folder sits where data/ goes: move it aside first
     if data.is_dir() && !data.join("run.json").is_file() && !data.join(".gtavi-bench-raw").is_file() {
-        let aside = run_dir.join(".layer-data-moving");
-        std::fs::rename(&data, &aside).map_err(|e| format!("the port's data folder could not be moved aside: {e}"))?;
+        rename_retry(&data, &aside, RENAME_RETRY).map_err(|e| format!("the port's data folder could not be moved aside: {e}"))?;
         moved.push((data.clone(), aside.clone()));
     }
     if let Err(e) = std::fs::create_dir_all(&data) {
@@ -111,7 +135,7 @@ fn move_raw(run_dir: &Path) -> Result<Vec<String>, String> {
         }
         let target = if name == ".layer-data-moving" { LAYER_DATA.to_string() } else { name.clone() };
         let to = data.join(&target);
-        if let Err(err) = std::fs::rename(e.path(), &to) {
+        if let Err(err) = rename_retry(&e.path(), &to, RENAME_RETRY) {
             undo(&moved);
             return Err(format!("{name} could not be moved into data/: {err}"));
         }
@@ -496,6 +520,44 @@ mod tests {
         let img = bench_core::canvas::Rgb { w: 64, h: 36, px: vec![90; 64 * 36 * 3] };
         bench_win::imageio::write_jpeg_file(&d.join("stills").join("a.jpg"), &img).unwrap();
         d
+    }
+
+    /// A file held open without sharing delete (as the port's still-running children held
+    /// stdout.txt, os error 32) for `hold`: the move waits for it (1.0.16).
+    fn hold(p: &Path, hold: Duration) -> std::thread::JoinHandle<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let f = std::fs::OpenOptions::new().read(true).share_mode(1 /* FILE_SHARE_READ only */).open(p).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(hold);
+            drop(f);
+        })
+    }
+
+    #[test]
+    fn a_file_held_a_moment_after_the_port_is_moved_once_let_go() {
+        let d = run_folder("held-briefly", true);
+        let h = hold(&d.join("run.json"), Duration::from_millis(1200));
+        let names = move_raw(&d).expect("moved after the retries");
+        h.join().unwrap();
+        assert!(names.contains(&"run.json".to_string()) && names.contains(&LAYER_DATA.to_string()), "{names:?}");
+        assert!(d.join("data").join(LAYER_DATA).join("saves").join("slot.sav").is_file());
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    /// Held past the retries: everything goes back as it was, the port's data folder included
+    /// (1.0.16: before, `.layer-data-moving` was left behind and the run folder half moved).
+    #[test]
+    fn a_file_held_past_the_retries_leaves_the_folder_as_it_was() {
+        let d = run_folder("held-long", true);
+        let h = hold(&d.join("run.json"), RENAME_RETRY + Duration::from_secs(3));
+        let e = move_raw(&d).expect_err("still held");
+        assert!(e.contains("run.json could not be moved into data/"), "{e}");
+        assert!(!d.join(".layer-data-moving").exists(), "the port's data folder went back");
+        assert!(d.join("data").join("saves").join("slot.sav").is_file());
+        assert!(!d.join("data").join(".gtavi-bench-raw").exists());
+        assert!(d.join("frames.csv").is_file() && d.join("report.json").is_file());
+        h.join().unwrap();
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 
     fn opts(keep: bool, video: bool, mosaic: bool) -> Options {

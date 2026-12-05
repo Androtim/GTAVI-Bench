@@ -71,8 +71,8 @@ Process CPU (% of all logical processors, median / peak): 62.1 / 74.3
 
 - Available physical memory, MiB (median / highest): 3062 / 3448
 - Whole-machine CPU %: 76.5 / 85.0
-- d_disktime_pct: 0.0 / 7.0
-- c_disktime_pct: 1.0 / 21.0
+- disk d % busy over the whole measured run (median / peak; a shot's DISK_ACTIVITY is its own median): 0.0 / 7.0
+- disk c % busy over the whole measured run (median / peak; a shot's DISK_ACTIVITY is its own median): 1.0 / 21.0
 - Port memory-pressure events: 0
 - Before the test: not measured
 

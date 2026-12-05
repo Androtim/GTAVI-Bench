@@ -428,6 +428,25 @@ fn a_locked_build_gets_only_the_key_file_in_lower_case() {
     assert!(!v.env.keys().any(|k| k.to_ascii_uppercase().starts_with("VICTORY_") && !k.starts_with("VICTORY_")), "{:?}", v.env);
 }
 
+/// 1.0.16: a locked build drops every `--set`, never reads the F1 menu's settings file and clears
+/// {P}_PRELOAD_JOBS (Arbor-mix fddcfab play.rs prepare): Bench passes none of them (1.0.15's plan
+/// still had five `--set` switches, VICTORY_LIVE_FILE among them). The plain profile keeps them.
+#[test]
+fn a_locked_build_gets_nothing_it_drops() {
+    let (p, lp, _) = plan("victory-locked");
+    assert!(!lp.argv.iter().any(|a| a == "--set"), "{:?}", lp.argv);
+    assert!(!lp.argv.iter().any(|a| a.to_ascii_uppercase().starts_with("VICTORY_")), "{:?}", lp.argv);
+    assert!(lp.settings_file.get("path").is_none(), "{}", lp.settings_file);
+    assert!(!lp.files.contains_key("victory_live_file"), "{:?}", lp.files);
+    assert_eq!(p.data["launch"]["preload_jobs_env"], "", "the jobs switch is cleared by the build");
+    let (v, vp, _) = plan("victory");
+    for k in ["VICTORY_LIVE_FILE=", "VICTORY_WARMUP_RESTART=0", "VICTORY_MOUSE_CAPTURE=0", "VICTORY_SCRIPTED_INPUT_ONLY=1", "VICTORY_ADVISOR_FIRST=0"] {
+        assert!(vp.argv.iter().any(|a| a.starts_with(k)), "{k}: {:?}", vp.argv);
+    }
+    assert!(vp.settings_file.get("path").is_some());
+    assert_eq!(v.data["launch"]["preload_jobs_env"], "VICTORY_PRELOAD_JOBS");
+}
+
 /// Arbor-mix's locked releases (victory-locked, the owner's victory-fps.exe of 2026-12-05): the
 /// launcher said "The victory-locked layer cannot pin the camera" before a run. Bench's pin is its
 /// own (an in-memory patch of the title's camera publish, the image found by the camera map's

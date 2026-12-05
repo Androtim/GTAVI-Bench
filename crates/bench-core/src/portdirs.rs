@@ -107,6 +107,49 @@ pub fn port_id(exe_path: &str) -> PortId {
     PortId { slug, hash8 }
 }
 
+/// The [`PortId`] of a build whose settings are compiled in (`[upscaling] fixed_by_build`:
+/// Arbor-mix's locked releases, `Arbor-mix-fps-v1.0.1.exe` and `Arbor-mix-pw-v1.0.1.exe` side by
+/// side in one folder): one per exe, not per port folder (1.0.16). Each build makes its own
+/// pipelines and keeps its own preload mark, so two of them never share a cache or a home. Its
+/// slug is the exe's name, its hash the first 8 hex digits of the SHA-256 of the exe's full path.
+pub fn exe_port_id(exe_path: &str) -> PortId {
+    let p = norm(exe_path).trim_end_matches('\\').to_ascii_lowercase();
+    let file = p.rsplit_once('\\').map(|(_, f)| f).unwrap_or(p.as_str());
+    let stem = file.rsplit_once('.').map(|(a, _)| a).unwrap_or(file);
+    let mut slug = crate::layerid::slugify(stem, 24);
+    if slug.is_empty() {
+        slug = "port".into();
+    }
+    PortId { slug, hash8: hex::encode(Sha256::digest(p.as_bytes()))[..8].to_string() }
+}
+
+/// For a per-exe build ([`exe_port_id`]) with no folders of its own yet: the folders its port's
+/// builds shared before (`shared_key`, the port folder's entry), when their cache was warmed by
+/// this very exe (`stamp_sha256`: the cache stamp's `layer_exe_sha256`) and no other build has
+/// claimed them. The entry it leaves says who took them, so the other builds get new folders.
+/// Nothing is moved. None: new folders as usual ([`choose`]).
+pub fn claim_shared(map: &Value, profile: &str, id: &PortId, shared: &PortId, sha256: Option<&str>, stamp_sha256: Option<&str>, now_utc: &str)
+    -> Option<Choice> {
+    let (key, shared_key) = (map_key(profile, id), map_key(profile, shared));
+    if map["ports"].get(&key).is_some() || key == shared_key {
+        return None;
+    }
+    let e = map["ports"].get(&shared_key)?;
+    if e.get("claimed_by").is_some_and(|c| !c.is_null()) {
+        return None;
+    }
+    let (c, h) = (e["cache"].as_str()?, e["home"].as_str()?);
+    let (Some(a), Some(b)) = (sha256, stamp_sha256) else { return None };
+    if !a.eq_ignore_ascii_case(b) {
+        return None;
+    }
+    let why = format!("kept the folders its port's builds shared before each build had its own ({c}): their cache was warmed by this build");
+    let mut map = map.clone();
+    map["ports"][&shared_key]["claimed_by"] = json!(key);
+    map["ports"][&key] = json!({"profile": profile, "port": id.slug, "cache": c, "home": h, "how": "claimed", "why": why, "since_utc": now_utc});
+    Some(Choice { cache: c.into(), home: h.into(), how: "claimed".into(), why, map: Some(map) })
+}
+
 /// The map's key for a port build: `<profile>/<port>-<hash>`.
 pub fn map_key(profile: &str, id: &PortId) -> String {
     format!("{profile}/{}", id.key())
@@ -280,6 +323,39 @@ mod tests {
         assert_eq!(legacy_names("standard", "victory"), ("standard".into(), "home-victory".into()));
         assert_eq!(legacy_names("standard", "hitman-v7"), ("standard-hitman-v7".into(), "home-hitman-v7".into()));
         assert_eq!(map_key("victory-locked", &k), "victory-locked/kilo-nvidia-1a2b3c4d");
+    }
+
+    /// 1.0.16: Arbor-mix's fps and pw release exes sit in one folder; with one id per port folder
+    /// they shared one cache and one home (check-1015, 2026-12-05: the fps build's plan read the pw
+    /// build's cache as stale). Each locked exe gets its own; the build that warmed the shared
+    /// folders keeps them.
+    #[test]
+    fn locked_builds_side_by_side_get_folders_of_their_own_and_the_warmer_keeps_the_shared_ones() {
+        let dir = r"C:\Users\Alex\AppData\Local\GTAVI-owner-layers\arbor\builds\v1.0.1\";
+        let (fps, pw) = (format!("{dir}Arbor-mix-fps-v1.0.1.exe"), format!("{dir}Arbor-mix-pw-v1.0.1.exe"));
+        assert_eq!(port_id(&fps), port_id(&pw), "one id per port folder: shared before 1.0.16");
+        let (f, p) = (exe_port_id(&fps), exe_port_id(&pw));
+        assert_ne!(f, p);
+        assert_eq!((f.slug.as_str(), p.slug.as_str()), ("arbor-mix-fps-v1-0-1", "arbor-mix-pw-v1-0-1"));
+        assert_eq!(f, exe_port_id(&fps.to_uppercase().replace('\\', "/")));
+        assert!(!f.key().contains("alex"));
+        let shared = port_id(&pw);
+        let sk = map_key("victory-locked", &shared);
+        let map = json!({"schema": MAP_SCHEMA, "ports": {sk.clone(): {"profile": "victory-locked", "port": "arbor",
+            "cache": format!("standard-victory-locked-{}", shared.key()), "home": format!("home-victory-locked-{}", shared.key()), "how": "new"}}});
+        // the fps build comes first: the cache was warmed by the pw build, not by it
+        assert_eq!(claim_shared(&map, "victory-locked", &f, &shared, Some("2bfc5c69"), Some("f5cd8d0d"), "t"), None);
+        // the pw build keeps them; the shared entry says so
+        let c = claim_shared(&map, "victory-locked", &p, &shared, Some("F5CD8D0D"), Some("f5cd8d0d"), "t").unwrap();
+        assert_eq!((c.cache, c.how.as_str()), (format!("standard-victory-locked-{}", shared.key()), "claimed"));
+        let m = c.map.unwrap();
+        assert_eq!(m["ports"][&sk]["claimed_by"], map_key("victory-locked", &p));
+        // then the fps build: the shared folders are taken, new ones of its own
+        assert_eq!(claim_shared(&m, "victory-locked", &f, &shared, Some("2bfc5c69"), Some("f5cd8d0d"), "t"), None);
+        let n = choose("standard", "victory-locked", &f, Some("2bfc5c69"), &facts(&m, false, None), "t");
+        assert_eq!((n.cache.as_str(), n.how.as_str()), (format!("standard-victory-locked-{}", f.key()).as_str(), "new"));
+        // no stamp (never warmed): nobody claims, each gets its own
+        assert_eq!(claim_shared(&map, "victory-locked", &p, &shared, Some("f5cd8d0d"), None, "t"), None);
     }
 
     fn first(folder: &str, sha: &str) -> FirstRun {

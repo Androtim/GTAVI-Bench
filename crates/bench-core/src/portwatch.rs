@@ -194,6 +194,12 @@ pub fn upscaling_line(p: &Profile) -> String {
     if !u.known {
         return "upscalers: not known for this port (the tool does not check them)".into();
     }
+    // 1.0.16: a build whose resolution and upscaler are compiled in (Arbor-mix's locked releases)
+    // gets none from Bench: never "upscalers the tool can set"
+    if fixed_by_build(p) {
+        return format!("upscaler and resolution: the build's own; Bench sets none{}",
+            if u.note.is_empty() { String::new() } else { format!(" ({})", u.note.trim_end_matches('.')) });
+    }
     let ups: Vec<String> = u.upscalers.iter().map(|(k, m)| format!("{} ({})", upscaler_name(k), m.iter().map(|x| mode_name(x)).collect::<Vec<_>>().join(", "))).collect();
     let vend: Vec<String> = u.vendors.iter().map(|v| Vendor::from_key(v).map(|x| x.name().to_string()).unwrap_or(v.clone())).collect();
     format!("upscalers the tool can set: {}; graphics cards: {}{}",
@@ -1917,6 +1923,9 @@ mod tests {
         assert!(line.starts_with("upscalers the tool can set: XeSS (Ultra Quality, Quality, Balanced, Performance, Ultra Performance, Native); graphics cards: Intel"), "{line}");
         let line = upscaling_line(&layers::get_profile("victory", &src).unwrap());
         assert!(line.starts_with("upscalers the tool can set: DLSS (DLAA, Quality, Balanced, Performance, Ultra Performance); graphics cards: NVIDIA"), "{line}");
+        // 1.0.16: a locked build's upscaler is its own, never one "the tool can set"
+        let line = upscaling_line(&layers::get_profile("victory-locked", &src).unwrap());
+        assert!(line.starts_with("upscaler and resolution: the build's own; Bench sets none"), "{line}");
     }
 
     #[test]

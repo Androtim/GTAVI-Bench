@@ -514,11 +514,19 @@ pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path
     shadercache::for_shot_set(bench_core::prewarm::apply_translator_rule(&st, tr), stamp.as_ref(), shot_set)
 }
 
+/// The settings a cache is judged against: none for a build whose settings are compiled in
+/// (`[upscaling] fixed_by_build`, Arbor-mix's locked releases). Its pipelines follow the build, not
+/// the preset it never takes: a finished warm-up stays warm whatever preset the next run picks
+/// (1.0.16; before, another preset called it stale and Run was refused).
+pub(crate) fn cache_settings<'a>(profile: &layers::Profile, settings: &'a Value) -> Option<&'a Value> {
+    (!portwatch::fixed_by_build(profile)).then_some(settings)
+}
+
 fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, game_exe: Option<&Path>,
                   label: &str) -> Value {
     let (mut st, stamp, sha) = classify_cache_inner(profile, layer_exe, settings, cache_dir, home, game_exe, label);
     // what made it stale, by name (the launcher's notice says it instead of a generic sentence)
-    let what = shadercache::mismatch_detail(&st, stamp.as_ref(), Some(settings), sha.as_deref());
+    let what = shadercache::mismatch_detail(&st, stamp.as_ref(), cache_settings(profile, settings), sha.as_deref());
     if !what.is_empty() {
         st["evidence"]["mismatch"] = json!(what);
     }
@@ -590,7 +598,7 @@ fn classify_cache_inner(profile: &layers::Profile, layer_exe: Option<&Path>, set
             None => shadercache::PreloadMark { state: "unknown".into(), ..Default::default() },
         });
     }
-    let mut st = shadercache::classify(&listing, &spec, Some(settings), layer_sha.as_deref(), label);
+    let mut st = shadercache::classify(&listing, &spec, cache_settings(profile, settings), layer_sha.as_deref(), label);
     if found_in_user_home {
         if let Some(a) = st.pointer_mut("/evidence/notes").and_then(|v| v.as_array_mut()) {
             a.push(json!("warm mark found in the user's own layer home"));
@@ -709,10 +717,21 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
         };
         Capability { name: name.into(), state, note }
     };
-    let mut out = vec![Capability {
-        name: "Launch with settings".into(),
-        state: if p.launchable() { CapabilityState::Works } else { CapabilityState::Missing },
-        note: format!("{} of the nine benchmark settings applied", caps.get("settings").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0)),
+    let applied = caps.get("settings").and_then(|s| s.as_array()).map(|a| a.len()).unwrap_or(0);
+    let mut out = vec![if p.launchable() && applied == 0 && portwatch::fixed_by_build(p) {
+        // 1.0.16: a build with its settings compiled in (Arbor-mix's locked releases) is launched,
+        // but its settings are its own: never "Works, 0 of 9 applied"
+        Capability {
+            name: "Launch with settings".into(),
+            state: CapabilityState::Degraded,
+            note: "launched with the build's own settings: Bench sets none of the nine benchmark settings on this build (its resolution and upscaler are compiled in)".into(),
+        }
+    } else {
+        Capability {
+            name: "Launch with settings".into(),
+            state: if p.launchable() { CapabilityState::Works } else { CapabilityState::Missing },
+            note: format!("{applied} of the nine benchmark settings applied"),
+        }
     }];
     let self_press = p.data.pointer("/launch/self_title_press").map(vstr).filter(|s| !s.is_empty());
     out.push(row("Key-file input (no focus)", "key_file_input", &match &self_press {
@@ -958,6 +977,11 @@ impl Service for RealService {
     }
 
     fn check_shader_cache_for(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool) -> ServiceResult<ShaderCacheCheck> {
+        self.check_shader_cache_in(layer, game, preset_id, overrides, short_run, None)
+    }
+
+    fn check_shader_cache_in(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool, output: Option<&str>)
+        -> ServiceResult<ShaderCacheCheck> {
         if !layer.exists() {
             return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the port first.".into(), notes: vec![], play: None, from_play: false });
         }
@@ -965,7 +989,7 @@ impl Service for RealService {
         let preset = self.load_preset(preset_id)?;
         self.refuse_overrides(&preset, overrides)?;
         let resolved = self.resolve(&preset);
-        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let cfg_out = output.map(str::to_string).unwrap_or_else(|| self.load_config().ok().map(|c| c.output_dir).unwrap_or_default());
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det);
@@ -1069,6 +1093,10 @@ impl Service for RealService {
     }
 
     fn launch_preview(&self, layer: &Path, game: &Path, preset_id: &str) -> ServiceResult<LaunchPreview> {
+        self.launch_preview_in(layer, game, preset_id, None)
+    }
+
+    fn launch_preview_in(&self, layer: &Path, game: &Path, preset_id: &str, output: Option<&str>) -> ServiceResult<LaunchPreview> {
         let mut out = LaunchPreview::default();
         if !layer.exists() {
             return Ok(out);
@@ -1083,7 +1111,8 @@ impl Service for RealService {
         let preset = self.load_preset(preset_id)?;
         let resolved = self.resolve(&preset);
         let cfg = self.tool_config();
-        let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
+        let user_cfg = self.load_config().ok();
+        let cfg_out = output.map(str::to_string).unwrap_or_else(|| user_cfg.as_ref().map(|c| c.output_dir.clone()).unwrap_or_default());
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let dirs = self.port_dirs(&croot, &out_root, &prof, Some(&layer_exe));
@@ -1112,6 +1141,26 @@ impl Service for RealService {
             }
         }
         out.lines.push(format!("profile: {} ({})", prof.id, prof.data.get("status").map(vstr).unwrap_or_default()));
+        // 1.0.16: the folders the run would use, under the --output folder when one is given
+        out.lines.push(format!("results folder: {} ({})", s(&out_root), if output.is_some() { "--output" } else { "the saved results folder" }));
+        out.lines.push(format!("run folder: {} (new for each run: <date>-<time>-<port>-{}[-short]-{})", rd,
+            self.scenario_id(), preset.id));
+        out.lines.push(format!("port home: {hd}"));
+        out.lines.push(format!("shader cache: {cd}"));
+        if let Some(dir) = crate::prewarmrun::port_mark_dir(&prof, &home) {
+            out.lines.push(format!("preload mark: {}", s(&dir)));
+        }
+        // 1.0.16: whether the stills mosaic is made (CLI --no-mosaic turns it off for the run)
+        let mosaic = user_cfg.as_ref().map(|c| c.advanced.mosaic).unwrap_or(true) && cfg["output"]["stills_mosaic"].as_bool().unwrap_or(true);
+        out.lines.push(if mosaic {
+            "stills mosaic: made after the run from the shots' stills (on: \"Stills mosaic\" on the main screen)".to_string()
+        } else {
+            "stills mosaic: not made (off: \"Stills mosaic\" on the main screen, or [output] stills_mosaic = false)".to_string()
+        });
+        if portwatch::fixed_by_build(&prof) {
+            out.lines.push("settings: the build's own; Bench sets none of the nine benchmark settings on this build (the preset's \
+                            settings are what the run is compared with, not what the port plays)".into());
+        }
         out.lines.push(portwatch::upscaling_line(&prof));
         if let Some(l) = self.vendor_facts().override_line() {
             out.lines.push(l);

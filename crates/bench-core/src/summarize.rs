@@ -203,7 +203,9 @@ pub fn summarize(r: &Value) -> String {
         out.push(format!("- Whole-machine CPU %: {}", stat(a, 1)));
     }
     for (k, s) in hc.get("disk_busy_pct").and_then(|v| v.as_object()).into_iter().flatten() {
-        out.push(format!("- {k}: {}", stat(s, 1)));
+        // 1.0.16: the window says why a shot's DISK_ACTIVITY can be far above it
+        out.push(format!("- {} % busy over the whole measured run (median / peak; a shot's DISK_ACTIVITY is its own median): {}",
+            crate::report::disk_label(k), stat(s, 1)));
     }
     out.push(format!("- Port memory-pressure events: {}", py_str(hc.get("layer_memory_pressure_events").unwrap_or(&Value::Null))));
     let bt = hc.get("before_test").cloned().unwrap_or(Value::Null);
