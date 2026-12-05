@@ -9321,7 +9321,6 @@
       "VICTORY_SCRIPTED_INPUT_ONLY": "",
       "VICTORY_ADVISOR_FIRST": ""
      },
-     "preload_in_stdout": true,
      "keys_taken_log": "keys are read from a file as it grows"
     },
     "camera": {

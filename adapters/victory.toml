@@ -407,10 +407,6 @@ real_input_ignored = ""
 camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
 clock_pin = "external: the title's clock-pause flag (same map)"
 [variant.launch]
-# play.rs forced_preload: before the window, on a first start, a new version or many new pipelines
-# (10 to 30 minutes), printed on stdout; the window wait goes on while it runs. Never under Bench
-# since 1.0.13 (write_preload_mark below); kept for a mark that could not be written
-preload_in_stdout = true
 # 1.0.15: the play log's line when the build opens the key file (victory-hle gameinput.rs live(),
 # right after GameInputCreate: "keys are read from a file as it grows (VICTORY_KEYS_FILE) file=...";
 # seen in the plain Arbor-mix run of 2026-12-05 09:14, play log lines 33-34). Presses wait for it;
