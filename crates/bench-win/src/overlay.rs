@@ -159,6 +159,8 @@ const MSG_PLACE: u32 = WM_APP + 1; // wparam: x | y << 32, lparam: w | h << 32
 const MSG_SHOW: u32 = WM_APP + 2; // wparam: 1 show, 0 hide
 const MSG_REDRAW: u32 = WM_APP + 3;
 const MSG_LAYOUT: u32 = WM_APP + 4;
+/// The once-a-second redraw of the counters (the run thread may send nothing for a while).
+const TICK_TIMER: usize = 1;
 
 /// Where the box is anchored: the target's client origin on screen and the client size.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -211,6 +213,9 @@ impl Rendered {
 #[derive(Default)]
 struct Shared {
     lines: Vec<Line>,
+    /// When `lines` were last set: the panel ticks on from them every second by itself
+    /// (bench_core::status::tick_lines: TOTAL TIME LEFT, "so far"), until the next set.
+    set_at: Option<std::time::Instant>,
     anchor: Option<Anchor>,
     /// Tests: pretend the window is at this DPI.
     dpi_override: Option<u32>,
@@ -476,7 +481,8 @@ unsafe fn layout(h: HWND) {
     let (lines, anchor, reserve) = {
         let mut g = lock(&sh);
         let reserve = if g.anchor.is_some() { std::mem::take(&mut g.reserve) } else { vec![] };
-        (g.lines.clone(), g.anchor, reserve)
+        let dt = g.set_at.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+        (bench_core::status::tick_lines(&g.lines, dt), g.anchor, reserve)
     };
     let Some(a) = anchor else { return };
     // the stable width: the reserved lines once, then every line drawn (never narrower)
@@ -542,6 +548,20 @@ unsafe fn handle(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             layout(h);
             LRESULT(0)
         }
+        WM_TIMER if wp.0 == TICK_TIMER => {
+            // the lines as they read now: redrawn only when a counter moved
+            if let Some(sh) = shared_of(h) {
+                let moved = {
+                    let g = lock(&sh);
+                    let dt = g.set_at.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+                    !g.lines.is_empty() && g.last.as_ref().is_some_and(|r| r.lines != bench_core::status::tick_lines(&g.lines, dt))
+                };
+                if moved {
+                    layout(h);
+                }
+            }
+            LRESULT(0)
+        }
         WM_CLOSE => {
             let _ = DestroyWindow(h);
             LRESULT(0)
@@ -605,6 +625,7 @@ impl Overlay {
                 };
                 lock(&STATE).get_or_insert_with(HashMap::new).insert(h.0 as isize, sh.clone());
                 let _ = tx.send(Ok(h.0 as isize));
+                let _ = SetTimer(Some(h), TICK_TIMER, 1000, None);
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);
@@ -654,7 +675,9 @@ impl Overlay {
     pub fn set_lines(&self, lines: Vec<Line>) {
         {
             let mut g = lock(&self.shared);
-            if g.lines == lines && g.paints > 0 {
+            // the counters tick from the newest status on
+            g.set_at = Some(std::time::Instant::now());
+            if g.lines == lines && g.paints > 0 && g.last.as_ref().is_some_and(|r| r.lines == lines) {
                 return;
             }
             g.lines = lines;

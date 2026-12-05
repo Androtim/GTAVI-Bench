@@ -620,7 +620,7 @@ To run it exactly: ${ne.hint}` : ""),
     $("cancel-run").textContent = warmOnly ? "Cancel warm-up" : "Cancel test";
     $("run-bar").parentElement.classList.add("indeterminate"); $("run-bar").style.width = "";
     ["m-frame", "m-commit", "m-ws"].forEach((id) => { $(id).textContent = "–"; });
-    $("run-warnings").replaceChildren(); $("run-elapsed").textContent = "";
+    $("run-warnings").replaceChildren(); $("run-elapsed").textContent = ""; lastStatus = null;
     $("run-shots").hidden = warmOnly;
     shotBarsPrev = null;
     drawShotBars(L.shotBars(shots.length, null, shotTitles(), null, null));
@@ -681,15 +681,31 @@ To run it exactly: ${ne.hint}` : ""),
     $("m-frame").textContent = L.fmt.ms(s.frameTimeMs);
     $("m-commit").textContent = L.fmt.gib(s.privateCommitGib);
     $("m-ws").textContent = L.fmt.gib(s.workingSetGib);
-    $("run-elapsed").textContent = `Elapsed ${L.fmt.clock(s.elapsedS)}`;
     $("run-warnings").replaceChildren(...(s.warnings || []).map((w) => el("li", {}, w)));
+    lastStatus = { s, at: performance.now() };
+    drawLive(0);
+  }
+
+  // The run screen ticks by itself (owner, 2026-12-05: Elapsed and TOTAL TIME LEFT stood still
+  // while the runner waited): every second the last status is redrawn as it reads now
+  // (L.tickLines); the runner's next status replaces it.
+  let lastStatus = null;
+  function drawLive(dt) {
+    if (!lastStatus) return;
+    const s = lastStatus.s;
+    $("run-elapsed").textContent = L.elapsedText(s.elapsedS, dt);
     // the same labelled lines as the in-game overlay (header, TOTAL TIME LEFT, details, live status)
     if (s.lines && s.lines.length) {
-      $("run-phase").textContent = s.lines[0].text;
+      const lines = L.tickLines(s.lines, dt);
+      $("run-phase").textContent = lines[0].text;
       // a warning shows once: as an amber bullet in the list, not also as a line here
-      $("run-detail").replaceChildren(...L.detailLines(s.lines.slice(1), s.warnings).map((l) => el("div", { class: `status-${l.style}` }, l.text)));
+      $("run-detail").replaceChildren(...L.detailLines(lines.slice(1), s.warnings).map((l) => el("div", { class: `status-${l.style}` }, l.text)));
     }
   }
+  setInterval(() => {
+    if (!st.running || finished || !lastStatus) return;
+    drawLive((performance.now() - lastStatus.at) / 1000);
+  }, 1000);
 
   function onFinished(r) {
     if (r.runId) finishedRuns.add(r.runId);
