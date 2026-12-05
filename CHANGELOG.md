@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+### Fixed
+
+- The warning `SHADERS_TRANSLATED_DURING_MEASUREMENT` gave the first shot's count as if it covered all the shots it listed (a run with 16, 1 and 76 shaders in three shots said "16 shaders"). Its text now gives the total and each shot's count. A report made before this keeps the old text until it is regenerated with `report`.
+- `summary.md` printed "Settings used: None, None, None None, … (DIFFERS: )" for a port whose settings can't be read back from the run (Darner, longroad and others without that read-back). It now says they were not read back and not checked, and gives what was asked for; a single value that wasn't read is named as such.
+
 ## [1.0.17] - 2026-12-05
 
 ### Changed

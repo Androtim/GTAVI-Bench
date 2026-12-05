@@ -36,6 +36,45 @@ fn sh12(v: &Value) -> String {
     s.chars().take(12).collect()
 }
 
+/// The settings in the summary's fixed order; `missing` stands for a value that isn't there.
+fn settings_words(v: &Value, missing: &str) -> String {
+    let get = |k: &str| v.get(k).filter(|x| !x.is_null());
+    let word = |k: &str, name: &str| get(k).map(py_str).unwrap_or_else(|| format!("{name} {missing}"));
+    let upscaler = match (get("upscaler"), get("upscaler_mode")) {
+        (None, None) => format!("upscaler {missing}"),
+        _ => format!("{} {}", word("upscaler", "upscaler"), word("upscaler_mode", "mode")),
+    };
+    let framegen = get("framegen").or_else(|| get("frame_generation")).map(py_str).unwrap_or_else(|| missing.into());
+    let cap = match get("frame_cap_fps") {
+        Some(c) if c.as_f64() == Some(0.0) => "none".to_string(),
+        Some(c) => py_str(c),
+        None => missing.into(),
+    };
+    format!("{}, {}, {upscaler}, framegen {framegen}, cap {cap}, {}",
+        word("console_profile", "console profile"), word("output_resolution", "output resolution"), word("window_mode", "window mode"))
+}
+
+/// The summary's settings line. A value the run could not read back is said in words, never
+/// printed as "None". When nothing was read back (a port whose profile has no read-back) the line
+/// gives what was asked for and claims neither a match nor a difference.
+fn settings_line(eff: &Value, asked: &Value) -> String {
+    let mism = strs(&eff["mismatches"]);
+    let read_any = eff.as_object().into_iter().flatten().any(|(k, v)| k != "matches_requested" && k != "matches_preset" && k != "mismatches" && !v.is_null());
+    if !mism.is_empty() {
+        return format!("- Settings used: {} (DIFFERS: {})", settings_words(eff, "not read back"), mism.join("; "));
+    }
+    if truthy(&eff["matches_requested"]) {
+        return format!("- Settings used: {} (as requested)", settings_words(eff, "not read back"));
+    }
+    if read_any {
+        return format!("- Settings used: {} (not compared with the request)", settings_words(eff, "not read back"));
+    }
+    match asked.as_object() {
+        Some(a) if !a.is_empty() => format!("- Settings: not read back from this run, so not checked; asked for: {}", settings_words(asked, "not set")),
+        _ => "- Settings: not read back from this run, so not checked".to_string(),
+    }
+}
+
 pub fn summarize(r: &Value) -> String {
     let (run, prov) = (&r["run"], &r["provenance"]);
     let eff = &prov["effective_settings"];
@@ -85,10 +124,7 @@ pub fn summarize(r: &Value) -> String {
         format!(" CUSTOM: {}", st["overrides"].as_array().into_iter().flatten()
             .map(|o| format!("{} {} -> {}", py_str(&o["key"]), py_str(&o["preset_value"]), py_str(&o["value"]))).collect::<Vec<_>>().join(", "))
     } else { String::new() };
-    let cap = if eff["frame_cap_fps"].as_f64() == Some(0.0) { "none".to_string() } else { py_str(&eff["frame_cap_fps"]) };
-    let req = if truthy(&eff["matches_requested"]) { "as requested".to_string() } else { format!("DIFFERS: {}", strs(&eff["mismatches"]).join("; ")) };
-    out.push(format!("- Settings used: {}, {}, {} {}, framegen {}, cap {}, {} ({}){}", py_str(&eff["console_profile"]), py_str(&eff["output_resolution"]),
-        py_str(&eff["upscaler"]), py_str(&eff["upscaler_mode"]), py_str(eff.get("framegen").or_else(|| eff.get("frame_generation")).unwrap_or(&Value::Null)), cap, py_str(&eff["window_mode"]), req, custom));
+    out.push(format!("{}{}", settings_line(eff, &st["resolved"]), custom));
     let l = &prov["layer"];
     let gpu = prov["machine"].get("gpu").filter(|g| truthy(g)).map(py_str).unwrap_or_else(|| "n/a".into());
     out.push(format!("- Port profile {} ({}), exe {}, commit {}; game build {} exe {}; GPU {}", py_str(&l["profile"]["id"]), py_str(&l["profile"]["status"]),
@@ -611,4 +647,34 @@ pub fn loading_section(ld: &Value) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod settings_line_tests {
+    use super::settings_line;
+    use serde_json::json;
+
+    const KEYS: [&str; 9] = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen", "framegen_type", "ray_tracing", "frame_cap_fps", "window_mode"];
+
+    /// A port without a settings read-back (Darner, longroad): the line printed "None, None, ...
+    /// (DIFFERS: )" up to 1.0.17.
+    #[test]
+    fn nothing_read_back_says_so_and_gives_the_request() {
+        let mut eff: serde_json::Map<String, serde_json::Value> = KEYS.iter().map(|k| (k.to_string(), json!(null))).collect();
+        eff.insert("matches_requested".into(), json!(null));
+        eff.insert("mismatches".into(), json!([]));
+        let asked = json!({"console_profile": "series-x", "output_resolution": "3840x2160", "upscaler": "dlss", "upscaler_mode": "quality",
+            "framegen": "off", "frame_cap_fps": 0, "window_mode": "windowed"});
+        let line = settings_line(&json!(eff), &asked);
+        assert_eq!(line, "- Settings: not read back from this run, so not checked; asked for: series-x, 3840x2160, dlss quality, framegen off, cap none, windowed");
+        assert_eq!(settings_line(&json!(eff), &json!(null)), "- Settings: not read back from this run, so not checked");
+    }
+
+    #[test]
+    fn a_partial_read_back_never_prints_none_or_an_empty_differs() {
+        let eff = json!({"console_profile": "series-x", "output_resolution": null, "upscaler": "dlss", "upscaler_mode": null,
+            "framegen": null, "frame_cap_fps": null, "window_mode": "windowed", "matches_requested": true, "mismatches": []});
+        let line = settings_line(&eff, &json!({}));
+        assert_eq!(line, "- Settings used: series-x, output resolution not read back, dlss mode not read back, framegen not read back, cap not read back, windowed (as requested)");
+    }
 }

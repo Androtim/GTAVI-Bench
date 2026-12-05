@@ -101,6 +101,13 @@ impl Flags {
             }
         }
     }
+    /// Replace a flag's detail: for a flag added once per shot whose first shot's detail would
+    /// otherwise read as covering all its listed shots.
+    fn set_detail(&mut self, code: &str, detail: String) {
+        if let Some(f) = self.items.get_mut(code) {
+            f.1 = detail;
+        }
+    }
     fn out(&self) -> Value {
         Value::Array(self.items.iter().map(|(code, (sev, det, segs))| {
             let mut m = Map::new();
@@ -1040,6 +1047,25 @@ pub fn excludes_streaming(rep: &Value) -> bool {
 /// The report's line for a measured pass that followed a warm-up in the same process.
 pub const WTM_NOTE: &str = "measured after a warm-up in the same process: the warm-up's shaders were compiled in this game process just before, and the measured pass's commit and working set include the warm-up's residue";
 
+/// The `SHADERS_TRANSLATED_DURING_MEASUREMENT` detail: the total over the measured shots, with
+/// each shot's count when more than one has any; None when no shot has any.
+fn first_use_detail(rows: &[Value]) -> Option<String> {
+    let counts: Vec<(&str, u64)> = rows.iter().filter_map(|r| Some((r["id"].as_str()?, r["count"].as_u64()?))).filter(|c| c.1 > 0).collect();
+    let total: u64 = counts.iter().map(|c| c.1).sum();
+    if total == 0 {
+        return None;
+    }
+    let per_shot = if counts.len() > 1 {
+        format!(" ({})", counts.iter().map(|(id, n)| format!("{id} {n}")).collect::<Vec<_>>().join(", "))
+    } else {
+        String::new()
+    };
+    let (were, them) = if total == 1 { (" was", "it") } else { ("s were", "them") };
+    Some(format!("{total} shader{were} set up for the first time during measurement{per_shot} \
+        (the port's \"shader translated\" lines: translated, or read from the shader cache, while a shot ran); \
+        no earlier part of this game process had used {them}"))
+}
+
 /// Shaders first used in the game process between `a` and `b` (the port's "shader translated"
 /// lines, [`crate::runfolder::is_shader_first_use`]); None when the port's log has no such line at
 /// all (it does not print them: nothing can be counted).
@@ -1598,9 +1624,8 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
             if let Some(n) = shaders_first_used_in(run, a, b) {
                 first_use_rows.push(json!({"id": id, "count": n}));
                 if n > 0 {
-                    flags.add("SHADERS_TRANSLATED_DURING_MEASUREMENT", "warn", format!("{n} shader{} set up for the first time during measurement \
-                        (the port's \"shader translated\" lines: translated, or read from the shader cache, while the shot ran); \
-                        no earlier part of this game process had used {}", if n == 1 { " was" } else { "s were" }, if n == 1 { "it" } else { "them" }), Some(id));
+                    // the detail is written once all shots are counted (the run's total)
+                    flags.add("SHADERS_TRANSLATED_DURING_MEASUREMENT", "warn", "", Some(id));
                     sf.push("SHADERS_TRANSLATED_DURING_MEASUREMENT");
                 }
             }
@@ -1877,6 +1902,10 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         "layer_memory_pressure_events": run.pressure_times.iter().filter(|t| in_w(**t)).count(),
         "before_test": run.pretest.clone().filter(truthy).unwrap_or(json!({"label": "before test", "status": "not_measured"})),
     });
+
+    if let Some(detail) = first_use_detail(&first_use_rows) {
+        flags.set_detail("SHADERS_TRANSLATED_DURING_MEASUREMENT", detail);
+    }
 
     // --- provenance and settings
     let eff_map = layers::effective_settings(&profile, &run.readback_input());
@@ -2635,5 +2664,25 @@ mod overlap_tests {
         assert_eq!(averages_note(&json!({"frame_time_source": {"kind": "per_frame_csv", "average_s": 5.0}})), None);
         assert_eq!(frame_source_words(&json!({"kind": "stats_line_average", "average_s": 5.0})), "the port's 5 s averages overlapping each shot (approximate)");
         assert_eq!(frame_source_words(&json!({"kind": "stats_line_average", "average_s": 2.5})), "the port's 2.5 s averages overlapping each shot (approximate)");
+    }
+}
+
+#[cfg(test)]
+mod first_use_detail_tests {
+    use super::first_use_detail;
+    use serde_json::json;
+
+    /// The Darner run of 2026-12-05: the warning said "16 shaders" (the first shot's) for 93.
+    #[test]
+    fn the_detail_gives_the_total_and_each_shot() {
+        let rows = vec![json!({"id": "kitchen-dolly", "count": 16}), json!({"id": "house-yard-wide", "count": 1}),
+            json!({"id": "busy-road-streaming", "count": 76}), json!({"id": "swamp-village-wide", "count": 0})];
+        let d = first_use_detail(&rows).unwrap();
+        assert!(d.starts_with("93 shaders were set up for the first time during measurement (kitchen-dolly 16, house-yard-wide 1, busy-road-streaming 76) "), "{d}");
+        assert!(!d.contains("swamp"), "{d}");
+        let one = first_use_detail(&[json!({"id": "a", "count": 1})]).unwrap();
+        assert!(one.starts_with("1 shader was set up for the first time during measurement ("), "{one}");
+        assert!(one.contains("had used it") && !one.contains("(a 1)"), "{one}");
+        assert_eq!(first_use_detail(&[json!({"id": "a", "count": 0})]), None);
     }
 }
