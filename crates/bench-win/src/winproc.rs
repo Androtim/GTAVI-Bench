@@ -542,6 +542,18 @@ impl CloseMethod {
 /// The share of the close timeout given to the profile's method before the other one is posted.
 pub const CLOSE_FALLBACK_SHARE: f64 = 1.0 / 3.0;
 
+/// What is left of the close timeout after `elapsed`: always waited, whether or not the fallback
+/// request could be posted.
+fn rest_of_close_timeout(timeout: Duration, elapsed: Duration) -> Duration {
+    timeout.saturating_sub(elapsed)
+}
+
+/// `CloseResult::fallback`: "<method> after <s> s", with the reason when it could not be posted.
+fn fallback_note(other: CloseMethod, elapsed: Duration, posted: bool) -> String {
+    let base = format!("{} after {:.1} s", other.name(), elapsed.as_secs_f64());
+    if posted { base } else { format!("{base} not posted (PostMessageW failed: the window is gone); waited for the exit") }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CloseResult {
     pub pid: u32,
@@ -577,9 +589,11 @@ pub fn close_gracefully_with(p: &Launched, timeout: Duration, method: CloseMetho
             res.close_via = Some(why);
             let t0 = Instant::now();
             p.wait(timeout.mul_f64(CLOSE_FALLBACK_SHARE));
-            if p.running() && method.other().post(hwnd_of(&w)) {
-                res.fallback = Some(format!("{} after {:.1} s", method.other().name(), t0.elapsed().as_secs_f64()));
-                p.wait(timeout.saturating_sub(t0.elapsed()));
+            if p.running() {
+                // 1.0.19: the rest of the timeout is waited even when the fallback can't be posted
+                // (the window is already gone while the game still writes its caches).
+                res.fallback = Some(fallback_note(method.other(), t0.elapsed(), method.other().post(hwnd_of(&w))));
+                p.wait(rest_of_close_timeout(timeout, t0.elapsed()));
             }
             res.graceful = !p.running();
             res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
@@ -628,9 +642,9 @@ pub fn close_pid_gracefully_with(pid: u32, timeout: Duration, method: CloseMetho
             res.close_via = Some(why);
             let t0 = Instant::now();
             res.graceful = exited(ms(timeout.mul_f64(CLOSE_FALLBACK_SHARE)));
-            if !res.graceful && method.other().post(hwnd_of(&w)) {
-                res.fallback = Some(format!("{} after {:.1} s", method.other().name(), t0.elapsed().as_secs_f64()));
-                res.graceful = exited(ms(timeout.saturating_sub(t0.elapsed())));
+            if !res.graceful {
+                res.fallback = Some(fallback_note(method.other(), t0.elapsed(), method.other().post(hwnd_of(&w))));
+                res.graceful = exited(ms(rest_of_close_timeout(timeout, t0.elapsed())));
             }
             res.graceful_s = Some((t0.elapsed().as_secs_f64() * 100.0).round() / 100.0);
         }
@@ -721,6 +735,17 @@ pub fn raise_current_thread() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn close_waits_the_rest_whether_or_not_the_fallback_posts() {
+        let t = Duration::from_secs(30);
+        let first = t.mul_f64(CLOSE_FALLBACK_SHARE);
+        assert_eq!(rest_of_close_timeout(t, first), Duration::from_secs(20));
+        assert_eq!(rest_of_close_timeout(t, Duration::from_secs(31)), Duration::ZERO);
+        assert_eq!(fallback_note(CloseMethod::ScClose, first, true), "sc-close after 10.0 s");
+        let not = fallback_note(CloseMethod::WmClose, first, false);
+        assert!(not.starts_with("wm-close after 10.0 s") && not.contains("PostMessageW failed"), "{not}");
+    }
 
     #[test]
     fn quoting() {
