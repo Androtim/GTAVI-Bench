@@ -179,6 +179,27 @@ Now a source tree with a `target\<profile>\` folder beside it (`<layer>\target`)
 that build: the exe with a known name for the matched profile first, then `release`, then the newest.
 Only that one exe is read; the Git commit comes from `src\.git` (HEAD and refs, no git process).
 
+## Detectors replayed from real runs (2026-12-05)
+
+One real run per port, its log lines replayed through the detectors the runner uses
+(`crates/bench-core/tests/port_replay.rs`, one table row per port; fixtures in
+`crates/bench-core/tests/fixtures/ports/`, owner names and folders replaced, each with that run's
+own events as the ground truth). Times are seconds from the game window. "= run" means the replay
+finds the run's own time to the millisecond. Arbor-mix's preload has its own replay
+(`bench_core::prewarm::arbor_replay_tests`).
+
+| Port (run, commit) | Before the window (from the real log) | Title / world / ready (from the real log) | Stats line | Render line (PortWatch) | Source only / unverified |
+|---|---|---|---|---|---|
+| kilo-nvidia landing13 (`133137`, b52df86, `victory`) | no preload in that run | title from its per-frame log (the stats line alone: 23 s later); world 60.9, ready 273.9 = run | 80 of 80 read | 2560x1440 to 3840x2160 (DLSS line) | its own preload lines: source only (the VIctory family's `shaders`/`warm` lines, read in the hitman-v7 and ReVIctory rows) |
+| Darner (`125711` and `174101`, 8a7ff4c) | play preload (`DARNER_FIRST_START_PRELOAD=1`, its stdout): a real percentage and the step's time left. **Fixed:** the translation sat at 79 % (Darner prints the file it reads, which stalls at the biggest); now the count against the build's total | title and world from its per-frame log (the stats line is not earlier); ready 95.5 = run | 80 of 80 | 2560x1440 to 3840x2160 | the DarnerPreload window: class only (never the game window; the window wait holds while it is up); its progress comes from stdout |
+| HITMAN-V7 (`164456`, b8012ac) | `shaders`: live; `warm` (0 to make): plan and result | no title gate in that run; world 79.9 = run; ready: the run's warm-up cap fired first (the replay is not earlier) | 80 of 80 | 2560x1440 to 3840x2160 | |
+| ReVIctory 631b2ed (`143531`) | `shaders` and `warm` (2,385 to make): live | no title gate (its own runner presses A); world 49.6, ready 72.5 = run (local stamps) | 64 of 64 | none in that log | the render line: unverified for 631b2ed |
+| ReVIctory 7933009 (`002020`) | `shaders`: live; `warm` (20 to make): plan and result | that run never saw the world (" \| focused=" in its stats line); **fixed since**: world 47.9, ready 64.9 from the same lines | 80 of 80 | 2560x1440 to 3840x2160 (FidelityFX dispatch line) | |
+| longroad (`154908` and `151841`, 87feabe) | `shaders`: live; in-launch preload (`LONGROAD_PRELOAD=1`): a real percentage, the step's time left | title 21.8, passed 26.8, world 67.8 = run; ready: warm-up cap first | 80 of 80 | 2560x1440 to 3840x2160 | the library step's length on a first preload (time left "unknown" until it starts) |
+| mandy (`172010`, d9b618f, `leonida`) | `shaders`: live | title 17.8, passed 32.5, world 90.7 = run; ready: warm-up cap first | 80 of 80 | none (no DLSS in that run) | the render line: source only (leonida-gpu `DLSS: feature made`) |
+| Arbor-mix (`005518`, 350fbe0, `victory`) | `play` preload, "step N of 3": a real percentage and the time left (rough until its first run) | no real log yet (the run was still preloading) | no real log | no real log | title, world, ready, stats and render: unverified |
+| every other profile | the generic fallback: "The port says: <its last line>" and "nothing new for 0:42" | no real log: source only | | | |
+
 ## Settings switch evidence (`[setting_evidence]`)
 
 A profile may name, per setting, the switch string the executable must contain

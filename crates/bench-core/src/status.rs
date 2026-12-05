@@ -830,7 +830,12 @@ pub fn overlay_lines(s: &Status) -> Vec<Line> {
         Stage::WarmupDrain => out.push(Line::new(Style::Normal, wait_line("Waiting for the shaders still being made to finish", s))),
         Stage::Closing => out.push(Line::new(Style::Normal, wait_line("Closing the game", s))),
         Stage::Reporting => out.push(Line::new(Style::Normal, wait_line("Writing the report from the recorded frames", s))),
-        Stage::Done | Stage::Failed => {}
+        // the run's end, while the game and the tools close: the step and its time so far
+        Stage::Done | Stage::Failed => {
+            if let (Some(w), Some(_)) = (s.waiting_for.as_deref(), s.wait_so_far_s) {
+                out.push(Line::new(Style::Normal, wait_line(&format!("Closing the game, {w}"), s)));
+            }
+        }
     }
     // a gate holds the timeline (the segment's time left holds with it): say what it waits for
     if matches!(s.stage, Stage::Measuring | Stage::Scouting) {
@@ -1791,5 +1796,18 @@ mod live_tests {
         // the report: a time so far that ticks
         let r = Status { stage: Stage::Reporting, wait_so_far_s: Some(0.0), ..Default::default() };
         assert_eq!(overlay_lines(&r)[1].text, "Writing the report from the recorded frames: 0:00 so far");
+    }
+
+    #[test]
+    fn closing_says_its_step_and_ticks() {
+        let done = Status { stage: Stage::Done, result: Some("all 6 shots recorded. The game will close now.".into()), ..Default::default() };
+        let before = texts(&overlay_lines(&done));
+        let closing = Status { waiting_for: Some("stopping the video recorder".into()), wait_so_far_s: Some(7.0), ..done.clone() };
+        let t = texts(&overlay_lines(&closing));
+        assert_eq!(t[..before.len()], before[..], "the final message stays");
+        assert_eq!(t.last().unwrap(), "Closing the game, stopping the video recorder: 0:07 so far");
+        assert_eq!(texts(&tick_lines(&overlay_lines(&closing), 3.0)).last().unwrap(), "Closing the game, stopping the video recorder: 0:10 so far");
+        let failed = Status { stage: Stage::Failed, result: Some("cancelled. The game will close now.".into()), ..closing };
+        assert!(texts(&overlay_lines(&failed)).last().unwrap().starts_with("Closing the game, stopping"));
     }
 }

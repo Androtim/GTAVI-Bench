@@ -1,0 +1,35 @@
+{
+ "run": "20261204-151841-longroad-standard-series-x-4k-dlaa",
+ "profile": "longroad",
+ "log": "stdout.txt",
+ "extra": [],
+ "run_json": {
+  "profile": "longroad",
+  "commit": "87feabed8efd2c7879181cf007f2d049db961648",
+  "status": null,
+  "failure": "cancelled",
+  "warmup_pass": false,
+  "warm_then_measure": true
+ },
+ "events": [
+  {
+   "event": "launch",
+   "t": 1796393941.1793475
+  },
+  {
+   "event": "preload-start",
+   "t": 1796393943.7134073
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796394099.5295074,
+   "phase": "translate-done",
+   "seconds": 156.0
+  },
+  {
+   "event": "failed",
+   "t": 1796394703.0539033,
+   "reason": "cancelled"
+  }
+ ]
+}

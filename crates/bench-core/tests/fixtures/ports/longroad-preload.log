@@ -1,0 +1,51 @@
+Preloading shaders: every shader of the title is translated, then the pipelines the game
+1000 shaders in the cache, 7 s
+2000 shaders in the cache, 8 s
+3000 shaders in the cache, 10 s
+4000 shaders in the cache, 12 s
+5000 shaders in the cache, 13 s
+6000 shaders in the cache, 15 s
+7000 shaders in the cache, 16 s
+8000 shaders in the cache, 20 s
+9000 shaders in the cache, 22 s
+10000 shaders in the cache, 25 s
+11000 shaders in the cache, 27 s
+12000 shaders in the cache, 29 s
+13000 shaders in the cache, 31 s
+14000 shaders in the cache, 35 s
+15000 shaders in the cache, 37 s
+16000 shaders in the cache, 38 s
+17000 shaders in the cache, 44 s
+18000 shaders in the cache, 47 s
+19000 shaders in the cache, 50 s
+20000 shaders in the cache, 54 s
+21000 shaders in the cache, 59 s
+22000 shaders in the cache, 66 s
+23000 shaders in the cache, 110 s
+24000 shaders in the cache, 151 s
+25000 shaders in the cache, 152 s
+25776 shaders in the cache, 209 do not translate, 156 s
+83553 pipelines known, 0 made before (ea092c075040b227, on NVIDIA GeForce RTX 5070 Ti), 0 bad; 83553 to make, 16 processes
+1000 of 83553, 63 s
+2000 of 83553, 106 s
+3000 of 83553, 130 s
+4000 of 83553, 154 s
+5000 of 83553, 180 s
+6000 of 83553, 206 s
+7000 of 83553, 233 s
+8000 of 83553, 259 s
+9000 of 83553, 282 s
+10000 of 83553, 307 s
+11000 of 83553, 330 s
+12000 of 83553, 352 s
+13000 of 83553, 376 s
+14000 of 83553, 399 s
+15000 of 83553, 422 s
+16000 of 83553, 442 s
+17000 of 83553, 466 s
+18000 of 83553, 492 s
+19000 of 83553, 514 s
+20000 of 83553, 538 s
+21000 of 83553, 560 s
+22000 of 83553, 580 s
+23000 of 83553, 604 s

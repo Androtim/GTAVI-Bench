@@ -1,0 +1,61 @@
+{
+ "run": "20261205-002020-revictory-standard-portwatch",
+ "profile": "revictory",
+ "log": "play-log.log",
+ "extra": [
+  "prewarm-1-shaders.txt",
+  "prewarm-2-warm.txt"
+ ],
+ "run_json": {
+  "profile": "revictory",
+  "commit": "7933009acba4d34a299ef47aa06c0037f9ae85f1",
+  "status": null,
+  "failure": "the world was not reached (the process exited)",
+  "warmup_pass": false,
+  "warm_then_measure": true
+ },
+ "events": [
+  {
+   "event": "preload-start",
+   "t": 1796426501.9489791
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796426516.6671927,
+   "phase": "translate-done",
+   "seconds": 95.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796426517.1934166
+  },
+  {
+   "event": "preload-start",
+   "t": 1796426535.0676372
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796426540.836699,
+   "phase": "warm-done",
+   "seconds": 23.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796426541.3543196
+  },
+  {
+   "event": "launch",
+   "t": 1796426560.6851532
+  },
+  {
+   "event": "window",
+   "t": 1796426563.72968,
+   "after_s": 3.045
+  },
+  {
+   "event": "failed",
+   "t": 1796428225.8441038,
+   "reason": "the world was not reached (the process exited)"
+  }
+ ]
+}

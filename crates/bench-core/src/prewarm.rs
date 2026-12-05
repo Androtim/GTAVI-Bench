@@ -863,9 +863,22 @@ impl PreloadWatch {
                 }
             }
         } else if let Some(c) = p.translate.captures(l) {
-            self.done[0] = (num(&c, 4).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0);
             self.shaders = num(&c, 1).map(|x| x as u64);
-            self.translate_pct_seen = true;
+            if self.expect.as_ref().is_some_and(|e| e.translatable() > 0) {
+                // the build's total is known: the count against it. The file percentage is the
+                // file being read, and stalls at the biggest one (Darner 8a7ff4c's play preload,
+                // 2026-12-04: "file 27 of 34 (79 %)" from 1,000 shaders to 25,000, 85 s of 92)
+                self.last_count_s = Some(now_s);
+                let secs = l.rsplit(", ").next().and_then(|x| x.trim().strip_suffix(" s")).and_then(|x| x.parse::<f64>().ok());
+                if let (Some(n), Some(t)) = (self.shaders, secs) {
+                    self.curve.push((t, n));
+                }
+                self.shaders = self.shaders.max(self.files);
+                self.update_translate_share();
+            } else {
+                self.done[0] = (num(&c, 4).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0);
+                self.translate_pct_seen = true;
+            }
         } else if let Some(c) = p.translate_done.captures(l) {
             self.done[0] = 1.0;
             self.shaders = num(&c, 1).map(|x| x as u64);

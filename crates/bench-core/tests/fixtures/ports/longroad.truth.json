@@ -1,0 +1,60 @@
+{
+ "run": "20261204-154908-longroad-standard-portwatch",
+ "profile": "longroad",
+ "log": "play-log.log",
+ "extra": [
+  "prewarm-1-shaders.txt"
+ ],
+ "run_json": {
+  "profile": "longroad",
+  "commit": "87feabed8efd2c7879181cf007f2d049db961648",
+  "status": null,
+  "failure": null,
+  "warmup_pass": false,
+  "warm_then_measure": true
+ },
+ "events": [
+  {
+   "event": "preload-start",
+   "t": 1796395755.7842739
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796395895.1341624,
+   "phase": "translate-done",
+   "seconds": 145.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796395895.1411424
+  },
+  {
+   "event": "launch",
+   "t": 1796395930.381019
+  },
+  {
+   "event": "window",
+   "t": 1796395936.9033713,
+   "after_s": 6.522
+  },
+  {
+   "event": "title_detected",
+   "t": 1796395958.661918
+  },
+  {
+   "event": "title-passed",
+   "t": 1796395963.66819
+  },
+  {
+   "event": "first_3d_frame",
+   "t": 1796396004.718147,
+   "source": "stats line draws"
+  },
+  {
+   "event": "ready",
+   "t": 1796396031.8508065,
+   "method": "warmup-capped",
+   "source": "stats line"
+  }
+ ]
+}

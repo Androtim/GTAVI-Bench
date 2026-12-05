@@ -1,0 +1,44 @@
+{
+ "run": "20261204-133137-kilo-nvidia-landing13-standard-portwatch-warmup",
+ "profile": "victory",
+ "log": "stdout.txt",
+ "extra": [],
+ "run_json": {
+  "profile": "victory",
+  "commit": "b52df860ce6feaca9d64e755444a19b13316b7fd",
+  "status": null,
+  "failure": null,
+  "warmup_pass": true,
+  "warm_then_measure": null
+ },
+ "events": [
+  {
+   "event": "launch",
+   "t": 1796387497.943422
+  },
+  {
+   "event": "window",
+   "t": 1796387521.5299015,
+   "after_s": 23.586
+  },
+  {
+   "event": "title_detected",
+   "t": 1796387540.9497368
+  },
+  {
+   "event": "title-passed",
+   "t": 1796387541.8287408
+  },
+  {
+   "event": "first_3d_frame",
+   "t": 1796387582.415206,
+   "source": "stats line draws"
+  },
+  {
+   "event": "ready",
+   "t": 1796387795.476839,
+   "method": "automatic",
+   "source": "stats line"
+  }
+ ]
+}
