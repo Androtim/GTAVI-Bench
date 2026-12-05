@@ -74,6 +74,10 @@ The benchmark game save is built in. The tool copies it into each run. It never 
   builds would build every pipeline before their window opens; GTAVI-Bench writes the port's
   "already preloaded" mark in its own private folder for the port (never yours) before each
   launch, so they skip it. The launch plan says so.
+- **No port translates all the game's shaders before launch either** (1.0.17). Every port
+  translates a shader the first time the game uses it, so the in-game warm-up route translates
+  the ones the benchmark needs. A shader first used during a measured shot is counted and shown
+  as a warning on that shot (`SHADERS_TRANSLATED_DURING_MEASUREMENT`), never a reason to drop it.
 - **Processor limit.** Until the game window opens, the port and the pre-launch shader commands
   get at most the share of your processors set by **Preload jobs** in Settings > Advanced (half
   your logical processors by default, `--preload-jobs N` in the CLI). The limit is lifted when the

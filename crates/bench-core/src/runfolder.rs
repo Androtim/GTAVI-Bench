@@ -135,6 +135,11 @@ pub struct RunData {
     pub adapter: Option<String>,
     pub log_times: Vec<f64>,
     pub pressure_times: Vec<f64>,
+    /// Times of the port's "shader translated" lines (1.0.17): the VIctory family prints one when a
+    /// shader is first set up in the process (translated, or read from the shader cache), e.g.
+    /// HITMAN-V7 pipeline.rs:173, Arbor pipeline.rs:176, MiniVI pipeline.rs:205. Empty when the port
+    /// prints none: then nothing can be counted.
+    pub shader_first_uses: Vec<f64>,
     pub provenance: serde_json::Map<String, Value>,
     pub gpu_telemetry: Vec<IndexMap<String, Option<f64>>>,
     pub busiest_core: Vec<(f64, f64)>,
@@ -550,6 +555,14 @@ pub fn key_file_taken(log: &str, marker: &str) -> bool {
     !marker.is_empty() && log.lines().any(|l| framelogs::strip_ansi(l).contains(marker))
 }
 
+/// A port's line for a shader set up for the first time in its process (1.0.17): the VIctory
+/// family's `tracing::info!(stage, hash, ..., "shader translated")` in its pipeline module
+/// ("INFO victory_gpu::pipeline: shader translated stage=\"pixel\" hash=..."). Not the shader
+/// cache's debug line "shader translated and cached" (the same shader, counted once).
+pub fn is_shader_first_use(line: &str) -> bool {
+    line.contains("shader translated") && !line.contains("translated and cached")
+}
+
 fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalClock>) {
     static TIMES: OnceLock<regex::Regex> = OnceLock::new();
     static WIN: OnceLock<regex::Regex> = OnceLock::new();
@@ -587,6 +600,10 @@ fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalCl
         }
         if line.contains("host memory pressure: limiting") {
             run.pressure_times.push(t);
+            continue;
+        }
+        if is_shader_first_use(line) {
+            run.shader_first_uses.push(t);
             continue;
         }
         if let Some(m) = rx(&WIN, r"presenting to a window width=(\d+) height=(\d+)").captures(line) {
@@ -923,5 +940,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!run.summary_from_stats);
         assert_eq!(run.summary_lines.as_deref().unwrap().len(), 2);
+    }
+
+    /// 1.0.17: the ports' "shader translated" lines (a shader's first use in the process) are kept
+    /// with their times; the cache's "translated and cached" line is the same shader and not counted.
+    #[test]
+    fn shader_first_uses_are_read_and_counted_per_measured_segment() {
+        let dir = std::env::temp_dir().join(format!("gtavi-bench-firstuse-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("play-log.log");
+        let t = |s: u32, what: &str| format!("2026-12-05T10:47:{s:02}.000000Z  INFO victory_gpu::pipeline: {what}\n");
+        let log = [t(0, "shader translated stage=\"vertex\" hash=0123456789abcdef"),
+                   t(1, "shader translated stage=\"pixel\" hash=fedcba9876543210"),
+                   format!("2026-12-05T10:47:01.500000Z DEBUG victory_gpu::shader_cache: shader translated and cached hash=fedcba9876543210\n"),
+                   t(12, "shader translated stage=\"compute\" hash=00000000000000aa")].concat();
+        std::fs::write(&p, log).unwrap();
+        let mut run = RunData::default();
+        parse_play_log(&mut run, &p, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(run.shader_first_uses.len(), 3, "{:?}", run.shader_first_uses);
+        let t0 = run.shader_first_uses[0];
+        let w = |id: &str, measured: bool, a: f64, b: f64| crate::segcols::SegWindow { id: id.into(), shot: None, role: "measure".into(), measured, start: t0 + a, end: t0 + b };
+        let windows = [w("warmup", false, 0.0, 10.0), w("kitchen", true, 10.0, 20.0), w("yard", true, 20.0, 30.0)];
+        assert_eq!(crate::report::shaders_first_used_in(&run, t0 + 10.0, t0 + 20.0), Some(1));
+        let ev = crate::report::measured_pass_shaders_event(&run, &windows).unwrap();
+        assert_eq!((ev["total"].as_u64(), ev["in_run"].as_u64()), (Some(1), Some(3)));
+        assert_eq!(ev["per_segment"], serde_json::json!([{"id": "kitchen", "count": 1}, {"id": "yard", "count": 0}]));
+        assert_eq!(ev["warning"], "SHADERS_TRANSLATED_DURING_MEASUREMENT");
+        // a port that prints no such line: nothing can be counted (not 0)
+        let none = RunData::default();
+        assert_eq!(crate::report::shaders_first_used_in(&none, 0.0, 1e12), None);
+        assert!(crate::report::measured_pass_shaders_event(&none, &windows).is_none());
     }
 }

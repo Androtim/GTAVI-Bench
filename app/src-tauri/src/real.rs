@@ -1192,8 +1192,10 @@ impl Service for RealService {
         out.lines.push(cap.cpu_line());
         out.lines.push(bench_core::preloadcap::PRIORITY_NOTE.to_string());
         // 1.0.13 (owner, 2026-12-05: "for all layers: never build all shaders"): no full preload
-        out.lines.push("shader warm-up: no port builds its whole pipeline book through Bench; the pre-launch commands translate shaders \
-                        (or preload only the pipelines earlier runs drew with), and the in-game warm-up route makes the pipelines it uses".into());
+        // 1.0.17: no whole-game shader translation before launch either
+        out.lines.push("shader warm-up: nothing translates the whole game's shaders or builds the whole pipeline book before the game; \
+                        the in-game warm-up route translates the shaders and makes the pipelines it uses \
+                        (a port with a list of the pipelines earlier runs drew with makes only those first)".into());
         if let Some(l) = crate::prewarmrun::full_preload_retired_line(&cfg, self.load_config().map(|c| c.advanced.full_preload).unwrap_or(false)) {
             out.lines.push(l);
         }

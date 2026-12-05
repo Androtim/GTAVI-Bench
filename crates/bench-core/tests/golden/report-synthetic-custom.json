@@ -439,6 +439,10 @@
   },
   "warmup_pass_before": null,
   "this_run_is_warmup": false,
+  "measured_pass_shaders": {
+   "status": "not_measured",
+   "reason": "the port's play log has no \"shader translated\" line (missing, or a port that does not print them)"
+  },
   "compiles": {
    "source": "stats-line-being-made",
    "per_segment": [

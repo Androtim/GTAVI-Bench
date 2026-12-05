@@ -2729,7 +2729,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // "Warm shaders and run": a precompile step before the game (the port's preload or its pre-launch
     // commands) gives the bar three parts, else two (owner, 2026-12-04)
     pr.wtm_pre.set(wtm && ctx.prewarm.as_deref().is_some_and(|p| p.preload_expected(cache_warm_now)
-        || (p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now && ctx.spawn_prefix.is_none())));
+        || (p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now && ctx.spawn_prefix.is_none()
+            && p.commands_to_run(&ctx.cache_dir) > 0)));
     let pw_rec = std::cell::RefCell::new(Value::Null);
     if let Some(p) = ctx.prewarm.as_deref() {
         let record = p.record_now();
@@ -2840,7 +2841,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     {
         let game_sha = crate::maps::game_exe_sha256(&ctx.game_exe);
         let pw = ctx.prewarm.as_deref();
-        let cmds = pw.filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now && ctx.spawn_prefix.is_none());
+        // 1.0.17: only commands that will run count (no `shaders` command any more; `warm --used`
+        // needs the cache's pipeline book)
+        let cmds = pw.filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now && ctx.spawn_prefix.is_none()
+            && p.commands_to_run(&ctx.cache_dir) > 0);
         let in_launch = pw.filter(|p| p.preload_expected(cache_warm_now));
         // the translation's prior covers a translation only (a pipeline step's length is its own)
         let translate_only = match (cmds, in_launch) {
@@ -2904,8 +2908,16 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
 
     // ---- pre-launch commands (`run --execute` layers, docs/DESIGN.md, "Shader pre-warm"): the
-    // layer's own `shaders` and `warm --used` with the launch's environment, for a cache that is not warm
-    if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now) {
+    // layer's own `warm --used` with the launch's environment, for a cache that is not warm. 1.0.17
+    // (owner, 2026-12-05: "never build all shaders"): no command translates the whole game; the
+    // warm-up route translates the shaders it uses
+    if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now
+        && p.commands_to_run(&ctx.cache_dir) == 0) {
+        ev.ev(json!({"event": "prewarm-commands", "skipped": "nothing to run before the game: the warm-up route translates the shaders and makes the pipelines it uses",
+                     "commands": p.spec().commands.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), "retired": p.spec().retired}));
+    }
+    if let Some(p) = ctx.prewarm.as_deref().filter(|p| p.spec().mode == bench_core::prewarm::Mode::Commands && p.gate_ok() && !cache_warm_now
+        && p.commands_to_run(&ctx.cache_dir) > 0) {
         if ctx.spawn_prefix.is_some() {
             ev.ev(json!({"event": "prewarm-commands", "skipped": "a test launch prefix replaces the port"}));
         } else {
@@ -5424,6 +5436,13 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let phases = report::load_marks(&rd).phase_windows();
             let files = bench_core::segcols::annotate_folder(&run_dir, &rd.meta, &w, &phases, game_gone);
             ev.ev(json!({"event": "segment-columns", "columns": bench_core::segcols::COLUMNS, "segments": w.len(), "loading_phases": phases.len(), "files": files}));
+            // 1.0.17: shaders the measured pass set up for the first time (the port's "shader
+            // translated" lines), where the port prints them; a count above 0 is a warning on the card
+            if !warmup_pass {
+                if let Some(e) = report::measured_pass_shaders_event(&rd, &w) {
+                    ev.ev(e);
+                }
+            }
         }
         Err(e) => {
             ev.ev(json!({"event": "segment-columns", "skipped": format!("the run folder did not load: {e}")}));

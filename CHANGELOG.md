@@ -6,6 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.17] - 2026-12-05
+
+### Changed
+
+- **No port translates all the game's shaders before launch any more.** HITMAN-V7, ReVIctory, Darner, longroad, mandy (Leonida), jaxe, MiniVI and kilo-nvidia/VIctory-NVIDIA used to run a `shaders` step on a cold cache: about 25,770 shaders, 73 to 174 s on every processor Bench allowed before the game started. Every one of these ports translates a shader the first time the game uses it (read in each port's source), so the in-game warm-up route now translates the shaders it uses and makes the pipelines it uses. **Unverified in game** (one proof run per port is needed).
+  - Kept: `warm --used`, which makes only the pipelines earlier runs drew with, and translates only their shaders (HITMAN-V7, ReVIctory, mandy, jaxe; and VIctory with a used list of 1000 or more, which used to let the port's own preload run, and that preload translated the whole game first). Without such a list nothing runs before the game. **Unverified in game.**
+  - A profile that still names a `shaders` step (an old or edited profile) has it dropped when read; the plan lists it as retired. There is no opt-in. **Unverified in game.**
+  - Cache verdicts are unchanged: a cache is warm after an in-game warm-up, and a cold cache still asks for one (or `--no-warmup`). **Unverified in game.**
+- **Time left:** a launch with nothing to run before the game no longer plans a precompile step. The warm-up's learned length prefers warm-ups recorded since 1.0.17; older ones get 20 s more settle, as their shaders had been translated before the launch. **Unverified in game.**
+
+### Added
+
+- **Shaders first used during the measured shots are counted.** The ports' "shader translated" log lines inside each measured shot go into the report (`shader_cache.measured_pass_shaders`) and the run's events (`measured-pass-shaders`). A count above 0 is the warning `SHADERS_TRANSLATED_DURING_MEASUREMENT` on that shot, with its reason; the shot still counts. A port whose log has no such line shows "not measured". Unit tests. **Unverified in game.**
+
 ## [1.0.16] - 2026-12-05
 
 ### Fixed

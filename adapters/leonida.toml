@@ -205,11 +205,12 @@ kind = "victory-pipelines"
 min_bytes = 1048576
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: mandy d9b618f: before the launch of a cache that is not warm, with the launch's environment
 mode = "commands"
+# no `shaders` command (1.0.17, owner 2026-12-05: "never build all shaders"): it translated every shader
+# of the game before the launch. play translates a shader on its first use (its pipeline code asks
+# shader_cache host_shader, whose cached() translates on a miss), and `warm --used` translates only the
+# shaders of the pipelines it makes (use_translations -> host_shader)
 [[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
-args = ["shaders", "{game_dir}"]
-[[variant.prewarm.commands]]
-name = "warm"                   # compiles the pipelines the book's used list names
+name = "warm"                   # compiles only the pipelines the book's used list names (warm.rs `!used || early.contains(key)`)
 args = ["warm", "--used"]
 needs_book = true
 
@@ -232,11 +233,12 @@ note = "interface survey 2026-12-03: same switches as Leonida under JAXE_, plus 
 "{P}_PIPELINE_BOOK" = "1"       # records the pipeline book (known-pipelines.bin, early-pipelines.txt) that `warm --used` compiles from (shader pre-warm)
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: eikkapine-victory-amd 444fe34: before the launch of a cache that is not warm, with the launch's environment
 mode = "commands"
+# no `shaders` command (1.0.17, owner 2026-12-05: "never build all shaders"): it translated every shader
+# of the game before the launch. play translates a shader on its first use (its pipeline code asks
+# shader_cache host_shader, whose cached() translates on a miss), and `warm --used` translates only the
+# shaders of the pipelines it makes (use_translations -> host_shader)
 [[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
-args = ["shaders", "{game_dir}"]
-[[variant.prewarm.commands]]
-name = "warm"                   # compiles the pipelines the book's used list names
+name = "warm"                   # compiles only the pipelines the book's used list names (warm.rs `!used || early.contains(key)`)
 args = ["warm", "--used"]
 needs_book = true
 

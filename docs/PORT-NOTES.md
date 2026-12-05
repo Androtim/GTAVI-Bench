@@ -320,7 +320,10 @@ cache for another version); warm marks per exe in `<home>/warmed` keyed by a BLA
 The harness stamp `.gtavi-bench-cache.json` (`cache-stamp/1`: layer exe SHA-256, settings key, profile,
 time) gives build and settings match; mismatch means stale. A cold or stale cache asks: warm-up pass
 first (unmeasured, flag `WARMUP_PASS` on its report) or run anyway (`SHADER_CACHE_NOT_WARM`); compiles
-during measured segments flag `SHADERS_COMPILED_DURING_MEASUREMENT`.
+during measured segments flag `SHADERS_COMPILED_DURING_MEASUREMENT`. Since 1.0.17 nothing translates
+the whole game's shaders before the launch (every VIctory-family port translates a shader on its
+first use); shaders first used inside a measured segment (the port's "shader translated" log lines)
+flag `SHADERS_TRANSLATED_DURING_MEASUREMENT` (warn).
 
 ### 3.10 Updates and packaging
 - `update.py`: GitHub Releases (`/repos/<repo>/releases`), off until a repo is configured; channel

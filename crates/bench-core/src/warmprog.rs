@@ -590,6 +590,9 @@ impl WarmEstimator {
             drained,
             made: self.made_so_far().filter(|_| self.source == CountSource::FrameColumns),
             max_queue: self.has_counts().then_some(self.max_queue),
+            // Since 1.0.17 no port translates the whole game before launch: this warm-up's
+            // route translated the shaders it used.
+            translated_in_game: Some(true),
             ..Default::default()
         })
     }

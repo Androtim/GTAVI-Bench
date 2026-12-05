@@ -2083,6 +2083,10 @@
           "type": ["object", "null"],
           "description": "Shader pre-warm before the launch (optional): the seed copied into a cold cache and where from, the warm-up pass decision, launch changes, the layer's own preload (outcome, seconds, translation and pipeline counts) or the pre-launch commands. Present only when the run made one."
         },
+        "measured_pass_shaders": {
+          "type": ["object", "null"],
+          "description": "1.0.17 (optional): shaders used for the first time in the game process during the measured segments, counted from the port's \"shader translated\" log lines (every VIctory-family port prints one when a shader is first set up: translated, or read from the shader cache). status (measured | not_measured), total, in_run, per_segment [{id, count}], definition; not_measured with a reason when the port's log has no such line; a count above 0 raises SHADERS_TRANSLATED_DURING_MEASUREMENT (warn) on that segment."
+        },
         "compiles": {
           "type": "object",
           "required": [
@@ -2814,6 +2818,7 @@
                 "SETTINGS_UNCONTROLLED",
                 "WARMUP_PASS",
                 "SHADERS_COMPILED_DURING_MEASUREMENT",
+                "SHADERS_TRANSLATED_DURING_MEASUREMENT",
                 "SHADER_CACHE_NOT_WARM",
                 "SHOT_UNSCOUTED",
                 "CAMERA_PATH_UNAVAILABLE",

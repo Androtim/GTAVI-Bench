@@ -1904,13 +1904,6 @@
      "mode": "commands",
      "commands": [
       {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ]
-      },
-      {
        "name": "warm",
        "args": [
         "warm",
@@ -2244,13 +2237,6 @@
     "prewarm": {
      "mode": "commands",
      "commands": [
-      {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ]
-      },
       {
        "name": "warm",
        "args": [
@@ -4573,13 +4559,6 @@
      "mode": "commands",
      "commands": [
       {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ]
-      },
-      {
        "name": "warm",
        "args": [
         "warm",
@@ -4953,13 +4932,6 @@
     "prewarm": {
      "mode": "commands",
      "commands": [
-      {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ]
-      },
       {
        "name": "warm",
        "args": [
@@ -6643,17 +6615,7 @@
     "status": "reference",
     "title": "Darner (VIctory fork, DARNER_* switches, per-frame bench CSV with host clock)",
     "prewarm": {
-     "mode": "commands",
-     "commands": [
-      {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ],
-       "launch_set_env": true
-      }
-     ]
+     "mode": "commands"
     },
     "frame_log": {
      "kind": "csv-header",
@@ -7432,19 +7394,7 @@
     "status": "supported",
     "title": "longroad (VIctory fork, LONGROAD_* switches): frame times measured by Bench",
     "prewarm": {
-     "mode": "commands",
-     "commands": [
-      {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ],
-       "env": {
-        "LONGROAD_EARLY_DEPTH": "1"
-       }
-      }
-     ]
+     "mode": "commands"
     },
     "evidence": [
      {
@@ -8255,22 +8205,20 @@
     "prewarm": {
      "mode": "commands",
      "requires_exe_string": "has no pipelines made for this version",
-     "commands": [
-      {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ],
-       "launch_set_env": true
-      }
-     ],
      "used": {
-      "mode": "play-preload",
-      "omit_set": [
-       "VICTORY_WARMUP_RESTART"
-      ],
-      "used_min": 1000
+      "mode": "commands",
+      "used_min": 1000,
+      "commands": [
+       {
+        "name": "warm",
+        "args": [
+         "warm",
+         "--used"
+        ],
+        "needs_book": true,
+        "launch_set_env": true
+       }
+      ]
      }
     },
     "frame_log": {
@@ -10048,23 +9996,7 @@
     "status": "supported",
     "title": "MiniVI (VIctory play front-end, MiniVI.exe): frame times measured by Bench",
     "prewarm": {
-     "mode": "commands",
-     "commands": [
-      {
-       "name": "shaders",
-       "args": [
-        "shaders",
-        "{game_dir}"
-       ],
-       "env": {
-        "VICTORY_EARLY_DEPTH": "1",
-        "VICTORY_NAN_SCRUB": "1",
-        "VICTORY_BVH_MISS": "1",
-        "VICTORY_EXACT64": "71883e40620a567a+7168dd781ca7efb9"
-       },
-       "launch_set_env": true
-      }
-     ]
+     "mode": "commands"
     },
     "evidence": [
      {

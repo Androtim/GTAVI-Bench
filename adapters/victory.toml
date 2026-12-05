@@ -264,16 +264,17 @@ frame_log = "{P}_BENCH_CSV"
 "{P}_FPS_LINE" = "1"            # fps line drawn into the picture (visible in the video)
 "{P}_BENCH_CSV" = "{run}/frames.csv"
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (kilo-nvidia b52df86, VIctory-NVIDIA f5c3d24: main.rs Play/Shaders/Preload, play.rs prepare/preload_needed/apply_defaults, warm.rs USED_LIST_MIN)
-mode = "commands"               # "Warm shaders and run": the game's shaders translated first (main.rs `Shaders`), the warm-up route makes the pipelines it uses (about 2,400); the restart key stays, so `play` preloads nothing
-requires_exe_string = "has no pipelines made for this version"   # kilo-nvidia, VIctory-NVIDIA f5c3d24 (their `shaders` applies play's defaults, play.rs apply_defaults); Broadside-RT 3c6961e lacks it (and apply_defaults) and keeps the old launch
-[[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (about 2 min); skipped when the cache holds them all
-args = ["shaders", "{game_dir}"]
-launch_set_env = true           # `shaders` takes play's defaults and the menu file in {P}_HOME itself (apply_defaults) but not the launch's --set values, which play puts in the environment before it translates: the ray-tracing switches are part of the key (shader_cache.rs build(): KEYED, BVH_MISS with the builder, HW_RT)
+mode = "commands"               # 1.0.17 (owner 2026-12-05: "never build all shaders"): nothing before the game; play translates a shader on its first use (pipeline.rs -> shader_cache.rs host_shader: cached() translates on a miss), so the warm-up route translates and makes what it uses (about 2,400 pipelines); the restart key stays, so `play` preloads nothing
+requires_exe_string = "has no pipelines made for this version"   # kilo-nvidia, VIctory-NVIDIA f5c3d24 (their `warm` applies play's defaults, main.rs apply_defaults); Broadside-RT 3c6961e lacks it (and apply_defaults) and keeps the old launch
+# no `shaders` command (1.0.17): it translated every shader of the game (about 25,770, 2 min) before the launch
 [variant.prewarm.used]          # taken instead when the cache holds a book, a used list (early-pipelines.txt) of at least 1000 pipelines and no compiled ones (bench_core::prewarm::choose_path)
-mode = "play-preload"           # without the restart key play's preload runs `victory preload <game>`: shaders, then only the pipelines earlier runs drew with (main.rs preload_used: warm.rs used_pipelines_recorded, USED_LIST_MIN 1000), then the library; a few minutes
-omit_set = ["{P}_WARMUP_RESTART"]
-used_min = 1000                 # below it that preload makes every pipeline of the book (tens of minutes): never (1.0.13: no port builds its whole book through Bench)
+mode = "commands"               # `warm --used`: only the pipelines earlier runs drew with (warm.rs `!used || early.contains(key)`), each one's shaders translated as needed (warm.rs use_translations -> host_shader); not play's own preload, whose `victory preload` translates the whole game first (main.rs Command::Preload)
+used_min = 1000                 # the port's own USED_LIST_MIN (warm.rs): a shorter list is no picture of the route
+[[variant.prewarm.used.commands]]
+name = "warm"                   # makes the used list's pipelines (a few minutes)
+args = ["warm", "--used"]
+needs_book = true
+launch_set_env = true           # `warm` takes play's defaults itself (main.rs apply_defaults) but not the launch's --set values: the ray-tracing switches are part of the translation's key (shader_cache.rs build())
 [variant.capabilities]
 camera_pin = "external: in-memory patch of the title's camera publish, per-build address map (config [camera] map)"
 clock_pin = "external: the title's clock-pause flag (same map)"
@@ -511,15 +512,11 @@ preload_jobs_env = ""             # MiniVI's `preload` takes no jobs switch (mai
 # AMD's or Microsoft's files offered for download; MFG Unlocker on RTX 20/30). In play::KEPT.
 "{P}_NO_CONSOLE" = "1"
 [variant.prewarm]
-mode = "commands"
-[[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
-args = ["shaders", "{game_dir}"]
-# `shaders` (main.rs -> translate::precompile) does not apply play's SETTINGS, and four of them are
-# part of the translation's key (shader_cache.rs TRANSLATOR_ENV_KEYS and build()): EXACT64,
-# BVH_MISS, NAN_SCRUB and EARLY_DEPTH, with play's values; without all four `play` translates again
-env = { "{P}_EARLY_DEPTH" = "1", "{P}_NAN_SCRUB" = "1", "{P}_BVH_MISS" = "1", "{P}_EXACT64" = "71883e40620a567a+7168dd781ca7efb9" }
-launch_set_env = true
+mode = "commands"               # 1.0.17 (owner 2026-12-05: "never build all shaders"): nothing before the game
+# no `shaders` command (1.0.17): it translated every shader of the game (about 2.5 min) before the launch.
+# play translates a shader the first time a pipeline needs it (714cf5f pipeline.rs:305-306 ->
+# shader_cache.rs:217, cached() translates on a miss and stores it), so the in-game warm-up route
+# translates and makes what it uses
 # no full preload (1.0.13): {P}_PRELOAD=1 (main.rs: shaders, every known pipeline, the library) is never set
 [variant.shader_cache]
 # no `warmed` mark under Bench: play.rs writes <home>/warmed/<blake3> only for its warm-up restart,

@@ -307,6 +307,30 @@ fn report_case(run_dir: &Path, overrides: Option<IndexMap<String, Value>>) -> Va
     report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap()
 }
 
+/// 1.0.17: shaders first used inside a measured shot (the port's "shader translated" lines) are
+/// counted in `shader_cache.measured_pass_shaders` and give that shot a warning, never an invalid
+/// shot (the synthetic run: t0 = epoch 1,000,000, kitchen-hold-a measured from 30 to 75 s).
+#[test]
+fn shaders_first_used_in_a_measured_shot_are_a_warning_with_their_count() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.shader_first_uses = vec![1_000_012.0, 1_000_040.0, 1_000_041.5];
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &BuildOptions::default()).unwrap();
+    let m = &r["shader_cache"]["measured_pass_shaders"];
+    assert_eq!((m["status"].as_str(), m["total"].as_u64(), m["in_run"].as_u64()), (Some("measured"), Some(2), Some(3)), "{m}");
+    assert!(m["per_segment"].as_array().unwrap().iter().any(|s| s["id"] == "kitchen-hold-a" && s["count"] == 2), "{m}");
+    let shot = r["shots"].as_array().unwrap().iter().find(|s| s["id"] == "kitchen-hold-a").unwrap();
+    assert!(shot["flags"].to_string().contains("SHADERS_TRANSLATED_DURING_MEASUREMENT"), "{}", shot["flags"]);
+    assert_eq!(shot["valid"], true, "a warning, never an invalid shot");
+    let f = r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "SHADERS_TRANSLATED_DURING_MEASUREMENT").unwrap();
+    assert_eq!(f["severity"], "warn");
+    assert!(f["detail"].as_str().unwrap().starts_with("2 shaders were set up for the first time during measurement"), "{f}");
+    assert_eq!(r["validity"]["valid"], true);
+}
+
 #[test]
 fn the_report_and_summary_carry_the_workspace_version() {
     let ws = std::fs::read_to_string(repo().join("Cargo.toml")).unwrap();

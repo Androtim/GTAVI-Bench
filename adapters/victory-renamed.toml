@@ -198,11 +198,8 @@ preload_window_classes = ["DarnerPreload"]
 "{P}_BENCH_CSV" = "{run}/frames.csv"
 "{P}_ADVISOR_FIRST" = "0"       # no 60 s explainer panel on a build's first start (panel.rs)
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (owner build 8a7ff4c)
-mode = "commands"               # "Warm shaders and run": the game's shaders translated first (main.rs `Shaders`), the warm-up route makes the pipelines it uses (about 2,400)
-[[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (25,772 in about 2 min); skipped when the cache holds them all
-args = ["shaders", "{game_dir}"]
-launch_set_env = true           # play puts its --set values in the environment before it translates (prepare), and `shaders` takes play's other defaults itself (main.rs apply_defaults): the ray-tracing switches are part of the key (shader_cache.rs build(): KEYED, BVH_MISS with the builder, HW_RT)
+mode = "commands"               # 1.0.17 (owner 2026-12-05: "never build all shaders"): nothing before the game; play translates a shader on its first use (darner-gpu pipeline.rs:266-268 -> shader_cache.rs:414, cached() translates on a miss), so the warm-up route translates and makes what it uses (about 2,400 pipelines)
+# no `shaders` command (1.0.17): it translated every shader of the game (25,772 in about 2 min) before the launch
 # no full preload (1.0.13): {P}_FIRST_START_PRELOAD=1 (play then runs `darner preload <game> --all`, every
 # pipeline of the book, 76,631 in run 20261204-174101) is never set; without it play.rs preload_needed()
 # preloads nothing (owner build 8a7ff4c, play.rs:2061 and 2208)
@@ -252,11 +249,8 @@ message = "longroad offers no DLSS ultraperformance mode"
 forbid = { framegen_type = "fsr4" }
 message = "longroad's --fg-type offers auto, dlss and fsr"
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; static source check 2026-12-04 (87feabe)
-mode = "commands"               # "Warm shaders and run": the game's shaders translated first (main.rs `Shaders`), the warm-up route makes the pipelines it uses
-[[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR (about 2.5 min, 25,776 shaders); skipped when the cache holds them all
-args = ["shaders", "{game_dir}"]
-env = { "{P}_EARLY_DEPTH" = "1" }   # a play default (play.rs DEFAULTS) that is part of the translation's key (shader_cache.rs build()): without it play translates again
+mode = "commands"               # 1.0.17 (owner 2026-12-05: "never build all shaders"): nothing before the game; play translates a shader on its first use (longroad-gpu pipeline.rs:209 -> shader_cache.rs:150, cached() translates on a miss), so the warm-up route translates and makes what it uses
+# no `shaders` command (1.0.17): it translated every shader of the game (about 2.5 min, 25,776 shaders) before the launch
 # no full preload (1.0.13): {P}_PRELOAD=1 (shaders + every known pipeline, 83,553, + library) is never set;
 # play preloads only with it or --preload (main.rs:423, 87feabe)
 [variant.upscaling]

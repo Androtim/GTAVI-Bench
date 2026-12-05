@@ -100,6 +100,20 @@ pub struct Spec {
     /// the VIctory family translate, make pipelines, then fill the pipeline library).
     #[serde(default)]
     pub steps: Vec<Phase>,
+    /// Commands of the table that translate every shader of the game before the launch (`shaders
+    /// <game>`), dropped (1.0.17, owner 2026-12-05: "for all layers: never build all shaders"): never
+    /// run. Every port translates a shader the first time the game uses it, so the in-game warm-up
+    /// route translates what it draws ([`translates_whole_game`]).
+    #[serde(default)]
+    pub retired: Vec<String>,
+}
+
+/// Does this pre-launch command translate every shader of the game (the VIctory family's
+/// `shaders <game folder>`: about 25,770 shaders, 73 to 174 s measured)? Such a command is never
+/// run (1.0.17): every port translates a shader on its first use in the game (its pipeline code
+/// asks the shader cache, which translates on a miss), so the warm-up route translates what it uses.
+pub fn translates_whole_game(c: &Command) -> bool {
+    c.name == "shaders" || c.args.first().is_some_and(|a| a == "shaders")
 }
 
 fn pairs(v: Option<&Value>) -> Vec<(String, String)> {
@@ -138,7 +152,7 @@ impl Spec {
 
     fn from_table(t: &Value) -> Option<Spec> {
         let mode: Mode = serde_json::from_value(t.get("mode")?.clone()).ok()?;
-        let commands = t.get("commands").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|c| {
+        let all: Vec<Command> = t.get("commands").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|c| {
             Some(Command {
                 name: c.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                 args: strings(c.get("args")),
@@ -147,6 +161,9 @@ impl Spec {
                 launch_set_env: c.get("launch_set_env").and_then(|v| v.as_bool()).unwrap_or(false),
             }).filter(|c| !c.args.is_empty())
         }).collect();
+        // 1.0.17: a whole-game translation never runs, whatever a profile says
+        let (retired, commands): (Vec<Command>, Vec<Command>) = all.into_iter().partition(translates_whole_game);
+        let retired = retired.iter().map(|c| format!("{} {}", c.name, c.args.join(" "))).collect();
         Some(Spec {
             mode,
             omit_set: strings(t.get("omit_set")),
@@ -166,16 +183,27 @@ impl Spec {
                 None if mode != Mode::Commands => vec![Phase::Translate, Phase::Warm, Phase::Library],
                 None => vec![],
             },
+            retired,
         })
     }
 
+    /// Does anything run before the game for this spec (a command, or the port's own preload)?
+    pub fn precompiles(&self) -> bool {
+        !self.commands.is_empty() || self.mode != Mode::Commands
+    }
+
     /// What this spec has the port do before the game, in a word (the `prewarm-plan` event's
-    /// `path.taken`): `full-preload` (the opt-in), `used-preload` (the port's own preload of the
-    /// used list), `translate-only` (only `shaders` commands: the route makes the pipelines it
-    /// uses), `translate-and-warm-used` (`shaders` then `warm --used`: the used list only),
-    /// `commands`, else `port-preload`.
+    /// `path.taken`): `in-game` (nothing: the warm-up route translates the shaders and makes the
+    /// pipelines it uses), `warm-used` (only `warm --used`: the pipelines earlier runs drew with,
+    /// their shaders translated as needed), `used-preload` (the port's own preload of the used
+    /// list), `translate-only` / `translate-and-warm-used` (old records: a `shaders` command, never
+    /// run since 1.0.17), `commands`, else `port-preload`.
     pub fn path_name(&self) -> &'static str {
-        if self.used {
+        if self.mode == Mode::Commands && self.commands.is_empty() {
+            "in-game"
+        } else if self.mode == Mode::Commands && self.commands.iter().all(|c| c.name == "warm" && c.args.iter().any(|a| a == "--used")) {
+            "warm-used"
+        } else if self.used {
             "used-preload"
         } else if self.mode == Mode::Commands {
             if self.commands.iter().all(|c| c.name == "shaders") {
@@ -240,7 +268,11 @@ pub fn choose_path(base: &Spec, used: Option<&Spec>, facts: &CacheFacts, cache_w
     let Some(u) = used else {
         return (false, rec(base.path_name(), "the profile's own pre-warm".into()));
     };
-    let why_not = if !facts.book {
+    let why_not = if u.mode != Mode::Commands {
+        // 1.0.17: the port's own preload translates every shader of the game before the used list
+        // (kilo-nvidia `preload`): never taken, whatever a profile says
+        Some("the profile's used-list path is the port's own preload, which translates every shader of the game first: never taken (1.0.17)".to_string())
+    } else if !facts.book {
         Some("the cache has no pipeline book".to_string())
     } else if facts.used_lines < u.used_min {
         Some(format!("the used list holds {} pipelines, under {}: the port's preload would make every pipeline of the book", facts.used_lines, u.used_min))
@@ -250,8 +282,8 @@ pub fn choose_path(base: &Spec, used: Option<&Spec>, facts: &CacheFacts, cache_w
         None
     };
     match why_not {
-        Some(w) => (false, rec(base.path_name(), format!("{w}; the shaders are translated and the warm-up route makes the pipelines it uses"))),
-        None => (true, rec(u.path_name(), format!("the used list holds {} pipelines (at least {}): the port's preload makes only those", facts.used_lines, u.used_min))),
+        Some(w) => (false, rec(base.path_name(), format!("{w}; the warm-up route translates the shaders and makes the pipelines it uses"))),
+        None => (true, rec(u.path_name(), format!("the used list holds {} pipelines (at least {}): only those are made before the game, their shaders translated as needed", facts.used_lines, u.used_min))),
     }
 }
 
@@ -281,6 +313,25 @@ pub fn does_full_preload(s: &Spec, prefix: &str) -> Option<String> {
         if (name == "PRELOAD" || name == "FIRST_START_PRELOAD") && v != "0" {
             return Some(format!("{k}={v}"));
         }
+    }
+    None
+}
+
+/// Does this spec translate every shader of the game before the launch (1.0.17, owner 2026-12-05:
+/// "for all layers: never build all shaders")? A `shaders` command (dropped by [`Spec::from_profile`],
+/// listed in `retired`), or the port's own preload in any form: the VIctory family's `preload`
+/// translates the whole game before it makes even the used pipelines (kilo-nvidia main.rs
+/// `Command::Preload`: `translate::precompile`, then `warm`). The structural check of every
+/// profile; `warm --used` alone translates only the shaders of the pipelines it makes.
+pub fn does_whole_game_translation(s: &Spec) -> Option<String> {
+    if let Some(r) = s.retired.first() {
+        return Some(format!("command {r} (dropped: never run)"));
+    }
+    if let Some(c) = s.commands.iter().find(|c| translates_whole_game(c)) {
+        return Some(format!("command {} {:?}", c.name, c.args));
+    }
+    if s.mode != Mode::Commands {
+        return Some(format!("mode {:?}: the port's own preload translates every shader of the game first", s.mode));
     }
     None
 }
@@ -1646,8 +1697,11 @@ mod tests {
         assert!(s.seed && s.seed_shaders);
         let c = Spec::from_profile(&json!({"prewarm": {"mode": "commands", "commands": [
             {"name": "shaders", "args": ["shaders", "{game_dir}"]}, {"name": "warm", "args": ["warm", "--used"], "needs_book": true}, {"name": "empty"}]}})).unwrap();
-        assert_eq!(c.commands.len(), 2);
-        assert!(c.commands[1].needs_book && !c.commands[0].needs_book);
+        // 1.0.17: the whole-game translation is dropped, never run
+        assert_eq!(c.commands.len(), 1);
+        assert!(c.commands[0].needs_book && c.commands[0].name == "warm");
+        assert_eq!(c.retired, vec!["shaders shaders {game_dir}"]);
+        assert_eq!(c.path_name(), "warm-used");
         assert!(Spec::from_profile(&json!({"prewarm": {"mode": "bogus"}})).is_none());
         assert!(Spec::from_profile(&json!({})).is_none());
     }
@@ -2080,8 +2134,10 @@ mod tests {
         let s = Spec::from_profile(&prof).unwrap();
         assert_eq!(s.mode, Mode::Commands);
         assert!(!s.full_available && !s.full && s.cold_env.is_empty());
-        assert_eq!(s.commands.len(), 1);
-        assert_eq!(s.commands[0].env, vec![("LONGROAD_EARLY_DEPTH".to_string(), "1".to_string())]);
+        // 1.0.17: its `shaders` command is dropped too: nothing runs before the game
+        assert!(s.commands.is_empty() && !s.precompiles());
+        assert_eq!(s.retired.len(), 1);
+        assert_eq!(s.path_name(), "in-game");
         assert!(s.steps.is_empty());
         // the old opt-in changes nothing: no full-preload variable, the same spec
         let f = Spec::from_profile_with(&prof, true).unwrap();
@@ -2095,32 +2151,42 @@ mod tests {
         }
     }
 
-    /// The VIctory family's table (kilo-nvidia, VIctory-NVIDIA; prefix substituted).
+    /// The VIctory family's table (kilo-nvidia, VIctory-NVIDIA; prefix substituted), 1.0.17: nothing
+    /// before the game, or `warm --used` alone for a used list of 1000 or more.
     fn victory_table() -> Value {
         json!({"prewarm": {"mode": "commands", "requires_exe_string": "has no pipelines made for this version",
-            "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "launch_set_env": true}],
-            "used": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"], "used_min": 1000},
+            "used": {"mode": "commands", "used_min": 1000,
+                     "commands": [{"name": "warm", "args": ["warm", "--used"], "needs_book": true, "launch_set_env": true}]},
             "full": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"]}}})
+    }
+
+    /// The 1.0.16 table: a whole-game `shaders` command and play's own used preload.
+    fn victory_table_1016() -> Value {
+        json!({"prewarm": {"mode": "commands", "requires_exe_string": "has no pipelines made for this version",
+            "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "launch_set_env": true}],
+            "used": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"], "used_min": 1000}}})
     }
 
     fn victory_argv() -> Vec<String> {
         ["victory.exe", "play", "g.exe", "--set", "VICTORY_WARMUP_RESTART=0", "--set", "VICTORY_BVH_BUILDER=1"].iter().map(|s| s.to_string()).collect()
     }
 
-    /// Owner, 2026-12-04: the VIctory family's "Warm shaders and run" translates only and the
-    /// warm-up route makes the pipelines it uses; the port's preload of every pipeline in the book
-    /// (play's own, for a book whose used list is under 1000) only with the opt-in.
+    /// Owner, 2026-12-05: "for all layers: never build all shaders". A cold cache without a long
+    /// enough used list runs nothing before the game: the warm-up route translates the shaders and
+    /// makes the pipelines it uses.
     #[test]
-    fn victory_cold_cache_without_a_list_translates_only() {
+    fn victory_cold_cache_without_a_list_runs_nothing_before_the_game() {
         let prof = victory_table();
         let base = Spec::from_profile(&prof).unwrap();
         let used = Spec::used_from_profile(&prof).unwrap();
-        assert_eq!((base.mode, base.path_name()), (Mode::Commands, "translate-only"));
-        assert!(!base.full_available && base.used_available && !base.full && !base.used);
-        assert!(base.commands.len() == 1 && base.commands[0].launch_set_env);
-        assert_eq!((used.mode, used.path_name(), used.used_min), (Mode::PlayPreload, "used-preload", 1000));
-        assert!(used.commands.is_empty() && used.used && !used.full);
-        assert_eq!(used.requires_exe_string, base.requires_exe_string, "the used preload keeps the base's gate");
+        assert_eq!((base.mode, base.path_name()), (Mode::Commands, "in-game"));
+        assert!(!base.full_available && base.used_available && !base.full && !base.used && !base.precompiles());
+        assert_eq!((used.mode, used.path_name(), used.used_min), (Mode::Commands, "warm-used", 1000));
+        assert!(used.commands.len() == 1 && used.commands[0].launch_set_env && used.commands[0].needs_book && used.used && !used.full);
+        assert_eq!(used.requires_exe_string, base.requires_exe_string, "the used path keeps the base's gate");
+        assert_eq!(does_whole_game_translation(&base), None);
+        assert_eq!(does_whole_game_translation(&used), None);
+        assert_eq!(does_full_preload(&used, "VICTORY"), None);
         for facts in [CacheFacts::default(),                                                           // nothing at all
                       CacheFacts { book: true, used_lines: 0, made_pipelines: false },                 // a seeded book, no list
                       CacheFacts { book: true, used_lines: 999, made_pipelines: false },               // a list under 1000
@@ -2128,7 +2194,8 @@ mod tests {
                       CacheFacts { book: true, used_lines: 2400, made_pipelines: true }] {             // play's preload would not run
             let (take, rec) = choose_path(&base, Some(&used), &facts, false);
             assert!(!take, "{facts:?}");
-            assert_eq!(rec["taken"], "translate-only", "{facts:?}");
+            assert_eq!(rec["taken"], "in-game", "{facts:?}");
+            assert!(rec["why"].as_str().unwrap().contains("the warm-up route translates the shaders"), "{rec}");
             assert_eq!(rec["used_lines"], facts.used_lines);
         }
         // the launch keeps the restart key: play preloads nothing
@@ -2140,19 +2207,20 @@ mod tests {
     }
 
     #[test]
-    fn victory_with_a_used_list_of_1000_keeps_the_used_only_preload() {
+    fn victory_with_a_used_list_of_1000_makes_only_those_pipelines() {
         let prof = victory_table();
         let (base, used) = (Spec::from_profile(&prof).unwrap(), Spec::used_from_profile(&prof).unwrap());
         for n in [1000u64, 2400] {
             let facts = CacheFacts { book: true, used_lines: n, made_pipelines: false };
             let (take, rec) = choose_path(&base, Some(&used), &facts, false);
             assert!(take, "{n}");
-            assert_eq!(rec["taken"], "used-preload");
+            assert_eq!(rec["taken"], "warm-used");
             assert_eq!(rec["used_min"], 1000);
+            // `warm --used` before the game; the launch itself unchanged (the restart key stays:
+            // play preloads nothing)
             let mut argv = victory_argv();
             adjust_launch(&mut argv, &mut IndexMap::new(), Some("--set"), &used, false, true);
-            assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART=")), "{argv:?}");
-            assert!(argv.iter().any(|a| a == "VICTORY_BVH_BUILDER=1"));
+            assert_eq!(argv, victory_argv());
         }
         // a warm cache: nothing, the launch unchanged
         let (take, rec) = choose_path(&base, Some(&used), &CacheFacts { book: true, used_lines: 2400, made_pipelines: false }, true);
@@ -2169,18 +2237,40 @@ mod tests {
         // the old `full` table (play's preload of the whole book) is never taken, opt-in or not
         let prof = victory_table();
         let f = Spec::from_profile_with(&prof, true).unwrap();
-        assert!(!f.full && !f.used && f.commands.len() == 1);
-        assert_eq!((f.mode, f.path_name()), (Mode::Commands, "translate-only"));
+        assert!(!f.full && !f.used && f.commands.is_empty());
+        assert_eq!((f.mode, f.path_name()), (Mode::Commands, "in-game"));
         let (take, rec) = choose_path(&f, Some(&Spec::used_from_profile(&prof).unwrap()),
                                       &CacheFacts { book: true, used_lines: 0, made_pipelines: false }, false);
         assert!(!take);
-        assert_eq!(rec["taken"], "translate-only");
+        assert_eq!(rec["taken"], "in-game");
         let mut argv = victory_argv();
         adjust_launch(&mut argv, &mut IndexMap::new(), Some("--set"), &f, false, true);
         assert!(argv.iter().any(|a| a == "VICTORY_WARMUP_RESTART=0"), "the restart key stays: play preloads nothing");
         assert!(does_full_preload(&f, "VICTORY").is_none());
         assert!(does_full_preload(&Spec::from_profile(&prof).unwrap(), "VICTORY").is_none());
         assert!(does_full_preload(&Spec::used_from_profile(&prof).unwrap(), "VICTORY").is_none());
+    }
+
+    /// 1.0.17: the 1.0.16 table's whole-game translations are recognised: its `shaders` command
+    /// (dropped, never run) and play's own used preload (`victory preload` translates the whole
+    /// game before the used pipelines).
+    #[test]
+    fn whole_game_translations_are_recognised() {
+        let old = victory_table_1016();
+        let base = Spec::from_profile(&old).unwrap();
+        assert!(base.commands.is_empty(), "the `shaders` command never runs");
+        assert!(does_whole_game_translation(&base).unwrap().contains("dropped"));
+        let old_used = Spec::used_from_profile(&old).unwrap();
+        assert!(does_whole_game_translation(&old_used).unwrap().contains("every shader of the game"));
+        // and such a used path is never taken, even with a long used list
+        let (take, rec) = choose_path(&base, Some(&old_used), &CacheFacts { book: true, used_lines: 2400, made_pipelines: false }, false);
+        assert!(!take, "{rec}");
+        assert!(rec["why"].as_str().unwrap().contains("never taken"), "{rec}");
+        let one =|t: Value| Spec::from_profile(&json!({"prewarm": t})).unwrap();
+        assert!(does_whole_game_translation(&one(json!({"mode": "explicit-preload", "cold_env": {"X_PRELOAD": "1"}}))).is_some());
+        assert!(does_whole_game_translation(&one(json!({"mode": "commands", "commands": [{"name": "t", "args": ["shaders", "g"]}]}))).is_some());
+        assert_eq!(does_whole_game_translation(&one(json!({"mode": "commands", "commands": [{"name": "warm", "args": ["warm", "--used"], "needs_book": true}]}))), None);
+        assert_eq!(does_whole_game_translation(&one(json!({"mode": "commands"}))), None);
     }
 
     #[test]
@@ -2195,7 +2285,7 @@ mod tests {
         let ok = one(json!({"mode": "commands", "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"]},
                                                              {"name": "warm", "args": ["warm", "--used"], "needs_book": true}]}));
         assert!(does_full_preload(&ok, "X").is_none());
-        assert_eq!(ok.path_name(), "translate-and-warm-used");
+        assert_eq!(ok.path_name(), "warm-used", "the `shaders` command is dropped (1.0.17)");
     }
 
     /// Bench 0.5.23, run 20261204-174101-darner-standard-portwatch: Darner's play preload (its

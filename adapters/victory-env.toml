@@ -455,11 +455,12 @@ commit = "b8012aca69653ba7f77af5255168151aa8544f70"
 repo = "https://github.com/composerdemon-design/HITMAN-V7"
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: HITMAN-V7 b8012ac: before the launch of a cache that is not warm, with the launch's environment
 mode = "commands"
+# no `shaders` command (1.0.17, owner 2026-12-05: "never build all shaders"): it translated every shader
+# of the game before the launch. play translates a shader on its first use (its pipeline code asks
+# shader_cache host_shader, whose cached() translates on a miss), and `warm --used` translates only the
+# shaders of the pipelines it makes (use_translations -> host_shader)
 [[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
-args = ["shaders", "{game_dir}"]
-[[variant.prewarm.commands]]
-name = "warm"                   # compiles the pipelines the book's used list names
+name = "warm"                   # compiles only the pipelines the book's used list names (warm.rs `!used || early.contains(key)`)
 args = ["warm", "--used"]
 needs_book = true
 
@@ -588,11 +589,12 @@ commit = "7933009acba4d34a299ef47aa06c0037f9ae85f1"
 repo = "https://github.com/ReTerryDavis/ReVIctory"
 [variant.prewarm]               # docs/DESIGN.md, "Shader pre-warm"; source 2026-12-04: ReVIctory 631b2ed: before the launch of a cache that is not warm, with the launch's environment
 mode = "commands"
+# no `shaders` command (1.0.17, owner 2026-12-05: "never build all shaders"): it translated every shader
+# of the game before the launch. play translates a shader on its first use (its pipeline code asks
+# shader_cache host_shader, whose cached() translates on a miss), and `warm --used` translates only the
+# shaders of the pipelines it makes (use_translations -> host_shader)
 [[variant.prewarm.commands]]
-name = "shaders"                # translates every shader of the title into {P}_CACHE_DIR
-args = ["shaders", "{game_dir}"]
-[[variant.prewarm.commands]]
-name = "warm"                   # compiles the pipelines the book's used list names
+name = "warm"                   # compiles only the pipelines the book's used list names (warm.rs `!used || early.contains(key)`)
 args = ["warm", "--used"]
 needs_book = true
 

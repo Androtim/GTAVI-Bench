@@ -68,7 +68,20 @@ pub struct WarmRecord {
     /// LEFT before the world (None: older records).
     #[serde(default)]
     pub load_s: Option<f64>,
+    /// The pass translated the shaders it used in the game (1.0.17: no whole-game translation
+    /// before the launch). None: an older record, whose port may have translated every shader
+    /// before the launch, so its settle had no translation in it.
+    #[serde(default)]
+    pub translated_in_game: Option<bool>,
 }
+
+/// What translating the route's shaders in the game adds to a warm-up's settle when the records
+/// behind the estimate are older ones (1.0.17), made after a whole-game translation before the
+/// launch: the route uses about 2,000 to 4,000 of the game's 25,770 shaders (Arbor-mix,
+/// 2026-12-05: 3,969 "shader translated" lines in run 114737), and the whole game translated in
+/// 73 to 174 s before the launch, so the route's share is about 4,000 / 25,770 of about 120 s.
+/// A rounded guess; the first 1.0.17 warm-up of a port replaces it with its own record.
+pub const IN_GAME_TRANSLATION_ALLOWANCE_S: f64 = 20.0;
 
 /// Where an expectation comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -199,11 +212,24 @@ impl WarmStats {
                 &same_build
             }
         };
+        // 1.0.17: passes that translated their shaders in the game first (this port's, then other
+        // ports'); a port's older records still beat other ports' guesses, with the translation's
+        // allowance on their settle
+        let in_game = |r: &&WarmRecord| r.translated_in_game == Some(true);
         let mine: Vec<&WarmRecord> = all.iter().filter(|r| r.layer == layer).collect();
-        let (recs, basis): (Vec<&WarmRecord>, Basis) = if mine.is_empty() {
-            (all.iter().collect(), Basis::OtherLayers)
+        let mine_ig: Vec<&WarmRecord> = mine.iter().copied().filter(in_game).collect();
+        let all_ig: Vec<&WarmRecord> = all.iter().filter(in_game).collect();
+        fn newest(v: Vec<&WarmRecord>) -> Vec<&WarmRecord> {
+            v[v.len().saturating_sub(LAYER_RUNS)..].to_vec()
+        }
+        let (recs, basis, allowance): (Vec<&WarmRecord>, Basis, f64) = if !mine_ig.is_empty() {
+            (newest(mine_ig), Basis::ThisLayer, 0.0)
+        } else if !mine.is_empty() {
+            (newest(mine), Basis::ThisLayer, IN_GAME_TRANSLATION_ALLOWANCE_S)
+        } else if !all_ig.is_empty() {
+            (all_ig, Basis::OtherLayers, 0.0)
         } else {
-            (mine[mine.len().saturating_sub(LAYER_RUNS)..].to_vec(), Basis::ThisLayer)
+            (all.iter().collect(), Basis::OtherLayers, IN_GAME_TRANSLATION_ALLOWANCE_S)
         };
         // a pass with shortened waits is expected to take what the shortened ones did: once this
         // basis has any, the older full-length records no longer count
@@ -214,7 +240,7 @@ impl WarmStats {
             // seconds of this path's own route: another path's (the short run's 4 shots, or the full
             // run's 10) do not carry over; the caller works it out from this path's segments instead
             route_saved_s: if exact.is_some() { median(recs.iter().filter(|r| r.shortened).map(|r| r.route_saved_s).collect()).unwrap_or(0.0) } else { 0.0 },
-            settle_s: median(recs.iter().map(|r| r.settle_s).collect()).unwrap_or(d.settle_s),
+            settle_s: median(recs.iter().map(|r| r.settle_s).collect()).map(|s| s + allowance).unwrap_or(d.settle_s),
             after_extra_s: median(recs.iter().map(|r| (r.after_ready_s - r.route_s).max(0.0)).collect()).unwrap_or(d.after_extra_s),
             made: median(recs.iter().filter_map(|r| r.made).collect()),
             load_s: median(recs.iter().filter_map(|r| r.load_s).collect()),
@@ -230,7 +256,34 @@ mod tests {
 
     fn rec(layer: &str, settle: f64, after: f64, route: f64) -> WarmRecord {
         WarmRecord { at: 1.0, layer: layer.into(), settle_s: settle, after_ready_s: after, route_s: route, duration_s: settle + after, made: Some(2000.0),
-                     ..Default::default() }
+                     translated_in_game: Some(true), ..Default::default() }
+    }
+
+    /// 1.0.17: records of passes that translated in the game are preferred; a port with only older
+    /// records (a whole-game translation before the launch) gets them with the translation's
+    /// allowance on the settle, not other ports' newer ones.
+    #[test]
+    fn in_game_translation_records_are_preferred_and_older_ones_get_the_allowance() {
+        let old = |layer: &str, settle: f64| WarmRecord { translated_in_game: None, ..rec(layer, settle, 350.0, 303.0) };
+        let mut s = WarmStats::default();
+        s.add("1.0.2.1", "standard", old("hitman-v7", 110.0));
+        let e = s.expect("1.0.2.1", "standard", "hitman-v7");
+        assert_eq!((e.basis, e.settle_s), (Basis::ThisLayer, 110.0 + IN_GAME_TRANSLATION_ALLOWANCE_S));
+        // another port's in-game pass: hitman-v7 keeps its own older record (with the allowance)
+        s.add("1.0.2.1", "standard", rec("arbor", 60.0, 350.0, 303.0));
+        assert_eq!(s.expect("1.0.2.1", "standard", "hitman-v7").settle_s, 130.0);
+        // a port with no record of its own: the in-game passes only, no allowance
+        let e = s.expect("1.0.2.1", "standard", "darner");
+        assert_eq!((e.basis, e.runs, e.settle_s), (Basis::OtherLayers, 1, 60.0));
+        // its own in-game pass wins over its older ones
+        s.add("1.0.2.1", "standard", rec("hitman-v7", 140.0, 350.0, 303.0));
+        let e = s.expect("1.0.2.1", "standard", "hitman-v7");
+        assert_eq!((e.basis, e.runs, e.settle_s), (Basis::ThisLayer, 1, 140.0));
+        // only older records anywhere: their median with the allowance
+        let mut s = WarmStats::default();
+        s.add("1.0.2.1", "standard", old("longroad", 18.0));
+        s.add("1.0.2.1", "standard", old("revictory", 282.0));
+        assert_eq!(s.expect("1.0.2.1", "standard", "minivi").settle_s, 150.0 + IN_GAME_TRANSLATION_ALLOWANCE_S);
     }
 
     #[test]

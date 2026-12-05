@@ -65,44 +65,41 @@ fn darner_plan() {
     assert_eq!(p.data["launch"]["runtime"]["env"], "DARNER_STREAMLINE_DIR");
 }
 
-/// Darner's "Warm shaders and run" translates only (its `shaders` command, with the launch's
-/// `--set` pairs for the translation's key); play's first-start preload of every pipeline in the
-/// book (DARNER_FIRST_START_PRELOAD=1: `darner preload --all`, 76,631 to make in run
-/// 20261204-174101) only with the opt-in. Its preload window is never the game window.
+/// Darner (1.0.17, owner 2026-12-05: "never build all shaders"): nothing before the game, no
+/// `shaders` command; play translates a shader on its first use, so the warm-up route translates
+/// what it uses. Play's first-start preload of every pipeline in the book
+/// (DARNER_FIRST_START_PRELOAD=1) is never asked. Its preload window is never the game window.
 #[test]
-fn darner_warm_and_run_translates_only() {
+fn darner_warm_and_run_translates_in_game() {
     use bench_core::prewarm::{Mode, Spec};
     let (p, _, _) = plan("darner");
     assert_eq!(p.data["launch"]["preload_window_classes"], serde_json::json!(["DarnerPreload"]));
     let s = Spec::from_profile(&p.data).unwrap();
-    assert_eq!(s.mode, Mode::Commands);
+    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "in-game"));
     assert!(!s.full_available && !s.full);
-    assert_eq!(s.commands.len(), 1);
-    assert_eq!((s.commands[0].name.as_str(), s.commands[0].args.clone()), ("shaders", vec!["shaders".to_string(), "{game_dir}".into()]));
-    assert!(s.commands[0].launch_set_env && !s.commands[0].needs_book);
+    assert!(s.commands.is_empty() && s.retired.is_empty() && !s.precompiles());
     assert!(s.set.is_empty() && s.omit_set.is_empty(), "no first-start preload: {:?}", s.set);
     assert!(s.requires_exe_string.is_none());
     // the retired opt-in (1.0.13): the same spec, no first-start preload switch
     assert_eq!(Spec::from_profile_with(&p.data, true).unwrap(), s);
     assert!(p.data["prewarm"].get("full").is_none(), "no [prewarm.full] table left");
-    // longroad and VIctory translate only too
-    assert_eq!(Spec::from_profile(&plan("longroad").0.data).unwrap().mode, Mode::Commands);
-    assert_eq!(Spec::from_profile(&plan("victory").0.data).unwrap().mode, Mode::Commands);
+    // longroad and VIctory translate in game too
+    assert_eq!(Spec::from_profile(&plan("longroad").0.data).unwrap().path_name(), "in-game");
+    assert_eq!(Spec::from_profile(&plan("victory").0.data).unwrap().path_name(), "in-game");
 }
 
-/// The VIctory family (kilo-nvidia, VIctory-NVIDIA: profile `victory`): "Warm shaders and run"
-/// runs `victory shaders <game>` with the launch's `--set` pairs and keeps the restart key (play
-/// preloads nothing); with a used list of 1000 or more play's own preload makes only those; the
-/// preload of every pipeline in the book only with the opt-in (owner, 2026-12-04).
+/// The VIctory family (kilo-nvidia, VIctory-NVIDIA: profile `victory`), 1.0.17: nothing before the
+/// game for a cold cache (the restart key stays: play preloads nothing; the warm-up route
+/// translates the shaders and makes the pipelines it uses); with a used list of 1000 or more,
+/// `victory warm --used` alone makes those pipelines, their shaders translated as needed, never
+/// play's own preload (`victory preload` translates the whole game first).
 #[test]
-fn victory_warm_and_run_translates_only() {
-    use bench_core::prewarm::{adjust_launch, choose_path, CacheFacts, Mode, Spec};
+fn victory_warm_and_run_translates_in_game() {
+    use bench_core::prewarm::{adjust_launch, choose_path, does_whole_game_translation, CacheFacts, Mode, Spec};
     let (p, lp, _) = plan("victory");
     let s = Spec::from_profile(&p.data).unwrap();
-    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "translate-only"));
-    assert_eq!(s.commands.len(), 1);
-    assert_eq!((s.commands[0].name.as_str(), s.commands[0].args.clone()), ("shaders", vec!["shaders".to_string(), "{game_dir}".into()]));
-    assert!(s.commands[0].launch_set_env && !s.commands[0].needs_book);
+    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "in-game"));
+    assert!(s.commands.is_empty() && s.retired.is_empty());
     assert!(s.set.is_empty() && s.omit_set.is_empty() && s.cold_env.is_empty());
     assert_eq!(s.requires_exe_string.as_deref(), Some("has no pipelines made for this version"));
     assert!(!s.full_available && s.used_available && !s.full);
@@ -110,20 +107,22 @@ fn victory_warm_and_run_translates_only() {
     let set = bench_core::prewarm::set_pairs(&lp.argv, Some("--set"));
     assert!(set.iter().any(|(k, v)| k == "VICTORY_WARMUP_RESTART" && v == "0"), "{set:?}");
     let u = Spec::used_from_profile(&p.data).unwrap();
-    assert_eq!((u.mode, u.used_min, u.path_name()), (Mode::PlayPreload, 1000, "used-preload"));
-    assert_eq!(u.omit_set, vec!["VICTORY_WARMUP_RESTART".to_string()]);
-    assert!(u.commands.is_empty() && u.set.is_empty());
+    assert_eq!((u.mode, u.used_min, u.path_name()), (Mode::Commands, 1000, "warm-used"));
+    assert_eq!(u.commands.len(), 1);
+    assert_eq!((u.commands[0].name.as_str(), u.commands[0].args.clone()), ("warm", vec!["warm".to_string(), "--used".into()]));
+    assert!(u.commands[0].needs_book && u.commands[0].launch_set_env && u.omit_set.is_empty() && u.set.is_empty());
+    assert_eq!(does_whole_game_translation(&u), None);
     let cold = CacheFacts { book: true, used_lines: 120, made_pipelines: false };
     assert!(!choose_path(&s, Some(&u), &cold, false).0);
     let (mut argv, mut env) = (lp.argv.clone(), lp.env.clone());
     adjust_launch(&mut argv, &mut env, Some("--set"), &s, false, true);
     assert_eq!(argv, lp.argv);
-    // a used list of 1000: play's preload of those only (the restart key left out)
+    // a used list of 1000: `warm --used` before the game, the launch itself unchanged
     let listed = CacheFacts { book: true, used_lines: 1000, made_pipelines: false };
     assert!(choose_path(&s, Some(&u), &listed, false).0);
     let mut argv = lp.argv.clone();
     adjust_launch(&mut argv, &mut env, Some("--set"), &u, false, true);
-    assert!(!argv.iter().any(|a| a.starts_with("VICTORY_WARMUP_RESTART")), "{argv:?}");
+    assert_eq!(argv, lp.argv, "the restart key stays: play preloads nothing");
     // the retired opt-in (1.0.13): the same spec, play's preload of the book never asked
     assert_eq!(Spec::from_profile_with(&p.data, true).unwrap(), s);
     // NVIctory's warm-up dialog (a precompile before the window) is skipped by its own switch
@@ -147,10 +146,14 @@ fn no_profile_does_a_full_preload_without_the_opt_in() {
         if let Some(s) = &base {
             assert!(!s.full, "{id}");
             assert_eq!(does_full_preload(s, prefix), None, "{id}: [prewarm] without the opt-in");
+            // 1.0.17 (owner, 2026-12-05: "never build all shaders"): no whole-game translation,
+            // not even a dropped `shaders` command left in the table
+            assert_eq!(bench_core::prewarm::does_whole_game_translation(s), None, "{id}: [prewarm]");
         }
         let used = Spec::used_from_profile(&p.data);
         if let Some(u) = &used {
             assert_eq!(does_full_preload(u, prefix), None, "{id}: [prewarm.used]");
+            assert_eq!(bench_core::prewarm::does_whole_game_translation(u), None, "{id}: [prewarm.used]");
             assert!(u.used_min >= bench_core::prewarm::USED_LIST_MIN, "{id}");
         }
         // the full preload is retired (1.0.13): no `[prewarm.full]` table, and the old opt-in
@@ -172,7 +175,8 @@ fn no_profile_does_a_full_preload_without_the_opt_in() {
     eprintln!("{}", table.join("
 "));
     assert!(table.len() > 10, "{table:?}");
-    for want in ["victory: translate-only", "darner: translate-only", "longroad: translate-only"] {
+    for want in ["victory: in-game", "darner: in-game", "longroad: in-game", "minivi: in-game", "hitman-v7: warm-used", "revictory: warm-used",
+                 "leonida: warm-used", "jaxe: warm-used"] {
         assert!(table.iter().any(|t| t == want), "{want}: {table:?}");
     }
 }
@@ -189,7 +193,7 @@ fn longroad_plan() {
 
 /// MiniVI 714cf5f (PR #1): the reference's `play` front-end as `MiniVI.exe`. Its `play` clears every
 /// `VICTORY_*` but its KEPT list, so the key file goes through `--set`; it never asks a question on
-/// its console; its `shaders` gets the four `play` defaults that key its translations.
+/// its console; nothing runs before the game (1.0.17).
 #[test]
 fn minivi_plan() {
     use bench_core::prewarm::{Mode, Spec};
@@ -219,14 +223,11 @@ fn minivi_plan() {
     assert_eq!(lp.env["VICTORY_NO_CONSOLE"], "1");
     assert_eq!(p.data["launch"]["play_log_stdout"], "Log: ");
     assert!(p.has("key_file_input") && !p.has("live_settings"));
+    // 1.0.17: nothing before the game (its `shaders` command translated the whole game); play
+    // translates a shader on its first use
     let s = Spec::from_profile(&p.data).unwrap();
-    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "translate-only"));
-    let env: std::collections::BTreeMap<_, _> = s.commands[0].env.iter().cloned().collect();
-    assert_eq!(env.get("VICTORY_EARLY_DEPTH").map(String::as_str), Some("1"));
-    assert_eq!(env.get("VICTORY_NAN_SCRUB").map(String::as_str), Some("1"));
-    assert_eq!(env.get("VICTORY_BVH_MISS").map(String::as_str), Some("1"));
-    assert_eq!(env.get("VICTORY_EXACT64").map(String::as_str), Some("71883e40620a567a+7168dd781ca7efb9"));
-    assert!(s.commands[0].launch_set_env);
+    assert_eq!((s.mode, s.path_name()), (Mode::Commands, "in-game"));
+    assert!(s.commands.is_empty() && s.retired.is_empty());
     let f = Spec::from_profile_with(&p.data, true).unwrap();
     assert!(!f.full && !f.cold_env.iter().any(|(k, _)| k == "VICTORY_PRELOAD"), "the retired opt-in");
     // no warm-up mark is ever written under Bench, and the reference's home is not its play cache

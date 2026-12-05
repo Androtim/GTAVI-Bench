@@ -939,7 +939,36 @@ pub fn excludes_streaming(rep: &Value) -> bool {
 /// The report's line for a measured pass that followed a warm-up in the same process.
 pub const WTM_NOTE: &str = "measured after a warm-up in the same process: the warm-up's shaders were compiled in this game process just before, and the measured pass's commit and working set include the warm-up's residue";
 
-fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Value {
+/// Shaders first used in the game process between `a` and `b` (the port's "shader translated"
+/// lines, [`crate::runfolder::is_shader_first_use`]); None when the port's log has no such line at
+/// all (it does not print them: nothing can be counted).
+pub fn shaders_first_used_in(run: &RunData, a: f64, b: f64) -> Option<usize> {
+    (!run.shader_first_uses.is_empty()).then(|| run.shader_first_uses.iter().filter(|t| a <= **t && **t < b).count())
+}
+
+/// The `measured_pass_shaders` block (1.0.17): None when the port prints no "shader translated" line.
+pub fn measured_pass_shaders(run: &RunData, rows: Vec<Value>) -> Option<Value> {
+    if run.shader_first_uses.is_empty() {
+        return None;
+    }
+    let total: u64 = rows.iter().filter_map(|r| r["count"].as_u64()).sum();
+    Some(json!({"status": "measured", "total": total, "in_run": run.shader_first_uses.len(), "per_segment": rows,
+                "definition": "shaders set up for the first time in the game process inside each measured segment: the port's \"shader translated\" lines \
+                               (a shader translated, or read from the shader cache, before its pipelines are made); nothing is translated before the launch \
+                               (1.0.17), so the warm-up route translates what it uses and a measured shot should find none left"}))
+}
+
+/// The `measured-pass-shaders` run event (1.0.17): the measured segments' first-used shaders from a
+/// loaded run folder and its segment windows; None when the port prints no "shader translated" line.
+pub fn measured_pass_shaders_event(run: &RunData, windows: &[crate::segcols::SegWindow]) -> Option<Value> {
+    let rows: Vec<Value> = windows.iter().filter(|w| w.measured)
+        .filter_map(|w| shaders_first_used_in(run, w.start, w.end).map(|n| json!({"id": w.id, "count": n}))).collect();
+    let block = measured_pass_shaders(run, rows)?;
+    Some(json!({"event": "measured-pass-shaders", "total": block["total"], "in_run": block["in_run"], "per_segment": block["per_segment"],
+                "warning": (block["total"].as_u64().unwrap_or(0) > 0).then_some("SHADERS_TRANSLATED_DURING_MEASUREMENT")}))
+}
+
+fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>, first_uses: Option<Value>) -> Value {
     let before = meta.get("shader_cache").filter(|v| truthy(v)).cloned()
         .unwrap_or(json!({"state": "unknown", "evidence": {"notes": ["not recorded for this run"]}}));
     let src = profile.cap("shader_compile_log").filter(|v| truthy(v)).cloned().unwrap_or(Value::Null);
@@ -954,6 +983,8 @@ fn shader_cache_block(meta: &Value, profile: &Profile, rows: Vec<Value>) -> Valu
     if let Some(p) = meta.get("prewarm").filter(|v| truthy(v)) {
         b["prewarm"] = p.clone();
     }
+    b["measured_pass_shaders"] = first_uses.unwrap_or_else(|| json!({"status": "not_measured",
+        "reason": "the port's play log has no \"shader translated\" line (missing, or a port that does not print them)"}));
     // "Warm shaders and run": the warm-up in the same process (its length and the shaders it made)
     if warm_then_measure(meta) {
         let w = meta.get("warm_then_measure_warmup").cloned().unwrap_or(json!({}));
@@ -1264,6 +1295,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let compile_lines = run.compile_lines();
     let mut segments: Vec<Value> = vec![];
     let mut compile_rows = vec![];
+    // 1.0.17: shaders first used in the process during each measured segment (the port's "shader
+    // translated" lines), where the port prints them
+    let mut first_use_rows: Vec<Value> = vec![];
     let mut windows: Vec<(f64, f64)> = vec![];
     let mut xcheck_windows: Vec<(String, f64, f64)> = vec![];
     // the streaming focus: asked for but not set means the world streamed around the player only
@@ -1437,6 +1471,18 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
                 flags.add("SHADERS_COMPILED_DURING_MEASUREMENT", "warn", format!("pipelines were being compiled during measurement ({} of {} stats lines, up to {} at once)",
                     compiles["lines_with_compiles"], compiles["lines"], compiles["max_being_made"]), Some(id));
                 sf.push("SHADERS_COMPILED_DURING_MEASUREMENT");
+            }
+            // 1.0.17 (no whole-game translation before the launch): a shader the warm-up route did
+            // not reach is translated (or read) and its pipelines made while the shot is measured.
+            // A warning with its count, never an invalid shot (owner, 2026-12-05)
+            if let Some(n) = shaders_first_used_in(run, a, b) {
+                first_use_rows.push(json!({"id": id, "count": n}));
+                if n > 0 {
+                    flags.add("SHADERS_TRANSLATED_DURING_MEASUREMENT", "warn", format!("{n} shader{} set up for the first time during measurement \
+                        (the port's \"shader translated\" lines: translated, or read from the shader cache, while the shot ran); \
+                        no earlier part of this game process had used {}", if n == 1 { " was" } else { "s were" }, if n == 1 { "it" } else { "them" }), Some(id));
+                    sf.push("SHADERS_TRANSLATED_DURING_MEASUREMENT");
+                }
             }
             // a shot that needs the streaming focus (`requires: ["focus"]`, a far view whose world must stream around
             // the camera) in a run without it measured the player's surroundings: a warning (1.0.11), still pooled
@@ -1934,7 +1980,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         },
         "system": run.system.clone().filter(truthy).unwrap_or(json!({"status": "not_measured"})),
         "collectors": collectors,
-        "shader_cache": shader_cache_block(meta, &profile, compile_rows),
+        "shader_cache": shader_cache_block(meta, &profile, compile_rows, measured_pass_shaders(run, first_use_rows)),
         "frame_time_source": source,
         "process_scope": {"pid": run.pid, "process_name": run.process_name, "label": "combined game+port (the title runs inside the port's process)",
                           "auxiliary_processes": []},

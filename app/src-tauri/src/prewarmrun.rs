@@ -331,6 +331,14 @@ impl Plan {
         r
     }
 
+    /// How many of this launch's pre-launch commands will run: those that need no pipeline book,
+    /// or whose book is in the cache (1.0.17: with no `shaders` command, a cold cache without a
+    /// book runs none, and the plan and the time left count no precompile step).
+    pub(crate) fn commands_to_run(&self, cache_dir: &Path) -> usize {
+        let book = cache_dir.join(prewarm::PIPELINES).join(prewarm::BOOK).is_file();
+        self.spec().commands.iter().filter(|c| !c.needs_book || book).count()
+    }
+
     /// The port preloads during this launch's start (its own preload or the explicit switch).
     pub(crate) fn preload_expected(&self, cache_warm: bool) -> bool {
         !cache_warm && self.gate_ok() && self.spec().mode != prewarm::Mode::Commands
@@ -935,14 +943,14 @@ mod precount_tests {
         assert!(!command_env(&ce, &c).contains_key("DARNER_BVH_BUILDER"));
     }
 
-    /// The VIctory family's launch: translate only for a cold cache without a used list of 1000
-    /// (the restart key stays), play's own preload of the used list when the cache holds one, and
-    /// the `path` taken in the `prewarm-plan` record.
+    /// The VIctory family's launch (1.0.17): nothing before the game for a cold cache without a
+    /// used list of 1000 (the restart key stays; the warm-up route translates what it uses),
+    /// `warm --used` alone when the cache holds one, and the `path` taken in the `prewarm-plan` record.
     #[test]
     fn victory_launch_path_from_the_cache() {
         let prof = json!({"prewarm": {"mode": "commands", "requires_exe_string": "has no pipelines made for this version",
-            "commands": [{"name": "shaders", "args": ["shaders", "{game_dir}"], "launch_set_env": true}],
-            "used": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"], "used_min": 1000},
+            "used": {"mode": "commands", "used_min": 1000,
+                     "commands": [{"name": "warm", "args": ["warm", "--used"], "needs_book": true, "launch_set_env": true}]},
             "full": {"mode": "play-preload", "omit_set": ["VICTORY_WARMUP_RESTART"]}}});
         let base = prewarm::Spec::from_profile(&prof).unwrap();
         let used = prewarm::Spec::used_from_profile(&prof).map(|u| (u, true));
@@ -951,37 +959,40 @@ mod precount_tests {
         let d = tempfile::tempdir().unwrap();
         let pipes = d.path().join(prewarm::PIPELINES);
         std::fs::create_dir_all(&pipes).unwrap();
-        // a cold cache with nothing: translate only, no preload in the launch
+        // a cold cache with nothing: nothing before the game, no preload in the launch
         let f = cache_facts(d.path());
         assert_eq!(f, prewarm::CacheFacts::default());
         plan.settle(&f, false);
         assert_eq!(plan.spec().mode, prewarm::Mode::Commands);
         assert!(!plan.preload_expected(false));
-        assert_eq!(plan.record_now()["path"]["taken"], "translate-only");
-        // a seeded book with a short used list: still translate only
+        assert_eq!(plan.commands_to_run(d.path()), 0);
+        assert_eq!(plan.record_now()["path"]["taken"], "in-game");
+        // a seeded book with a short used list: still nothing
         std::fs::write(pipes.join(prewarm::BOOK), b"book").unwrap();
         std::fs::write(pipes.join(prewarm::EARLY), "k
 ".repeat(999)).unwrap();
         let f = cache_facts(d.path());
         assert_eq!((f.book, f.used_lines, f.made_pipelines), (true, 999, false));
         plan.settle(&f, false);
-        assert_eq!(plan.record_now()["path"]["taken"], "translate-only");
-        assert!(plan.spec().commands.iter().all(|c| c.name == "shaders"));
-        // a used list of 1000: play's preload of those only
+        assert_eq!(plan.record_now()["path"]["taken"], "in-game");
+        assert!(plan.spec().commands.is_empty());
+        // a used list of 1000: `warm --used` only, the launch unchanged
         std::fs::write(pipes.join(prewarm::EARLY), "k
 ".repeat(1000)).unwrap();
         plan.settle(&cache_facts(d.path()), false);
-        assert_eq!(plan.spec().mode, prewarm::Mode::PlayPreload);
-        assert!(plan.spec().commands.is_empty() && plan.gate_ok() && plan.preload_expected(false));
+        assert_eq!(plan.spec().mode, prewarm::Mode::Commands);
+        assert!(plan.gate_ok() && !plan.preload_expected(false));
+        assert_eq!(plan.spec().commands.iter().map(|c| c.args.join(" ")).collect::<Vec<_>>(), vec!["warm --used"]);
+        assert_eq!(plan.commands_to_run(d.path()), 1);
         let r = plan.record_now();
-        assert_eq!((r["path"]["taken"].as_str(), r["path"]["used_lines"].as_u64()), (Some("used-preload"), Some(1000)));
+        assert_eq!((r["path"]["taken"].as_str(), r["path"]["used_lines"].as_u64()), (Some("warm-used"), Some(1000)));
         assert_eq!(r["mode"], "commands", "the plan's own record is kept");
-        // compiled pipelines already there: play would not preload, so the shaders are translated first
+        // compiled pipelines already there: nothing before the game
         std::fs::write(pipes.join("host-pipelines.bin"), b"x").unwrap();
         let f = cache_facts(d.path());
         assert!(f.made_pipelines);
         plan.settle(&f, false);
-        assert_eq!(plan.record_now()["path"]["taken"], "translate-only");
+        assert_eq!(plan.record_now()["path"]["taken"], "in-game");
         // a warm cache: nothing
         plan.settle(&f, true);
         assert_eq!(plan.record_now()["path"]["taken"], "none");
