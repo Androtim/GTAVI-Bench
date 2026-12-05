@@ -90,14 +90,12 @@ pub fn duration_words(s: f64) -> String {
     }
 }
 
-/// The best shot's average fps and its name: the highest `frame_time.mean_fps` among the shots
-/// counted in the score (any measured shot when none is valid).
+/// The best shot's average fps and its name: the highest `frame_time.mean_fps` among the measured
+/// shots (all counted in the score since 1.0.10: Invalid is only a tag).
 pub fn best_shot_fps(rep: &Value) -> Option<(f64, String)> {
-    let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().collect();
-    let pick = |valid_only: bool| shots.iter().filter(|s| !valid_only || s["valid"] == true)
+    rep.get("shots").and_then(Value::as_array).into_iter().flatten()
         .filter_map(|s| f(s, "/frame_time/mean_fps").map(|v| (v, s["title"].as_str().filter(|t| !t.is_empty()).or(s["id"].as_str()).unwrap_or("shot").to_string())))
-        .max_by(|a, b| a.0.total_cmp(&b.0));
-    pick(true).or_else(|| pick(false))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
 }
 
 /// One of the card's four run facts: a big value, a label and a detail line, all plain words.
@@ -549,8 +547,8 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         pills.push("PROVISIONAL".to_string());
     }
     if d.dropped > 0 {
-        // an invalid shot drops only that shot (owner, 2026-12-04): the run stays valid
-        pills.push(format!("{} SHOT{} DROPPED", d.dropped, if d.dropped == 1 { "" } else { "S" }));
+        // an invalid shot is only tagged (owner, 2026-12-05): it stays in the score
+        pills.push(format!("{} SHOT{} INVALID", d.dropped, if d.dropped == 1 { "" } else { "S" }));
     }
     if d.partial {
         let ns: Vec<String> = sc["not_scored_parts"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(|v| v.replace('_', " ").to_uppercase()).collect();
@@ -781,10 +779,11 @@ fn chip_colour(label: &str) -> u32 {
     if label == INVALID { RED } else { AMBER }
 }
 
-/// The red badge of a shot left out of the score (owner, 2026-12-04: "Invalid", one word).
+/// The red badge of an invalid shot (owner, 2026-12-04: "Invalid", one word); a tag only, the
+/// shot still counts in the score (owner, 2026-12-05).
 pub const INVALID: &str = "Invalid";
 
-/// Why a shot was left out of the score, in plain words, for one invalidating flag.
+/// Why a shot is tagged Invalid, in plain words, for one invalidating flag.
 pub fn invalid_reason(code: &str) -> String {
     match code {
         "SHOT_NOT_READY" => "scene not ready".into(),
@@ -811,6 +810,10 @@ fn invalid_reasons(rep: &Value, shot: &Value) -> String {
             .filter_map(|f| f.as_str().or(f["code"].as_str()))
             .filter(|c| invalid_codes.contains(c)).map(String::from).collect();
     }
+    if codes.is_empty() {
+        // the run's own invalid flags (no segment): every shot carries them
+        codes = run_wide_invalid(rep).into_iter().map(|(c, _)| c).collect();
+    }
     codes.dedup();
     if codes.is_empty() && f(shot, "/frame_time/mean_fps").is_none() {
         codes.push("NOT_MEASURED".into());
@@ -822,13 +825,22 @@ fn invalid_reasons(rep: &Value, shot: &Value) -> String {
     words.join(", ")
 }
 
+/// The run-wide invalid flags (severity invalid, no segment): (code, detail). They tag every shot;
+/// the card's legend names them (1.0.10: a run invalid for PRESET_MISMATCH showed no reason).
+pub fn run_wide_invalid(rep: &Value) -> Vec<(String, String)> {
+    rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+        .filter(|f| f["severity"] == "invalid")
+        .filter(|f| f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()))
+        .filter_map(|f| Some((f["code"].as_str()?.to_string(), f["detail"].as_str().unwrap_or("").to_string()))).collect()
+}
+
 /// The plain-words meaning of a badge (from the flag table in DESIGN.md).
 pub fn chip_meaning(label: &str) -> &'static str {
     match label {
         "STALL" => "a frame of 2 s or more inside the measured window; counted in the shot's numbers",
         "STREAMING" => "the world was still loading when the shot started",
         "INPUT" => "keyboard, mouse or controller input reached the game during the shot",
-        INVALID => "the shot was dropped from the score",
+        INVALID => "a tag only: the shot's numbers are shown and still count in the score",
         _ => "",
     }
 }
@@ -845,6 +857,9 @@ struct Strip {
     cols: usize,
     /// a layout preview (`layout_preview` in the report): no fps, a hero chip
     preview: bool,
+    /// the run's own invalid reasons in plain words ("preset mismatch (PRESET_MISMATCH): ..."),
+    /// shown on the legend's Invalid line
+    run_wide: Vec<String>,
 }
 
 struct StripShot {
@@ -882,30 +897,37 @@ impl Strip {
             hero: is_hero(s),
             chips: shot_chips(s),
         }).collect();
+        let run_wide = run_wide_invalid(rep).into_iter()
+            .map(|(c, d)| if d.is_empty() { format!("{} ({c})", invalid_reason(&c)) } else { format!("{} ({c}): {d}", invalid_reason(&c)) }).collect();
         if shots.is_empty() {
             return None;
         }
         // 10-12 shots: two rows of 5-6; 16: two rows of 8
         let rows = shots.len().div_ceil(8).clamp(1, 3);
         let cols = shots.len().div_ceil(rows);
-        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some() })
+        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some(), run_wide })
     }
 
     /// The legend: only the badges that appear on this card (deduplicated, in a fixed order:
     /// INPUT, STREAMING, STALL, Invalid), each with its meaning. The Invalid line names each
-    /// dropped shot and why (owner, 2026-12-04): "the shot was dropped from the score — City
+    /// invalid shot and why (owner, 2026-12-04; since 1.0.10 a tag only, and the run's own reasons
+    /// come first): "a tag only: ... — whole run: ...; City
     /// centre intersection: scene not ready; Swamp: camera moved". Empty when none is shown.
     fn legend(&self) -> Vec<(&'static str, String)> {
         if self.preview {
             return vec![];
         }
         ["INPUT", "STREAMING", "STALL", INVALID].into_iter()
-            .filter(|k| self.shots.iter().any(|s| if *k == INVALID { !s.valid } else { s.chips.contains(k) }))
+            .filter(|k| if *k == INVALID { !self.run_wide.is_empty() || self.shots.iter().any(|s| !s.valid) } else { self.shots.iter().any(|s| s.chips.contains(k)) })
             .map(|k| {
                 let mut m = chip_meaning(k).to_string();
                 if k == INVALID {
-                    let why: Vec<String> = self.shots.iter().filter(|s| !s.valid && !s.reasons.is_empty())
-                        .map(|s| format!("{}: {}", s.name, s.reasons)).collect();
+                    // the whole run's reasons first ("whole run: preset mismatch (PRESET_MISMATCH): ..."),
+                    // then each shot's own
+                    let mut why: Vec<String> = self.run_wide.iter().map(|r| format!("whole run: {r}")).collect();
+                    let run_words: Vec<String> = self.run_wide.iter().map(|r| r.split(" (").next().unwrap_or("").to_string()).collect();
+                    why.extend(self.shots.iter().filter(|s| !s.valid && !s.reasons.is_empty() && !run_words.contains(&s.reasons))
+                        .map(|s| format!("{}: {}", s.name, s.reasons)));
                     if !why.is_empty() {
                         m = format!("{m} \u{2014} {}", why.join("; "));
                     }
@@ -955,8 +977,8 @@ impl Strip {
                 }
                 Some(v) => {
                     let vt = format!("{v:.1}");
-                    // an invalid shot's fps stays readable but dimmed: it is not counted
-                    let vcol = if sh.valid { WHITE } else { GREY };
+                    // an invalid shot's fps is shown as is: Invalid is only a tag (owner, 2026-12-05)
+                    let vcol = WHITE;
                     let vw = c.text(&fonts.display, 16.0, x + 7.0, y + ih + 30.0, &vt, Paint::Solid(Rgba::hex(vcol)), -0.4);
                     c.text(&fonts.regular, 8.0, x + 10.0 + vw, y + ih + 30.0, "fps", Paint::Solid(Rgba::hex(GREY)), 0.0);
                     // the playable-scale bar along the bottom
@@ -980,8 +1002,8 @@ impl Strip {
                 }
             }
             if !sh.valid && !self.preview {
-                // dimmed, with the red Invalid chip (the reason is in the legend)
-                c.rounded_rect(x, y, tw, th, 8.0, Paint::Solid(Rgba::hex(BG).a(0.45)));
+                // the red Invalid chip only, the numbers undimmed (a tag: owner, 2026-12-05); the
+                // reason is in the legend
                 chip_draw(c, fonts, x + 5.0, y + 5.0, INVALID, RED);
             }
         }
@@ -1120,11 +1142,11 @@ mod tests {
     #[test]
     fn highest_average_is_the_best_counted_shot() {
         let r = facts_report();
-        // the dropped shot's 90 fps is not counted
-        assert_eq!(best_shot_fps(&r), Some((22.652, "Kitchen, slow dolly toward the fridge".to_string())));
+        // an invalid shot counts like any other (1.0.10: Invalid is only a tag)
+        assert_eq!(best_shot_fps(&r), Some((90.0, "A dropped shot".to_string())));
         let f = &facts(&r)[1];
-        assert_eq!((f.value.as_str(), f.label.as_str()), ("22.7 fps", "Highest average fps"));
-        assert_eq!(f.detail, "best shot: Kitchen, slow dolly toward the fridge");
+        assert_eq!((f.value.as_str(), f.label.as_str()), ("90.0 fps", "Highest average fps"));
+        assert_eq!(f.detail, "best shot: A dropped shot");
         // no valid shot: the best measured one; no fps at all: not measured
         let only_dropped = json!({"shots": [{"id": "x", "valid": false, "frame_time": {"mean_fps": 12.0}}]});
         assert_eq!(best_shot_fps(&only_dropped), Some((12.0, "x".to_string())));
@@ -1355,7 +1377,7 @@ mod tests {
                 {"id": "beach", "title": "Beach", "valid": true, "flags": [], "frame_time": {"mean_fps": 50.0}}]});
         let leg = legend_of(&rep);
         let inv = leg.iter().find(|(k, _)| *k == INVALID).expect("an Invalid line");
-        assert_eq!(inv.1, "the shot was dropped from the score \u{2014} City centre intersection: scene not ready; \
+        assert_eq!(inv.1, "a tag only: the shot's numbers are shown and still count in the score \u{2014} City centre intersection: scene not ready; \
                            Swamp: camera moved, image softened, +1");
         // only invalid-severity flags give a reason (LONG_STALL is a warning: its own STALL badge)
         assert!(!inv.1.contains("stall"), "{}", inv.1);
@@ -1367,6 +1389,29 @@ mod tests {
         let red = |col: f32| count_colour(&png, RED, (34.0 + 32.0 + col * (tw + STRIP_GAP), sy, 34.0 + 32.0 + col * (tw + STRIP_GAP) + 60.0, sy + 20.0), 40);
         assert!(red(0.0) > 20 && red(1.0) > 20, "red chips on the dropped shots: {} {}", red(0.0), red(1.0));
         assert_eq!(red(2.0), 0, "no chip on the valid shot");
+    }
+
+    /// 1.0.8: a run invalid for a run-wide flag (PRESET_MISMATCH, no segment) showed every shot
+    /// Invalid, "Not measured" and no reason. Now the reason is on the legend and every number stays.
+    #[test]
+    fn a_run_wide_invalid_flag_is_named_on_the_card_and_the_numbers_stay() {
+        let rep = json!({
+            "validity": {"valid": false, "flags": [
+                {"code": "PRESET_MISMATCH", "severity": "invalid", "detail": "upscaler: run 'dlss', wanted 'fsr'"}]},
+            "score": {"version": score::VERSION, "total": 812, "status": "complete", "provisional": true,
+                      "provisional_reasons": ["the run is invalid (PRESET_MISMATCH)"], "playable_pct": 140.2, "mean_fps": 42.06, "parts": []},
+            "shots": [
+                {"id": "city", "title": "City centre intersection", "valid": false, "flags": [], "frame_time": {"mean_fps": 41.0}},
+                {"id": "beach", "title": "Beach", "valid": false, "flags": [], "frame_time": {"mean_fps": 50.0}}]});
+        let leg = legend_of(&rep);
+        let inv = leg.iter().find(|(k, _)| *k == INVALID).expect("an Invalid line");
+        assert!(inv.1.contains("whole run: preset mismatch (PRESET_MISMATCH): upscaler: run 'dlss', wanted 'fsr'"), "{}", inv.1);
+        assert!(!inv.1.contains("City centre"), "the run's reason is not repeated per shot: {}", inv.1);
+        let t = Strip::of(&rep).unwrap();
+        assert_eq!(t.shots[0].reasons, "preset mismatch");
+        assert_eq!(t.shots.iter().map(|s| s.fps).collect::<Vec<_>>(), vec![Some(41.0), Some(50.0)]);
+        assert_eq!(best_shot_fps(&rep), Some((50.0, "Beach".to_string())));
+        assert!(render(&rep, None, &[], "t").is_ok());
     }
 
     #[test]

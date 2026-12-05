@@ -1558,9 +1558,10 @@ card may let a layer keep more resident, so compare VRAM across cards with care.
 depend on the machine's RAM in the same way.
 
 **Missing and invalid input.** A component without input is *not measured*, never 0. A part
-with no measured component is not scored and makes the total *partial*. An invalid run makes the total *provisional*; a
-dropped (invalid) shot is left out and counted ("1 shot dropped"), without making the total provisional. Shots flagged
-`CAMERA_OVERRIDDEN`, `FOCUS_UNAVAILABLE` or `IMAGE_SOFTENED` are left out of every part. The
+with no measured component is not scored and makes the total *partial*. An invalid run makes the total *provisional*.
+Invalid is only a tag (owner, 2026-12-05; 1.0.10): every measured shot counts in every part, valid or not, whatever its
+flags; an invalid shot is counted in the label ("1 shot flagged invalid") without making the total provisional, and
+only a shot without frame times stays out. The
 labels are plain words: "partial: streaming not measured", "provisional: the run is invalid".
 Without the frame-rate part, the total of the other parts (loading and memory alone, say) would
 read like a real result, so the results screen, the HTML and the card withhold it: the headline
@@ -1750,7 +1751,7 @@ The still shows sharp at the top and in the margins. Behind the card it is blurr
 opaque slate (0.9) with a faint violet tint (#1b1530 to #10131c), a 10 % violet glow in one corner
 and a violet-to-teal hairline border. Without stills the card uses the dark design.
 
-**Badges and legend.** The badges on the shot thumbnails (INPUT, HUD, STREAMING, STALL in amber; invalid in red) are half transparent (fill at 55 % opacity over a faint dark underlay, a thin outline in the badge colour, opaque white text with a soft shadow), so the picture shows through; the HTML report and the app's result list use the same style. A legend under the score parts lists only the badges that actually appear on the card, once each, in the order INPUT, HUD, STREAMING, STALL, invalid, each drawn like on the shots with a one-line meaning from the flag table (STALL: a frame of 2 s or more inside the measured window, counted in the shot's numbers; HUD: the game's HUD was visible in the shot's picture; STREAMING: the world was still loading when the shot started; INPUT: keyboard, mouse or controller input reached the game during the shot; Invalid: the shot was dropped from the score, followed by each dropped shot's name and reasons, e.g. "— City centre intersection: scene not ready; Swamp: camera moved"). No badge, no legend; the card grows to fit. The HTML report repeats the legend under the shot table.
+**Badges and legend.** The badges on the shot thumbnails (INPUT, HUD, STREAMING, STALL in amber; invalid in red) are half transparent (fill at 55 % opacity over a faint dark underlay, a thin outline in the badge colour, opaque white text with a soft shadow), so the picture shows through; the HTML report and the app's result list use the same style. A legend under the score parts lists only the badges that actually appear on the card, once each, in the order INPUT, HUD, STREAMING, STALL, invalid, each drawn like on the shots with a one-line meaning from the flag table (STALL: a frame of 2 s or more inside the measured window, counted in the shot's numbers; HUD: the game's HUD was visible in the shot's picture; STREAMING: the world was still loading when the shot started; INPUT: keyboard, mouse or controller input reached the game during the shot; Invalid: a tag only, the shot's numbers are shown and still count in the score, followed by the run's own invalid reasons ("whole run: preset mismatch (PRESET_MISMATCH): ...") and each invalid shot's name and reasons, e.g. "— City centre intersection: scene not ready; Swamp: camera moved"). No badge, no legend; the card grows to fit. The HTML report repeats the legend under the shot table.
 
 **Header.**
 

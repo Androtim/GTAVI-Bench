@@ -146,7 +146,7 @@ pub fn summarize(r: &Value) -> String {
     let dropped: Vec<String> = v["dropped_shots"].as_array().into_iter().flatten()
         .map(|d| format!("{} ({})", py_str(&d["id"]), strs(&d["codes"]).join(", "))).collect();
     if !dropped.is_empty() {
-        out.push(format!("  - shots dropped (left out, the run stays valid): {}", dropped.join("; ")));
+        out.push(format!("  - shots flagged invalid (a tag only, still counted; the run stays valid): {}", dropped.join("; ")));
     }
     for fl in v["flags"].as_array().into_iter().flatten() {
         let seg = fl.get("segments").filter(|s| truthy(s)).map(|s| format!(" [{}]", strs(s).join(", "))).unwrap_or_default();

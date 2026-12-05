@@ -551,7 +551,7 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     let dropped: Vec<String> = rep.pointer("/validity/dropped_shots").and_then(Value::as_array).into_iter().flatten()
         .map(|d| format!("{} ({})", d["id"].as_str().unwrap_or("?"), d["codes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))).collect();
     if !dropped.is_empty() {
-        h += &format!("<p>Shots dropped (only those shots are left out): {}</p>", esc(&dropped.join("; ")));
+        h += &format!("<p>Shots flagged invalid (a tag only: their numbers still count): {}</p>", esc(&dropped.join("; ")));
     }
     h += "<ul>";
     for fl in rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten() {

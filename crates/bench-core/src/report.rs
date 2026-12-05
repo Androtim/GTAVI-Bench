@@ -1692,8 +1692,14 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     let skipped: Vec<String> = started_with.iter().filter(|w| w.0 == "SETTINGS_SKIPPED")
         .flat_map(|w| w.2["skipped"].as_array().cloned().unwrap_or_default())
         .filter_map(|v| v.as_str().map(str::to_string)).collect();
+    // Settings the port cannot set at all (not in its profile's `settings`: every setting of a
+    // locked build such as Arbor-mix's release exes) ran at the port's own values by design: they
+    // are SETTINGS_UNCONTROLLED (a warning), never a preset mismatch (1.0.10: a locked build's
+    // built-in DLSS read back against an FSR preset made the whole run invalid).
+    let uncontrolled = |m: &String| layers::setting_keys().any(|k| !profile.supports_setting(k) && m.starts_with(&format!("{k}: ")));
     let mism: Vec<String> = layers::compare_settings(&eff_map, &resolved.settings).into_iter()
-        .filter(|m| !skipped.iter().any(|k| m.starts_with(&format!("{k}: ")))).collect();
+        .filter(|m| !skipped.iter().any(|k| m.starts_with(&format!("{k}: "))))
+        .filter(|m| !uncontrolled(m)).collect();
     let mut eff: Map<String, Value> = eff_map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
     let any_known = eff_map.values().any(|v| !v.is_null());
     eff.insert("matches_requested".into(), if any_known { json!(mism.is_empty()) } else { Value::Null });
@@ -1830,7 +1836,7 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     // invalid for a run-wide invalid flag, or when no shot is left
     let dropped = dropped_shots(&flags, &shot_rows, &shot_segs);
     if !shot_rows.is_empty() && !flags.run_wide_invalid() && dropped.len() == shot_rows.len() {
-        flags.add("NO_VALID_SHOTS", "invalid", format!("every shot was dropped ({} of {}): no shot is left to measure the run", dropped.len(), shot_rows.len()), None);
+        flags.add("NO_VALID_SHOTS", "invalid", format!("every shot is flagged invalid ({} of {}); their numbers are still shown and counted", dropped.len(), shot_rows.len()), None);
     }
     let rwi = flags.run_wide_invalid();
     for row in shot_rows.iter_mut() {

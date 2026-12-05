@@ -1253,3 +1253,43 @@ fn a_closest_portwatch_run_is_reported_as_not_exact() {
     assert!(html.contains("class=chip-notexact") && html.contains("Not exact") && html.contains("FSR Quality"), "badge");
     assert!(!htmlreport::render(&exact, &htmlreport::Assets::default()).contains("class=chip-notexact"));
 }
+
+/// 1.0.10: a locked build (Arbor-mix's release exes, profile `victory-locked`, `settings = []`)
+/// plays its built-in settings. A third-party 1.0.8 run on one was flagged PRESET_MISMATCH
+/// (invalid, run-wide): every shot "Invalid" and the score "Not measured". Settings a port cannot
+/// set are SETTINGS_UNCONTROLLED (a warning), never a mismatch; and an invalid run keeps its score.
+#[test]
+fn a_locked_build_is_never_judged_against_settings_it_cannot_set() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(&golden("custom-preset-fg-test.toml").to_string_lossy(), &fixture).unwrap();
+    let run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let codes = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().map(|f| (f["code"].as_str().unwrap().to_string(), f["severity"].as_str().unwrap().to_string())).collect::<Vec<_>>();
+    // the reference profile can set framegen and window_mode: the mismatch stays invalid
+    let mut reference = report::build(&run, &sc, &path, &preset, &fixture, &BuildOptions { generated_at: Some(1767225600.0), ..Default::default() }).unwrap();
+    assert!(codes(&reference).contains(&("PRESET_MISMATCH".into(), "invalid".into())), "{:?}", codes(&reference));
+    // the same run read as a locked build: no mismatch, the settings it cannot set are a warning
+    let opt = BuildOptions { generated_at: Some(1767225600.0), layer: Some("victory-locked".into()), ..Default::default() };
+    let mut locked = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let c = codes(&locked);
+    assert!(!c.iter().any(|(k, _)| k == "PRESET_MISMATCH"), "{c:?}");
+    assert!(c.contains(&("SETTINGS_UNCONTROLLED".into(), "warn".into())), "{c:?}");
+    // Invalid is only a tag: the invalid reference run keeps the same playable % and fps as the
+    // shots measured, and a score
+    score::attach(&mut reference);
+    score::attach(&mut locked);
+    assert_eq!(reference["validity"]["valid"], json!(false));
+    assert!(reference["score"]["total"].is_number(), "{}", reference["score"]);
+    assert_eq!(reference["score"]["playable_pct"], locked["score"]["playable_pct"]);
+    assert_eq!(reference["score"]["mean_fps"], locked["score"]["mean_fps"]);
+    assert!(reference["score"]["shots_scored"].as_array().unwrap().len() >= locked["score"]["shots_scored"].as_array().unwrap().len());
+    // the card names the run's reason and keeps the numbers
+    let leg = card::legend_of(&reference);
+    let inv = leg.iter().find(|(k, _)| *k == card::INVALID).expect("an Invalid line");
+    assert!(inv.1.contains("whole run: preset mismatch (PRESET_MISMATCH): "), "{}", inv.1);
+    let png = card::render(&reference, None, &[], "t").unwrap();
+    if let Some(out) = std::env::var_os("GTAVI_BENCH_CARD_OUT") {
+        std::fs::write(out, &png).unwrap();
+    }
+}
