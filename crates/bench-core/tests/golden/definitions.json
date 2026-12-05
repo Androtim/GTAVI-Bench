@@ -1896,6 +1896,10 @@
       "repo": "https://github.com/ProjectLeonida/mandy"
      }
     ],
+    "shader_cache": {
+     "kind": "victory-pipelines",
+     "min_bytes": 1048576
+    },
     "prewarm": {
      "mode": "commands",
      "commands": [
@@ -4431,7 +4435,8 @@
     },
     "shader_cache": {
      "kind": "victory-pipelines",
-     "min_bytes": 1048576
+     "min_bytes": 1048576,
+     "compiled_kept": false
     },
     "upscaling": {
      "vendors": [
@@ -8375,9 +8380,9 @@
       "unified memory is not there": -10,
       "launcher.txt": -3,
       "Warm Used": -3,
-      "VICTORY_BENCH_CSV": -3,
       "a locked build; it plays the profile": -6,
-      "is a locked build: it only plays": -6
+      "is a locked build: it only plays": -6,
+      "VICTORY_BENCH_CSV": -3
      },
      "absent_files": [
       "crates/victory-gpu/src/host/frame_log.rs"
@@ -8798,11 +8803,11 @@
       "unified memory is not there": -10,
       "launcher.txt": -3,
       "Warm Used": -3,
+      "a locked build; it plays the profile": -6,
+      "is a locked build: it only plays": -6,
       "VICTORY_XESS_DIR": 3,
       "libxess.dll": 1,
-      "VICTORY_BENCH_CSV": -3,
-      "a locked build; it plays the profile": -6,
-      "is a locked build: it only plays": -6
+      "VICTORY_BENCH_CSV": -3
      },
      "files_required": [
       "crates/victory-gpu/src/xess.rs"
@@ -9381,9 +9386,9 @@
      "book": "known-pipelines.bin",
      "compiled_prefix": "host-pipelines.bin",
      "min_bytes": 1048576,
-     "warm_marks": "{home}/localappdata/victory/warmed",
-     "old_warm_marks": "{home}/warmed",
-     "user_warm_marks": "{localappdata}/victory/warmed",
+     "warm_marks": "",
+     "old_warm_marks": "",
+     "user_warm_marks": "",
      "play_cache": {
       "candidates": [
        "{env:VICTORY_CACHE_DIR}",
@@ -9395,7 +9400,9 @@
        "shaders",
        "translator.txt"
       ]
-     }
+     },
+     "preload_marks": "{home}/localappdata/victory/preloaded",
+     "preload_mark_key": "exe-title-book"
     },
     "upscaling": {
      "vendors": [

@@ -342,6 +342,11 @@ files = ["Play-V7.cmd", "Launcher-V7.cmd", "early-keys.txt"]   # source tree mar
 cache = "its own Play-V7.cmd deletes <cache>/pipelines on every start; the tool keeps its own cache and never does"
 title_press = "no key file: the timed VICTORY_KEYS list presses Enter (pad A by its stand-in table) every 5 s from 15 s to 240 s after input starts; extra presses land in loading or in the world (A on foot: harmless standing still), unverified in game"
 settings = "Play-V7.cmd's own tuning set is applied (its play configuration), minus its HUD, start panel, borderless window and warn-level log"
+[variant.shader_cache]
+# VICTORY_LIBRARY_SAVE=0 (as Play-V7.cmd, set below): pipeline/library.rs saves() writes no
+# host-pipelines.bin, so a warm cache never has compiled pipelines (cache\standard-hitman-v7,
+# 2026-12-04: book, known-shaders, warm lists, no library); the translated shaders and the stamp decide
+compiled_kept = false
 [variant.launch]
 cwd = "{run}"                   # it reads a config file from its current folder: never the user's
 play_log = "stdout"             # logs to stderr only: the run folder's stdout.txt is the play log

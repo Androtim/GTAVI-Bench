@@ -394,6 +394,20 @@ real_input_ignored = ""
 # play.rs forced_preload: before the window, on a first start, a new version or many new pipelines
 # (10 to 30 minutes), printed on stdout; the window wait goes on while it runs
 preload_in_stdout = true
+[variant.shader_cache]
+# play.rs forced_preload: a locked build preloads before its window unless {P}_HOME/preloaded/<key>
+# holds the pipeline book's size from its last preload and the book has not grown past 2 % or shrunk
+# by a tenth since; <key> is the first 16 hex of BLAKE3(exe bytes, the title's folder, the book's
+# path), so another exe, title copy or cache folder preloads again. Its home is {P}_HOME (play::KEPT),
+# the tool's home here (checked on the owner's mark: home-victory/localappdata/victory/preloaded,
+# 2026-12-05 run after a 19.8 min preload)
+preload_marks = "{home}/localappdata/{p}/preloaded"
+preload_mark_key = "exe-title-book"
+# no `warmed` mark: its warm-up restart only runs with frame generation on, which no locked profile
+# has; the reference's marks would call every locked cache stale
+warm_marks = ""
+old_warm_marks = ""
+user_warm_marks = ""
 [variant.upscaling]
 note = "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality and the frame cap lifted; arbor-mix-pw.exe 3840x2160 output with DLSS Quality (2560x1440 scene) at the title's own cap; no frame generation, no ray tracing"
 [[variant.evidence]]

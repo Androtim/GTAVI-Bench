@@ -32,6 +32,51 @@ pub struct CacheListing {
     /// the port's warm-up marks: number of files and whether this executable's mark exists
     /// ("match" | "mismatch" | "unknown"); None when the profile names no marks folder
     pub warm_marks: Option<(u64, String)>,
+    /// the port's own preload mark for this executable, title and cache (Arbor-mix's locked
+    /// builds: `<home>/preloaded/<key>`, [`preload_verdict`]); None when the profile names none
+    #[serde(default)]
+    pub preload_mark: Option<PreloadMark>,
+}
+
+/// A port's record of a finished preload, as the port itself reads it before it starts.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct PreloadMark {
+    /// "match" (the port skips its preload), "missing" (no mark: it preloads), "outdated" (the
+    /// pipeline book changed too much since: it preloads again), "unknown" (not checked: the
+    /// title or the port executable could not be read)
+    pub state: String,
+    /// the pipeline book's size the mark recorded
+    pub marked_bytes: Option<u64>,
+    /// the pipeline book's size now (0: no book)
+    pub book_bytes: u64,
+}
+
+/// Arbor-mix's rule for its own preload mark (apps/victory/src/play.rs `forced_preload`, 350fbe0):
+/// the mark holds the pipeline book's size when the preload ended; the start skips its preload
+/// while the book is within a tenth below and a fiftieth above it ("grown by less than 2 %: not
+/// worth a preload of its own; shrunk by a tenth or more: preloaded again"). No mark, or one that
+/// is not a number: it preloads.
+pub fn preload_verdict(marked: Option<u64>, book_bytes: u64) -> &'static str {
+    match marked {
+        None => "missing",
+        Some(m) if (m - m / 10..=m.saturating_add(m / 50)).contains(&book_bytes) => "match",
+        Some(_) => "outdated",
+    }
+}
+
+/// The partial block (and its message) of a cache whose port preloads when it starts.
+fn preload_partial(pm: &PreloadMark) -> Value {
+    let msg = match (pm.state.as_str(), pm.marked_bytes) {
+        ("outdated", Some(m)) if m > 0 => {
+            let b = pm.book_bytes as f64;
+            let pct = ((b - m as f64) / m as f64 * 100.0).abs().round();
+            let how = if pm.book_bytes > m { format!("grew by {pct:.0} %") } else { format!("shrank by {pct:.0} %") };
+            format!("The port preloads its shaders again when it starts (10 to 30 minutes): its pipeline list {how} since its last preload.")
+        }
+        _ => "The port preloads its shaders when it starts (10 to 30 minutes): no finished preload of this port build into this cache is recorded.".to_string(),
+    };
+    json!({"complete": false, "percent": null, "made": null, "expected": null, "why": "the port preloads first",
+           "port_preload": pm.state, "message": msg})
 }
 
 /// Python's json.dumps(settings, sort_keys=True) → sha256 → first 16 hex.
@@ -222,8 +267,30 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
                 notes.push("warm mark missing: no finished first-start preload is recorded for this port executable".into());
             }
         }
+        if let Some(pm) = &l.preload_mark {
+            lf["preload_mark_for_this_exe"] = json!(pm.state);
+            lf["preload_mark_book_bytes"] = json!(pm.marked_bytes);
+            lf["pipeline_book_bytes"] = json!(pm.book_bytes);
+            if pm.state == "match" && ev["build_match"] != "match" {
+                // the mark's key holds this executable's bytes, the title's folder and this
+                // cache's pipeline book: a stamp left by another build does not outweigh it
+                ev["build_match"] = json!("match");
+                notes.retain(|n| !n.starts_with("warm mark missing"));
+                notes.push("the port's own preload of this executable into this cache is recorded (its preload mark)".into());
+            } else if pm.state == "unknown" {
+                notes.push("the port's preload mark could not be checked (the title or the port executable could not be read)".into());
+            }
+        }
+        // a port that never writes its compiled pipelines to disk (HITMAN-V7 with VICTORY_LIBRARY_SAVE=0,
+        // as its own launcher and the tool start it): the translated shaders and the stamp decide
+        let compiled_kept = spec.get("compiled_kept").and_then(|v| v.as_bool()).unwrap_or(true);
+        if !compiled_kept {
+            lf["compiled_pipelines_kept"] = json!(false);
+        }
         ev["layer_files"] = lf;
-        if compiled.is_empty() {
+        if compiled.is_empty() && !compiled_kept {
+            notes.push("this port keeps its compiled pipelines in memory only: the translated shaders and the last warm-up decide".into());
+        } else if compiled.is_empty() {
             if let Some(p) = play.as_ref().filter(|_| book_present && ev["build_match"] != "mismatch") {
                 // only the pipeline list was copied (another port build): the port recompiles from it
                 let w = crate::playseed::partial_block(p);
@@ -244,6 +311,8 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
             return finish("unknown", ev, notes);
         }
     }
+    let preload_done = l.preload_mark.as_ref().is_some_and(|p| p.state == "match");
+    let preload_pending = l.preload_mark.as_ref().filter(|p| p.state == "missing" || p.state == "outdated");
     let state = if ev["build_match"] == "mismatch" {
         if !notes.iter().any(|n| n.starts_with("warm mark missing")) {
             notes.push("made by another port executable".into());
@@ -263,13 +332,20 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
             ev["partial"] = w;
             "partial"
         }
-    } else if let Some(w) = stamp.and_then(|s| s.get("warmup")).filter(|w| w["complete"] == false) {
+    } else if let Some(pm) = preload_pending {
+        // the port's own preload runs before its window when it starts (Arbor-mix's locked builds:
+        // 10 to 30 minutes), whatever the stamp says
+        let w = preload_partial(pm);
+        notes.push(partial_note(&w));
+        ev["partial"] = w;
+        "partial"
+    } else if let Some(w) = stamp.and_then(|s| s.get("warmup")).filter(|w| w["complete"] == false && !preload_done) {
         // the last warm-up did not reach its end (failed, cancelled or killed): the shaders and
         // pipeline lists it made are kept, the next warm-up continues from them
         ev["partial"] = w.clone();
         notes.push(partial_note(w));
         "partial"
-    } else if stamp.is_none() && !l.warm_marks.as_ref().is_some_and(|(_, m)| m == "match") {
+    } else if stamp.is_none() && !preload_done && !l.warm_marks.as_ref().is_some_and(|(_, m)| m == "match") {
         // content without a completed-warm-up stamp (and no finished preload of the port's own) is
         // never "warm": nothing says how far it got
         ev["partial"] = json!({"complete": false, "percent": null, "why": "no completed warm-up is recorded for this cache"});
@@ -298,6 +374,9 @@ pub fn partial_percent(w: &Value) -> Option<f64> {
 /// The short notice for a partial cache: "Shaders partly warmed (about 40 %). The last warm-up was
 /// cancelled." The reason is shown only when it is a few words.
 pub fn partial_message(w: &Value) -> String {
+    if let Some(m) = w["message"].as_str().filter(|m| !m.is_empty()) {
+        return m.to_string();
+    }
     if w["play"] == true {
         return crate::playseed::partial_message(w);
     }
@@ -496,7 +575,7 @@ mod tests {
     fn revictory_listing() -> CacheListing {
         let f = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
         let d = |p: &str| CacheEntry { path: p.into(), dir: true, bytes: 0 };
-        CacheListing { configured: true, exists: true, stamp: Some(revictory_stamp()), warm_marks: None, stamp_unreadable: false, entries: vec![
+        CacheListing { configured: true, exists: true, stamp: Some(revictory_stamp()), warm_marks: None, preload_mark: None, stamp_unreadable: false, entries: vec![
             f(STAMP, 1223), d("images"), d("pipelines"),
             f("pipelines/early-pipelines.txt", 78704), f("pipelines/host-pipelines-10de-2c05.bin", 232780062),
             f("pipelines/known-pipelines.bin", 50328129), f("pipelines/known-shaders.bin", 198519304),
@@ -561,5 +640,98 @@ mod tests {
         let v = classify(&l, &spec, Some(&now), Some(sha), "<cache>");
         assert_eq!(v["state"], "stale");
         assert_eq!(mismatch_detail(&v, Some(&revictory_stamp()), Some(&now), Some(sha)), vec!["the pipeline list is there but no compiled pipelines"]);
+    }
+
+    #[test]
+    fn the_preload_rule_is_arbors() {
+        // play.rs forced_preload: skip within [m - m/10, m + m/50]
+        assert_eq!(preload_verdict(None, 50_330_441), "missing");
+        assert_eq!(preload_verdict(Some(50_330_441), 50_330_441), "match");
+        assert_eq!(preload_verdict(Some(1000), 1020), "match");
+        assert_eq!(preload_verdict(Some(1000), 1021), "outdated");
+        assert_eq!(preload_verdict(Some(1000), 900), "match");
+        assert_eq!(preload_verdict(Some(1000), 899), "outdated");
+        assert_eq!(preload_verdict(Some(1000), 0), "outdated");
+        assert_eq!(preload_verdict(Some(0), 0), "match");
+    }
+
+    /// Arbor-mix's cache after its 19.8 min preload (cache\standard, 2026-12-05): book, compiled
+    /// pipelines in pipelines/ and under adapters/<gpu>/, and a stamp from an earlier warm-up that
+    /// did not reach the world (1 %).
+    fn arbor_listing(pm: Option<PreloadMark>, stamp_sha: &str) -> CacheListing {
+        let f = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
+        let d = |p: &str| CacheEntry { path: p.into(), dir: true, bytes: 0 };
+        let settings = json!({});
+        let mut st = stamp(stamp_sha, &settings, "victory-locked", "2026-12-05T01:03:14.004Z");
+        st["warmup"] = json!({"complete": false, "percent": 1.0, "made": null, "expected": null,
+                              "why": "no frame from the port before the world-entry timeout", "written_utc": "2026-12-05T01:03:14.004Z"});
+        CacheListing { configured: true, exists: true, stamp: Some(st), warm_marks: None, preload_mark: pm, stamp_unreadable: false, entries: vec![
+            f(STAMP, 760), d("cpu-mirrors"), d("images"), d("pipelines"), d("pipelines/adapters"),
+            d("pipelines/adapters/hardware-10de-2c05-144a196e-a1"),
+            f("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.bin", 166_857_654),
+            f("pipelines/adapters/hardware-10de-2c05-144a196e-a1/host-pipelines.lock", 0),
+            f("pipelines/early-pipelines.txt", 88_472), f("pipelines/host-pipelines.bin", 101_425_854),
+            f("pipelines/known-pipelines.bin", 50_330_441), f("pipelines/known-shaders.bin", 198_509_510),
+            f("pipelines/slow-pipelines.txt", 417_577), f("pipelines/warm-done.txt", 4_176_950), d("shaders"),
+        ] }
+    }
+
+    #[test]
+    fn arbors_finished_preload_is_warm_and_a_missing_or_outdated_one_is_not() {
+        let spec = json!({"kind": "victory-pipelines", "min_bytes": 1048576});
+        let sha = "e56f85a026aafafd7c3b67a350e31c4e4d306907ab21249a9d4a171534b6c3a4";
+        let pm = |state: &str, marked: Option<u64>, book: u64| Some(PreloadMark { state: state.into(), marked_bytes: marked, book_bytes: book });
+        // the mark matches: warm, whatever the earlier warm-up's stamp says (1 %)
+        let v = classify(&arbor_listing(pm("match", Some(50_330_441), 50_330_441), sha), &spec, Some(&json!({})), Some(sha), "<cache>");
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["layer_files"]["preload_mark_for_this_exe"], "match");
+        // even when another build of the port stamped the cache last: the mark's key holds this exe
+        let v = classify(&arbor_listing(pm("match", Some(50_330_441), 50_330_441), "f66cd932"), &spec, Some(&json!({})), Some(sha), "<cache>");
+        assert_eq!((v["state"].as_str(), v["evidence"]["build_match"].as_str()), (Some("warm"), Some("match")), "{v}");
+        // no mark: the port preloads when it starts
+        let v = classify(&arbor_listing(pm("missing", None, 50_330_441), sha), &spec, Some(&json!({})), Some(sha), "<cache>");
+        assert_eq!(v["state"], "partial");
+        assert_eq!(partial_message(&v["evidence"]["partial"]),
+                   "The port preloads its shaders when it starts (10 to 30 minutes): no finished preload of this port build into this cache is recorded.");
+        // the book grew past 2 %: it preloads again
+        let v = classify(&arbor_listing(pm("outdated", Some(40_000_000), 50_330_441), sha), &spec, Some(&json!({})), Some(sha), "<cache>");
+        assert_eq!(v["state"], "partial");
+        assert_eq!(partial_message(&v["evidence"]["partial"]),
+                   "The port preloads its shaders again when it starts (10 to 30 minutes): its pipeline list grew by 26 % since its last preload.");
+        // without a mark check (another profile), the stamp's stopped warm-up decides as before
+        let v = classify(&arbor_listing(None, sha), &spec, Some(&json!({})), Some(sha), "<cache>");
+        assert_eq!(v["state"], "partial");
+        assert_eq!(partial_percent(&v["evidence"]["partial"]), Some(1.0));
+    }
+
+    /// HITMAN-V7's cache (cache\standard-hitman-v7, 2026-12-04): its launch sets
+    /// VICTORY_LIBRARY_SAVE=0, so pipelines/ never holds compiled pipelines.
+    #[test]
+    fn hitman_v7_keeps_no_compiled_pipelines_and_is_not_stale_for_it() {
+        let f = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
+        let d = |p: &str| CacheEntry { path: p.into(), dir: true, bytes: 0 };
+        let sha = "7ff846e20f2d3cc3b44ab143100e1ab087f92f997bb298a8e50462728e8f311e";
+        let settings = json!({"console_profile": "series-x"});
+        let entries = vec![
+            f(STAMP, 1253), d("images"), d("pipelines"), f("pipelines/known-pipelines.bin", 49_000_000),
+            f("pipelines/known-shaders.bin", 198_000_000), f("pipelines/slow-pipelines.txt", 30_000), f("pipelines/warm-bad.txt", 0),
+            f("pipelines/warm-done.txt", 400_000), d("shaders"), f("shaders/0001.dxil", 2_000_000), d("static-samplers"),
+        ];
+        let l = CacheListing { configured: true, exists: true, stamp: Some(stamp(sha, &settings, "hitman-v7", "2026-12-04T16:39:48.509Z")),
+                               entries, ..Default::default() };
+        // the old spec: stale for ever ("pipeline book present but no compiled pipelines")
+        let v = classify(&l, &json!({"kind": "victory-pipelines", "min_bytes": 1048576}), Some(&settings), Some(sha), "<cache>");
+        assert_eq!(v["state"], "stale");
+        // compiled_kept = false (adapters/victory-env.toml, hitman-v7): the stamp decides
+        let spec = json!({"kind": "victory-pipelines", "min_bytes": 1048576, "compiled_kept": false});
+        let v = classify(&l, &spec, Some(&settings), Some(sha), "<cache>");
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["layer_files"]["compiled_pipelines_kept"], false);
+        // its stopped warm-up still reads as partial, another build still as stale
+        let mut st = stamp(sha, &settings, "hitman-v7", "t");
+        st["warmup"] = json!({"complete": false, "percent": 99.0, "why": "the world was not reached (the process exited)"});
+        let l2 = CacheListing { stamp: Some(st), ..l.clone() };
+        assert_eq!(classify(&l2, &spec, Some(&settings), Some(sha), "<cache>")["state"], "partial");
+        assert_eq!(classify(&l, &spec, Some(&settings), Some("0000"), "<cache>")["state"], "stale");
     }
 }

@@ -106,6 +106,64 @@ fn blake3_file_cached(path: &Path) -> Option<String> {
     Some(h)
 }
 
+// ---- a port's own preload mark (Arbor-mix's locked builds) -------------------------------------
+
+/// The title's folder as Arbor-mix's `play` names it (apps/victory/src/play.rs `prepare`, 350fbe0):
+/// the title exe canonicalized (the path as given when that fails), Windows' `\\?\` prefix
+/// dropped, then its parent.
+pub fn title_folder_as_port_sees_it(game_exe: &Path) -> std::path::PathBuf {
+    let exe = std::fs::canonicalize(game_exe).unwrap_or_else(|_| game_exe.to_path_buf());
+    let exe = std::path::PathBuf::from(exe.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+    exe.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// The pipeline book's path as Arbor-mix's `forced_preload` builds it from `{P}_CACHE_DIR`:
+/// `cache_subdir("shaders")`, its file name replaced by `pipelines`, then `known-pipelines.bin`.
+pub fn book_as_port_sees_it(cache_dir: &Path) -> std::path::PathBuf {
+    cache_dir.join("shaders").with_file_name("pipelines").join("known-pipelines.bin")
+}
+
+/// Arbor-mix's preload mark name (play.rs `forced_preload`): the first 16 hex digits of
+/// BLAKE3(the port exe's bytes, then the title's folder, then the pipeline book's path, both as
+/// their OS bytes). One mark per exe, title copy and cache: another cache is preloaded again.
+/// None: the port exe could not be read. Remembered by the exe's path, size and time.
+pub fn arbor_preload_key(layer_exe: &Path, game_exe: &Path, cache_dir: &Path) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Key = (std::path::PathBuf, u64, Option<std::time::SystemTime>, std::path::PathBuf, std::path::PathBuf);
+    static CACHE: OnceLock<Mutex<HashMap<Key, String>>> = OnceLock::new();
+    let folder = title_folder_as_port_sees_it(game_exe);
+    let book = book_as_port_sees_it(cache_dir);
+    let meta = std::fs::metadata(layer_exe).ok()?;
+    let key = (layer_exe.to_path_buf(), meta.len(), meta.modified().ok(), folder.clone(), book.clone());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(h) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return Some(h);
+    }
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&std::fs::read(layer_exe).ok()?);
+    hasher.update(folder.as_os_str().as_encoded_bytes());
+    hasher.update(book.as_os_str().as_encoded_bytes());
+    let h = hasher.finalize().to_hex()[..16].to_string();
+    if let Ok(mut m) = cache.lock() {
+        m.insert(key, h.clone());
+    }
+    Some(h)
+}
+
+/// The port's preload mark for this exe, title and cache in `marks_dir` (`<home>/preloaded`),
+/// judged as the port judges it (bench_core::shadercache::preload_verdict): the book's size now
+/// against the size the mark holds.
+pub fn arbor_preload_mark(marks_dir: &Path, layer_exe: &Path, game_exe: &Path, cache_dir: &Path) -> bench_core::shadercache::PreloadMark {
+    let book_bytes = std::fs::metadata(book_as_port_sees_it(cache_dir)).map(|m| m.len()).unwrap_or(0);
+    let Some(key) = arbor_preload_key(layer_exe, game_exe, cache_dir) else {
+        return bench_core::shadercache::PreloadMark { state: "unknown".into(), marked_bytes: None, book_bytes };
+    };
+    // the port: read_to_string, trim, parse as a u64; anything else is no mark
+    let marked = std::fs::read_to_string(marks_dir.join(&key)).ok().and_then(|t| t.trim().parse::<u64>().ok());
+    bench_core::shadercache::PreloadMark { state: bench_core::shadercache::preload_verdict(marked, book_bytes).into(), marked_bytes: marked, book_bytes }
+}
+
 // ---- shader pre-warm (bench_core::prewarm) -----------------------------------------------------
 
 /// The 64-hex ASCII tokens of an executable (the VIctory family's translator id is one), memoised
@@ -458,6 +516,61 @@ fn has_content(target: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arbors_preload_mark_key_and_verdict() {
+        let d = tempfile_dir("arbor-mark");
+        let (game_dir, cache, marks) = (d.join("GTAVI-Game"), d.join("cache").join("standard-victory-locked"), d.join("preloaded"));
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::create_dir_all(cache.join("pipelines")).unwrap();
+        std::fs::create_dir_all(&marks).unwrap();
+        let game = game_dir.join("game_scarlett_master.exe");
+        std::fs::write(&game, b"title").unwrap();
+        let exe = d.join("victory-fps.exe");
+        std::fs::write(&exe, b"locked port").unwrap();
+        // the key: BLAKE3 over the exe's bytes, the canonical title folder (no \\?\), the book path
+        let canon = std::fs::canonicalize(&game_dir).unwrap().to_string_lossy().trim_start_matches(r"\\?\").to_string();
+        assert_eq!(title_folder_as_port_sees_it(&game).to_string_lossy(), canon);
+        assert!(!canon.starts_with(r"\\"));
+        let book = format!("{}\\pipelines\\known-pipelines.bin", cache.to_string_lossy());
+        assert_eq!(book_as_port_sees_it(&cache).to_string_lossy(), book);
+        let mut want = blake3::Hasher::new();
+        want.update(b"locked port");
+        want.update(canon.as_bytes());
+        want.update(book.as_bytes());
+        let want = want.finalize().to_hex()[..16].to_string();
+        assert_eq!(arbor_preload_key(&exe, &game, &cache).as_deref(), Some(want.as_str()));
+        // no mark, a mark with the book's size, the book grown past 2 %
+        assert_eq!(arbor_preload_mark(&marks, &exe, &game, &cache).state, "missing");
+        std::fs::write(cache.join("pipelines/known-pipelines.bin"), vec![0u8; 1000]).unwrap();
+        std::fs::write(marks.join(&want), "1000\r\n").unwrap();
+        let m = arbor_preload_mark(&marks, &exe, &game, &cache);
+        assert_eq!((m.state.as_str(), m.marked_bytes, m.book_bytes), ("match", Some(1000), 1000));
+        std::fs::write(cache.join("pipelines/known-pipelines.bin"), vec![0u8; 1100]).unwrap();
+        assert_eq!(arbor_preload_mark(&marks, &exe, &game, &cache).state, "outdated");
+        // another cache folder: another key, no mark
+        assert_eq!(arbor_preload_mark(&marks, &exe, &game, &d.join("cache").join("standard")).state, "missing");
+        // no port exe: not checked
+        assert_eq!(arbor_preload_mark(&marks, &d.join("none.exe"), &game, &cache).state, "unknown");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Checks the key against a real mark (read only), when asked:
+    /// GTAVI_BENCH_ARBOR_MARK=<port exe>|<title exe>|<cache folder>|<mark file name>.
+    #[test]
+    #[ignore]
+    fn a_real_arbor_mark_matches() {
+        let Ok(v) = std::env::var("GTAVI_BENCH_ARBOR_MARK") else { return };
+        let p: Vec<&str> = v.split('|').collect();
+        assert_eq!(arbor_preload_key(Path::new(p[0]), Path::new(p[1]), Path::new(p[2])).as_deref(), Some(p[3]));
+    }
+
+    fn tempfile_dir(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("bench-win-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
 
     #[test]
     fn census_and_marks() {
