@@ -1750,6 +1750,35 @@ impl NowSource {
     }
 }
 
+/// The `port-progress` events while the run waits for the game window (events.jsonl): what the
+/// port is doing, throttled to one every [`PortProgressEvents::EVERY_S`], and at once when a
+/// preload starts, changes step or ends.
+#[derive(Default)]
+struct PortProgressEvents {
+    last_s: Option<f64>,
+    key: String,
+}
+
+impl PortProgressEvents {
+    const EVERY_S: f64 = 15.0;
+
+    /// The event to write now, if one is due.
+    fn due(&mut self, now_s: f64, t_launch: f64, preload: Option<&st::PreloadProgress>, says: Option<&str>, quiet_s: f64) -> Option<Value> {
+        let key = preload.map(|p| format!("{}/{}", p.part, p.parts)).unwrap_or_else(|| "none".into());
+        let changed = key != self.key;
+        if !changed && self.last_s.is_some_and(|l| now_s - l < Self::EVERY_S) {
+            return None;
+        }
+        self.last_s = Some(now_s);
+        self.key = key;
+        let r1 = |x: f64| (x * 10.0).round() / 10.0;
+        Some(json!({"event": "port-progress", "after_s": r1(now_s - t_launch), "stage": "before-window",
+                    "preload": preload.map(|p| json!({"percent": (!p.indeterminate).then(|| r1(p.fraction * 100.0)), "step": p.step, "part": p.part,
+                                                      "parts": p.parts, "left_s": p.left_s.map(r1), "count": p.count, "elapsed_s": r1(p.elapsed_s)})),
+                    "port_says": says, "quiet_s": r1(quiet_s)}))
+    }
+}
+
 struct Progress<'a> {
     sink: &'a Arc<dyn RunSink>,
     run_id: String,
@@ -2710,7 +2739,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     };
     // "Warm shaders and run": the measured part's own limit, from its start (the warm-up before it has none)
     let measured_cap = pr.timed_s.get() + gates_cap + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s");
-    let wd = {
+    let (wd, run_cap_s) = {
         let run_cap = f(&tmo, "window_s") + nav["title_timeout_s"].as_f64().unwrap_or(240.0) + f(&tmo, "world_entry_s") + f(&tmo, "ready_s")
             + pr.timed_s.get() + f(&tmo, "close_graceful_s") + CLOSE_SLACK_S + post_run_s + f(&tmo, "run_slack_s")
             + if warmup_pass { f(&tmo, "warmup_drain_s") } else { 0.0 }
@@ -2720,7 +2749,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         let (ev, ctx2, dir, delivery, ctl, live) = (ev.clone(), ctx.clone(), run_dir.clone(), delivery.clone(), ctl.clone(), live.clone());
         let (sstop, mstop, rstop) = (sampler_stop.clone(), mute_stop.clone(), readback_stop.clone());
         let run_cap = if warm_phase { WARMUP_NO_LIMIT_S } else { run_cap };
-        Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
+        (Watchdog::start("the run, from the launch", run_cap, move |step: &str, limit_s: f64| {
             let reason = format!("the tool made no progress for {limit_s:.0} s ({step}); the watchdog ended the run");
             ev.ev(json!({"event": "watchdog", "step": step, "limit_s": limit_s, "reason": reason}));
             sstop.store(true, Ordering::SeqCst);
@@ -2754,7 +2783,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ev.ev(json!({"event": "watchdog-report", "report": out.report.as_ref().map(|_| "report.json"), "reason": out.reason}));
             let prefix = if warmup_pass { "The warm-up pass failed; the measured run was skipped." } else { "" };
             delivery.deliver(&finish(&ctx2, &ctl, out, prefix));
-        })
+        }), run_cap)
     };
     let mut overlay_status = if ctx.overlay { "not started" } else { "off" }.to_string();
     let mut overlay_error: Option<String> = None;
@@ -2807,7 +2836,6 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         // from the window or the recorder's start (val9: the recorder started 18 s after launch)
         sampler = Some(Sampler::start(&run_dir, pid, &coll, live.clone(), sampler_stop.clone()));
         // window
-        let mut deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
         // the port's own preload runs before its window (docs/DESIGN.md, "Shader pre-warm"): the
         // wait goes on while it does (no limit: it ends when the preload is done), with its own reason
         let pw_expect = ctx.prewarm.as_deref().filter(|p| p.preload_expected(cache_warm_now));
@@ -2820,15 +2848,26 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             t.watch.steps = steps;
             t
         };
-        let mut pw_tail = pw_expect.map(|p| mk_tail(p.spec().steps.clone()));
+        // the port's console is read from the launch on, for every port (owner, 2026-12-05: Bench
+        // sat at "waiting for its window", Elapsed frozen, while Arbor-mix's `play` preloaded for
+        // 13 minutes: its plan expected no preload, so nothing read the console): a preload's own
+        // lines give its progress, any other line is shown as what the port says
+        let steps = pw_expect.map(|p| p.spec().steps.clone())
+            .unwrap_or_else(|| vec![bench_core::prewarm::Phase::Translate, bench_core::prewarm::Phase::Warm, bench_core::prewarm::Phase::Library]);
+        let mut pw_tail = Some(mk_tail(steps));
         // the port's preload or progress windows (`[launch] preload_window_classes`, e.g. Darner's
         // DarnerPreload): never the game window, and while one is up the wait stays in the
         // precompile step (Bench 0.5.23, 2026-12-04 17:41: Darner's preload window was taken as the
         // game window 4.8 s after the launch, the overlay sat on it and the run waited for the title)
         let preload_classes = crate::prewarmrun::preload_window_classes(&launch_spec);
         let mut preload_win_seen = false;
-        let mut pw_tick = Instant::now();
+        // a status every second whatever the port does (the launcher's Elapsed, TOTAL TIME LEFT)
+        let mut pw_tick = Instant::now() - Duration::from_secs(2);
         let mut pw_shown = false;
+        let mut port_ev = PortProgressEvents::default();
+        // the window wait's own time: from the launch, or from the end of a preload (None while one runs)
+        let mut wait_from: Option<Instant> = Some(Instant::now());
+        let mut wd_tick = Instant::now() - Duration::from_secs(10);
         let win = loop {
             if let Some(w) = winproc::game_window_with(pid, ctx.require_visible, &preload_classes) {
                 break w;
@@ -2839,49 +2878,81 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if cancelled() {
                 return Err("cancelled".into());
             }
+            let mut held = false;
             if let Some(pwin) = winproc::preload_window(pid, &preload_classes) {
                 if !preload_win_seen {
                     preload_win_seen = true;
                     ev.ev(json!({"event": "preload-window", "after_s": ((now() - t_launch) * 1000.0).round() / 1000.0, "info": pwin,
                                  "note": "the port's preload window: not the game window (no overlay, no video); the wait stays in the precompile step"}));
                 }
-                deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
-                // a preload no plan expected (another switch, a first start): its lines are read all the same
-                if pw_tail.is_none() {
-                    pw_tail = Some(mk_tail(vec![bench_core::prewarm::Phase::Translate, bench_core::prewarm::Phase::Warm, bench_core::prewarm::Phase::Library]));
-                }
+                held = true;
             }
             if let Some(t) = pw_tail.as_mut() {
-                for e in t.poll(now()) {
+                let tnow = now();
+                for e in t.poll(tnow) {
                     ev.ev(e);
                 }
+                let quiet = (tnow - t.latest_s.unwrap_or(t_launch)).max(0.0);
+                let says = (!t.latest.is_empty()).then(|| t.latest.clone());
                 if t.watch.active() {
-                    deadline = Instant::now() + Duration::from_secs_f64(f(&tmo, "window_s"));
+                    held = true;
                     if pw_tick.elapsed() >= Duration::from_secs(1) {
                         pw_tick = Instant::now();
-                        t.poll_pipelines(now());
+                        t.poll_pipelines(tnow);
                         pw_shown = true;
-                        let prog = t.progress(now());
+                        let prog = t.progress(tnow);
                         pr.clock.borrow_mut().preload_left_s = prog.left_s;
+                        if let Some(e) = port_ev.due(tnow, t_launch, Some(&prog), says.as_deref(), quiet) {
+                            ev.ev(e);
+                        }
                         pr.send(RunPhase::Launching, &format!("Precompiling shaders{warm_label}"), Some("the port's own preload, before the game window".into()),
                             None, None, None, None,
                             st::Status { stage: st::Stage::Launching, wait: Some(countdown::WaitKind::Precompile), wait_so_far_s: Some(prog.elapsed_s),
-                                         preload: Some(prog), ..Default::default() });
+                                         preload: Some(prog), port_says: says, port_quiet_s: Some(quiet), ..Default::default() });
                     }
-                } else if pw_shown {
-                    pw_shown = false;
-                    pr.clock.borrow_mut().preload_left_s = None;
-                    pr.send(RunPhase::Launching, &format!("Starting the game{warm_label}"), Some("the preload is done".into()), None, None, None,
-                        Some(f(&tmo, "window_s")), st::Status { stage: st::Stage::Launching, wait_limit_s: Some(f(&tmo, "window_s")), ..Default::default() });
+                } else if pw_tick.elapsed() >= Duration::from_secs(1) {
+                    pw_tick = Instant::now();
+                    let detail = if pw_shown {
+                        // the preload ended: its time left goes, the window wait starts from here
+                        pw_shown = false;
+                        pr.clock.borrow_mut().preload_left_s = None;
+                        "the preload is done"
+                    } else if held {
+                        "the port's preload window is up"
+                    } else {
+                        "in the background, muted"
+                    };
+                    let limit = f(&tmo, "window_s");
+                    let so_far = wait_from.map(|w| w.elapsed().as_secs_f64()).unwrap_or(tnow - t_launch);
+                    if let Some(e) = port_ev.due(tnow, t_launch, None, says.as_deref(), quiet) {
+                        ev.ev(e);
+                    }
+                    pr.send(RunPhase::Launching, &format!("Starting the game{warm_label}"), Some(detail.into()), None, None, None,
+                        (!held).then_some((limit - so_far).max(0.0)),
+                        st::Status { stage: st::Stage::Launching, wait_so_far_s: Some(so_far), wait_limit_s: (!held).then_some(limit),
+                                     port_says: says, port_quiet_s: Some(quiet), ..Default::default() });
                 }
             }
-            if Instant::now() > deadline {
+            // a preload (its lines or its window) has no limit: the window wait starts when it ends
+            // (a warm-up pass's capped window_s included), and the whole-run watchdog's limit runs
+            // from its end too (a preload no plan expected was not in its limit)
+            if held {
+                wait_from = None;
+                if wd_tick.elapsed() >= Duration::from_secs(5) {
+                    wd_tick = Instant::now();
+                    wd.step("the port's own preload, before its window", run_cap_s);
+                }
+            } else if wait_from.is_none() {
+                wait_from = Some(Instant::now());
+            }
+            if wait_from.is_some_and(|w| w.elapsed() > Duration::from_secs_f64(f(&tmo, "window_s"))) {
                 return Err(format!("no window within {} s", f(&tmo, "window_s")));
             }
             std::thread::sleep(Duration::from_millis(250));
         };
         window_visible = win.visible;
-        if let Some(t) = pw_tail.as_mut() {
+        // a preload expected or seen: its record (a console read for nothing else leaves none)
+        if let Some(t) = pw_tail.as_mut().filter(|t| pw_expect.is_some() || t.watch.started_s.is_some()) {
             for e in t.poll(now()) {
                 ev.ev(e);
             }
@@ -2970,6 +3041,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     play_log = Some(PathBuf::from(l[prefix.len()..].trim()));
                     break;
                 }
+                // never a still screen while the port's log path is looked for
+                pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("finding the port's log".into()), None, None, None, None,
+                    st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
                 std::thread::sleep(Duration::from_millis(200));
             }
             ev.ev(json!({"event": "play-log", "found": play_log.is_some()}));
@@ -3052,6 +3126,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 if !proc.running() || cancelled() || Instant::now() > deadline {
                     return Err("no frame from the port before the world-entry timeout".into());
                 }
+                // the title wait's time so far goes on while the first frame is awaited
+                pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("waiting for the port's first frame".into()), None, None, None,
+                    Some((deadline - Instant::now()).as_secs_f64()), st::Status { stage: st::Stage::TitleWait, wait_so_far_s: Some(now() - t_launch), ..Default::default() });
                 std::thread::sleep(Duration::from_millis(100));
             }
             let first_frame = w.first_seen().unwrap_or_else(now);
@@ -3296,6 +3373,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             ev.ev(json!({"event": "waiting", "note": format!("no ready signal from this port: fixed wait of {wait} s or {START_NOW}")}));
             let deadline = Instant::now() + Duration::from_secs_f64(wait);
             while Instant::now() < deadline && !manual() && proc.running() && !cancelled() {
+                let left = (deadline - Instant::now()).as_secs_f64();
+                pr.send(RunPhase::Loading, &format!("Loading into the world{warm_label}"), Some("no ready signal from this port: a fixed wait".into()), None, None, None, Some(left),
+                    st::Status { stage: st::Stage::WaitingWorld, wait_so_far_s: Some(wait - left), wait_limit_s: Some(wait), ..Default::default() });
                 std::thread::sleep(Duration::from_millis(200));
             }
             if !proc.running() {
@@ -4558,7 +4638,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // a warm-up pass has no report worth showing: its "Shaders warmed" line stays until the next pass
     let reporting = match (&failure, warmup_pass) {
         (None, true) => st::Status { stage: st::Stage::Done, result: Some(warm_done_line(warm_sum.borrow().as_ref())), ..Default::default() },
-        _ => st::Status { stage: st::Stage::Reporting, ..Default::default() },
+        _ => st::Status { stage: st::Stage::Reporting, wait_so_far_s: Some(0.0), ..Default::default() },
     };
     pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None, reporting);
     if let Some(p) = play_log.as_ref().filter(|p| p.is_file()) {
@@ -5865,5 +5945,29 @@ mod now_tests {
             st::NowValue::Stale { for_s } => assert!((for_s - 2.99).abs() < 1e-6, "{for_s}"),
             v => panic!("{v:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod port_progress_tests {
+    use super::*;
+
+    #[test]
+    fn port_progress_is_throttled_but_a_new_step_goes_out_at_once() {
+        let mut p = PortProgressEvents::default();
+        let e = p.due(100.0, 90.0, None, Some("victory_gpu::host: host D3D12 device ready"), 3.0).expect("the first");
+        assert_eq!(e["event"], "port-progress");
+        assert_eq!(e["after_s"], 10.0);
+        assert_eq!(e["port_says"], "victory_gpu::host: host D3D12 device ready");
+        assert!(e["preload"].is_null());
+        assert!(p.due(101.0, 90.0, None, None, 4.0).is_none(), "throttled");
+        let pre = st::PreloadProgress { fraction: 0.25, step: "translating shaders: 23,000 of about 25,769".into(), part: 1, parts: 3, left_s: Some(700.0), ..Default::default() };
+        let e = p.due(102.0, 90.0, Some(&pre), None, 0.0).expect("a preload started: at once");
+        assert_eq!(e["preload"]["percent"], 25.0);
+        assert_eq!(e["preload"]["parts"], 3);
+        assert!(p.due(110.0, 90.0, Some(&pre), None, 0.0).is_none());
+        assert!(p.due(117.5, 90.0, Some(&pre), None, 0.0).is_some(), "every 15 s");
+        let next = st::PreloadProgress { part: 2, ..pre.clone() };
+        assert!(p.due(118.0, 90.0, Some(&next), None, 0.0).is_some(), "a new step: at once");
     }
 }

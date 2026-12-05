@@ -593,6 +593,9 @@ pub enum Phase {
 /// shaders, then about 35 min for 83,553 pipelines in 16 processes).
 const SPLIT: [(Phase, f64); 3] = [(Phase::Translate, 0.25), (Phase::Warm, 0.65), (Phase::Library, 0.10)];
 
+/// The pipeline library's length when nothing better is known ([`PreloadWatch::guessed_s`]).
+const LIBRARY_GUESS_S: f64 = 60.0;
+
 /// The pipeline rate is read over this many seconds of samples at most.
 const RATE_WINDOW_S: f64 = 120.0;
 
@@ -608,6 +611,9 @@ struct Patterns {
     library: Regex,
     library_done: Regex,
     done: Regex,
+    step: Regex,
+    step_total: Regex,
+    step_count: Regex,
 }
 
 fn patterns() -> &'static Patterns {
@@ -628,7 +634,47 @@ fn patterns() -> &'static Patterns {
         library: Regex::new(r"(\d+) of (\d+) in the library").unwrap(),
         library_done: Regex::new(r"(\d+) of (\d+) in the pipeline library in (\d+(?:\.\d+)?) s").unwrap(),
         done: Regex::new(r"Shaders preloaded in (\d+(?:\.\d+)?) min").unwrap(),
+        // Arbor-mix's `play` preload (apps/victory/src/notice.rs, 350fbe0): "step 1 of 3: translating
+        // shaders: 23000, 98 s", "step 2 of 3: building pipelines: 1000 of 83562 (1 %), 37 s, about
+        // 51 min left", "step 3 of 3: storing the loading pipelines: starting"
+        step: Regex::new(r"^step (\d+) of (\d+): ([^:]+): (.+)$").unwrap(),
+        step_total: Regex::new(r"^(\d+) of (\d+) \((\d+(?:\.\d+)?) %\), (\d+(?:\.\d+)?) s").unwrap(),
+        step_count: Regex::new(r"^(\d+), (\d+(?:\.\d+)?) s").unwrap(),
     })
+}
+
+/// The sub-step a "step N of M: <what>" line names: by its words, else by its number of three.
+fn step_phase(what: &str, n: u64, of: u64) -> Option<Phase> {
+    let w = what.to_lowercase();
+    if w.contains("librar") || w.contains("storing") {
+        Some(Phase::Library)
+    } else if w.contains("pipeline") {
+        Some(Phase::Warm)
+    } else if w.contains("translat") || w.contains("shader") {
+        Some(Phase::Translate)
+    } else if of == 3 {
+        [Phase::Translate, Phase::Warm, Phase::Library].get((n as usize).wrapping_sub(1)).copied()
+    } else {
+        None
+    }
+}
+
+/// A console line as the launcher shows it ("The port says: ..."): colour codes, a log line's
+/// time stamp and level taken off, at most 120 characters. Empty for a blank line.
+pub fn console_line(raw: &str) -> String {
+    static RE: std::sync::OnceLock<(Regex, Regex)> = std::sync::OnceLock::new();
+    let (ansi, stamp) = RE.get_or_init(|| {
+        (Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").unwrap(),
+         Regex::new(r"^(?:\[?\d{4}-\d\d-\d\d[T ][\d:.]+Z?\]?\s+|\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s+)?(?:\[?(?:TRACE|DEBUG|INFO|WARN|WARNING|ERROR)\]?:?\s+)?").unwrap())
+    });
+    let clean = ansi.replace_all(raw, "");
+    let clean = stamp.replace(clean.trim(), "");
+    let clean = clean.trim();
+    if clean.chars().count() > 120 {
+        clean.chars().take(119).collect::<String>() + "\u{2026}"
+    } else {
+        clean.to_string()
+    }
 }
 
 /// Follows a preload through the port's console lines (`play`'s own preload, or the `shaders` and
@@ -715,6 +761,9 @@ pub struct PreloadWatch {
     pub outcome: Option<String>,
     pub ended_s: Option<f64>,
     pub last_line: String,
+    /// The port numbers its steps itself ("step 2 of 3: ..."): its plan is known.
+    #[serde(default)]
+    pub port_steps: bool,
 }
 
 fn idx(p: Phase) -> usize {
@@ -734,7 +783,14 @@ impl PreloadWatch {
         let mut ev = None;
         let start_words = l.contains("Preloading shaders") || l.contains("preloading shaders") || l.contains("has no pipelines made for this version");
         if self.started_s.is_none() {
-            let first = if start_words || p.translate.is_match(l) || p.translate_count.is_match(l) {
+            let stepped = p.step.captures(l).and_then(|c| {
+                let n = c[1].parse().ok()?;
+                let of = c[2].parse().ok()?;
+                step_phase(&c[3], n, of)
+            });
+            let first = if let Some(ph) = stepped {
+                Some(ph)
+            } else if start_words || p.translate.is_match(l) || p.translate_count.is_match(l) {
                 Some(Phase::Translate)
             } else if l.contains("Pipeline warm-up") || p.make_plan.is_match(l) || p.warm_plan.is_match(l) {
                 // a `warm` command's output starts with its plan
@@ -755,7 +811,58 @@ impl PreloadWatch {
         if self.started_s.is_none() || self.outcome.is_some() {
             return ev;
         }
-        if let Some(c) = p.translate.captures(l) {
+        let stepped = p.step.captures(l).and_then(|c| {
+            let (n, of) = (num(&c, 1)? as u64, num(&c, 2)? as u64);
+            Some((step_phase(&c[3], n, of)?, of, c.get(4)?.as_str().trim().to_string()))
+        });
+        if let Some((ph, of, rest)) = stepped {
+            // three steps (translate, pipelines, library) from the port itself: the plan
+            if of == 3 && self.steps.iter().all(|s| [Phase::Translate, Phase::Warm, Phase::Library].contains(s)) {
+                self.steps = vec![Phase::Translate, Phase::Warm, Phase::Library];
+                self.port_steps = true;
+            }
+            if self.phase != Some(ph) {
+                ev = ev.or(self.advance(ph, now_s).map(|_| json!({"event": "preload-phase", "phase": ph, "line": l})));
+            }
+            if let Some(c) = p.step_total.captures(&rest) {
+                let (a, b) = (num(&c, 1).unwrap_or(0.0), num(&c, 2).unwrap_or(0.0));
+                match ph {
+                    Phase::Translate => {
+                        self.done[0] = (num(&c, 3).unwrap_or(0.0) / 100.0).clamp(0.0, 0.99);
+                        self.shaders = Some(a as u64);
+                        self.translate_pct_seen = true;
+                        self.last_count_s = Some(now_s);
+                    }
+                    Phase::Warm => {
+                        self.pipelines_counted = Some(a as u64);
+                        self.pipelines_to_warm.get_or_insert(b as u64);
+                        self.update_pipes(now_s);
+                    }
+                    Phase::Library => {
+                        self.done[2] = if b > 0.0 { (a / b).clamp(0.0, 0.99) } else { 0.99 };
+                        self.library_count = Some((a as u64, b as u64));
+                    }
+                }
+            } else if let Some(c) = p.step_count.captures(&rest) {
+                let a = num(&c, 1).unwrap_or(0.0) as u64;
+                match ph {
+                    Phase::Translate => {
+                        self.shaders = Some(a);
+                        self.last_count_s = Some(now_s);
+                        if let Some(t) = num(&c, 2) {
+                            self.curve.push((t, a));
+                        }
+                        self.shaders = self.shaders.max(self.files);
+                        self.update_translate_share();
+                    }
+                    Phase::Warm => {
+                        self.pipelines_counted = Some(a);
+                        self.update_pipes(now_s);
+                    }
+                    Phase::Library => {}
+                }
+            }
+        } else if let Some(c) = p.translate.captures(l) {
             self.done[0] = (num(&c, 4).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0);
             self.shaders = num(&c, 1).map(|x| x as u64);
             self.translate_pct_seen = true;
@@ -1207,7 +1314,15 @@ impl PreloadWatch {
     /// The expected seconds of the sub-steps after the current one (None: one is not known).
     pub fn later_s(&self) -> Option<f64> {
         let (plan, i) = self.cur();
-        plan[i + 1..].iter().map(|p| self.expected_s(*p)).sum()
+        plan[i + 1..].iter().map(|p| self.expected_s(*p).or_else(|| self.guessed_s(*p))).sum()
+    }
+
+    /// A later step's length with no earlier run of this port to go by: only the pipeline
+    /// library of a port that numbers its steps itself ("step 3 of 3", Arbor-mix), the short last
+    /// one (longroad, 2026-12-04: 2,400 pipelines in 40 s), so the time left of a first preload
+    /// is told (rough) instead of "unknown" for 45 minutes.
+    fn guessed_s(&self, p: Phase) -> Option<f64> {
+        (self.port_steps && p == Phase::Library).then_some(LIBRARY_GUESS_S)
     }
 
     /// Seconds left in the whole preload: the current sub-step's and the later ones' (None: not
@@ -1270,7 +1385,11 @@ impl PreloadWatch {
     /// What the status shows of it (the runner's tick, about once a second).
     pub fn progress(&self, now_s: f64) -> crate::status::PreloadProgress {
         let counting = self.counting_to_total().is_some();
-        let rough = counting && self.count_eta(now_s).is_some_and(|e| e.1);
+        let guessed = {
+            let (plan, i) = self.cur();
+            plan[i + 1..].iter().any(|p| self.expected_s(*p).is_none() && self.guessed_s(*p).is_some())
+        };
+        let rough = counting && self.count_eta(now_s).is_some_and(|e| e.1) || guessed;
         let (_, part, parts) = self.part();
         let shown = self.started_s.is_some() || counting;
         // counting against a total: the count's share, or the time's while nothing new is counted
@@ -2098,5 +2217,121 @@ mod tests {
         assert_eq!(set_pairs(&argv, Some("--set")), vec![("DARNER_KEYS_FILE".to_string(), "R/keys.txt".to_string()),
                    ("DARNER_BVH_BUILDER".into(), "1".into()), ("X".into(), "a=b".into())]);
         assert!(set_pairs(&argv, None).is_empty());
+    }
+}
+
+/// Arbor-mix's `play` preload (350fbe0, apps/victory/src/notice.rs), from a real run's console
+/// (2026-12-05, Bench 1.0.7, scrubbed): the launcher sat at "waiting for its window" with nothing
+/// read from the console. Replayed line by line through the watch the runner uses: a real
+/// percentage, the step and a time left that folds into TOTAL TIME LEFT.
+#[cfg(test)]
+mod arbor_replay_tests {
+    use super::{console_line, Phase, PreloadWatch};
+    use crate::shadertotals::Store;
+    use crate::status::{overlay_lines, Stage, Status};
+
+    const LOG: &str = include_str!("../tests/fixtures/arbor/arbor-mix-350fbe0-play-preload-stdout.txt");
+    const GAME: &str = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993";
+
+    /// The watch as the runner makes it for an unexpected preload: all three steps, the build's total.
+    fn watch() -> PreloadWatch {
+        let mut w = PreloadWatch::default();
+        w.steps = vec![Phase::Translate, Phase::Warm, Phase::Library];
+        w.expect = Store::parse("").expect(GAME, "victory");
+        w
+    }
+
+    /// The log fed line by line; the clock is the port's own seconds where a line gives them
+    /// (launch at 0, the translation starting at 20 s, the pipelines from their step's start).
+    #[derive(Default)]
+    struct Replay {
+        at: usize,
+        t: f64,
+        pipes_from: Option<f64>,
+    }
+
+    impl Replay {
+        /// Feeds the next lines until (and including) the first one containing `upto`.
+        fn until(&mut self, w: &mut PreloadWatch, upto: &str) -> f64 {
+            for l in LOG.lines().skip(self.at) {
+                self.at += 1;
+                let secs = l.split(", ").find_map(|p| p.strip_suffix(" s").and_then(|x| x.parse::<f64>().ok()));
+                if l.starts_with("step 2 of 3") && self.pipes_from.is_none() {
+                    self.pipes_from = Some(self.t);
+                }
+                if let Some(s) = secs {
+                    self.t = if l.starts_with("step 2") { self.pipes_from.unwrap_or(self.t) + s } else { 20.0 + s };
+                }
+                w.feed(l, self.t);
+                if l.contains(upto) {
+                    return self.t;
+                }
+            }
+            panic!("{upto} is not in the rest of the log");
+        }
+    }
+
+    #[test]
+    fn arbor_preload_lines_give_a_real_percentage_and_a_time_left() {
+        let mut w = watch();
+        let mut r = Replay::default();
+        let t = r.until(&mut w, "Preloading shaders");
+        assert!(w.active(), "the preload starts with its notice");
+        assert_eq!(w.phase, Some(Phase::Translate));
+
+        let t2 = r.until(&mut w, "translating shaders: 23000,");
+        assert!(t2 > t);
+        let p = w.progress(t2);
+        assert!(!p.indeterminate, "the build's shader total gives a percentage: {p:?}");
+        assert!(p.step.starts_with("translating shaders: 23,000 of about 25,769"), "{}", p.step);
+        assert_eq!((p.part, p.parts), (1, 3));
+        assert!(p.fraction > 0.1 && p.fraction < 0.35, "{p:?}");
+
+        let t3 = r.until(&mut w, "do not translate");
+        assert_eq!(w.phase, Some(Phase::Warm), "the translation's end starts the pipelines");
+        assert_eq!(w.shaders, Some(25765));
+        let after_translate = w.progress(t3).fraction;
+
+        let t4 = r.until(&mut w, "building pipelines: 22000 of 83562");
+        assert_eq!(w.pipelines_to_warm, Some(83562));
+        assert_eq!(w.pipelines_counted, Some(22000));
+        let p = w.progress(t4);
+        assert_eq!((p.part, p.parts), (2, 3));
+        assert!(p.step.contains("22,000 of 83,562"), "{}", p.step);
+        assert!(p.fraction > after_translate, "the bar goes on: {} after {after_translate}", p.fraction);
+        let left = p.left_s.expect("a time left from the pipeline pace");
+        // the port itself said "about 25 min left" at that line
+        assert!((15.0 * 60.0..40.0 * 60.0).contains(&left), "{left}");
+
+        // the launcher's and the overlay's lines: a percentage, the step, the time left
+        let s = Status { stage: Stage::Launching, preload: Some(p), total_left_s: Some(left + 300.0), total_estimated: true, ..Default::default() };
+        let lines: Vec<String> = overlay_lines(&s).into_iter().map(|l| l.text).collect();
+        assert!(lines[2].starts_with("Precompiling shaders before the game starts: ") && lines[2].contains(" % \u{b7} about "), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Making pipelines: 22,000 of 83,562 (part 2 of 3)")), "{lines:?}");
+    }
+
+    #[test]
+    fn the_third_step_and_the_end() {
+        let mut w = watch();
+        Replay::default().until(&mut w, "building pipelines: 1000 of 83562");
+        w.feed("step 3 of 3: storing the loading pipelines: starting", 3000.0);
+        assert_eq!(w.phase, Some(Phase::Library));
+        w.feed("step 3 of 3: storing the loading pipelines: 500 of 2400 (21 %), 12 s", 3012.0);
+        assert_eq!(w.library_count, Some((500, 2400)));
+        assert_eq!(w.progress(3012.0).part, 3);
+        let e = w.feed("Shaders preloaded in 52.1 min. Starting the game: its window opens in a few seconds,", 3100.0).expect("the end");
+        assert_eq!(e["outcome"], "ok");
+        assert!(!w.active());
+    }
+
+    #[test]
+    fn any_port_line_is_shown_cleaned() {
+        let info = LOG.lines().find(|l| l.contains("host D3D12 device ready")).expect("an INFO line");
+        assert_eq!(console_line(info), "victory_gpu::host: host D3D12 device ready");
+        assert_eq!(console_line("step 2 of 3: building pipelines: 1000 of 83562 (1 %), 37 s, about 51 min left"),
+                   "step 2 of 3: building pipelines: 1000 of 83562 (1 %), 37 s, about 51 min left");
+        assert_eq!(console_line("   \r"), "");
+        assert_eq!(console_line(&"x".repeat(300)).chars().count(), 120);
+        assert_eq!(console_line("[12:03:04.123] [INFO] title: ready"), "title: ready");
     }
 }
