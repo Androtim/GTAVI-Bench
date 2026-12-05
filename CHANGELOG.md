@@ -10,7 +10,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Added
 
-- **A profile for larp**, CNF's "Community Enhanced Fork" of VIctory (`adapters/larp.toml`, status unverified). It was read from its public source (commit `85b5b41`) and its 2026-12-05 release. **Everything below is unverified in game.**
+- **A profile for larp**, CNF's "Community Enhanced Fork" of VIctory (`adapters/larp.toml`, status unverified). It was read from its public source (commit `85b5b41`) and its 2026-12-05 release. **Everything below is unverified in game.** One partial run, on a build of larp's public source at `85b5b41` (not the release exe), reached the game window, made its DLSS context for a 2560x1440 internal size and rendered frames; the window was then closed before the title press. The title press, world entry, camera and clock pin, the PortWatch verdict and the cache verdict are not proven.
   - **Detection:** `larp.exe` and its strings (`LARP_CACHE_DIR`, `LARP_DATA_DIR`, `LARP_INPUT_SCRIPT`, `larp-image-`). This also works when the release folder is picked: its `bin\larp.exe` is found. The launcher shows it as Partial (amber) until a run in game.
   - **Launch:** `larp.exe run <game> --execute --console <series-x|series-s>`. The port gets its own cache, data and `LOCALAPPDATA` folders under Bench's home and the run, and the user's own `LARP_*` variables are left out.
   - **Settings, through its variables:**
@@ -32,6 +32,11 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
   - **Closing:** larp is closed with the window's close message, as larp ends the game on it.
 - Profiles may name the port executable's folder as `{layer}` in their launch variables.
 - Profiles may list `[launch] read_only_env`: variables that name a folder of the port's own program files, which the port only loads from, such as larp's `LARP_FSR_PATH`. The plan's check that no variable names the user's own layer data skips them, as it already skips the profile's runtime folder.
+
+### Fixed
+
+- The warning `SHADERS_TRANSLATED_DURING_MEASUREMENT` gave the first shot's count as if it covered all the shots it listed (a run with 16, 1 and 76 shaders in three shots said "16 shaders"). Its text now gives the total and each shot's count. A report made before this keeps the old text until it is regenerated with `report`.
+- `summary.md` printed "Settings used: None, None, None None, … (DIFFERS: )" for a port whose settings can't be read back from the run (Darner, longroad and others without that read-back). It now says they were not read back and not checked, and gives what was asked for; a single value that wasn't read is named as such.
 
 ## [1.0.17] - 2026-12-05
 
