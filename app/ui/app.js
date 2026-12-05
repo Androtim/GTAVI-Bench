@@ -502,7 +502,6 @@ To run it exactly: ${ne.hint}` : ""),
     $("adv-overlay-hide").checked = !!a.overlayHideDuringMeasurement;
     $("adv-sound").checked = !!a.soundAtEnd;
     $("adv-keep-raw").checked = !!a.keepRaw;
-    $("adv-mosaic").checked = !!a.stillsMosaic;
     $("adv-preload-jobs").value = a.preloadJobs || 0;
     $("adv-presentmon").value = a.presentmonPath || "";
     $("adv-channel").value = a.updateChannel || "stable";
@@ -895,6 +894,7 @@ To run it exactly: ${ne.hint}` : ""),
     $("overlay").checked = cfg.overlay;
     $("video").checked = cfg.video;
     $("evidence-screenshot").checked = cfg.evidenceScreenshot;
+    $("mosaic").checked = cfg.advanced.mosaic !== false;
     {
       // "Short run: 4 of the 10 scenes" (off by default), with the scenes it measures under it
       const sv = L.shortRunView(shotSets);
@@ -910,6 +910,9 @@ To run it exactly: ${ne.hint}` : ""),
     $("overlay").addEventListener("change", () => setField("overlay", $("overlay").checked));
     $("video").addEventListener("change", () => setField("video", $("video").checked));
     $("evidence-screenshot").addEventListener("change", () => setField("evidenceScreenshot", $("evidence-screenshot").checked));
+    // the mosaic choice lives under the new saved key advanced.mosaic (the old Advanced
+    // checkbox's stillsMosaic was a default, not a choice, and is ignored)
+    $("mosaic").addEventListener("change", () => { cfg.advanced.mosaic = $("mosaic").checked; save(); render(); });
     // a short run's cache is warm when its own 4 scenes were warmed: checked again for the choice
     $("short-run").addEventListener("change", async () => { await setField("shortRun", $("short-run").checked); await checkCache(); });
     $("browse-layer").addEventListener("click", () => browse("layer-file", "layerPath", cfg.layerPath));
@@ -930,7 +933,6 @@ To run it exactly: ${ne.hint}` : ""),
     bindAdvanced("adv-overlay-hide", "overlayHideDuringMeasurement", (e) => e.checked);
     bindAdvanced("adv-sound", "soundAtEnd", (e) => e.checked);
     bindAdvanced("adv-keep-raw", "keepRaw", (e) => e.checked);
-    bindAdvanced("adv-mosaic", "stillsMosaic", (e) => e.checked);
     bindAdvanced("adv-preload-jobs", "preloadJobs", (e) => Math.min(256, Math.max(0, parseInt(e.value, 10) || 0)));
     $("layer-name").addEventListener("change", () => setLayerName($("layer-name").value));
     // the whole name is selected on focus, so typing replaces it (after the click's own caret)

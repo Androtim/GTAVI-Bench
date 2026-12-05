@@ -126,8 +126,8 @@ the port (`20261204-093709-kilo-nvidia-landing13-standard-series-x-default`). It
   JSON is embedded in it.
 - `<run>.png`: the result image, ready to share. On the results screen, **Copy image** puts it on
   the clipboard and **Save image…** saves it wherever you like.
-- `<run>-mosaic.jpg`, only when **Stills mosaic** is ticked in Settings > Advanced: all the shots'
-  pictures on one sheet.
+- `<run>-mosaic.jpg`: all the shots' pictures on one sheet. On by default; untick **Save one
+  picture with a screenshot of every shot** on the main screen (or pass `--no-mosaic`) to skip it.
 - `frame-time-log.csv`: the frame-time log of the measured shots in PresentMon's CSV format, for
   sites that take a PresentMon, CapFrameX or OCAT log. Bench writes it from its own capture of the
   game's presents, so PresentMon doesn't need to be installed, but only when Bench runs as

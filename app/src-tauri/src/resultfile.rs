@@ -296,12 +296,20 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     if !any_full {
         append_event(&raw, &json!({"event": "no-image", "why": "no image: nothing was recorded in full"}));
     }
-    // the stills mosaic (opt-in)
+    // the stills mosaic (on by default since 1.0.14; after the run, from the stills it already took)
     if opt.stills_mosaic && any_full {
         let out = run_dir.join(format!("{base}-mosaic.jpg"));
         match render_mosaic(&rep, &raw, &out) {
-            Ok(Some(p)) => fin.mosaic = Some(p),
-            Ok(None) => push_note(&mut rep, "stills mosaic: asked for, but the run captured no stills"),
+            Ok(Some(p)) => {
+                fin.mosaic = Some(p);
+                // shots without a still are left out of the grid: say which count, never fail
+                let total = rep["shots"].as_array().map_or(0, |a| a.len());
+                let made = mosaic::tiles(&rep).len();
+                if made < total {
+                    push_note(&mut rep, &format!("stills mosaic: {made} of {total} shots have a still; the others are not in it"));
+                }
+            }
+            Ok(None) => push_note(&mut rep, "stills mosaic: not made, the run captured no stills"),
             Err(e) => push_note(&mut rep, &format!("stills mosaic: not written ({e})")),
         }
     }

@@ -483,7 +483,8 @@ pub(crate) struct Ctx {
     input_script: Option<bench_win::inputguard::Script>,
     /// Keep data/ after the HTML is written (`[output] keep_raw`, the checkbox, `--keep-raw`).
     keep_raw: bool,
-    /// `<base>-mosaic.jpg` of the stills (`[output] stills_mosaic`, the checkbox, `--stills-mosaic`).
+    /// `<base>-mosaic.jpg` of the stills after the run (on by default; the checkbox, `--no-mosaic`,
+    /// `[output] stills_mosaic = false`).
     stills_mosaic: bool,
     /// Tests only: no data/, HTML or image ([`crate::real::TestOptions::legacy_layout`]).
     legacy_layout: bool,
@@ -703,7 +704,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         desktop: svc.opts.desktop.as_ref().map(|d| d.1.clone()),
         input_script: svc.opts.input_script.clone(),
         keep_raw: req.advanced.keep_raw || cfg["output"]["keep_raw"].as_bool().unwrap_or(false),
-        stills_mosaic: req.advanced.stills_mosaic || cfg["output"]["stills_mosaic"].as_bool().unwrap_or(false),
+        stills_mosaic: req.advanced.mosaic && cfg["output"]["stills_mosaic"].as_bool().unwrap_or(true),
         legacy_layout: svc.opts.legacy_layout,
         portwatch: portwatch_run, portwatch_note,
         portwatch_plan: pw_plan.as_ref().map(|p| p.record()).unwrap_or(Value::Null),

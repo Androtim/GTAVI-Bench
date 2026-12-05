@@ -212,9 +212,13 @@ pub struct LaunchArgs {
     /// Keep the raw files (data/) after the run's HTML is written
     #[arg(long)]
     pub keep_raw: bool,
-    /// Also write `<run>-mosaic.jpg`: every shot's still, labelled with its name and fps
+    /// Write `<run>-mosaic.jpg`: every shot's still, labelled with its name and fps. On by
+    /// default since 1.0.14, so this changes nothing (kept for older scripts)
+    #[arg(long, alias = "stills-mosaic", conflicts_with = "no_mosaic")]
+    pub mosaic: bool,
+    /// Don't write the stills mosaic after the run (it is on by default)
     #[arg(long)]
-    pub stills_mosaic: bool,
+    pub no_mosaic: bool,
     /// Retired in 1.0.13: accepted and ignored (no port builds its whole pipeline book through Bench)
     #[arg(long, hide = true)]
     pub full_preload: bool,
@@ -556,7 +560,9 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let output = a.output.unwrap_or(cfg.output_dir);
     let mut advanced = cfg.advanced;
     advanced.keep_raw |= a.keep_raw;
-    advanced.stills_mosaic |= a.stills_mosaic;
+    if a.no_mosaic {
+        advanced.mosaic = false;
+    }
     // the retired full preload (1.0.13) is never asked, whatever an old saved setting says
     advanced.full_preload = false;
     if let Some(n) = a.preload_jobs.filter(|n| *n > 0) {
@@ -687,5 +693,24 @@ mod tests {
         cmd.build();
         assert!(!cmd.render_long_help().to_string().contains("gpu-vendor"));
         assert!(!cmd.find_subcommand_mut("launch").unwrap().render_long_help().to_string().contains("gpu-vendor"));
+    }
+
+    #[test]
+    fn the_mosaic_flags() {
+        fn launch(extra: &[&str]) -> Result<LaunchArgs, clap::Error> {
+            let mut v = vec!["GTAVI-Bench", "launch"];
+            v.extend_from_slice(extra);
+            match Cli::try_parse_from(v)?.cmd {
+                Cmd::Launch(a) => Ok(a),
+                _ => unreachable!(),
+            }
+        }
+        // on by default: nothing to pass; --mosaic and the older --stills-mosaic still parse and change nothing
+        let a = launch(&[]).unwrap();
+        assert!(!a.no_mosaic && !a.mosaic);
+        assert!(launch(&["--mosaic"]).unwrap().mosaic);
+        assert!(launch(&["--stills-mosaic"]).unwrap().mosaic);
+        assert!(launch(&["--no-mosaic"]).unwrap().no_mosaic);
+        assert!(launch(&["--mosaic", "--no-mosaic"]).is_err());
     }
 }

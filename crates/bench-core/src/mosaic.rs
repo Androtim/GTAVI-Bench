@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The stills mosaic (opt-in, `[output] stills_mosaic`): one tile per shot still in shot order,
+//! The stills mosaic (on by default, `[output] stills_mosaic`): one tile per shot still in shot order,
 //! each labelled with the shot's name and its average fps, on a grid sized to the shot count,
 //! about 3840 px wide. The caller decodes the stills and encodes the result (JPEG).
 

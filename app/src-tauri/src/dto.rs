@@ -691,8 +691,12 @@ pub struct AdvancedSettings {
     pub update_channel: UpdateChannel,
     /// Keep the raw files (data/) after the run's HTML is written (`[output] keep_raw`, `--keep-raw`).
     pub keep_raw: bool,
-    /// Write `<base>-mosaic.jpg` of the shots' stills (`[output] stills_mosaic`, `--stills-mosaic`).
-    pub stills_mosaic: bool,
+    /// "Save a mosaic of the shots' pictures" (owner, 2026-12-05: on by default, in the launcher's
+    /// main view): write `<base>-mosaic.jpg` of the shots' stills after the run (`[output]
+    /// stills_mosaic`, `--no-mosaic`). A new key: the Advanced checkbox it replaces was saved as
+    /// `stillsMosaic` while it was off by default, so that old value is a default, not a choice,
+    /// and is ignored (the key is not read any more).
+    pub mosaic: bool,
     /// Retired in 1.0.13 (owner, 2026-12-05: "for all layers: never build all shaders"): an old
     /// saved "Precompile every shader of the game first" is read and ignored; no port builds its
     /// whole pipeline book through Bench (the plan says so when it is still set).
@@ -724,7 +728,7 @@ impl Default for AdvancedSettings {
             readiness_timeout_s: 360,
             update_channel: UpdateChannel::Stable,
             keep_raw: false,
-            stills_mosaic: false,
+            mosaic: true,
             full_preload: false,
             preload_jobs: 0,
             hide_elevate_offer: false,
@@ -850,5 +854,23 @@ mod evidence_tests {
         let req: RunRequest = serde_json::from_str(r#"{"layerPath": "l", "gamePath": "g", "presetId": "p", "outputDir": "o"}"#).unwrap();
         assert!(req.evidence_screenshot);
         assert_eq!(serde_json::to_value(UserConfig::default()).unwrap()["evidenceScreenshot"], true);
+    }
+
+    #[test]
+    fn mosaic_is_on_by_default_and_an_old_saved_value_is_not_a_choice() {
+        assert!(AdvancedSettings::default().mosaic);
+        assert!(UserConfig::default().advanced.mosaic);
+        assert_eq!(serde_json::to_value(UserConfig::default()).unwrap()["advanced"]["mosaic"], true);
+        // a config saved before 1.0.14 (the Advanced checkbox, off by default) turns nothing off
+        let old: UserConfig = serde_json::from_str(r#"{"advanced": {"keepRaw": true, "stillsMosaic": false}}"#).unwrap();
+        assert!(old.advanced.mosaic && old.advanced.keep_raw);
+        let old: UserConfig = serde_json::from_str(r#"{"advanced": {"stillsMosaic": true}}"#).unwrap();
+        assert!(old.advanced.mosaic);
+        // the user's own choice under the new key is kept
+        let off: UserConfig = serde_json::from_str(r#"{"advanced": {"mosaic": false}}"#).unwrap();
+        assert!(!off.advanced.mosaic);
+        // a run request without it (an older launcher or script) asks for the mosaic
+        let req: RunRequest = serde_json::from_str(r#"{"layerPath": "l", "gamePath": "g", "presetId": "p", "outputDir": "o"}"#).unwrap();
+        assert!(req.advanced.mosaic);
     }
 }

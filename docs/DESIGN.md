@@ -1628,8 +1628,14 @@ is not measured, as the run had no streaming shot. Total = (0.40 Ã— 598 + 0.25 Ã
 A finished run folder holds `<run>.html`. That file is self-contained: the report JSON, the frame
 times, the shots' thumbnails, the result image and its backdrop are embedded as `<script
 type="application/json">` blocks and data URLs. Next to it are the result image `<run>.png` and,
-when "Stills mosaic" is on (`[output] stills_mosaic`, `--stills-mosaic`), `<run>-mosaic.jpg`.
-The mosaic is about 3840 px wide and is skipped with a note when there are no stills.
+unless it is turned off (the main screen's "Save one picture with a screenshot of every shot",
+`--no-mosaic`, `[output] stills_mosaic = false`; on by default since 1.0.14, saved under the launcher
+key `advanced.mosaic`, so an older saved Advanced choice, which was only the old default, is not
+read), `<run>-mosaic.jpg`. The mosaic is about 3840 px wide. It is made after the run from the stills
+the run already took (they are taken whether or not it is on), never inside the measured pass.
+It is skipped for a run that recorded no shot in full (like the result image); with no still at all
+the report gets a note saying so, a shot without a still is left out with a note, and a mosaic that
+cannot be written is a note with its reason: never a failed or invalid run.
 `<run>` is `GTAVI-Bench <layer>`, with the same `<layer>` slug as the folder name and no date
 (owner, 2026-12-04: the run folder's name carries it); without an identity, the exe's stem, else
 the report's layer name or profile id. The HTML title adds the date (`GTAVI-Bench <layer>

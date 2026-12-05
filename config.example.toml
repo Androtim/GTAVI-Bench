@@ -16,7 +16,7 @@ exe_sha256 = ""               # refuse any other game build when set
 [output]
 root = ""                     # empty: benchmark-output/ next to the tool (git-ignored); one timestamped folder per run
 keep_raw = false              # keep the raw files in <run>/data/ after <run>.html is written and checked (docs/DESIGN.md, "One file per run")
-stills_mosaic = false         # also write <run>-mosaic.jpg of the shots' stills (about 3840 px wide)
+stills_mosaic = true          # write <run>-mosaic.jpg of the shots' stills (about 3840 px wide) after the run; false turns it off (also the launcher's checkbox, --no-mosaic)
 
 [retention]                   # disk use (docs/DESIGN.md, "Disk use"); 0 turns a rule off
 # enabled = true              # false: never remove raw files or videos (the old-cache list stays)

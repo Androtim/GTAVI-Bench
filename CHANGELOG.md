@@ -6,6 +6,18 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+## [1.0.14] - 2026-12-05
+
+### Changed
+
+- **The stills mosaic is on by default, and its checkbox is on the main screen.** Every run now also saves `<run>-mosaic.jpg`: one picture, about 3840 px wide, with a screenshot of every shot labelled with its name and average fps.
+  - The checkbox is under "Produce evidence screenshot": **Save one picture with a screenshot of every shot** (ticked). It is gone from Settings > Advanced.
+  - `launch` makes it without a flag. `--no-mosaic` skips it. `--mosaic` (and the older `--stills-mosaic`) are still accepted and change nothing. `[output] stills_mosaic = false` in a config still turns it off.
+  - **Saved launcher settings:** the choice is saved under a new key (`advanced.mosaic`). The old Advanced checkbox (`stillsMosaic`) was off by default, so a saved value of it was a default, not a choice; it is ignored, and the mosaic is on after the update. Your choice from now on is kept.
+  - **It adds nothing to the run.** The mosaic is made after the run, from the shot stills the run takes anyway (they are taken whether or not the mosaic is on); no extra capture, video or shot, and nothing inside the measured pass. Estimated cost: a few seconds after the last shot and a few MB of disk per run (not measured).
+  - **It never fails or invalidates a run.** A shot without a still is left out and the report notes how many shots are in it; a run with no stills, or a mosaic that can't be written, gets a note with the reason. A run that recorded no shot in full gets no mosaic, as it gets no result image.
+- Not run in game (unit and end-to-end tests only): **unverified in game**.
+
 ## [1.0.13] - 2026-12-05
 
 ### Fixed
