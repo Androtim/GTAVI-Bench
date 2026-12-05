@@ -390,11 +390,21 @@ settings = []
 key_file_input = ""
 live_settings = ""
 real_input_ignored = ""
+# the tool's own pin, as for `victory`: a patch of the title image in memory that needs none of the
+# port's switches. The locked build maps the title with the same loader (victory-loader windows.rs
+# "image mapped": the owner's Arbor-mix play log of 2026-12-05, line 5), which [camera]
+# base_log_regex above matches; the map's own bytes find the image first
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes"
+clock_pin = "external: the title's clock-pause flag (same map)"
 [variant.launch]
 # play.rs forced_preload: before the window, on a first start, a new version or many new pipelines
 # (10 to 30 minutes), printed on stdout; the window wait goes on while it runs
 preload_in_stdout = true
 [variant.upscaling]
+# PortWatch: output and upscaler are the build's own (Bench sets neither, and the build does not draw
+# at the desktop's size): exact or not is decided after the run by the internal resolution in the
+# port's log ([portwatch] render_log), never by the desktop (portwatch::plan_with)
+fixed_by_build = true
 note = "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality and the frame cap lifted; arbor-mix-pw.exe 3840x2160 output with DLSS Quality (2560x1440 scene) at the title's own cap; no frame generation, no ray tracing"
 [[variant.evidence]]
 repo = "github.com/0Arbor0/Arbor-mix"

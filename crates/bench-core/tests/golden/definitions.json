@@ -1476,7 +1476,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -2714,7 +2714,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -2815,7 +2815,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -2913,7 +2913,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -3005,7 +3005,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -3092,7 +3092,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -3156,7 +3156,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -3249,7 +3249,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -3339,7 +3339,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -3426,7 +3426,7 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: no key file",
@@ -8759,7 +8759,7 @@
    "capability_lines": [
     "settings controlled: console_profile, output_resolution, upscaler, upscaler_mode, framegen, framegen_type, ray_tracing, frame_cap_fps, window_mode (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: no: runs are refused (CAMERA_NOT_PINNED)",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
     "clock pin: no (CLOCK_NOT_PINNED)",
     "title-screen press: VICTORY_KEYS_FILE: '<key> [<hold s> [<after s>]]' lines, polled every 50 ms, no focus needed",
@@ -9219,8 +9219,8 @@
     "settings": [],
     "key_file_input": null,
     "live_settings": null,
-    "camera_pin": null,
-    "clock_pin": null,
+    "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+    "clock_pin": "external: the title's clock-pause flag (same map)",
     "weather_pin": null,
     "time_of_day": null,
     "teleport": null,
@@ -9235,9 +9235,9 @@
    "capability_lines": [
     "settings controlled: none (others: SETTINGS_UNCONTROLLED)",
     "per-frame log: no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)",
-    "camera pin: no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)",
+    "camera pin: external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
     "moving shots: no path player (CAMERA_PATH_UNAVAILABLE)",
-    "clock pin: no (CLOCK_NOT_PINNED)",
+    "clock pin: external: the title's clock-pause flag (same map)",
     "title-screen press: no key file",
     "compile count: stats-line-being-made",
     "settings read back: victory-play-log"
@@ -9363,8 +9363,8 @@
      "key_file_input": "",
      "live_settings": "",
      "real_input_ignored": "",
-     "camera_pin": "",
-     "clock_pin": "",
+     "camera_pin": "external: in-memory patch of the title's camera publish (camera map), title image found by the map's bytes",
+     "clock_pin": "external: the title's clock-pause flag (same map)",
      "weather_pin": "",
      "time_of_day": "",
      "teleport": "",
@@ -9412,7 +9412,8 @@
       "fsr": [],
       "xess": []
      },
-     "note": "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality and the frame cap lifted; arbor-mix-pw.exe 3840x2160 output with DLSS Quality (2560x1440 scene) at the title's own cap; no frame generation, no ray tracing"
+     "note": "fixed per release: arbor-mix-fps.exe 2560x1440 output with DLSS Quality and the frame cap lifted; arbor-mix-pw.exe 3840x2160 output with DLSS Quality (2560x1440 scene) at the title's own cap; no frame generation, no ray tracing",
+     "fixed_by_build": true
     },
     "portwatch": {
      "render_log": [

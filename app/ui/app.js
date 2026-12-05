@@ -32,10 +32,12 @@
     activity: null,                     // what the slow check is reading ({what, seconds}), for the "Still …" lines
     seeding: null,                      // the play cache is being copied: {done, total} bytes; Run and the buttons greyed out
     seedTried: false,                   // this Run click already tried the copy (a failure falls through to the warm-up)
+    plan: null,                         // the warnings the run would start with ([{code, text}], plan_warnings), shown before Run
+    planBusy: false,                    // plan_warnings is running: Run waits for it (the warnings come before the run)
   };
   const since = { layer: 0, settings: 0 };   // when the running layer / preset check started (ms)
   // Request ids per kind of question: an answer to a superseded question is dropped.
-  const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest() };
+  const req = { layer: L.latest(), ident: L.latest(), game: L.latest(), settings: L.latest(), cache: L.latest(), plan: L.latest() };
   let keptLayer = "";                   // the saved port: kept in the config file (the CLI uses it) until one is picked here
   let runId = null, finished = false;
   let warmOnly = false;                 // the run view shows a warm-up-only pass (Warm up shaders)
@@ -179,6 +181,7 @@
   async function checkCache() {
     const my = req.cache.begin();
     st.cache = null;
+    checkPlan();                        // the run's warnings and refusal, asked beside the cache
     const lv = L.layerView(st.layerPath, st.det, st.detErr), gv = L.gameView(st.gamePath, st.game, st.gameErr);
     if (L.shouldCheckCache(lv, gv) && !st.effErr) {
       const r = await callLimited("check_shader_cache", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides },
@@ -187,6 +190,25 @@
       // an error or a time-out: say so in the notice (state unknown) instead of waiting for ever
       st.cache = r.ok || { state: "unknown", message: r.err.message, notes: [] };
     }
+    safeRender();
+  }
+
+  // The warnings the run would start with (camera not pinned, settings skipped, no title press,
+  // frame times, the shader cache, ...), worked out by the service as the run works them out, shown
+  // before Run is pressed and again on its confirm (owner, 2026-12-05: "why didn't it tell me before
+  // the run"). An error or a time-out: no list (the run screen still says them from the start).
+  async function checkPlan() {
+    const my = req.plan.begin();
+    st.plan = null;
+    const lv = L.layerView(st.layerPath, st.det, st.detErr);
+    if (!L.usableLayer(lv) || st.effErr) { st.planBusy = false; safeRender(); return; }
+    st.planBusy = true;
+    safeRender();
+    const r = await callLimited("plan_warnings", { layer: cfg.layerPath, game: cfg.gamePath, presetId: cfg.presetId, overrides: cfg.overrides },
+      "Checking what the run would start with");
+    if (!req.plan.isLatest(my)) return;
+    st.plan = Array.isArray(r.ok) ? r.ok : [];
+    st.planBusy = false;
     safeRender();
   }
 
@@ -227,6 +249,12 @@ To run it exactly: ${ne.hint}` : ""),
       $("cache-choice").replaceChildren(b.choiceText);
     }
     if (st.cache) st.lastCacheState = st.cache.state;
+    // every warning the run would start with that is not shown above (owner, 2026-12-05)
+    const elevateUp = !$("elevate-banner").hidden;
+    const br = L.beforeRunBox(st, elevateUp);
+    $("before-run").hidden = !br.shown;
+    $("before-run").classList.toggle("loading", br.busy);
+    $("before-run-list").replaceChildren(...br.items.map((t) => el("li", {}, t)));
     const wr = L.warmRunButton(st);
     $("warm-run").hidden = !wr.shown;
     $("warm-run").disabled = !wr.enabled;
@@ -524,10 +552,11 @@ To run it exactly: ${ne.hint}` : ""),
     $("sheet-details").hidden = false;
   }
 
-  function ask(title, text, buttons) {
+  function ask(title, text, buttons, items) {
     return new Promise((resolve) => {
       $("ask-title").textContent = title;
-      $("ask-text").textContent = text;
+      // the run's warnings under the question, one per line
+      $("ask-text").replaceChildren(text, ...(items && items.length ? [el("ul", { class: "ask-list" }, ...items.map((t) => el("li", {}, t)))] : []));
       $("ask-buttons").replaceChildren(...buttons.map((b) => el("button", { class: `btn ${b.primary ? "btn-primary" : ""}`,
         onclick: () => { $("sheet-ask").hidden = true; resolve(b.value); } }, b.label)));
       $("sheet-ask").hidden = false;
@@ -552,21 +581,22 @@ To run it exactly: ${ne.hint}` : ""),
   }
 
   // ---------------------------------------------------------------- run
-  async function run(choice = null) {
-    const d = L.runDecision(st, choice);
+  async function run(choice = null, confirmed = false) {
+    const d = L.runDecision(st, choice, confirmed);
     if (d.action === "blocked") { render(); return; }   // greyed out: checking, or an unsupported port
     if (d.action === "missing") { showMissing(d.items); return; }
     if (d.action === "seed") {
       // the play cache first, then the warm-up decision on what the cache is now
       await seedPlay();
       st.seedTried = true;
-      try { await run(choice); } finally { st.seedTried = false; }
+      try { await run(choice, confirmed); } finally { st.seedTried = false; }
       return;
     }
     if (d.action === "ask") {
-      // Run never warms by itself (owner, 2026-12-04): a very clear warning, Warm shaders and run first
-      const c = await ask(d.title, d.message, d.buttons);
-      if (c) run(c);
+      // Run never warms by itself (owner, 2026-12-04): a very clear warning, Warm shaders and run
+      // first; with the run's warnings under it (owner, 2026-12-05). The answer starts.
+      const c = await ask(d.title, d.message, d.buttons, d.items);
+      if (c) run(c, true);
       return;
     }
     $("missing").hidden = true;

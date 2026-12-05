@@ -800,9 +800,9 @@ def support(d: Detection, vendors: list[str] | None = None, platform: str | None
     elif p.status == "stub" or (p.status not in ("fallback",) and not p.launchable):
         red.append(f"recognised, but the tool cannot drive it yet{': ' + p.data['todo'] if p.data.get('todo') else ''}")
     red += host_problems(p, vendors, platform)
-    # no camera pin: the run goes ahead unpinned, warned (owner, 2026-12-04: "Yes, warnings")
+    # a verified camera pin is a precondition of every run (owner, 2026-12-05: "no, refuse such runs")
     if not red and not p.capabilities.get("camera_pin"):
-        amber.append("cannot pin the camera: runs go ahead unpinned and are not comparable to pinned runs (CAMERA_NOT_PINNED)")
+        red.append("cannot pin the camera: GTAVI-Bench measures only with a pinned camera (CAMERA_NOT_PINNED)")
     if not red:
         if p.status in ("unverified", "generic"):
             amber.append(f"{p.status} profile: never validated by this tool")
@@ -863,7 +863,7 @@ def capability_lines(p: Profile) -> list[str]:
     rows = [("settings", f"settings controlled: {', '.join(caps.get('settings', [])) or 'none'} "
                          f"(others: SETTINGS_UNCONTROLLED)"),
             ("frame_log", f"per-frame log: {caps.get('frame_log') or 'no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)'}"),
-            ("camera_pin", f"camera pin: {caps.get('camera_pin') or 'no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)'}"),
+            ("camera_pin", f"camera pin: {caps.get('camera_pin') or 'no: runs are refused (CAMERA_NOT_PINNED)'}"),
             ("camera_path_player", f"moving shots: {caps.get('camera_path_player') or 'no path player (CAMERA_PATH_UNAVAILABLE)'}"),
             ("clock_pin", f"clock pin: {caps.get('clock_pin') or 'no (CLOCK_NOT_PINNED)'}"),
             ("key_file_input", f"title-screen press: {caps.get('key_file_input') or 'no key file'}"),

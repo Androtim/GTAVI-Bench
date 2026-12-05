@@ -247,7 +247,20 @@
     if (lv.state === "unsupported") return { enabled: false, loading: false, reason: "Can't run: " + (lv.reasons[0] || lv.label) };
     const pb = presetBlocker(st);
     if (pb) return { enabled: false, loading: false, reason: "Can't run: " + pb.short };
+    // a refusal the run's plan knows before the launch (the camera can't be pinned: owner,
+    // 2026-12-05, "no, refuse such runs"): Run disabled with its own plain words
+    const blocker = planBlocker(st);
+    if (blocker) return { enabled: false, loading: false, reason: blocker };
     return { enabled: true, loading: false, reason: null };
+  }
+
+  /** The words of the run plan's refusal (st.plan: a warning with `blocks`), or null. Only with a
+   *  usable port: the plan depends on it. */
+  function planBlocker(st) {
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    if (!usableLayer(lv)) return null;
+    const b = (Array.isArray(st.plan) ? st.plan : []).find((w) => w && w.blocks && w.text);
+    return b ? b.text : null;
   }
 
   /** The preset's refusal known before Run (EffectiveSettings.runBlocker: the PortWatch checks for
@@ -425,11 +438,42 @@
     return { shown, enabled: rs.enabled && !st.running };
   }
 
+  /** What the launcher says while the run's warnings are worked out (Service::plan_warnings). */
+  const PLAN_CHECKING = "Bench is still checking what this run would start with.";
+  /** The confirm when Run would start with warnings (owner, 2026-12-05: "camera not pinned? ...
+   *  why didn't it tell me before the run"). */
+  const CONFIRM_TITLE = "Run with these warnings?";
+  const CONFIRM_TEXT = "Bench knows these before the game starts:";
+  /** The warnings the launcher shows in other places, by code: the shader cache in its notice and
+   *  in WARM_DIALOG, the closest PortWatch under the preset; the frame times in the administrator
+   *  banner while it shows. */
+  const SHOWN_ELSEWHERE = ["CACHE_NOT_WARM", "PORTWATCH_CLOSEST"];
+  const FRAME_TIME_CODES = ["NO_FRAME_TIMES", "NO_FRAME_TIME_LOG"];
+
+  /** The run's warnings as the service planned them (st.plan: [{code, text}], in the run's order),
+   *  less the codes in `except`. */
+  function planTexts(st, except) {
+    return (Array.isArray(st.plan) ? st.plan : []).filter((w) => w && w.text && !w.blocks && !(except || []).includes(w.code)).map((w) => w.text);
+  }
+
+  /** The "Before you run" box in the launcher, shown as soon as the port and the preset are picked:
+   *  every warning the run would start with that the launcher does not already show elsewhere
+   *  (`elevateShown`: the administrator banner is up). {shown, busy, items}. */
+  function beforeRunBox(st, elevateShown) {
+    const lv = layerView(st.layerPath, st.det, st.detErr);
+    if (!usableLayer(lv) || presetBlocker(st)) return { shown: false, busy: false, items: [] };
+    if (st.planBusy && !Array.isArray(st.plan)) return { shown: true, busy: true, items: [PLAN_CHECKING] };
+    const items = planTexts(st, SHOWN_ELSEWHERE.concat(elevateShown ? FRAME_TIME_CODES : []));
+    return { shown: items.length > 0, busy: false, items };
+  }
+
   /** Run (choice null), Warm shaders and run (choice "warm-then-measure") or the warning's Run
    *  anyway ("anyway") clicked: list what is missing, ask, or start. Run never warms shaders by
    *  itself (owner, 2026-12-04): with a cache that is not warm, Run asks (WARM_DIALOG); only Warm
-   *  shaders and run warms, in the same game process as the measured pass. */
-  function runDecision(st, choice) {
+   *  shaders and run warms, in the same game process as the measured pass. Every warning the run
+   *  would start with is on that question, or on a confirm of its own when the cache is warm
+   *  (owner, 2026-12-05); `confirmed`: the answer to one of them, which starts. */
+  function runDecision(st, choice, confirmed) {
     const rs = runState(st);
     if (!rs.enabled) return { action: "blocked", reason: rs.reason };
     const m = missing(st);
@@ -437,14 +481,21 @@
     const lv = layerView(st.layerPath, st.det, st.detErr);
     const gv = gameView(st.gamePath, st.game, st.gameErr);
     if (shouldCheckCache(lv, gv) && !st.cache) return { action: "missing", items: ["The shader cache is still being checked."] };
+    // the warnings are said before the run, never after it started
+    if (st.planBusy && !Array.isArray(st.plan)) return { action: "missing", items: [PLAN_CHECKING] };
     const notWarm = !!st.cache && st.cache.state !== "warm";
     // the play cache first (once per click: a failed copy falls through); copying is not warming,
     // and Run anyway measures the cache as it is
     if (notWarm && st.cache.play && !st.seedTried && choice !== "anyway") return { action: "seed" };
-    if (choice === "warm-then-measure") return { action: "start", warmup: "warm-then-measure" };
-    if (!notWarm) return { action: "start", warmup: "proceed" };
+    // every warning but the cache's (the question below is about it)
+    const items = planTexts(st, ["CACHE_NOT_WARM"]);
+    const start = (warmup) => (confirmed || !items.length ? { action: "start", warmup }
+      : { action: "ask", title: CONFIRM_TITLE, message: CONFIRM_TEXT, items,
+          buttons: [{ label: warmup === "warm-then-measure" ? "Warm shaders and run" : "Run", value: warmup, primary: true }, { label: "Cancel", value: null }] });
+    if (choice === "warm-then-measure") return start("warm-then-measure");
+    if (!notWarm) return start("proceed");
     if (choice === "anyway") return { action: "start", warmup: "anyway" };
-    return { action: "ask", title: WARM_DIALOG.title, message: WARM_DIALOG.text, buttons: WARM_DIALOG.buttons };
+    return { action: "ask", title: WARM_DIALOG.title, message: WARM_DIALOG.text, items, buttons: WARM_DIALOG.buttons };
   }
 
   /** "Run now" on a warm-up's end card, once the shader cache has been checked again (st.cache set):
@@ -652,6 +703,8 @@
   // the Run button's state and the launcher's start (kept off the line above so branches that add
   // to it merge cleanly); api is the exported object itself
   Object.assign(api, { runBar, warmRunButton, WARM_DIALOG, SHOTS_PER_ROW, shotCell, shotRows });
+  // the warnings before Run (owner, 2026-12-05)
+  Object.assign(api, { beforeRunBox, planBlocker, usableLayer, PLAN_CHECKING, CONFIRM_TITLE, CONFIRM_TEXT });
   Object.assign(api, { runState, presetBlocker, presetNotExact, notExactBadge, playOfferText, seedingText, mb, latest, startupConfig, startupChecks, elevateArgs, elevateButton, configToSave, detectedLayerName, layerNameField, layerNameToSave, handsOffShown, endsLine, warmCard, errorDetails, cacheText, runNowPlan, progressAttaches,
     CHECK_LIMIT_S, STILL_AFTER_S, timed, busyText, timeoutError, presetLine });
   /** The settings' "Old shader caches" list (docs/DESIGN.md, "Disk use"): one row per cache folder

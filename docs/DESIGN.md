@@ -211,6 +211,24 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   taken in (else the mean of the valid shots), and saves `portwatch-evidence.png` (WIC, lossless).
   The size is read back from the saved file's own PNG header, not assumed. `portwatch.json` in the
   run folder records the stamp, fps, captured and saved sizes and any problem.
+- **Warnings before the run** (owner, 2026-12-05: "camera not pinned? ... why didn't it tell me
+  before the run"). Everything Bench can know before the launch is worked out once, by
+  `runner::plan_run`, which both the run (`start`) and the launcher (`plan_warnings`, a dry run that
+  starts nothing) use, so the words are the same: the PortWatch match (closest, not matched, or
+  decided after the run for a built-in output), settings skipped, "Press A on the title screen
+  yourself" (no key file), the frame times without administrator rights, a runtime the settings need
+  (DLSS), the card maker override, and (`cache_warning`) shaders that aren't warm. The plan also
+  holds the one refusal known before the launch (owner, 2026-12-05: "no, refuse such runs"): a
+  camera that can't be pinned (the port cannot pin, no camera map for the game build, an unusable
+  map), worded by `camera_refusal`: "Can't pin the camera for this port (no camera map for this game
+  build), so the run can't be compared. Not started." `plan_warnings` returns it alone with
+  `blocks: true` and the launcher disables Run with those words; `start` returns the same words as
+  its error (`camera-not-pinned`). The launcher asks for the plan whenever the port, game folder or
+  preset changes and lists the warnings not already shown elsewhere under "Before you run"; Run
+  waits for them and shows them all again on its question (the shader one) or on a "Run with these
+  warnings?" confirm. The run screen starts with the same list (the press-A note when the title
+  screen is waited for); only `SETTINGS_SKIPPED` and `PORTWATCH_NOT_MATCHED` are written as
+  `warning` events for the report.
 - **Closest PortWatch** (owner, 2026-12-04: "allow those builds to run the closest possible setting
   to portwatch when the exact portwatch isn't available ... serve a warning and mention which
   setting doesn't match"; `portwatch::plan`). When the checks above would refuse a port, the run
@@ -220,7 +238,15 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
     (desktop)") unless its profile has `[upscaling] fixed_output = "3840x2160"` (with
     `fixed_output_when`, victory-xmem's FSR 4K profile), which counts as exact; a port that can set
     it but not 3840x2160 takes the desktop's size, then 2560x1440, then 1920x1080. The warning keeps
-    the steps to the exact output (DSR / VSR, never done by the tool).
+    the steps to the exact output (DSR / VSR, never done by the tool). A port with its output and
+    upscaler built in (`[upscaling] fixed_by_build`, Arbor-mix's locked releases) has neither
+    planned nor judged by the desktop: it is exact or not by the internal resolution its log shows
+    after the run (owner, 2026-12-04: "look as long as internal res is good then i'm good"), and the
+    launcher says so before Run.
+  - *The warning's words* (owner, 2026-12-05): one sentence, what is used first, "instead of" and the
+    plain reason in brackets, never arrows or dashes: "Not exact PortWatch: output 2560x1440 instead
+    of 3840x2160 (your desktop is 2560x1440); the port's own upscaling instead of DLSS Quality (this
+    port can't set it)." (`Mismatch::words`).
   - *A runtime the build lacks* (mandy 2026-12-04): before the launch the gate looks for the
     profile's `[launch.runtime]` for the port's exe exactly as the run does (`layers::find_runtime`,
     `PlanFacts`); when it is missing, settings that ask for it (`wanted_when`, DLSS) are not
@@ -885,7 +911,7 @@ Missing capabilities degrade instead of failing:
 | launch | the run is blocked (`unknown`, stub and unsupported profiles) |
 | a setting the layer cannot set at all | the run proceeds at the layer's own default for it, flagged `SETTINGS_UNCONTROLLED` (warn) |
 | a value of a setting the layer does set | skipped (owner, 2026-12-04: "Yes, warnings"): the run goes ahead without that setting (the layer's own default), warned in the launcher and flagged `SETTINGS_SKIPPED` (warn); the plan lists it as unsupported (for example DLSS ultra performance on longroad). A constraint drops the last of its `forbid` (or `when`) settings |
-| `camera_pin` | the run goes ahead unpinned (owner, 2026-12-04: "Yes, warnings"; it was a refusal): amber in the launcher, `CAMERA_NOT_PINNED` (warn) and "camera not pinned: not comparable to pinned runs" in the report and on the result picture. The same for no camera map or an unusable one. A pin that fails or is lost during the run still stops it |
+| `camera_pin` | the run is refused before the launch (owner, 2026-12-05: "no, refuse such runs"; it was a warning for a day): the launcher disables Run as soon as the port and preset are picked, with "Can't pin the camera for this port (...), so the run can't be compared. Not started." (see "Warnings before the run"). The same for no camera map or an unusable one. A pin that fails or is lost during the run stops it |
 | `camera_path_player` | none while the camera is pinned (the tool's path player moves it, and no `CAPABILITY_MISSING` is raised for it then); without a pin, moving shots hold their first keyframe and are flagged `CAMERA_PATH_UNAVAILABLE` (invalid); static shots stay valid |
 | `clock_pin`, `weather_pin` | flagged (`CLOCK_NOT_PINNED`; weather not pinned) |
 | `frame_log` | the tool measures the frame times itself from the game's present events (its ETW capture, run.json `external_tools.present_etw` status `measured`): frame source `present_events`, `by` = `bench`, exact per frame. Without that capture, the 5 s average line only: the plan says so; frame statistics come from the stats lines' interval averages (frame source `stats_line_average`, method `approx_stats_line_average`, hitch bounds `estimate`; defect 31) and the per-second summary of the reference layer from its summaries; both give `APPROXIMATE_FRAME_TIMES` |
@@ -1323,7 +1349,6 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `PROFILE_FORCED` | warn | the layer profile was forced with the developer flag `--force-profile` instead of detected |
 | `OVERLAY_VISIBLE_DURING_MEASUREMENT` | info | the progress overlay was shown on the game while measuring (effect on frame pacing not yet validated) |
 | `PRESET_MISMATCH` | invalid | effective settings differ from the preset |
-| `CAMERA_NOT_PINNED` | warn | the run went ahead without a camera pin, by choice: the port cannot pin, or there is no usable camera map (owner, 2026-12-04: "Yes, warnings"). Run-wide; `validity.comparable_to_pinned_runs` is false and the picture and HTML say "camera not pinned: not comparable to pinned runs" |
 | `SETTINGS_SKIPPED` | warn | settings the port cannot apply were left to its own default and the run went ahead (`run.warnings[].skipped` names them) |
 | `PORTWATCH_NOT_MATCHED` | warn | the PortWatch checks found no settings for this port and card (an unknown card, a port made for other cards, no usable closest setting): the run used the preset's own settings and is marked closest, never exact |
 | `CAMERA_NOT_PINNED`, `CAMERA_DRIFT` | invalid | no verified pin: it failed before t0 (nothing is measured, the run stops; run-wide) or was lost during the path (the run stops there: that shot and every later one), or the camera moved. The pin is read back before t0 and its sites checked every 250 ms; there is no setting to measure without it |
@@ -1365,7 +1390,7 @@ Machine-wide numbers (available memory, host CPU, disk busy, the layer's own mem
 | `WARM_THEN_MEASURE` | info | "Warm shaders and run": the measured pass followed a shader warm-up in the same game process; its commit and working set include the warm-up's residue (`shader_cache.warm_then_measure`) |
 | `SHADER_CACHE_PRELOADED` | info | the cache was not warm and no warm-up pass ran, but the layer precompiled its shaders and listed pipelines before the game started (`shader_cache.prewarm`); pipelines outside its list may still compile in the world |
 | `SETTINGS_UNCONTROLLED` | warn | the layer cannot set some settings; they ran at its own defaults |
-| `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs now go ahead unpinned with the run-wide `CAMERA_NOT_PINNED` warning) |
+| `CAMERA_UNCONTROLLED` | invalid | the profile cannot pin the camera; segments ran with the game's own camera (older run folders only: such runs are refused before the launch) |
 | `LAYER_UNKNOWN`, `CAPABILITY_MISSING`, `COLLECTOR_DROPPED` | warn | no profile matched / the path needs a capability the profile lacks / an enabled collector delivered nothing |
 | `CUSTOM_SETTINGS` | info | settings changed from the preset |
 | `APPROXIMATE_FRAME_TIMES`, `LAYER_COMMIT_UNKNOWN`, `WINDOW_FOREGROUND` | info | as named |

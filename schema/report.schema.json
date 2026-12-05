@@ -87,7 +87,7 @@
         },
         "warnings": {
           "type": "array",
-          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): what the run started with despite it (owner, 2026-12-04: \"Yes, warnings\"), from the run's `warning` events: CAMERA_NOT_PINNED (no camera pin: not comparable to pinned runs), PORTWATCH_NOT_MATCHED (the preset's own settings, marked closest), SETTINGS_SKIPPED (`skipped`: the settings left to the port's default). Each is also a warn flag. Absent when there were none.",
+          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): what the run started with despite it (owner, 2026-12-04: \"Yes, warnings\"), from the run's `warning` events: PORTWATCH_NOT_MATCHED (the preset's own settings, marked closest), SETTINGS_SKIPPED (`skipped`: the settings left to the port's default). Each is also a warn flag. Absent when there were none. (Early 1.0.7 builds also wrote CAMERA_NOT_PINNED here for a run without a camera pin; such runs are refused again since 2026-12-05.)",
           "items": {
             "type": "object",
             "required": ["code", "text"],
@@ -1592,11 +1592,11 @@
       "properties": {
         "camera_pinned": {
           "type": "boolean",
-          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): false when the run went ahead without a camera pin by choice (CAMERA_NOT_PINNED, warn); absent otherwise."
+          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): false when the run went ahead without a camera pin by choice (CAMERA_NOT_PINNED, warn); absent otherwise. Written only by early 1.0.7 builds: since 2026-12-05 such runs are refused."
         },
         "comparable_to_pinned_runs": {
           "type": "boolean",
-          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): false for a run without a camera pin: its numbers are not comparable to pinned runs; absent otherwise."
+          "description": "1.6.x (additive, GTAVI-Bench 1.0.7): false for a run without a camera pin: its numbers are not comparable to pinned runs; absent otherwise. Written only by early 1.0.7 builds: since 2026-12-05 such runs are refused."
         },
         "valid": {
           "type": "boolean",

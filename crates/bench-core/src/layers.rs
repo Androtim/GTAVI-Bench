@@ -780,7 +780,7 @@ pub fn capability_lines(p: &Profile) -> Vec<String> {
     vec![
         format!("settings controlled: {} (others: SETTINGS_UNCONTROLLED)", if settings.is_empty() { "none".into() } else { settings.join(", ") }),
         format!("per-frame log: {}", c("frame_log").unwrap_or_else(|| "no (Bench measures frame times from present events; without them, 5 s averages: APPROXIMATE_FRAME_TIMES)".into())),
-        format!("camera pin: {}", c("camera_pin").unwrap_or_else(|| "no: runs go ahead unpinned, not comparable to pinned runs (CAMERA_NOT_PINNED)".into())),
+        format!("camera pin: {}", c("camera_pin").unwrap_or_else(|| "no: runs are refused (CAMERA_NOT_PINNED)".into())),
         format!("moving shots: {}", c("camera_path_player").unwrap_or_else(|| "no path player (CAMERA_PATH_UNAVAILABLE)".into())),
         format!("clock pin: {}", c("clock_pin").unwrap_or_else(|| "no (CLOCK_NOT_PINNED)".into())),
         format!("title-screen press: {}", c("key_file_input").unwrap_or_else(|| "no key file".into())),

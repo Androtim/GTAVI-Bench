@@ -91,6 +91,14 @@ pub trait Service: Send + Sync + 'static {
         Ok(LaunchPreview::default())
     }
 
+    /// Every warning a run of `preset_id` with this port and game would start with, worked out as
+    /// the run works them out (nothing is started): the launcher shows them before Run and again
+    /// on its confirm (owner, 2026-12-05: "why didn't it tell me before the run"). Empty when no
+    /// run could start (the launcher says why elsewhere).
+    fn plan_warnings(&self, _layer: &Path, _game: &Path, _preset_id: &str, _overrides: &Overrides) -> ServiceResult<Vec<PlanWarning>> {
+        Ok(vec![])
+    }
+
     /// Start a run in the background and return at once. One run at a time
     /// (`code: "busy"` otherwise). Events go to `sink`; `finished` is always called.
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle>;

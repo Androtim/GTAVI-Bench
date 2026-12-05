@@ -397,8 +397,8 @@ impl RealService {
 
     /// The shader-cache verdict for a port build, settings and cache folder (bench-core classify).
     /// Why the scenario's path cannot pin the camera with this profile and config (no camera_pin
-    /// capability, no camera map, an unusable map), or None. The runner refuses such a run at its
-    /// start (CAMERA_NOT_PINNED); plan and detect say so first.
+    /// capability, no camera map, an unusable map), or None. The runner refuses such a run before
+    /// the launch (runner::plan_run, CAMERA_NOT_PINNED); plan and detect say so first.
     /// `game_exe`: the game the run would use (picks the bundled map for its build); None when no
     /// game folder is known yet (any bundled map: the build is checked when the game is known).
     pub(crate) fn camera_problem(&self, prof: &layers::Profile, cfg: &Value, game_exe: Option<&Path>) -> ServiceResult<Option<String>> {
@@ -706,7 +706,7 @@ fn capabilities(p: &layers::Profile) -> Vec<Capability> {
     }));
     out.push(frame_log_row(row("Frame log", "frame_log", ""), caps.get("frame_log_summary").map(|v| !vstr(v).is_empty()).unwrap_or(false), host().present_capture));
     out.push(row("Shader-compile count", "shader_compile_log", "pipelines compiled during the run are not counted"));
-    out.push(row("Camera pinning", "camera_pin", "no camera control: runs go ahead unpinned, not comparable to pinned runs"));
+    out.push(row("Camera pinning", "camera_pin", "no camera control: runs are refused (GTAVI-Bench measures only with a pinned camera)"));
     out.push(row("Clock pinning", "clock_pin", "the game clock is not pinned (flagged when it moves)"));
     out.push(row("Live settings", "live_settings", "settings are applied at launch only"));
     out
@@ -751,12 +751,13 @@ impl Service for RealService {
             _ => SupportLevel::Unsupported,
         };
         let mut reasons = sup.reasons.clone();
-        // a run with this port goes ahead unpinned when the camera cannot be pinned (no capability,
-        // no camera map, an unusable map), warned (owner, 2026-12-04: "Yes, warnings"): amber here
+        // a run with this port is refused when the camera cannot be pinned (no camera map, an
+        // unusable map; owner, 2026-12-05: "no, refuse such runs"): amber here, and the launcher's
+        // plan (plan_warnings) disables Run with the reason as soon as the preset is known
         if level != SupportLevel::Unsupported && det.profile.launchable() {
             let cfg = self.tool_config();
             if let Some(p) = self.camera_problem(&det.profile, &cfg, self.known_game_exe(&cfg).as_deref())? {
-                let line = format!("runs go ahead unpinned, not comparable to pinned runs: {p}");
+                let line = format!("runs are refused: {p}");
                 if !reasons.iter().any(|r| r.contains("cannot pin the camera")) {
                     reasons.insert(0, line);
                 }
@@ -959,6 +960,10 @@ impl Service for RealService {
         Ok(check)
     }
 
+    fn plan_warnings(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<Vec<PlanWarning>> {
+        Ok(crate::runner::plan_warnings(self, layer, game, preset_id, overrides))
+    }
+
     fn old_caches(&self, layer: Option<&Path>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
@@ -1149,10 +1154,11 @@ impl Service for RealService {
             };
             out.lines.push(format!("PortWatch evidence: {file} in the run folder, the game window at full resolution, stamped with the fps"));
         }
-        // the camera: without a pin the run goes ahead unpinned, warned (owner, 2026-12-04: "Yes, warnings")
+        // the camera: a run that cannot pin it is refused (owner, 2026-12-05: "no, refuse such runs")
         match self.camera_problem(&prof, &cfg, self.find_game_exe(game).as_deref())? {
             Some(p) => {
-                out.lines.push(format!("WARNING: camera not pinned: {p}; the run goes ahead with the game's own camera and is not comparable to pinned runs"));
+                out.lines.push(format!("camera: NOT PINNABLE: {p}"));
+                out.blockers.push(crate::runner::camera_refusal(&p));
             }
             None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any port), checked against the port's log line when it has one".into()),
         }
@@ -1546,13 +1552,14 @@ mod portwatch_tests {
         let plan = svc.portwatch_check(&p, &generic(), &r).expect("checked").expect("closest, not refused");
         assert!(!plan.exact());
         let w = plan.warning().unwrap();
-        assert!(w.starts_with("Not exact PortWatch:\n- output 3840x2160 \u{2192} 2560x1440 (desktop) (your desktop is 2560x1440)"), "{w}");
+        // one sentence of plain words, what is used first (owner, 2026-12-05)
+        assert_eq!(w, "Not exact PortWatch: output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440).");
         assert!(!w.contains("never ranked") && !w.contains("PORTWATCH_CLOSEST") && !w.contains("2026"), "plain words only: {w}");
         let hint = plan.desktop_hint.as_deref().unwrap();
         assert!(hint.contains("DSR") && hint.starts_with("set your desktop to 3840x2160"), "{hint}");
         let ne = crate::dto::NotExact::of(&plan);
         assert_eq!((ne.badge.as_str(), ne.label.as_str()), ("Not exact", "PortWatch (closest)"));
-        assert_eq!(ne.line, "output 3840x2160 \u{2192} 2560x1440 (desktop)");
+        assert_eq!(ne.line, "output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440)");
         // a port that sets the resolution, or a 4K desktop: nothing to say
         assert_eq!(svc.portwatch_blocker(&p, &victory(), &r), None);
         let k4 = host(&[("NVIDIA GeForce RTX 4080", 16384)], 3840, 2160);
@@ -1606,7 +1613,7 @@ mod portwatch_tests {
         let plan = svc.portwatch_gate(&generic(), &r).unwrap();
         assert!(!plan.exact(), "{plan:?}");
         let w = plan.warning().unwrap();
-        assert!(w.contains("2560x1440 (desktop)") && plan.desktop_hint.as_deref().unwrap().contains("DSR") && plan.desktop_steps.as_deref().unwrap().contains("DSR") && !w.contains("never changes Windows"), "{w}");
+        assert!(w.contains("output 2560x1440 instead of 3840x2160") && plan.desktop_hint.as_deref().unwrap().contains("DSR") && plan.desktop_steps.as_deref().unwrap().contains("DSR") && !w.contains("never changes Windows"), "{w}");
         // a port whose menu file sets the resolution: told 3840x2160, exact whatever the desktop's size;
         // its internal resolution is checked in its log after the run (owner, 2026-12-04: "look as long
         // as internal res is good then i'm good")
@@ -1617,7 +1624,7 @@ mod portwatch_tests {
         let r = amd.resolve(&amd.load_preset("portwatch").unwrap());
         let plan = amd.portwatch_gate(&generic(), &r).unwrap();
         let w = plan.warning().unwrap();
-        assert!(w.contains("1920x1080 (desktop)") && plan.desktop_hint.as_deref().unwrap().contains("Virtual Super Resolution") && !w.contains("DSR"), "{w}");
+        assert!(w.contains("output 1920x1080 instead of 3840x2160") && plan.desktop_hint.as_deref().unwrap().contains("Virtual Super Resolution") && !w.contains("DSR"), "{w}");
         // an unknown card: refused, not guessed
         let none = host(&[("Microsoft Basic Render Driver", 0)], 3840, 2160);
         let r = none.resolve(&none.load_preset("portwatch").unwrap());

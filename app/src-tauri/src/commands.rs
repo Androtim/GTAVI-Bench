@@ -237,6 +237,13 @@ pub async fn check_shader_cache(state: State<'_, AppState>, layer: String, game:
     off_main(state.svc.clone(), move |s| s.check_shader_cache(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
 }
 
+/// The warnings a run would start with, before Run is pressed (Service::plan_warnings).
+#[tauri::command]
+pub async fn plan_warnings(state: State<'_, AppState>, layer: String, game: String, preset_id: String, overrides: Overrides)
+    -> ServiceResult<Vec<PlanWarning>> {
+    off_main(state.svc.clone(), move |s| s.plan_warnings(Path::new(&layer), Path::new(&game), &preset_id, &overrides)).await
+}
+
 /// Shader cache folders not used for `[retention] cache_days` (docs/DESIGN.md, "Disk use"), for
 /// the settings' "Old shader caches" list. Never removes anything.
 #[tauri::command]
@@ -484,6 +491,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         list_settings,
         effective_settings,
         check_shader_cache,
+        plan_warnings,
         check_activity,
         old_caches,
         remove_cache,

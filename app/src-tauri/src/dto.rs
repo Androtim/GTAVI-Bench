@@ -240,9 +240,9 @@ pub struct NotExact {
     pub badge: String,
     /// The badge's hover text: every mismatch on its own line.
     pub title: String,
-    /// The mismatches in one short line: "DLSS Quality → FSR Quality; output 3840x2160 → 2560x1440 (desktop)".
+    /// The mismatches in one line of plain words: "FSR Quality instead of DLSS Quality (this port has no DLSS); output 2560x1440 instead of 3840x2160 (your desktop is 2560x1440)".
     pub line: String,
-    /// The warning shown under the preset, in plain words: "Not exact PortWatch:" and one line per mismatch.
+    /// The warning shown under the preset, one sentence of plain words: "Not exact PortWatch: " and the mismatches.
     pub warning: String,
     /// One line on how to run it exactly ("set your desktop to 3840x2160 (...), then run."), when there is a way.
     #[serde(default)]
@@ -256,7 +256,7 @@ pub struct NotExact {
 impl NotExact {
     pub fn from_mismatches(ms: &[bench_core::portwatch::Mismatch], warning: String) -> NotExact {
         use bench_core::portwatch as pw;
-        NotExact { label: pw::CLOSEST_LABEL.into(), badge: pw::NOT_EXACT.into(), title: pw::badge_title(ms), line: pw::short_line(ms),
+        NotExact { label: pw::CLOSEST_LABEL.into(), badge: pw::NOT_EXACT.into(), title: pw::badge_title(ms), line: pw::words_line(ms),
                    warning, exact_hint: None, steps: None, mismatches: ms.to_vec() }
     }
     pub fn of(plan: &bench_core::portwatch::Plan) -> NotExact {
@@ -288,6 +288,20 @@ pub struct LaunchPreview {
     pub lines: Vec<String>,
     /// Reasons the run would be refused (shown as "cannot run yet").
     pub blockers: Vec<String>,
+}
+
+/// A warning Bench knows before the launch (the launcher shows them before Run and on its
+/// confirm; the run screen shows the same words from the start): `code` names it
+/// (PORTWATCH_CLOSEST, SETTINGS_SKIPPED, PRESS_A_YOURSELF, NO_FRAME_TIMES, CACHE_NOT_WARM, ...),
+/// `text` is the sentence shown. `blocks`: a refusal, not a warning (CAMERA_NOT_PINNED: the camera
+/// can't be pinned, owner 2026-12-05): Run is disabled with `text` as its reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanWarning {
+    pub code: String,
+    pub text: String,
+    #[serde(default)]
+    pub blocks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
