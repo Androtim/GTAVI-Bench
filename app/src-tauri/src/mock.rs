@@ -406,6 +406,15 @@ impl Service for MockService {
         Ok(SHOTS.iter().map(|(id, area, camera, _)| ShotInfo { id: id.to_string(), area: area.to_string(), camera: camera.to_string() }).collect())
     }
 
+    fn shot_sets(&self) -> ServiceResult<Vec<ShotSetInfo>> {
+        // the shipped standard path's sets (the short run), as the real service gives them
+        let src = bench_core::defs::Source::embedded();
+        let path = bench_core::defs::load_path("standard", &src).map_err(|e| ServiceError::new("io", e.to_string()))?;
+        let Some(sets) = bench_core::defs::load_shot_sets(&path, &src).map_err(|e| ServiceError::new("io", e.to_string()))? else { return Ok(vec![]) };
+        let p = bench_core::defs::apply_shot_set(&path, &sets, bench_core::defs::SHORT_SET).map_err(|e| ServiceError::new("io", e.to_string()))?;
+        Ok(vec![ShotSetInfo::of(&p.data, &path.data)])
+    }
+
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()> {
         self.with_run(run_id, |c| c.cancel.store(true, Ordering::SeqCst))
     }

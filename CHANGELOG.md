@@ -4,6 +4,12 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [Unreleased]
+
+### Added
+
+- Short run (owner: "build a fast mode with only those 4 shots"). A launcher checkbox, **Short run: 4 of the 10 scenes** (off by default, saved), and the CLI flag `--short` measure only Kitchen, House yard, Busy road (streaming) and Swamp village: 88 s of timeline instead of 253 s. The set is data (`paths/standard.shot-sets.toml`, checked when loaded: unknown or repeated shot ids are refused), so `standard.json` and a full run's path sha256 are unchanged. The warm-up visits only those 4 places. Every estimate follows the short path: the launcher's expected length, TOTAL TIME LEFT, each shot's time left, progress (100 % at the last of the 4 shots) and the warm-up estimate. The report records `run.shot_set`; the score comes from the 4 shots; the result picture and the HTML say "Short run · 4 of 10 scenes". Comparing a short with a full run says the shot sets differ and leaves out the run totals; short runs compare normally with each other. A short warm-up marks the shader cache as warmed for the short run only, so a full run reads it as partial.
+
 ## [1.0.7] - 2026-12-05
 
 ### Changed

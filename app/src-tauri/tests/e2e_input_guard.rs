@@ -75,7 +75,7 @@ fn input_and_focus_during_shots_are_flagged_and_the_layer_is_told_to_ignore_real
         cold_run_without_warmup: true,
         ..Default::default()
     });
-    let req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
+    let req = RunRequest { short_run: false, layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: false, video: false, warmup: WarmupMode::Proceed, advanced: AdvancedSettings::default() };
     let (tx, rx) = mpsc::channel();

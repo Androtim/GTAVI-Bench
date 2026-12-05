@@ -391,6 +391,10 @@ pub struct RunRequest {
     /// The decision for this run: `Warm` = warm up first, `Proceed` = run anyway.
     #[serde(default)]
     pub warmup: WarmupMode,
+    /// "Short run" (owner, 2026-12-05; off by default, CLI `--short`): only the short set's 4 of the
+    /// path's 10 shots, measured and warmed; compared only with other short runs.
+    #[serde(default)]
+    pub short_run: bool,
     #[serde(default)]
     pub advanced: AdvancedSettings,
 }
@@ -474,6 +478,49 @@ pub struct ShotInfo {
     pub area: String,
     /// static | moving
     pub camera: String,
+}
+
+/// A named set of the path's shots (the short run): what the launcher's checkbox says and how long
+/// its timed part is against the full run's (from the path's own segments).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShotSetInfo {
+    /// "short"
+    pub id: String,
+    /// "Short run"
+    pub title: String,
+    /// The checkbox: "Short run: 4 of the 10 scenes".
+    pub label: String,
+    /// The line under it: the scenes it measures, and that it compares only with other short runs.
+    pub hint: String,
+    /// The shot ids it measures, in the path's order.
+    pub shots: Vec<String>,
+    /// How many shots the full run measures.
+    pub of: u32,
+    /// The set's timed part (pin offset and its segments: settles, transitions, measured shots), s.
+    pub timeline_s: f64,
+    /// The full run's.
+    pub full_timeline_s: f64,
+}
+
+impl ShotSetInfo {
+    /// From the path with the set applied (`set_path`) and the full path.
+    pub fn of(set_path: &serde_json::Value, full_path: &serde_json::Value) -> ShotSetInfo {
+        let set = &set_path["shot_set"];
+        let s = |k: &str| set[k].as_str().unwrap_or("").to_string();
+        let timed = |p: &serde_json::Value| p["timing"]["world_entry_to_pin_s"].as_f64().unwrap_or(0.0)
+            + bench_core::defs::plan(p).last().map(|e| e.end).unwrap_or(0.0);
+        let shots: Vec<String> = set["shots"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
+        let of = set["of"].as_u64().unwrap_or(0) as u32;
+        let title = s("title");
+        ShotSetInfo {
+            label: Some(s("label")).filter(|l| !l.is_empty()).unwrap_or_else(|| format!("{title}: {} of the {of} scenes", shots.len())),
+            hint: s("hint"),
+            id: s("id"), title, shots, of,
+            timeline_s: (timed(set_path) * 10.0).round() / 10.0,
+            full_timeline_s: (timed(full_path) * 10.0).round() / 10.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -671,6 +718,8 @@ pub struct UserConfig {
     pub output_dir: String,
     pub overlay: bool,
     pub video: bool,
+    /// "Short run: 4 of the 10 scenes" in the main menu (off by default).
+    pub short_run: bool,
     pub advanced: AdvancedSettings,
 }
 
@@ -684,6 +733,7 @@ impl Default for UserConfig {
             output_dir: String::new(),
             overlay: true,
             video: false,
+            short_run: false,
             advanced: AdvancedSettings::default(),
         }
     }

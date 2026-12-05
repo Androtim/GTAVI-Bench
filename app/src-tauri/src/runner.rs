@@ -318,7 +318,11 @@ pub(crate) fn run_may_warm(asked: WarmupMode) -> bool {
 /// The learned warm-up lengths' key (bench_core::warmstats): the path's game build and id.
 fn warm_key(path: &Value) -> (String, String) {
     let s = |k: &str| path.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-    (s("game_build"), s("id"))
+    // a short run's warm-up plays only its shots' route: learned apart ("standard#short")
+    match defs::shot_set_of(path) {
+        Some(_) => (s("game_build"), format!("{}#{}", s("id"), defs::shot_set_id(path))),
+        None => (s("game_build"), s("id")),
+    }
 }
 
 /// What this warm-up is expected to take: this layer's earlier warm-ups of this game build and
@@ -397,6 +401,10 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let sid = svc.scenario_id();
     let scenario = defs::load_scenario(&sid, &svc.src).map_err(|e| err("io", e.to_string()))?;
     let path = defs::load_path(scenario.data["path"].as_str().unwrap_or("standard"), &svc.src).map_err(|e| err("io", e.to_string()))?;
+    // "Short run" (owner, 2026-12-05; CLI --short): only the short set's shots, measured and warmed;
+    // everything planned from the path (timeline, shots, warm-up route, estimates) follows it
+    let shot_set = req.short_run.then_some(defs::SHORT_SET);
+    let path = defs::path_for_set(path, shot_set, &svc.src).map_err(|e| err("bad-config", e.to_string()))?;
     if scenario.data["status"] == "unscouted" || path.data["status"] == "unscouted" || path.data["status"] == "retired" {
         return Err(err("bad-config", format!("Scenario {sid} is not scouted yet.")));
     }
@@ -405,7 +413,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     let croot = svc.cache_root(&out_root);
     let cache_dir = crate::real::cache_dir_for(&croot, &sid, &profile);
     let home = croot.join(format!("home-{}", profile.id));
-    let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+    let mut state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, shot_set);
     // a cache that is not warm is first seeded from the owner's play cache for this port, when there
     // is one (docs/DESIGN.md, "Seed from the play cache"): the warm-up decision below sees the result.
     // The launcher normally did this already (with progress); this covers the CLI.
@@ -417,7 +425,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             let registry = svc.home.join("cache").join(crate::prewarmrun::REGISTRY);
             let r = crate::prewarmrun::seed_from_play(&offer, &profile, &layer_exe, &json!(resolved.settings), &cache_dir, &croot, &registry,
                                                       Some(&game_exe), &mut |_, _| {}, &|| false);
-            state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home);
+            state = svc.cache_state(&profile, Some(&layer_exe), &json!(resolved.settings), &cache_dir, &home, shot_set);
             r
         }
         Err(why) => bench_core::playseed::skipped_event(&why, bench_win::shadercache::read_stamp(&cache_dir).as_ref()),
@@ -479,7 +487,9 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     // (which look the run up in the slot) never wait behind it
     let custom = resolved.custom();
     let layer_identity = layer_identity(&layer_exe, &ctx_profile_family, &req.advanced.layer_names, &cfg);
-    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &sid, &preset.id, custom);
+    // a short run's folder says so: "...-standard-short-series-x-default"
+    let scen_label = match shot_set { Some(s) => format!("{sid}-{s}"), None => sid.clone() };
+    let folder = run_folder_name(&local_stamp(), &layer_identity, &layer_exe, &scen_label, &preset.id, custom);
     let mut slot = svc.current.lock().unwrap();
     if slot.is_some() {
         return Err(err("busy", "A run is already going."));
@@ -2296,7 +2306,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     let layer_version = crate::real::layer_version(&ctx.cfg, prof, &ctx.detection, &layer_sha);
     let cache_bytes_before = if warm_phase { cache_bytes(&ctx.cache_dir) } else { 0 };
     let svc_state = crate::real::cache_state_for(prof, Some(&ctx.layer_exe), &json!(ctx.settings), &ctx.cache_dir, &ctx.home,
-        &format!("<cache>/{}", ctx.scenario.id));
+        &format!("<cache>/{}", ctx.scenario.id), defs::shot_set_of(&ctx.path.data).map(|_| defs::shot_set_id(&ctx.path.data)).as_deref());
     ev.ev(json!({"event": "prepare", "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "profile": prof.id,
                  "scenario": ctx.scenario.id, "warmup_pass": warmup_pass, "shader_cache": svc_state["state"], "harness": crate::real::VERSION}));
     if warm_phase {
@@ -2677,7 +2687,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         "harness": {"version": crate::real::VERSION},
         "process": {"name": ctx.layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()), "pid": pid},
         "layer": {"profile": prof.id, "detection": ctx.detection, "version": layer_version},
-        "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id, "overrides": ctx.overrides,
+        "scenario": ctx.scenario.id, "path": ctx.path.id, "shot_set": defs::shot_set_of(&ctx.path.data).cloned(), "preset": ctx.preset.id, "overrides": ctx.overrides,
         "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
         "warmup_pass": warmup_pass, "warm_then_measure": wtm, "partial": true, "status": "running", "failure": null,
     });
@@ -4545,6 +4555,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "layer": {"profile": prof.id, "detection": ctx.detection, "version": layer_version},
             "provenance": {"layer_exe_sha256": layer_sha, "game_exe_sha256": game_sha},
             "scenario": ctx.scenario.id, "path": ctx.path.id, "preset": ctx.preset.id,
+            // the short run (or another named shot set): which shots this run measured; null for a full run
+            "shot_set": defs::shot_set_of(&ctx.path.data).cloned(),
             "overrides": ctx.overrides,
             "output": {"root_label": ctx.out_label, "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned())},
             "menu": menu, "frame_log": fl, "clock": clock,
@@ -4842,7 +4854,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // game then closed cleanly or the cache grew, whatever became of the measured pass after it
     let wtm_complete = wtm && wtm_warm_done.get() && (close.graceful || cache_bytes(&ctx.cache_dir) > cache_bytes_before);
     let warm_done = if wtm { wtm_complete } else { failure.is_none() && (close.graceful || out.warm_cache_grew) };
-    let prior_partial = if warm_phase { None } else { bench_win::shadercache::read_stamp(&ctx.cache_dir).and_then(|s| s.get("warmup").cloned()).filter(|w| w["complete"] == false) };
+    // a measured run keeps a partial or short-run-only warm-up block (the cache is no warmer for it)
+    let prior_stamp = bench_win::shadercache::read_stamp(&ctx.cache_dir);
+    let prior_partial = if warm_phase { None } else { shadercache::keep_prior_warmup(prior_stamp.as_ref().and_then(|s| s.get("warmup"))) };
+    // a short run's warm-up warms only its shots' places: its block says so, unless the cache was
+    // already warm for every shot (shadercache::for_shot_set reads it before the next run)
+    let prior_full_warm = shadercache::full_warm_stamp(prior_stamp.as_ref(), prior_stamp.as_ref().is_some_and(|o| o["layer_exe_sha256"].as_str() == Some(layer_sha.as_str())
+        && o["settings_key"] == shadercache::stamp("", &json!(ctx.settings), "", "")["settings_key"]));
+    let set_id = defs::shot_set_of(&ctx.path.data).map(|_| defs::shot_set_id(&ctx.path.data));
     let warm_block_now = if warmup_pass || (wtm && !wtm_complete) {
         let snap = pr.warm.borrow_mut().as_mut().map(|w| w.progress(now(), pr.timed_s.get()));
         let why = (if wtm && wtm_warm_done.get() { None } else { failure.clone() })
@@ -4856,6 +4875,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     } else {
         prior_partial
     };
+    let warm_block_now = if warm_phase { warm_block_now.map(|b| shadercache::mark_shot_set(b, set_id.as_deref(), prior_full_warm)) } else { warm_block_now };
     if (close.graceful && failure.is_none()) || out.warm_cache_grew || (warmup_pass && !warm_done) || wtm {
         let mut st = shadercache::stamp(&layer_sha, &json!(ctx.settings), &prof.id, &utc(now()));
         if let Some(b) = &warm_block_now {

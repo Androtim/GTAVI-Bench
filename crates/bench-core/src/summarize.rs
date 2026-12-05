@@ -75,6 +75,10 @@ pub fn summarize(r: &Value) -> String {
     out.push(format!("- Report `{}` ({}), generated {} by gtavi-bench {}", py_str(&r["report_id"]), py_str(&r["schema"]), py_str(&r["generated_utc"]), py_str(&r["generator"]["version"])));
     out.push(format!("- Scenario {} v{}, path {} v{} ({}), preset {} v{}", py_str(&run["scenario"]["id"]), py_str(&run["scenario"]["version"]),
         py_str(&run["path"]["id"]), py_str(&run["path"]["version"]), py_str(&run["path"]["status"]), py_str(&run["preset"]["id"]), py_str(&run["preset"]["version"])) + &preset_note(run));
+    if let Some(w) = crate::defs::shot_set_of(run).and_then(crate::defs::shot_set_words) {
+        out.push(format!("- **{w}** ({}): {}", run["shot_set"]["shots"].as_array().into_iter().flatten().map(py_str).collect::<Vec<_>>().join(", "),
+            crate::report::SHOT_SET_NOTE));
+    }
     out.extend(closest_lines(run));
     let st = &run["settings"];
     let custom = if truthy(&st["custom"]) {
@@ -447,9 +451,27 @@ pub fn preset_caveats(ra: &Value, rb: &Value) -> Vec<String> {
     out
 }
 
+/// Two runs' shot sets (the short run, or every shot of the path): equal sets compare as usual;
+/// different sets never compare as equal (owner, 2026-12-05: the short run "results compare only
+/// with other short runs"), so the run's totals are not compared and this says why.
+pub fn shot_set_caveat(ra: &Value, rb: &Value) -> Option<String> {
+    let (sa, sb) = (crate::defs::shot_set_id(ra), crate::defs::shot_set_id(rb));
+    let words = |r: &Value| crate::defs::shot_set_of(r).and_then(crate::defs::shot_set_words).unwrap_or_else(|| "full run (every shot)".into());
+    let shots = |r: &Value| crate::defs::shot_set_of(r).map(|s| s["shots"].clone());
+    if sa != sb {
+        return Some(format!("different shot sets: A {} vs B {} - not comparable: the run totals are left out, only the shots both measured are shown", words(ra), words(rb)));
+    }
+    // the same set name with other shots (an edited set file): not like for like either
+    if shots(ra) != shots(rb) {
+        return Some(format!("shot set {sa} differs between the runs (other shots) - not comparable: the run totals are left out"));
+    }
+    None
+}
+
 pub fn caveats(a: &Value, b: &Value) -> Vec<String> {
     let mut out = vec![];
     let (ra, rb) = (&a["run"], &b["run"]);
+    out.extend(shot_set_caveat(ra, rb));
     for k in ["scenario", "path"] {
         let major = |v: &Value| py_str(v).split('.').next().unwrap_or("").to_string();
         if ra[k]["id"] != rb[k]["id"] {
@@ -494,7 +516,11 @@ pub fn compare(a: &Value, b: &Value) -> String {
     let mut pairs: Vec<(String, Value, Option<Value>)> = a["segments"].as_array().unwrap_or(&empty).iter().filter(|s| truthy(&s["measured"]))
         .map(|s| (py_str(&s["id"]), s.clone(), segs_b.iter().find(|x| x["id"] == s["id"]).cloned())).collect();
     let rs = |r: &Value| serde_json::json!({"frame_time": r["run_summary"]["frame_time"], "memory": r["run_summary"]["memory"]});
-    pairs.push(("run".into(), rs(a), Some(rs(b))));
+    // a short run against a full one: the run's totals are over different shots, never set side by side
+    let same_set = shot_set_caveat(&a["run"], &b["run"]).is_none();
+    if same_set {
+        pairs.push(("run".into(), rs(a), Some(rs(b))));
+    }
     for (sid, sa, sb) in pairs {
         out.extend(["".into(), format!("## {sid}"), "".into()]);
         let Some(sb) = sb else {

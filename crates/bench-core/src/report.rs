@@ -872,6 +872,15 @@ pub fn warm_then_measure(meta: &Value) -> bool {
 pub const EXCLUDING_STREAMING: &str = "excluding streaming shots";
 
 /// The words of an unpinned run, wherever it is shown (owner, 2026-12-04: "Yes, warnings").
+/// "Short run · 4 of 10 scenes" for a report whose run measured a shot set (None: a full run):
+/// shown near the score on the result card and in the HTML.
+pub fn shot_set_words(rep: &Value) -> Option<String> {
+    defs::shot_set_of(&rep["run"]).and_then(defs::shot_set_words)
+}
+
+/// What a shot set's label means (the HTML's hover, the summary).
+pub const SHOT_SET_NOTE: &str = "Only these scenes were measured, so this score compares only with runs of the same scenes (other short runs), never with a full run.";
+
 pub const NOT_PINNED_WORDS: &str = "camera not pinned: not comparable to pinned runs";
 
 /// The warnings a run started with (events.jsonl `warning` events, written before the launch):
@@ -1929,6 +1938,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if !run_tod.is_null() {
         report["run"]["time_of_day"] = run_tod;
     }
+    // a short run (or another named shot set): which shots it measured, of how many; compared only
+    // with runs of the same set (summarize::caveats); a full run has none
+    if let Some(set) = defs::shot_set_of(&path.data) {
+        report["run"]["shot_set"] = set.clone();
+    }
     report["run"]["loading"] = loading_block(run, &profile, meta, t0, title_gate.as_ref());
     if let Some(tg) = title_gate {
         report["run"]["title_gate"] = tg;
@@ -2255,6 +2269,9 @@ pub fn report_from_run(run_dir: &std::path::Path, scenario: &str, src: &Source, 
     let sc = defs::load_scenario(scenario, src).map_err(|e| e.0)?;
     let path = defs::load_path(sc.data["path"].as_str().unwrap_or_default(), src).map_err(|e| e.0)?;
     let pr = defs::load_preset(preset.unwrap_or(sc.data["preset"].as_str().unwrap_or_default()), src).map_err(|e| e.0)?;
+    // a short run (or another named shot set) is rebuilt with the same set: its run.json says which
+    let set = run.meta.get("shot_set").and_then(|s| s.get("id")).and_then(|v| v.as_str()).map(String::from);
+    let path = defs::path_for_set(path, set.as_deref(), src).map_err(|e| e.0)?;
     let r = build(&run, &sc, &path, &pr, src, opt)?;
     let errs = validate(&r);
     Ok((r, errs))

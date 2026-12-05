@@ -126,6 +126,9 @@ input::placeholder { color: var(--muted); opacity: .8; }
 
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+/* a checkbox with a line under it (the short run's scenes) */
+.check-field { display: block; }
+.check-hint { margin: 2px 0 0 24px; max-width: 560px; }
 
 .banner { display: flex; gap: 10px; margin-top: 16px; padding: 10px 12px; border-radius: var(--radius);
   background: var(--amber-bg); color: var(--text); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent); }

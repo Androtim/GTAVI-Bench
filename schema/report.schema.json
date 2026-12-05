@@ -540,6 +540,52 @@
             }
           }
         },
+        "shot_set": {
+          "type": "object",
+          "description": "2026-12-05, optional: present only when the run measured a named set of the path's shots (the launcher's Short run, CLI --short), not every shot: its id, title, the shot ids measured and how many the path has (of). Compared only with runs of the same set; a run without it measured every shot.",
+          "required": [
+            "id",
+            "shots",
+            "of"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shots": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            },
+            "of": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "settle_s": {
+              "type": "object"
+            },
+            "fixed_length_s": {
+              "type": "number"
+            },
+            "full_fixed_length_s": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
         "time_of_day": {
           "type": [
             "object",

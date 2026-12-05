@@ -44,6 +44,9 @@ in PresentMon's format (`frame-time-log.csv`) without PresentMon installed.
      numbers. It is on by default.
    - **Record a video of the game window**: saves a recording of the game window as `video.mp4` in
      the run's folder, with a still picture of each shot. It is off by default: tick it to record.
+   - **Short run: 4 of the 10 scenes**: measures only Kitchen, House yard, Busy road (streaming)
+     and Swamp village, in about a third of the time. Its results compare only with other short
+     runs. It is off by default. From the command line, add `--short`.
 4. Press **Run**. Do not touch the keyboard or mouse while it runs. The tool sends the one key press
    the title screen needs, and nothing else.
 

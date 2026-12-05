@@ -48,7 +48,7 @@ fn start_run_end_to_end_against_the_fake_game() {
     let cache = svc.check_shader_cache(&layer, &game, "series-x-default", &Overrides::new()).unwrap();
     assert_eq!(cache.state, CacheState::Cold, "{cache:?}");
 
-    let mut req = RunRequest { layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
+    let mut req = RunRequest { short_run: false, layer_path: layer.to_string_lossy().into_owned(), game_path: game.to_string_lossy().into_owned(),
         preset_id: "series-x-default".into(), overrides: Overrides::new(), output_dir: d.join("out").to_string_lossy().into_owned(),
         overlay: true, video: true, warmup: WarmupMode::Ask, advanced: AdvancedSettings::default() };
     // Run never warms shaders by itself (owner, 2026-12-04): with a cold cache and nothing chosen,

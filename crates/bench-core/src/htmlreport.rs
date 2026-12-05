@@ -170,7 +170,7 @@ img.cardimg{width:100%;border-radius:18px;display:block}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--grey);font-weight:600;font-size:12px}
 td.n{text-align:right;font-variant-numeric:tabular-nums}img.thumb{width:128px;border-radius:6px;display:block}
 .bar{height:8px;background:var(--track);border-radius:4px;position:relative;min-width:140px}.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,var(--teal),var(--blue))}.bar b{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.5)}
-.amber{color:#f5a524}.chip-notexact{display:inline-block;background:rgba(245,165,36,.9);color:#111318;border-radius:999px;padding:0 8px;font-size:11px;font-weight:700;letter-spacing:.04em;margin-left:8px;vertical-align:1px;cursor:help}.chip-invalid{background:rgba(239,68,68,.55)!important;border-color:rgba(239,68,68,.95)!important}.chip-input{display:inline-block;background:rgba(245,165,36,.55);border:1px solid rgba(245,165,36,.95);color:#fff;text-shadow:0 1px 1px rgba(15,17,23,.8);border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
+.amber{color:#f5a524}.chip-shotset{display:inline-block;background:var(--teal);color:#111318;border-radius:999px;padding:0 8px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:none;margin-left:8px;vertical-align:1px;cursor:help}.chip-notexact{display:inline-block;background:rgba(245,165,36,.9);color:#111318;border-radius:999px;padding:0 8px;font-size:11px;font-weight:700;letter-spacing:.04em;margin-left:8px;vertical-align:1px;cursor:help}.chip-invalid{background:rgba(239,68,68,.55)!important;border-color:rgba(239,68,68,.95)!important}.chip-input{display:inline-block;background:rgba(245,165,36,.55);border:1px solid rgba(245,165,36,.95);color:#fff;text-shadow:0 1px 1px rgba(15,17,23,.8);border-radius:999px;padding:0 7px;font-size:10px;font-weight:700;letter-spacing:.06em;margin-left:6px;vertical-align:1px}ul{margin:6px 0;padding-left:20px}code{color:var(--teal)}svg text{fill:var(--grey);font:11px system-ui,sans-serif}
 "#;
 
 fn part_rows(sc: &Value) -> String {
@@ -475,7 +475,12 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
         h += &format!("<img class=cardimg id=result-image alt=\"result image\" src=\"data:image/png;base64,{}\">", b64_encode(png));
     }
     // score
-    h += "<section class=card><p class=eyebrow>GTAVI-Bench &middot; playable score</p>";
+    h += "<section class=card><p class=eyebrow>GTAVI-Bench &middot; playable score";
+    // a short run says so by the score (owner, 2026-12-05): "Short run · 4 of 10 scenes"
+    if let Some(w) = crate::report::shot_set_words(&rep) {
+        h += &format!(" <span class=chip-shotset title=\"{}\">{}</span>", esc(crate::report::SHOT_SET_NOTE), esc(&w));
+    }
+    h += "</p>";
     match d.playable_pct {
         Some(p) => h += &format!("<h1>{p:.1}<sup>%</sup></h1>"),
         None => h += "<h1>&ndash;</h1>",

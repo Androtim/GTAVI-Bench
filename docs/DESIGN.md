@@ -83,6 +83,8 @@ same choices as flags. Fields:
 - **Scenario:** one, `standard` (below); its unscouted shots are labelled.
 - **Output folder:** default `benchmark-output/` next to the tool (git-ignored).
 - **Record a video of the game window** (off by default, tick it to record; see "Video").
+- **Short run: 4 of the 10 scenes** (off by default, saved; CLI `--short`): measures only Kitchen,
+  House yard, Busy road (streaming) and Swamp village. See "Short run" below.
 - **Check** shows blockers and the validity flags the run would carry; a red banner shows when a
   scenario's shader cache is not warm (see "Shader cache"). The launcher has two run actions,
   **Run** and **Warm shaders and run** (see "Warm shaders and run" under "Shader cache"); Run never
@@ -508,6 +510,37 @@ differ from free play.
 player (`camera_path_player`, see `docs/LAYER-WISHLIST.md`) would remove the remaining jitter; when
 neither is available (no camera map, a keyframe without bytes) the moving shot holds still and is
 flagged as above.
+
+### Short run (shot sets)
+
+Owner, 2026-12-05: "build a fast mode with only those 4 shots". A shot set measures some of the
+path's shots and skips every other shot's segments. Sets are data, in `paths/<path>.shot-sets.toml`
+next to the path, so `standard.json` and a full run's path sha256 do not change. One set exists,
+`short`: kitchen-dolly, house-yard-wide, busy-road-streaming, swamp-village-wide.
+
+- **Checked when loaded** (`defs::check_shot_sets`): schema, the path id and major version, a title,
+  at least one shot, every shot id known and unique and in the path's order. `settle_s` overrides
+  are allowed only for the set's own shots that have a hold settle, between 0 and 60 s. The set name
+  `full` is reserved. An unknown id or set refuses the run.
+- **Applied once at run start** (`defs::apply_shot_set`): the path keeps the set's shots' segments;
+  an unmeasured transition goes with the shot after it. Two settles are lengthened where a shot is
+  now reached from farther away: the busy road 6 s (200 m from the house yard) and the swamp village
+  14 s (1.5 km from the busy road), the settles the full run gives the same arrivals. The result
+  carries `shot_set` (id, shots, of, file, version, sha256, the set's and the full run's fixed
+  length). Everything after that reads the filtered path: the shots, the stream gates, the timeline,
+  the time left, progress, the warm-up route, the report's plan.
+- **Time estimates**: the short timeline is 88 s (91 s with the 3 s pin) against 253 s (256 s) for
+  the full run. The launcher's hint says so before Run; TOTAL TIME LEFT, each shot's time left and
+  progress count only the 4 shots, so progress reaches 100 % at the end of the swamp village.
+- **Warm-up**: the warm-up route is the same filtered path, so a short warm-up visits only the 4
+  places. Its learned timings are kept apart (`<build>|standard#short`). The cache stamp's warm-up
+  block records `shot_set: "short"`: the short run then reads warm, a full run reads partial
+  ("Shaders warmed for the short run only"). A full warm-up clears the mark; a measured run keeps it.
+- **Results**: `run.json` and the report record `run.shot_set`. The score is computed from the 4
+  shots. The result picture and the HTML show "Short run · 4 of 10 scenes" next to the title.
+  Comparing a short and a full run carries the caveat "different shot sets … not comparable" and
+  leaves out the run totals; only the shots both runs measured are compared. Short against short
+  compares normally.
 
 ### Path player
 

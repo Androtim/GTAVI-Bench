@@ -576,6 +576,205 @@ pub fn path_shots(d: &Value) -> Vec<Value> {
     })).collect()
 }
 
+// ------------------------------------------------------------------ shot sets
+
+pub const SHOT_SETS_SCHEMA: &str = "gtavi-bench/shot-sets/1.0.0";
+/// The short run (owner, 2026-12-05: "build a fast mode with only those 4 shots"): the set the
+/// launcher's "Short run" checkbox and the CLI's `--short` ask for.
+pub const SHORT_SET: &str = "short";
+/// What a run without a shot set is called when sets are compared: every shot of the path.
+pub const FULL_SET: &str = "full";
+/// The longest settle a set may give a shot.
+const MAX_SET_SETTLE_S: f64 = 60.0;
+
+fn major(v: &str) -> &str {
+    v.split('.').next().unwrap_or("")
+}
+
+/// The problems of a shot-set file against its path (empty: fine): schema, the path's id and major
+/// version, and per set a title, at least one shot, known and unique shot ids in the path's order,
+/// and settle overrides only for the set's own shots, on a hold settle segment, within 60 s.
+pub fn check_shot_sets(d: &Value, path: &Value) -> Vec<String> {
+    let mut out = vec![];
+    if s_of(d, "schema") != Some(SHOT_SETS_SCHEMA) {
+        out.push(format!("schema must be {SHOT_SETS_SCHEMA}"));
+    }
+    if s_of(d, "path") != s_of(path, "id") {
+        out.push(format!("made for path {} but the path is {}", py_repr(d.get("path").unwrap_or(&Value::Null)), py_repr(path.get("id").unwrap_or(&Value::Null))));
+    }
+    let (pv, sv) = (s_of(path, "version").unwrap_or(""), s_of(d, "path_version").unwrap_or(""));
+    if major(pv) != major(sv) {
+        out.push(format!("made for path version {sv} but the path is version {pv} (another major version may have other shots)"));
+    }
+    let order: Vec<String> = path_shots(path).iter().filter_map(|s| s_of(s, "id").map(String::from)).collect();
+    let segs = arr(path, "segments");
+    let Some(sets) = d.get("sets").and_then(|v| v.as_object()).filter(|m| !m.is_empty()) else {
+        out.push("no sets".into());
+        return out;
+    };
+    for (name, set) in sets {
+        let at = format!("set {name}");
+        if name == FULL_SET || name.is_empty() || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+            out.push(format!("{at}: a set name is lower-case letters, digits and '-', and not '{FULL_SET}'"));
+        }
+        if s_of(set, "title").map(str::trim).unwrap_or("").is_empty() {
+            out.push(format!("{at}: needs a title"));
+        }
+        let Some(shots) = set.get("shots").and_then(|v| v.as_array()) else {
+            out.push(format!("{at}: needs a list of shots"));
+            continue;
+        };
+        if shots.is_empty() {
+            out.push(format!("{at}: has no shots"));
+        }
+        let mut seen: Vec<&str> = vec![];
+        for s in shots {
+            match s.as_str() {
+                Some(id) if !order.iter().any(|o| o == id) => out.push(format!("{at}: unknown shot {}", py_repr(s))),
+                Some(id) if seen.contains(&id) => out.push(format!("{at}: shot {id} twice")),
+                Some(id) => seen.push(id),
+                None => out.push(format!("{at}: a shot id is a string, not {}", py_repr(s))),
+            }
+        }
+        let pos: Vec<usize> = seen.iter().filter_map(|id| order.iter().position(|o| o == id)).collect();
+        if pos.windows(2).any(|w| w[0] > w[1]) {
+            out.push(format!("{at}: shots must be in the path's order ({})", order.join(", ")));
+        }
+        if let Some(st) = set.get("settle_s") {
+            let Some(m) = st.as_object() else {
+                out.push(format!("{at}: settle_s is a table of shot = seconds"));
+                continue;
+            };
+            for (shot, v) in m {
+                if !seen.contains(&shot.as_str()) {
+                    out.push(format!("{at}: settle_s for {shot}, which is not one of the set's shots"));
+                    continue;
+                }
+                match v.as_f64() {
+                    Some(x) if x > 0.0 && x <= MAX_SET_SETTLE_S => {}
+                    _ => out.push(format!("{at}: settle_s for {shot} must be over 0 and at most {} s, not {}", g(MAX_SET_SETTLE_S), py_repr(v))),
+                }
+                let settle = segs.iter().find(|s| s_of(s, "shot") == Some(shot.as_str()) && s_of(s, "role") == Some("settle"));
+                match settle.map(|s| s_of(s, "kind")) {
+                    None => out.push(format!("{at}: settle_s for {shot}, which has no settle segment")),
+                    Some(k) if k != Some("hold") => out.push(format!("{at}: settle_s for {shot}, whose settle is not a hold")),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A path's shot-set file, `paths/<path id>.shot-sets.toml` (embedded, or the definitions folder's),
+/// checked against the path; None when the path has none.
+pub fn load_shot_sets(path: &Loaded, src: &Source) -> Result<Option<Loaded>> {
+    let ident = format!("{}.shot-sets", path.id);
+    let (raw, file) = match src.find("paths", &ident, ".toml") {
+        Ok(x) => x,
+        Err(e) if e.0.starts_with("no ") => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let d = parse_any(&raw, &file)?;
+    let p = check_shot_sets(&d, &path.data);
+    if !p.is_empty() {
+        return err(format!("{file}: {}", p.join("; ")));
+    }
+    Ok(Some(Loaded { kind: "shot-sets".into(), id: ident, version: s_of(&d, "version").unwrap_or_default().into(), sha256: sha256_hex(&raw), file, data: d }))
+}
+
+/// The path with only a set's shots: their segments in the path's order (an unmeasured transition
+/// goes with the shot after it, and is dropped with it), the set's settle overrides, `shots` and
+/// `fixed_length_s` to match, and `shot_set` saying which set this is and of how many shots. The id,
+/// version, file and sha256 stay the path file's own: the file is unchanged. Everything planned from
+/// the path (the timeline, the shot list, the warm-up route, the estimates) then follows the set.
+pub fn apply_shot_set(path: &Loaded, sets: &Loaded, name: &str) -> Result<Loaded> {
+    let Some(set) = sets.data.get("sets").and_then(|s| s.get(name)) else {
+        return err(format!("{}: no shot set named {}", sets.file, py_repr(&json!(name))));
+    };
+    let keep: Vec<&str> = set["shots"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect();
+    let all = path_shots(&path.data);
+    let settle = set.get("settle_s").and_then(|v| v.as_object());
+    let mut segs: Vec<Value> = vec![];
+    let mut pending: Vec<Value> = vec![];
+    for seg in arr(&path.data, "segments") {
+        match s_of(seg, "shot").filter(|s| !s.is_empty()) {
+            None => pending.push(seg.clone()),
+            Some(shot) if keep.contains(&shot) => {
+                segs.append(&mut pending);
+                let mut s = seg.clone();
+                if s_of(seg, "role") == Some("settle") {
+                    if let Some(v) = settle.and_then(|m| m.get(shot)).and_then(|v| v.as_f64()) {
+                        s["duration_s"] = crate::pyfmt::num(v);
+                    }
+                }
+                segs.push(s);
+            }
+            Some(_) => pending.clear(),
+        }
+    }
+    let mut d = path.data.clone();
+    let full_length = d.get("fixed_length_s").cloned().unwrap_or(Value::Null);
+    let timing = d.get("timing").cloned().unwrap_or(json!({}));
+    let total = crate::pyfmt::pysum(segs.iter().map(|s| f(s, "duration_s"))) + f(&timing, "settle_s") + f(&timing, "warmup_s");
+    d["segments"] = Value::Array(segs);
+    if d.get("shots").is_some_and(|v| !v.is_null()) {
+        d["shots"] = Value::Array(all.iter().filter(|s| s_of(s, "id").is_some_and(|id| keep.contains(&id))).cloned().collect());
+    }
+    d["fixed_length_s"] = crate::pyfmt::num((total * 1e6).round() / 1e6);
+    // a path setting naming a shot outside the set does not apply to the set's run
+    for k in ["evidence_screenshot_shot"] {
+        if d.get(k).and_then(|v| v.as_str()).is_some_and(|s| !keep.contains(&s)) {
+            if let Some(o) = d.as_object_mut() {
+                o.remove(k);
+            }
+        }
+    }
+    d["shot_set"] = json!({
+        "id": name, "title": set.get("title"), "label": set.get("label"), "hint": set.get("hint"),
+        "shots": keep, "of": all.len(), "settle_s": set.get("settle_s").cloned().unwrap_or(json!({})),
+        "fixed_length_s": d["fixed_length_s"], "full_fixed_length_s": full_length,
+        "file": sets.file, "version": sets.version, "sha256": sets.sha256,
+    });
+    let p = check_path_semantics(&d);
+    if !p.is_empty() {
+        return err(format!("{} with shot set {name}: {}", path.file, p.join("; ")));
+    }
+    Ok(Loaded { data: d, ..path.clone() })
+}
+
+/// The path (or a report's `run`) with a shot set applied: its `shot_set` record, else None (a
+/// full run: every shot of the path).
+pub fn shot_set_of(d: &Value) -> Option<&Value> {
+    d.get("shot_set").filter(|v| v.is_object())
+}
+
+/// The name of the set a path or report `run` measures: its shot set's id, or "full".
+pub fn shot_set_id(d: &Value) -> String {
+    shot_set_of(d).and_then(|s| s_of(s, "id")).unwrap_or(FULL_SET).to_string()
+}
+
+/// "Short run · 4 of 10 scenes": a shot set's words for the result card and the HTML.
+pub fn shot_set_words(set: &Value) -> Option<String> {
+    let n = set["shots"].as_array().map(|a| a.len())?;
+    let title = s_of(set, "title").filter(|t| !t.trim().is_empty()).unwrap_or("Shot set");
+    Some(match set["of"].as_u64() {
+        Some(of) => format!("{title} \u{00b7} {n} of {of} scenes"),
+        None => format!("{title} \u{00b7} {n} scenes"),
+    })
+}
+
+/// The path with the named set applied (`None` or "full": the path as it is), for a run asking for it.
+pub fn path_for_set(path: Loaded, set: Option<&str>, src: &Source) -> Result<Loaded> {
+    match set.filter(|s| !s.is_empty() && *s != FULL_SET) {
+        None => Ok(path),
+        Some(name) => match load_shot_sets(&path, src)? {
+            Some(sets) => apply_shot_set(&path, &sets, name),
+            None => err(format!("{} has no shot sets: the {name} run is not available", path.file)),
+        },
+    }
+}
+
 /// One entry of the fixed shot timeline, planned [start, end) seconds from t0.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TimelineEntry {

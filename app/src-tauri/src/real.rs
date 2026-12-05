@@ -446,9 +446,11 @@ impl RealService {
         saved.or(from_cfg).and_then(|g| self.find_game_exe(Path::new(g.trim())))
     }
 
-    pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path)
-        -> Value {
-        cache_state_for(profile, layer_exe, settings, cache_dir, home, &format!("<cache>/{}", self.scenario_id()))
+    /// `shot_set`: the run's shot set (the short run), None for every shot: a cache warmed by a short
+    /// run's warm-up is warm for a short run only (bench_core::shadercache::for_shot_set).
+    pub(crate) fn cache_state(&self, profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path,
+                              shot_set: Option<&str>) -> Value {
+        cache_state_for(profile, layer_exe, settings, cache_dir, home, &format!("<cache>/{}", self.scenario_id()), shot_set)
     }
 }
 
@@ -498,16 +500,16 @@ pub(crate) fn manifest_folder_builds(dir: &Path) -> Vec<bench_core::builds::Know
 /// bench-win's cache listing, stamp and warm-up mark into bench-core's `classify`, then the
 /// translator rule (docs/DESIGN.md, "Shader pre-warm"): a VIctory-family cache made by another
 /// layer executable with the same shader translator stays warm.
-pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
-    -> Value {
+pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str,
+                              shot_set: Option<&str>) -> Value {
     let st = classify_cache(profile, layer_exe, settings, cache_dir, home, label);
+    let stamp = bench_win::shadercache::read_stamp(cache_dir);
     if profile.data.pointer("/shader_cache/kind").and_then(|v| v.as_str()) != Some("victory-pipelines") {
-        return st;
+        return shadercache::for_shot_set(st, stamp.as_ref(), shot_set);
     }
     let tokens = layer_exe.and_then(bench_win::shadercache::exe_hex64_tokens);
-    let tr = crate::prewarmrun::translator_of(profile, tokens.as_deref(), bench_win::shadercache::translator_txt(cache_dir).as_deref(),
-                                              bench_win::shadercache::read_stamp(cache_dir).as_ref());
-    bench_core::prewarm::apply_translator_rule(&st, tr)
+    let tr = crate::prewarmrun::translator_of(profile, tokens.as_deref(), bench_win::shadercache::translator_txt(cache_dir).as_deref(), stamp.as_ref());
+    shadercache::for_shot_set(bench_core::prewarm::apply_translator_rule(&st, tr), stamp.as_ref(), shot_set)
 }
 
 fn classify_cache(profile: &layers::Profile, layer_exe: Option<&Path>, settings: &Value, cache_dir: &Path, home: &Path, label: &str)
@@ -937,7 +939,11 @@ impl Service for RealService {
             kind: kind.into(), settings_hash: presets::settings_hash(&resolved.settings), based_on, run_blocker, not_exact })
     }
 
-    fn check_shader_cache(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
+    fn check_shader_cache(&self, layer: &Path, game: &Path, preset_id: &str, overrides: &Overrides) -> ServiceResult<ShaderCacheCheck> {
+        self.check_shader_cache_for(layer, game, preset_id, overrides, false)
+    }
+
+    fn check_shader_cache_for(&self, layer: &Path, _game: &Path, preset_id: &str, overrides: &Overrides, short_run: bool) -> ServiceResult<ShaderCacheCheck> {
         if !layer.exists() {
             return Ok(ShaderCacheCheck { state: CacheState::Unknown, message: "Pick the port first.".into(), notes: vec![], play: None, from_play: false });
         }
@@ -950,7 +956,8 @@ impl Service for RealService {
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det);
         let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
-        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir, &croot.join(format!("home-{}", det.profile.id)));
+        let state = self.cache_state(&det.profile, exe.as_deref(), &json!(resolved.settings), &cache_dir, &croot.join(format!("home-{}", det.profile.id)),
+                                     short_run.then_some(defs::SHORT_SET));
         let mut check = cache_check(&state);
         // a cache that is not warm: the owner's play cache it can be copied from
         if let (Some(exe), false) = (exe.as_deref(), check.state == CacheState::Warm) {
@@ -1013,12 +1020,12 @@ impl Service for RealService {
         let exe = Self::layer_exe(layer, &det).ok_or_else(|| err("unsupported-layer", "No port executable found: point the port field at the executable."))?;
         let cache_dir = cache_dir_for(&croot, &self.scenario_id(), &det.profile);
         let home = croot.join(format!("home-{}", det.profile.id));
-        let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
+        let state = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, None);
         let offer = self.play_offer(&det.profile, &exe, &cache_dir, &croot, state["state"].as_str().unwrap_or("unknown")).map_err(|why| err("no-play-cache", why))?;
         let game_exe = self.find_game_exe(game);
         let registry = self.home.join("cache").join(crate::prewarmrun::REGISTRY);
         let r = crate::prewarmrun::seed_from_play(&offer, &det.profile, &exe, &settings, &cache_dir, &croot, &registry, game_exe.as_deref(), progress, &|| false);
-        let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home);
+        let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, None);
         let mut cache = cache_check(&after);
         if cache.state != CacheState::Warm {
             cache.play = self.play_offer(&det.profile, &exe, &cache_dir, &croot, after["state"].as_str().unwrap_or("unknown")).ok().map(|o| o.dto());
@@ -1167,6 +1174,17 @@ impl Service for RealService {
             area: s.get("area").map(vstr).unwrap_or_default(),
             camera: s.get("camera").map(vstr).unwrap_or_default(),
         }).collect())
+    }
+
+    fn shot_sets(&self) -> ServiceResult<Vec<ShotSetInfo>> {
+        let sc = defs::load_scenario(&self.scenario_id(), &self.src).map_err(|e| err("io", e.to_string()))?;
+        let path = defs::load_path(sc.data["path"].as_str().unwrap_or("standard"), &self.src).map_err(|e| err("io", e.to_string()))?;
+        let Some(sets) = defs::load_shot_sets(&path, &self.src).map_err(|e| err("io", e.to_string()))? else { return Ok(vec![]) };
+        let names: Vec<String> = sets.data["sets"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+        names.iter().map(|n| {
+            let p = defs::apply_shot_set(&path, &sets, n).map_err(|e| err("io", e.to_string()))?;
+            Ok(ShotSetInfo::of(&p.data, &path.data))
+        }).collect()
     }
 
     fn cancel_run(&self, run_id: &str) -> ServiceResult<()> {

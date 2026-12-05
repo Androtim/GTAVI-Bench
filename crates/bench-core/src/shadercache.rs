@@ -284,6 +284,60 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
     finish(state, ev, notes)
 }
 
+/// The shot set a cache's last warm-up route covered (the stamp's `warmup.shot_set`; a short run's
+/// warm-up visits only its own shots' places), or None when it covered every shot.
+pub fn warmed_shot_set(stamp: Option<&Value>) -> Option<&str> {
+    stamp?.get("warmup")?.get("shot_set")?.as_str().filter(|s| !s.is_empty() && *s != crate::defs::FULL_SET)
+}
+
+/// The cache's state for a run of shot set `wanted` (None: every shot): a cache warmed by a short
+/// run's warm-up (only its scenes' places) is warm for that set, and only partly warmed for a run of
+/// every shot or of another set (owner, 2026-12-05: the short run's warm-up visits only its 4 shots).
+/// Any other state is left as it is.
+pub fn for_shot_set(mut state: Value, stamp: Option<&Value>, wanted: Option<&str>) -> Value {
+    let wanted = wanted.filter(|s| !s.is_empty() && *s != crate::defs::FULL_SET);
+    let Some(warmed) = warmed_shot_set(stamp) else { return state };
+    if state["state"] != "warm" || stamp.and_then(|s| s.get("warmup")).is_some_and(|w| w["complete"] != true) || wanted == Some(warmed) {
+        return state;
+    }
+    let w = json!({"complete": false, "percent": null, "shot_set": warmed,
+                   "why": format!("warmed for the {warmed} run only"), "for": wanted.unwrap_or(crate::defs::FULL_SET)});
+    let note = partial_note(&w);
+    state["state"] = json!("partial");
+    state["evidence"]["partial"] = w;
+    if let Some(a) = state.pointer_mut("/evidence/notes").and_then(|v| v.as_array_mut()) {
+        a.push(json!(note));
+    }
+    state
+}
+
+/// The `warmup` block a pass leaves in the stamp, for a route of shot set `set` (None: every shot):
+/// a warm-up of a set's route is marked with the set ([`warmed_shot_set`]), unless the cache it
+/// warmed was already warm for every shot (`prior_full_warm`: the same build and settings, and no
+/// partial or set-only warm-up recorded). A measured run's own stamp keeps the prior block when that
+/// is partial or set-only ([`keep_prior_warmup`]).
+pub fn mark_shot_set(mut block: Value, set: Option<&str>, prior_full_warm: bool) -> Value {
+    if let Some(s) = set.filter(|s| !s.is_empty() && *s != crate::defs::FULL_SET) {
+        if !prior_full_warm && block.is_object() {
+            block["shot_set"] = json!(s);
+        }
+    }
+    block
+}
+
+/// Is the stamp's cache warm for every shot (a stamp of this build and settings with no partial and
+/// no set-only warm-up)? `build_settings_match`: the stamp is this layer build's, with these settings.
+pub fn full_warm_stamp(stamp: Option<&Value>, build_settings_match: bool) -> bool {
+    let Some(st) = stamp else { return false };
+    build_settings_match && warmed_shot_set(Some(st)).is_none() && st.get("warmup").map(|w| w["complete"] != false).unwrap_or(true)
+}
+
+/// The prior stamp's warm-up block a measured (not warm-up) run keeps in its own stamp: a partial
+/// one (the cache is no warmer for being measured) or one warmed for a shot set only.
+pub fn keep_prior_warmup(prior: Option<&Value>) -> Option<Value> {
+    prior.filter(|w| w["complete"] == false || w.get("shot_set").and_then(|s| s.as_str()).is_some_and(|s| !s.is_empty())).cloned()
+}
+
 /// How far a stopped warm-up got, as a whole-number percent from 1 to 99, or None when that is not
 /// known. A stored 0 (or a missing number) is never shown as "0 %": the cache has content, so 0 is
 /// wrong; use pipelines made / expected when they are there, else say nothing.
@@ -300,6 +354,16 @@ pub fn partial_percent(w: &Value) -> Option<f64> {
 pub fn partial_message(w: &Value) -> String {
     if w["play"] == true {
         return crate::playseed::partial_message(w);
+    }
+    // warmed by a short run's warm-up, asked for a run of every shot (or another set)
+    if let (Some(s), false) = (w["shot_set"].as_str(), w["complete"] == true) {
+        if w.get("for").is_some() {
+            return if s == crate::defs::SHORT_SET {
+                "Shaders warmed for the short run only: the full run's other scenes are not warmed.".to_string()
+            } else {
+                format!("Shaders warmed for the {s} run only: the other scenes are not warmed.")
+            };
+        }
     }
     let how = partial_percent(w).map(|p| format!(" (about {p:.0} %)")).unwrap_or_default();
     let why = w["why"].as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 30);

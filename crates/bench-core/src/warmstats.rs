@@ -211,7 +211,9 @@ impl WarmStats {
         let recs = if short.is_empty() { recs } else { short };
         let d = Expectation::default();
         Expectation {
-            route_saved_s: median(recs.iter().filter(|r| r.shortened).map(|r| r.route_saved_s).collect()).unwrap_or(0.0),
+            // seconds of this path's own route: another path's (the short run's 4 shots, or the full
+            // run's 10) do not carry over; the caller works it out from this path's segments instead
+            route_saved_s: if exact.is_some() { median(recs.iter().filter(|r| r.shortened).map(|r| r.route_saved_s).collect()).unwrap_or(0.0) } else { 0.0 },
             settle_s: median(recs.iter().map(|r| r.settle_s).collect()).unwrap_or(d.settle_s),
             after_extra_s: median(recs.iter().map(|r| (r.after_ready_s - r.route_s).max(0.0)).collect()).unwrap_or(d.after_extra_s),
             made: median(recs.iter().filter_map(|r| r.made).collect()),

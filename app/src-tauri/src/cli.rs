@@ -183,6 +183,11 @@ pub struct LaunchArgs {
     /// Do not record the game window's video (the default; `[video] enabled = true` in config.toml overrides)
     #[arg(long)]
     pub no_video: bool,
+    /// Short run: measure only 4 of the 10 scenes (Kitchen, House yard, Busy road (streaming), Swamp
+    /// village; the path's `short` shot set), and warm only their places. Its results compare only
+    /// with other short runs. Only this flag asks for it: the launcher's saved checkbox does not.
+    #[arg(long)]
+    pub short: bool,
     /// Same as --warm-then-run (kept for older scripts): warm the shaders, then measure in the same game process
     #[arg(long, conflicts_with = "no_warmup")]
     pub warmup: bool,
@@ -497,7 +502,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let mut warmup = if a.warmup_only { WarmupMode::Only } else if a.warm_then_run || a.warmup { WarmupMode::WarmThenMeasure }
         else if a.no_warmup { WarmupMode::Proceed } else if cfg.advanced.warmup == WarmupMode::Proceed { WarmupMode::Proceed } else { WarmupMode::Ask };
     if blockers.is_empty() {
-        let c = svc.check_shader_cache(Path::new(&layer), Path::new(&game), &preset, &overrides)?;
+        let c = svc.check_shader_cache_for(Path::new(&layer), Path::new(&game), &preset, &overrides, a.short)?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
         let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Partial => "partial", CacheState::Unknown => "unknown" };
         match crate::runner::warmup_decision(word, warmup) {
@@ -542,6 +547,7 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let h = svc.start_run(RunRequest {
         layer_path: layer, game_path: game, preset_id: preset, overrides, output_dir: output,
         overlay: !a.no_overlay, video: a.video || (!a.no_video && cfg.video), warmup, advanced,
+        short_run: a.short,
     }, sink)?;
     writeln!(out, "run {} -> {}", h.run_id, h.run_folder)?;
     let r = rx.recv()?;

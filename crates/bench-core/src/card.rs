@@ -127,7 +127,11 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let (lx, rx) = (cx + 34.0, cx + cw - 34.0);
 
     // eyebrow
-    c.text(md, 9.5, lx, cy + 40.0, "GTAVI-BENCH \u{00b7} PLAYABLE SCORE", solid(GREY), 0.8);
+    let ew = c.text(md, 9.5, lx, cy + 40.0, "GTAVI-BENCH \u{00b7} PLAYABLE SCORE", solid(GREY), 0.8);
+    // a short run says so by the score (owner, 2026-12-05): a teal chip "Short run · 4 of 10 scenes"
+    if let Some(w) = crate::report::shot_set_words(rep) {
+        shot_set_chip(&mut c, &fonts, lx + ew + 10.0, cy + 40.0, &w);
+    }
 
     // the huge playable %
     let base_y = cy + 134.0;
@@ -512,6 +516,15 @@ fn not_exact_badge(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32) -> f32 {
     let w = c.measure(&fonts.bold, 9.0, label, 0.3) + 16.0;
     c.rounded_rect(x, y - 12.5, w, 17.0, 8.5, Paint::Solid(Rgba::hex(AMBER)));
     c.text(&fonts.bold, 9.0, x + 8.0, y - 0.6, label, Paint::Solid(Rgba::hex(0x111318)), 0.3);
+    w
+}
+
+/// The teal chip of a shot-set run after the eyebrow (baseline `y`): "Short run · 4 of 10 scenes";
+/// returns its width.
+fn shot_set_chip(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32, words: &str) -> f32 {
+    let w = c.measure(&fonts.bold, 9.5, words, 0.3) + 16.0;
+    c.rounded_rect(x, y - 12.5, w, 17.0, 8.5, Paint::Solid(Rgba::hex(TEAL)));
+    c.text(&fonts.bold, 9.5, x + 8.0, y - 0.6, words, Paint::Solid(Rgba::hex(0x111318)), 0.3);
     w
 }
 
