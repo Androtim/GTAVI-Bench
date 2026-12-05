@@ -14,6 +14,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Fixed
 
+- Old runs' raw files and videos are no longer removed by default: `raw_days` and `video_days` in `[retention]` are now off (0) unless set in `config.toml` (they were 7 days, which deleted run records without asking). The list of unused shader caches, with its Remove button, stays at 14 days.
 - A `play` switch line that starts with a version (MiniVI: `# version=<v> console=... switches: ...`) was not read: no effective settings, no console profile and no check of dropped switches. Both forms are read now.
 - The play log's path was found only on a stdout line that starts with `Log: `; MiniVI prints `MiniVI <version> | Log: <path>`, so its log, its 5 s stats line and world detection were missed. The prefix may now follow a banner.
 - The 5 s stats line's compile count was missed when the count is followed by more text (MiniVI: `(<n> being made, <k> repeat-waits skipped)`).

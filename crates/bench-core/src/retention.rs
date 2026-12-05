@@ -3,16 +3,19 @@
 //! shader caches it offers to remove. Pure decisions only; the app lists the folders, asks these
 //! functions and deletes. Thresholds come from `[retention]` in config.toml:
 //!
-//! - `raw_days` (7): a run older than this loses its raw files (frame logs, samplers, the port's
-//!   own data folder, dumps). Its reports and pictures stay: the HTML, the result image, the
-//!   mosaic, the frame-time log (`frame-time-log.csv`, PresentMon format), `report.json`,
+//! - `raw_days` (off unless set): a run older than this loses its raw files (frame logs, samplers,
+//!   the port's own data folder, dumps). Its reports and pictures stay: the HTML, the result image,
+//!   the mosaic, the frame-time log (`frame-time-log.csv`, PresentMon format), `report.json`,
 //!   `summary.md`, `run.json`, `events.jsonl` and every still.
-//! - `video_days` (7): a run older than this loses its video, unless the run is pinned (a file
-//!   named `pinned` or `pinned.txt` in the run folder).
+//! - `video_days` (off unless set): a run older than this loses its video, unless the run is pinned
+//!   (a file named `pinned` or `pinned.txt` in the run folder).
 //! - `cache_days` (14): a shader cache folder not used for this long is listed in the launcher's
 //!   settings with a Remove button. Caches are never removed without that click.
 //!
 //! 0 turns a rule off. `enabled = false` turns the automatic removals off (the cache list stays).
+//! By default nothing is removed automatically: a run's files are the user's records, so raw
+//! files and videos go only when the user sets `raw_days` or `video_days` (owner's coordinator,
+//! 2026-12-05: the 7-day defaults would delete run records without asking).
 
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
@@ -23,9 +26,9 @@ use serde_json::Value;
 pub struct Policy {
     /// automatic removal of raw files and videos
     pub enabled: bool,
-    /// days after which a run's raw files go (0: never)
+    /// days after which a run's raw files go (0: never, the default)
     pub raw_days: f64,
-    /// days after which a run's video goes unless pinned (0: never)
+    /// days after which a run's video goes unless pinned (0: never, the default)
     pub video_days: f64,
     /// days without use after which a shader cache is offered for removal (0: never)
     pub cache_days: f64,
@@ -33,7 +36,9 @@ pub struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Policy { enabled: true, raw_days: 7.0, video_days: 7.0, cache_days: 14.0 }
+        // raw files and videos stay unless config.toml sets a number of days; only the cache
+        // list (which never removes anything by itself) has a default
+        Policy { enabled: true, raw_days: 0.0, video_days: 0.0, cache_days: 14.0 }
     }
 }
 
@@ -184,8 +189,11 @@ mod tests {
         let p = policy(&json!({"retention": {"raw_days": 3, "video_days": 0, "cache_days": 30.5, "enabled": false}}));
         assert_eq!(p, Policy { enabled: false, raw_days: 3.0, video_days: 0.0, cache_days: 30.5 });
         // a negative number is off, a string keeps the default
-        let p = policy(&json!({"retention": {"raw_days": -1, "video_days": "x"}}));
-        assert_eq!((p.raw_days, p.video_days), (0.0, 7.0));
+        let p = policy(&json!({"retention": {"raw_days": -1, "video_days": "x", "cache_days": "y"}}));
+        assert_eq!((p.raw_days, p.video_days, p.cache_days), (0.0, 0.0, 14.0));
+        // set days turn the removals on
+        let p = policy(&json!({"retention": {"raw_days": 7, "video_days": 7}}));
+        assert_eq!((p.enabled, p.raw_days, p.video_days), (true, 7.0, 7.0));
     }
 
     #[test]
@@ -219,7 +227,12 @@ mod tests {
 
     #[test]
     fn run_plans() {
-        let p = Policy::default();
+        // the default removes nothing, however old the run
+        let d = Policy::default();
+        assert_eq!((d.raw_days, d.video_days, d.cache_days), (0.0, 0.0, 14.0));
+        assert!(!plan_run(&RunFacts { age_days: 10_000.0, pinned: false, running: false }, &d).any());
+        // set in config.toml: 7 days each
+        let p = Policy { raw_days: 7.0, video_days: 7.0, ..d.clone() };
         let f = |age: f64, pinned: bool, running: bool| plan_run(&RunFacts { age_days: age, pinned, running }, &p);
         assert_eq!(f(6.9, false, false), RunPlan::default());
         assert_eq!(f(7.0, false, false), RunPlan { remove_raw: true, remove_video: true });

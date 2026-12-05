@@ -230,7 +230,13 @@ mod tests {
         // the cache folder: never a run
         write(&root.join("cache/standard/pipelines.bin"), 1000);
 
-        let s = sweep(root, &Policy::default(), now(), None);
+        // by default nothing goes, however old the run
+        assert_eq!(sweep(root, &Policy::default(), now(), None), Sweep::default());
+        assert!(old.join("data/frames.csv").is_file() && old.join("data/video.mp4").is_file());
+        assert!(!root.join(LOG).exists());
+        // set in config.toml: 7 days each
+        let week = Policy { raw_days: 7.0, video_days: 7.0, ..Policy::default() };
+        let s = sweep(root, &week, now(), None);
         assert_eq!((s.runs, s.files, s.bytes), (1, 4, 1000 + 200 + 500 + 3000), "{s:?}");
         for keep in ["data/run.json", "data/report.json", "data/events.jsonl", "data/stills/s1.png", "GTAVI-Bench x.html", "GTAVI-Bench x.png",
                   "frame-time-log.csv"] {
@@ -250,9 +256,9 @@ mod tests {
         // the run going now is skipped; turned off, nothing happens
         write(&recent.join("data/frames.csv"), 1000);
         let late = NaiveDateTime::parse_from_str("2027-01-30 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
-        assert_eq!(sweep(root, &Policy::default(), late, Some(recent.as_path())).runs, 0);
-        assert_eq!(sweep(root, &Policy { enabled: false, ..Policy::default() }, late, None), Sweep::default());
-        assert_eq!(sweep(root, &Policy::default(), late, None).runs, 1);
+        assert_eq!(sweep(root, &week, late, Some(recent.as_path())).runs, 0);
+        assert_eq!(sweep(root, &Policy { enabled: false, ..week.clone() }, late, None), Sweep::default());
+        assert_eq!(sweep(root, &week, late, None).runs, 1);
         assert!(!recent.join("data/frames.csv").exists());
     }
 

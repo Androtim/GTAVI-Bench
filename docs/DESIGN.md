@@ -1681,15 +1681,17 @@ when `run.json` is not at the top, and scripts read `data/report.json` or the HT
 
 Kept raw data, videos and shader caches add up to tens of GB (owner, 2026-12-04: "ensure it
 doesnt happen anymore"). Thresholds are in `[retention]` of `config.toml`; 0 turns a rule off.
+Raw files and videos are never removed unless `raw_days` or `video_days` is set: a run's files are
+the user's records, and a default that deleted them without asking was dropped on 2026-12-05.
 
-- **Raw files** (`raw_days`, default 7): a run folder older than this (from the time in its name)
+- **Raw files** (`raw_days`, default 0: off): a run folder older than this (from the time in its name)
   loses its raw files: frame logs, samplers, logs, the port's own data folder. Its reports and
   pictures stay: the HTML, the result image, the mosaic, the frame-time log
   (`frame-time-log.csv`), `report.json`, `summary.md`, `run.json`, `events.jsonl` and every
   still. Only folders under the output folder whose name starts with the
   run time and that hold `run.json` (or `data/.gtavi-bench-raw`) are touched; links and junctions are
   never followed.
-- **Videos** (`video_days`, default 7): the same, for `video.mp4` and its markers, unless the run
+- **Videos** (`video_days`, default 0: off): the same, for `video.mp4` and its markers, unless the run
   is pinned: a file named `pinned` (or `pinned.txt`) in the run folder keeps its video.
 - **Shader caches** (`cache_days`, default 14): a folder of the cache root not used for this long
   is listed in Settings, Advanced, "Old shader caches", with its size and a Remove button. Caches
