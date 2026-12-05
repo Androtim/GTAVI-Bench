@@ -565,12 +565,19 @@ pub fn check_shots(d: &Value) -> Vec<String> {
 }
 
 /// The path's shots; a 1.0.0 path without them has one implicit shot per measured segment.
-/// The shot whose middle is saved as the evidence screenshot (`evidence_screenshot_shot`, owner,
-/// 2026-12-05: the house yard and drive); absent or unknown: the path's first shot.
+/// The evidence screenshot's shot when the path names none (owner, 2026-12-05: the house yard and
+/// drive of the standard path). A code default, so the standard path's file and hash stay as they were.
+pub const DEFAULT_EVIDENCE_SHOT: &str = "house-yard-wide";
+
+/// The shot whose middle is saved as the evidence screenshot: the path's optional
+/// `evidence_screenshot_shot` when it is one of its shots, else [`DEFAULT_EVIDENCE_SHOT`] when the
+/// path has it, else the path's first shot.
 pub fn evidence_shot(d: &Value) -> Option<String> {
     let shots = path_shots(d);
     let ids: Vec<&str> = shots.iter().filter_map(|s| s["id"].as_str()).collect();
-    d.get("evidence_screenshot_shot").and_then(Value::as_str).filter(|e| ids.contains(e)).or(ids.first().copied()).map(String::from)
+    d.get("evidence_screenshot_shot").and_then(Value::as_str).filter(|e| ids.contains(e))
+        .or(ids.iter().copied().find(|i| *i == DEFAULT_EVIDENCE_SHOT))
+        .or(ids.first().copied()).map(String::from)
 }
 
 pub fn path_shots(d: &Value) -> Vec<Value> {
@@ -668,5 +675,8 @@ mod evidence_tests {
         assert!(check_path_semantics(&bad).iter().any(|e| e.contains("evidence_screenshot_shot")));
         let none = json!({"shots": [{"id": "a"}], "segments": []});
         assert_eq!(evidence_shot(&none).as_deref(), Some("a"));
+        // not named: the code default when the path has that shot
+        let std_like = json!({"shots": [{"id": "a"}, {"id": DEFAULT_EVIDENCE_SHOT}], "segments": []});
+        assert_eq!(evidence_shot(&std_like).as_deref(), Some(DEFAULT_EVIDENCE_SHOT));
     }
 }

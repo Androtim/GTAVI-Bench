@@ -164,7 +164,7 @@
     "evidence_screenshot_shot": {
       "type": "string",
       "minLength": 1,
-      "description": "The shot whose steady moment (the middle of its measured window, the same grab as its still) is saved as the evidence screenshot when \"Produce evidence screenshot\" is on (owner, 2026-12-05: the house yard and drive). Must be one of the path's shots; absent: the first shot. Changes no measurement."
+      "description": "The shot whose steady moment (the middle of its measured window, the same grab as its still) is saved as the evidence screenshot when \"Produce evidence screenshot\" is on (owner, 2026-12-05: the house yard and drive). Optional; must be one of the path's shots. Absent: house-yard-wide when the path has that shot (the code default), else the first shot. Changes no measurement."
     },
     "fixed_length_s": {
       "type": "number",

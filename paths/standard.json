@@ -9,7 +9,6 @@
   "save": "benchmark-save-v1.0",
   "area": "mixed",
   "fixed_length_s": 253.0,
-  "evidence_screenshot_shot": "house-yard-wide",
   "clock": {
     "pin_time_of_day": true,
     "time_of_day": "12:00",
