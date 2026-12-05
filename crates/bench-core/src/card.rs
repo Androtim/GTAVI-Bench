@@ -340,7 +340,13 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     let parts_y = if strip.is_some() { strip_y + strip_h + 14.0 } else { strip_y };
     // the badge legend (only the badges visible on this card) sits between the score parts and the footer
     let legend = strip.as_ref().map(|t| t.legend()).unwrap_or_default();
-    let legend_h = if legend.is_empty() { 0.0 } else { LEGEND_HEAD + legend.len() as f32 * LEGEND_ROW + 6.0 };
+    // 1.0.19: every legend row wraps to the card's width and the legend grows with it (rows were
+    // shrunk, then cut with "…", so reasons were lost)
+    let (legend_col, legend_rows) = {
+        let m = Canvas::new(8, 8, SCALE, Rgba::hex(BG));
+        legend_layout(&m, &fonts, &legend, rx - lx)
+    };
+    let legend_h = if legend.is_empty() { 0.0 } else { LEGEND_HEAD + legend_rows.iter().map(|(_, l)| legend_row_h(l.len())).sum::<f32>() + 6.0 };
     let foot_y = parts_y + 62.0 + 30.0 + legend_h;
     let (cx, cy, cw) = (32.0, TOP_BAND, 896.0);
     let ch = foot_y + 20.0;
@@ -702,12 +708,13 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
     if !legend.is_empty() {
         let ly = cy + parts_y + 62.0 + 16.0;
         c.text(md, 7.5, lx, ly + 6.0, "WHAT THE BADGES ON THE SHOTS MEAN", solid(DIM), 0.7);
-        let col_w = legend.iter().map(|(l, _)| c.measure(b, 7.0, l, if *l == INVALID { 0.3 } else { 0.6 }) + 10.0).fold(0.0f32, f32::max);
-        for (i, (label, meaning)) in legend.iter().enumerate() {
-            let ry = ly + LEGEND_HEAD - 4.0 + i as f32 * LEGEND_ROW;
+        let mut ry = ly + LEGEND_HEAD - 4.0;
+        for (label, lines) in &legend_rows {
             chip_draw(&mut c, &fonts, lx, ry, label, chip_colour(label));
-            let (ms, mt) = c.fit(r, 9.0, 7.0, meaning, 0.0, rx - lx - col_w - 10.0);
-            c.text(r, ms, lx + col_w + 10.0, ry + 8.6, &mt, solid(GREY), 0.0);
+            for (j, line) in lines.iter().enumerate() {
+                c.text(r, LEGEND_SIZE, lx + legend_col + 10.0, ry + 8.6 + j as f32 * LEGEND_LINE, line, solid(GREY), 0.0);
+            }
+            ry += legend_row_h(lines.len());
         }
     }
     // footer: settings bold-ish, the rest grey
@@ -762,6 +769,27 @@ fn card_paint(x: f32, y: f32, w: f32, h: f32, alpha: f32) -> Paint {
 pub const CHIP_ALPHA: f32 = 0.55;
 const LEGEND_HEAD: f32 = 16.0;
 const LEGEND_ROW: f32 = 15.0;
+/// 1.0.19: a legend row's text size and the step of its wrapped lines
+const LEGEND_SIZE: f32 = 9.0;
+const LEGEND_LINE: f32 = 11.5;
+
+/// The height of a legend row of `lines` wrapped lines.
+fn legend_row_h(lines: usize) -> f32 {
+    LEGEND_ROW + lines.saturating_sub(1) as f32 * LEGEND_LINE
+}
+
+/// The legend laid out in `width` units (1.0.19): the badge column's width, and each row's meaning
+/// wrapped between words into lines; nothing is shrunk or cut.
+fn legend_layout(c: &Canvas, fonts: &Fonts, legend: &[(&'static str, String)], width: f32) -> (f32, Vec<(&'static str, Vec<String>)>) {
+    let col_w = legend.iter().map(|(l, _)| c.measure(&fonts.bold, 7.0, l, if *l == INVALID { 0.3 } else { 0.6 }) + 10.0).fold(0.0f32, f32::max);
+    let max_w = width - col_w - 10.0;
+    let rows = legend.iter().map(|(label, meaning)| {
+        let lines: Vec<String> = wrap_pieces(c, &fonts.regular, LEGEND_SIZE, &[vec![(meaning.clone(), GREY)]], max_w).into_iter()
+            .map(|line| line.into_iter().map(|p| p.0).collect::<String>()).collect();
+        (*label, if lines.is_empty() { vec![String::new()] } else { lines })
+    }).collect();
+    (col_w, rows)
+}
 
 /// Draws one badge (12 units high) at (x, y); returns its width.
 fn chip_draw(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32, label: &str, colour: u32) -> f32 {
@@ -963,10 +991,8 @@ impl Strip {
         // every warning with its reason (owner, 2026-12-05: no stealth): one row per run-wide
         // warning, then the shots' own; the first row carries the badge's meaning
         let mut warn_rows: Vec<String> = self.run_warn.iter().map(|r| format!("whole run: {r}")).collect();
-        let shot_warns: Vec<String> = self.shots.iter().filter(|s| !s.warns.is_empty()).map(|s| format!("{}: {}", s.name, s.warns)).collect();
-        if !shot_warns.is_empty() {
-            warn_rows.push(shot_warns.join("; "));
-        }
+        // 1.0.19: one row per warned shot (they shared one row, cut off from the third shot on)
+        warn_rows.extend(self.shots.iter().filter(|s| !s.warns.is_empty()).map(|s| format!("{}: {}", s.name, s.warns)));
         for (i, r) in warn_rows.into_iter().enumerate() {
             out.push((WARNING, if i == 0 { format!("{} \u{2014} {r}", chip_meaning(WARNING)) } else { r }));
         }
@@ -1372,6 +1398,50 @@ mod tests {
         let (_, h0, _) = crate::canvas::decode_png_rgba(&render(&clean, None, &[], "t").unwrap()).unwrap();
         let (_, h1, _) = crate::canvas::decode_png_rgba(&render(&busy, None, &[], "t").unwrap()).unwrap();
         assert!(h1 >= h0);
+    }
+
+    /// 1.0.19: with three or more warned shots, or a long run-wide reason, the legend lost reasons
+    /// (one shrunk row, cut with "…"). One row per shot, wrapped; the card grows; nothing is cut.
+    #[test]
+    fn every_warning_reason_is_on_the_legend_in_full() {
+        let long = "the settings ask for DLSS Quality at 3840x2160 but this build of the port reads none of them, so the game ran with its own defaults, which the report lists one by one under Settings, with where each came from";
+        let mk = |n: usize| {
+            let shots: Vec<Value> = (0..n).map(|i| json!({"id": format!("s{i}"), "title": format!("Shot number {i} with a long name"), "valid": true,
+                "flags": ["DISK_ACTIVITY", "HOST_LOAD", "SHOT_FOV_NOT_SET", "MEMORY_NOT_SAMPLED"], "frame_time": {"mean_fps": 40.0}})).collect();
+            json!({"validity": {"valid": true, "flags": [
+                {"code": "SETTINGS_UNCONTROLLED", "severity": "warn", "detail": long},
+                {"code": "DISK_ACTIVITY", "severity": "warn", "detail": "x", "segments": ["a"]},
+                {"code": "HOST_LOAD", "severity": "warn", "detail": "x", "segments": ["a"]},
+                {"code": "SHOT_FOV_NOT_SET", "severity": "warn", "detail": "x", "segments": ["a"]},
+                {"code": "MEMORY_NOT_SAMPLED", "severity": "warn", "detail": "x", "segments": ["a"]}]},
+                "shots": shots})
+        };
+        let rep = mk(4);
+        let leg = legend_of(&rep);
+        let warn_rows: Vec<&String> = leg.iter().filter(|(k, _)| *k == WARNING).map(|(_, m)| m).collect();
+        // the run-wide row, then one row per shot
+        assert_eq!(warn_rows.len(), 1 + 4, "{leg:?}");
+        assert!(warn_rows[0].contains(long), "{}", warn_rows[0]);
+        for i in 0..4 {
+            assert!(warn_rows[1 + i].starts_with(&format!("Shot number {i} with a long name: ")), "{}", warn_rows[1 + i]);
+        }
+        // laid out on the card: wrapped between words, every word kept, no ellipsis
+        let fonts = Fonts::load();
+        let m = Canvas::new(8, 8, SCALE, Rgba::hex(BG));
+        let (col, rows) = legend_layout(&m, &fonts, &leg, 896.0 - 68.0);
+        assert!(col > 0.0);
+        for ((_, meaning), (_, lines)) in leg.iter().zip(&rows) {
+            assert!(lines.iter().all(|l| !l.contains('\u{2026}')));
+            assert_eq!(lines.join(" ").split_whitespace().collect::<Vec<_>>(), meaning.split_whitespace().collect::<Vec<_>>());
+            assert!(lines.iter().all(|l| m.measure(&fonts.regular, LEGEND_SIZE, l, 0.0) <= 896.0 - 68.0 - col - 10.0 + 0.01), "{lines:?}");
+        }
+        assert!(rows[0].1.len() >= 2, "the long run-wide reason wraps: {:?}", rows[0].1);
+        // the legend (and so the card) grows with the rows
+        let height = |r: &Value| legend_layout(&m, &fonts, &legend_of(r), 896.0 - 68.0).1.iter().map(|(_, l)| legend_row_h(l.len())).sum::<f32>();
+        assert!(height(&rep) > height(&mk(2)) + LEGEND_ROW);
+        let (_, h2, _) = crate::canvas::decode_png_rgba(&render(&mk(2), None, &[], "t").unwrap()).unwrap();
+        let (_, h4, _) = crate::canvas::decode_png_rgba(&render(&rep, None, &[], "t").unwrap()).unwrap();
+        assert!(h4 >= h2, "{h4} >= {h2}");
     }
 
     /// Pixels close to `colour` (within `tol` per channel) in a region (units, 2x density).

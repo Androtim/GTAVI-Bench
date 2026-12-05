@@ -221,7 +221,7 @@ fn how_computed(sc: &Value) -> String {
 }
 
 fn shots_table(rep: &Value, assets: &Assets) -> String {
-    let mut h = String::from("<table><tr><th></th><th>Shot</th><th>Category</th><th>Valid</th><th class=n>Avg fps</th><th class=n>Median ms</th><th class=n>p95 ms</th><th class=n>p99 ms</th><th class=n>1 % low fps</th><th class=n>Stutters</th><th class=n>&ge;100 ms</th><th class=n>&ge;250 ms</th><th>Flags</th></tr>");
+    let mut h = String::from("<table><tr><th></th><th>Shot</th><th>Category</th><th>Measured</th><th class=n>Avg fps</th><th class=n>Median ms</th><th class=n>p95 ms</th><th class=n>p99 ms</th><th class=n>1 % low fps</th><th class=n>Stutters</th><th class=n>&ge;100 ms</th><th class=n>&ge;250 ms</th><th>Flags</th></tr>");
     for s in rep.get("shots").and_then(Value::as_array).into_iter().flatten() {
         let id = s["id"].as_str().unwrap_or("");
         let thumb = assets.thumbs.iter().find(|t| t.0 == id)
@@ -234,7 +234,8 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
             crate::card::chip_meaning(c))).collect();
         h += &format!("<tr><td>{thumb}</td><td><b>{}</b>{input}<br><span class=dim>{}</span></td><td>{}</td><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td><td class=dim>{}</td></tr>",
             esc(s["title"].as_str().unwrap_or(id)), esc(id), esc(s["category"].as_str().unwrap_or("")),
-            if s["valid"] == true { "yes" } else { "<b>no</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),
+            // 1.0.19: no validity verdict; a shot without frames is "not measured" (a fact about missing data)
+            if f(ft, "/frames").is_some_and(|n| n > 0.0) { "yes" } else { "<b>not measured</b>" }, n1(f(ft, "/mean_fps")), n1(f(ft, "/median_ms")), n1(f(ft, "/p95_ms")),
             n1(f(ft, "/p99_ms")), n1(f(ft, "/low_1pct_fps")), f(ft, "/stutter/count").map(|v| format!("{v:.0}")).unwrap_or_default(),
             f(ft, "/hitches/ge_100ms/count").map(|v| format!("{v:.0}")).unwrap_or_default(),
             f(ft, "/hitches/ge_250ms/count").map(|v| format!("{v:.0}")).unwrap_or_default(), esc(&flags.join(", ")));
@@ -549,16 +550,18 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     h += &format!("<section class=card><h2>Port</h2>{}</section>", layer_html(&rep));
     h += &format!("<section class=card><h2>Loading</h2>{}</section>", loading_html(&rep));
     h += &format!("<section class=card><h2>Memory</h2>{}</section>", memory_html(&rep));
-    h += "<section class=card><h2>Validity</h2>";
-    h += &format!("<p>{}</p>", if rep.pointer("/validity/valid") == Some(&json!(true)) { "The run is valid." } else { "<b>The run is not valid.</b>" });
+    h += "<section class=card><h2>Warnings</h2>";
+    h += &format!("<p>{}</p>", esc(&measured_statement(&rep)));
     let dropped: Vec<String> = rep.pointer("/validity/dropped_shots").and_then(Value::as_array).into_iter().flatten()
         .map(|d| format!("{} ({})", d["id"].as_str().unwrap_or("?"), d["codes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))).collect();
     if !dropped.is_empty() {
-        h += &format!("<p>Shots flagged invalid (a tag only: their numbers still count): {}</p>", esc(&dropped.join("; ")));
+        h += &format!("<p>Shots an older Bench tagged (a tag only: their numbers still count): {}</p>", esc(&dropped.join("; ")));
     }
     h += "<ul>";
     for fl in rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten() {
-        h += &format!("<li><b>{}</b> ({}) {}</li>", esc(fl["code"].as_str().unwrap_or("")), esc(fl["severity"].as_str().unwrap_or("")), esc(fl["detail"].as_str().unwrap_or("")));
+        // an older report's "invalid" severity reads as a warning (Bench warns, it does not invalidate)
+        let sev = match fl["severity"].as_str().unwrap_or("") { "info" => "information", "warn" | "invalid" => "warning", o => o };
+        h += &format!("<li><b>{}</b> ({}) {}</li>", esc(fl["code"].as_str().unwrap_or("")), esc(sev), esc(fl["detail"].as_str().unwrap_or("")));
     }
     h += "</ul></section>";
     h += &format!("<section class=card><h2>Raw data</h2><p class=muted>{}</p>{}<p class=dim>The full report is embedded in this file \
@@ -575,6 +578,23 @@ pub fn render(rep: &Value, assets: &Assets) -> String {
     h
 }
 
+/// 1.0.19: what was measured, in plain words, instead of a validity verdict: every shot measured,
+/// or which shots have no frame times (and so are "not measured"), or a report without shots.
+pub fn measured_statement(rep: &Value) -> String {
+    let shots: Vec<&Value> = rep.get("shots").and_then(Value::as_array).into_iter().flatten().collect();
+    if shots.is_empty() {
+        return "No shot was recorded in this report.".into();
+    }
+    let missing: Vec<&str> = shots.iter().filter(|s| !f(&s["frame_time"], "/frames").is_some_and(|n| n > 0.0))
+        .map(|s| s["id"].as_str().unwrap_or("?")).collect();
+    match missing.len() {
+        0 => format!("Every shot ({}) was measured. The warnings below are notes for comparing runs; none of them removes a number.", shots.len()),
+        n if n == shots.len() => format!("No shot was measured: none of the {n} shots has frame times in its window, so their numbers are \u{201c}not measured\u{201d}."),
+        n => format!("{} of {} shots were measured; {n} {} no frame times in {} window and {} \u{201c}not measured\u{201d}: {}.", shots.len() - n, shots.len(),
+            if n == 1 { "has" } else { "have" }, if n == 1 { "its" } else { "their" }, if n == 1 { "is" } else { "are" }, missing.join(", ")),
+    }
+}
+
 /// The frame-time log's line (`recording.frame_time_log`): a link to `frame-time-log.csv`
 /// beside this file, or why there is none (docs/DESIGN.md, "Frame-time log"). Empty for runs from
 /// before it.
@@ -589,10 +609,23 @@ fn frame_log_html(rep: &Value) -> String {
                 let span = l.get("span_s").and_then(Value::as_f64).unwrap_or(0.0);
                 format!("{n} presents of the game over {:.1} min of measured shots, from Bench's own present capture", span / 60.0)
             };
-            format!("<p>{}: <a href=\"{}\">{}</a> ({})</p>", crate::pmlog::LINK_WORDS, esc(f), esc(f), esc(&what))
+            // 1.0.19: a link only to a bare file name beside this file (a `javascript:` or other
+            // URL, a path or `..` in a report from elsewhere is left out, with a note)
+            if bare_file_name(f) {
+                format!("<p>{}: <a href=\"{}\">{}</a> ({})</p>", crate::pmlog::LINK_WORDS, esc(f), esc(f), esc(&what))
+            } else {
+                format!("<p>{}: left out, the report names \u{201c}{}\u{201d}, which is not a file name beside this file</p>", crate::pmlog::LINK_WORDS, esc(f))
+            }
         }
         None => format!("<p>{}</p>", esc(l.get("reason").and_then(Value::as_str).unwrap_or("No PresentMon-format log"))),
     }
+}
+
+/// A bare file name (1.0.19): no folder, drive, scheme or `..`; the only link target the HTML takes
+/// from a report.
+pub fn bare_file_name(f: &str) -> bool {
+    !f.is_empty() && f.len() <= 255 && !f.starts_with('.') && f.trim() == f
+        && !f.chars().any(|c| matches!(c, '/' | '\\' | ':' | '?' | '#' | '%' | '<' | '>' | '"' | '|' | '*') || c.is_control())
 }
 
 // ---------------------------------------------------------------- reading back
@@ -720,5 +753,39 @@ mod tests {
         assert!(render(&no, &Assets::default()).contains("<p>No PresentMon-format log: run Bench as administrator to record one</p>"));
         let old = render(&json!({}), &Assets::default());
         assert!(!old.contains("Frame-time log (PresentMon format)") && !old.contains("No PresentMon-format log"), "runs from before it: nothing");
+    }
+
+    /// 1.0.19: the link takes only a bare file name; a `javascript:` URL, a path or `..` from a
+    /// report made elsewhere is left out with a note.
+    #[test]
+    fn the_frame_time_log_link_is_only_a_bare_file_name() {
+        for bad in ["javascript:alert(1)", "../../secret.csv", "C:\\Users\\Alex\\x.csv", "/etc/x", "sub/x.csv", "http://example.com/x", ".hidden", "x.csv?y", "a\"b"] {
+            assert!(!bare_file_name(bad), "{bad}");
+            let rep = json!({"recording": {"frame_time_log": {"file": bad, "source": "bench", "presents": 1, "span_s": 1.0}}});
+            let html = render(&rep, &Assets::default());
+            assert!(!html.contains(&format!("<a href=\"{}\"", esc(bad))), "{bad}");
+            assert!(html.contains("left out, the report names"), "{bad}");
+        }
+        assert!(bare_file_name("frame-time-log.csv") && bare_file_name("GTAVI-Bench victory frame times.csv"));
+    }
+
+    /// 1.0.19: no validity verdict anywhere a user reads: the shot table says "Measured", the
+    /// section says what was measured and what is missing.
+    #[test]
+    fn the_html_says_what_was_measured_never_valid_or_not() {
+        let rep = json!({"shots": [
+                {"id": "a", "valid": true, "frame_time": {"frames": 300, "mean_fps": 30.0}},
+                {"id": "b", "valid": false, "frame_time": {"frames": 0}}],
+            "validity": {"valid": false, "flags": [{"code": "PRESET_MISMATCH", "severity": "invalid", "detail": "an older report"}]}});
+        let html = render(&rep, &Assets::default());
+        let lower = html.to_lowercase();
+        assert!(!lower.contains("not valid") && !lower.contains("is valid") && !lower.contains(">valid<"), "{html}");
+        assert!(!lower.contains("(invalid)"), "an older invalid severity reads as a warning");
+        assert!(html.contains("<b>not measured</b>"));
+        assert!(html.contains("1 of 2 shots were measured; 1 has no frame times in its window and is &#8220;not measured&#8221;: b.")
+            || html.contains("1 of 2 shots were measured; 1 has no frame times in its window and is \u{201c}not measured\u{201d}: b."), "{html}");
+        assert_eq!(measured_statement(&json!({"shots": [{"id": "a", "frame_time": {"frames": 3}}]})),
+            "Every shot (1) was measured. The warnings below are notes for comparing runs; none of them removes a number.");
+        assert!(measured_statement(&json!({"shots": [{"id": "a", "frame_time": {"frames": 0}}]})).starts_with("No shot was measured"));
     }
 }

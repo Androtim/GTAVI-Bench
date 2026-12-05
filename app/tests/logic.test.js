@@ -622,6 +622,28 @@ test("resultNote: a clean run shows nothing above the result image; a failed run
   assert.deepEqual(L.resultNote({ status: "cancelled" }), ["The test was cancelled."]);
 });
 
+test("resultNote (1.0.19): every warning keeps its reason next to the result image", () => {
+  const r = { status: "completed", message: "ok", flags: ["HOST_LOAD", "FRAMES_FROM_SUMMARY"],
+    flagDetails: ["HOST_LOAD: whole-machine CPU median 91%", "FRAMES_FROM_SUMMARY: the port's per-frame log has no frame in these shots"] };
+  assert.deepEqual(L.resultNote(r), ["Warning: HOST_LOAD: whole-machine CPU median 91%", "Warning: FRAMES_FROM_SUMMARY: the port's per-frame log has no frame in these shots"]);
+  // a failed run: its reason first, then the warnings
+  const failed = L.resultNote({ ...r, status: "failed", message: "The game closed." });
+  assert.equal(failed[0], "The game closed.");
+  assert.equal(failed.length, 3);
+  // an older result without details: the codes
+  assert.deepEqual(L.resultNote({ status: "completed", flags: ["HOST_LOAD"] }), ["Warning: HOST_LOAD"]);
+});
+
+test("shotLine (1.0.19): a shot without frame times is not measured, never 0.0 ms or not valid", () => {
+  assert.equal(L.shotLine({ name: "a", valid: false, frameTimeMedianMs: null, frameTimeP95Ms: null, frameTimeP99Ms: null }),
+    "a: not measured (no frame times in its window)");
+  assert.equal(L.shotLine({ name: "a", valid: true }), "a: not measured (no frame times in its window)");
+  assert.equal(L.shotLine({ name: "a", valid: true, frameTimeMedianMs: 10, frameTimeP95Ms: 13, frameTimeP99Ms: null }),
+    "a: median 10.0 ms, p95 13.0 ms, p99 not measured");
+  const lines = L.resultLines({ shots: [{ name: "a", valid: false, frameTimeMedianMs: null, frameTimeP95Ms: null, frameTimeP99Ms: null }] });
+  assert.ok(!lines.some((l) => /0\.0 ms|not valid|invalid/i.test(l)), lines.join("\n"));
+});
+
 test("shot bars: done full with final fps, current partial and live, upcoming empty with a dash; finals survive a missed event", () => {
   const p = { phase: "measuring", shotIndex: 1, shotFps: [96.24, 71.4, null, null], shotLenS: [55, 60, 55, 70], shotProgress: 0.25 };
   const b = L.shotBars(4, p, ["A", "B", "C", "D"], null, null);

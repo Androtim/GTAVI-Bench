@@ -507,6 +507,48 @@ fn external_tools_flags_and_gpu_memory() {
     assert_eq!(pm["status"], "measured");
 }
 
+/// 1.0.19: a per-frame log that stops before the last shot leaves that shot to the port's summary
+/// lines (measured, labelled FRAMES_FROM_SUMMARY), and skipped unreadable rows are a warning with
+/// their count (FRAME_ROWS_SKIPPED). Both pass the schema; no shot is "not measured".
+#[test]
+fn a_per_frame_log_that_stops_early_and_bad_rows_are_warnings_with_numbers() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    let frames = run.frames.clone().unwrap();
+    let (first, last) = (frames[0].0, frames[frames.len() - 1].0);
+    // the port's per-second summaries over the whole run
+    run.summary_lines = Some((1..=((last - first) as i64)).map(|i| stats::SummaryLine { t_end: first + i as f64, span_s: 1.0, frames: 60,
+        median_ms: 16.0, p95_ms: 17.0, p99_ms: 18.0, longest_ms: 20.0, over_50: 0, over_100: 0, marks_elsewhere: false }).collect());
+    let before = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    let measured: Vec<Value> = before["segments"].as_array().unwrap().iter().filter(|s| s["measured"] == true).cloned().collect();
+    let last_seg = measured.last().unwrap();
+    let t0 = run.markers.iter().find(|m| m["event"] == "t0").and_then(|m| m["t"].as_f64()).unwrap();
+    let cut = t0 + last_seg["start_s"].as_f64().unwrap();
+    // the log stops just before the last measured shot
+    run.frames = Some(frames.into_iter().filter(|f| f.0 < cut - 0.5).collect());
+    run.frame_rows_skipped = 3;
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let flag = |code: &str| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == code).cloned();
+    let skipped = flag("FRAME_ROWS_SKIPPED").expect("FRAME_ROWS_SKIPPED");
+    assert_eq!(skipped["severity"], "warn");
+    assert!(skipped["detail"].as_str().unwrap().starts_with("3 rows of the port's per-frame log could not be read"), "{skipped}");
+    let fs = flag("FRAMES_FROM_SUMMARY").expect("FRAMES_FROM_SUMMARY");
+    assert_eq!((fs["severity"].clone(), fs["segments"].clone()), (json!("warn"), json!([last_seg["id"]])));
+    let seg = r["segments"].as_array().unwrap().iter().find(|s| s["id"] == last_seg["id"]).unwrap();
+    assert_eq!(seg["frame_time"]["method"], "approx_per_second_summary");
+    assert!(seg["frame_time"]["frames"].as_u64().unwrap() > 0, "measured: {}", seg["frame_time"]);
+    assert!(seg["context"]["summary_lines"].as_u64().unwrap() > 0);
+    assert!(r["shots"].as_array().unwrap().iter().all(|s| s["valid"] == true), "every shot measured");
+    // the shots the log covers keep their per-frame numbers
+    let first_seg = r["segments"].as_array().unwrap().iter().find(|s| s["id"] == measured[0]["id"]).unwrap();
+    assert_eq!(first_seg["frame_time"]["method"], "exact_per_frame");
+}
+
 /// 1.4.0: a path that names a time of day gets run/shot `time_of_day` as plain data: no flag when
 /// it was not set or drifted (TIME_OF_DAY_NOT_SET was removed, owner 2026-12-04), and no
 /// CLOCK_NOT_PINNED.

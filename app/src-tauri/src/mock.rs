@@ -674,10 +674,10 @@ impl RunThread {
         let shots = SHOTS.iter().map(|(name, _, _, base)| ShotResult {
             name: name.to_string(),
             valid: true,
-            frame_time_median_ms: *base,
-            frame_time_p95_ms: base * 1.32,
-            frame_time_p99_ms: base * 1.71,
-            fps_mean: 1000.0 / (base * 1.04),
+            frame_time_median_ms: Some(*base),
+            frame_time_p95_ms: Some(base * 1.32),
+            frame_time_p99_ms: Some(base * 1.71),
+            fps_mean: Some(1000.0 / (base * 1.04)),
             flags: if *name == "outdoor-moving" { vec!["HITCHES".into()] } else { vec![] },
         }).collect();
         self.sink.finished(&RunResult {

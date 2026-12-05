@@ -25,6 +25,19 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 - larp: Bench passes `-- -skipToIIS` after its switches, as larp's release launcher does, so the intro video is skipped (new profile key `[launch] argv_tail`). **Unverified in game.**
 - larp as a whole is still **unverified in game** (one partial run reached the game window, 1.0.18).
 
+### Fixed
+
+- **A slow 5 s average counts once.** With a port's 5 s averages, an average over 50 / 100 ms that straddled two shots was counted in each of them, so the run's totals and the score's hitch rates counted it two or more times. Its marks now go to the shot with the larger part of it (ties to the earlier one); the 250 ms / 1000 ms lower bounds count its certain frame once too.
+- **A shot the per-frame log misses keeps its frame times.** When the port's per-frame log is empty or stops before a shot, that shot takes the port's 5 s averages or per-second summaries that cover it instead of reading "not measured", with the new warning `FRAMES_FROM_SUMMARY` naming the source. An empty per-frame log no longer counts as a per-frame source.
+- **One unreadable row no longer stops the report.** Rows of the per-frame log whose frame time is not a finite number above 0 (NaN, inf, 0, text) or whose time cannot be read are skipped and counted, shown as the warning `FRAME_ROWS_SKIPPED`; a NaN frame time can no longer crash the statistics.
+- **Nothing on the result card's legend is cut off.** Each warned shot gets its own legend row, every row wraps, and the card grows with it (rows were shrunk and cut with "…" from the third warned shot on, or with a long run-wide reason).
+- **The app keeps every warning's reason next to the result image** (they disappeared once the image was shown).
+- **"Not measured", not 0.0 or "NOT VALID".** A shot without frame times shows "not measured" in the app and in `launch --run`'s output, which also prints every warning with its reason.
+- **No validity verdict in the HTML or the raw-data note.** The shot table's "Valid" column is "Measured" ("not measured" for a shot without frames); the "Validity" section is "Warnings" and says which shots were measured and which have no frame times.
+- **`report --from` never damages the run's HTML.** The new file is written beside it, read back, and only then renamed over it.
+- **A report from elsewhere can't make the HTML link to or embed anything else.** The frame-time log link takes only a bare file name, and stills are read only from inside the run folder; anything else is left out, with a note.
+- None of these was run in game (unit and report tests only).
+
 ## [1.0.18] - 2026-12-05
 
 ### Added

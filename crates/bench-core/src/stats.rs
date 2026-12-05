@@ -97,7 +97,7 @@ pub fn frame_stats(frame_ms: &[f64]) -> FrameStats {
         return empty_stats("exact_per_frame");
     }
     let mut s = f.to_vec();
-    s.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    s.sort_by(|a, b| a.total_cmp(b));
     let total = psum(f);
     let n = f.len();
     let st = stutter_events(f);
@@ -176,6 +176,12 @@ pub struct SummaryLine {
     pub longest_ms: f64,
     pub over_50: u64,
     pub over_100: u64,
+    /// 1.0.19: this is the part of a line that straddles a boundary whose slow-frame marks (its
+    /// `over_50` / `over_100` and its one certain frame at or over 250 / 1000 ms) are counted in
+    /// another part (the part with the largest overlap): a slow average counts once in a run, not
+    /// once per shot it overlaps. Its `over_*` are 0; the lower bounds take only its half of frames.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marks_elsewhere: bool,
 }
 
 fn reconstruct(l: &SummaryLine) -> Vec<f64> {
@@ -206,11 +212,16 @@ pub fn summary_stats(lines: &[SummaryLine]) -> FrameStats {
     let frames: u64 = lines.iter().map(|l| l.frames).sum();
     let duration = psum(&lines.iter().map(|l| l.span_s).collect::<Vec<_>>());
     let mut pseudo: Vec<f64> = lines.iter().flat_map(|l| reconstruct(l)).collect();
-    pseudo.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    pseudo.sort_by(|a, b| a.total_cmp(b));
     let lower_bound = |t: f64| -> u64 {
         let mut n = 0u64;
         for l in &lines {
-            if l.longest_ms >= t {
+            if l.marks_elsewhere {
+                // the certain frame is counted with the part that holds the marks
+                if l.median_ms >= t {
+                    n += l.frames / 2;
+                }
+            } else if l.longest_ms >= t {
                 n += 1;
                 if l.median_ms >= t && l.frames > 1 {
                     n += (l.frames + 1) / 2 - 1;
@@ -267,7 +278,7 @@ pub fn summary_from_averages(pts: &[(f64, f64, f64)]) -> Vec<SummaryLine> {
             }
             let n = if fps > 0.0 { (fps * span).round() } else { (span * 1000.0 / ms).round() };
             Some(SummaryLine { t_end: t, span_s: span, frames: (n as u64).max(1), median_ms: ms, p95_ms: ms, p99_ms: ms, longest_ms: ms,
-                               over_50: u64::from(ms > 50.0), over_100: u64::from(ms > 100.0) })
+                               over_50: u64::from(ms > 50.0), over_100: u64::from(ms > 100.0), marks_elsewhere: false })
         })
         .collect()
 }
@@ -333,5 +344,22 @@ pub fn framegen_stats(rendered_ms: &[f64], displayed_ms: &[f64]) -> FramegenStat
         displayed_frames: dn,
         generated_frames: if rn > 0 { Some(dn.saturating_sub(rn)) } else { None },
         ratio: if rn > 0 { Some(round(dn as f64 / rn as f64, 3)) } else { None },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 1.0.19: a NaN that reaches the statistics (the readers keep only finite times above 0 now)
+    /// no longer panics the sort.
+    #[test]
+    fn a_nan_frame_time_does_not_panic_the_sort() {
+        let st = frame_stats(&[16.7, f64::NAN, 17.0, 33.0]);
+        assert_eq!(st.frames, 4);
+        let line = SummaryLine { t_end: 1.0, span_s: 1.0, frames: 3, median_ms: f64::NAN, p95_ms: 20.0, p99_ms: 20.0, longest_ms: 20.0,
+                                 over_50: 0, over_100: 0, marks_elsewhere: false };
+        let _ = summary_stats(&[line]);
+        let _ = crate::pyfmt::median(&[3.0, f64::NAN, 1.0]);
     }
 }

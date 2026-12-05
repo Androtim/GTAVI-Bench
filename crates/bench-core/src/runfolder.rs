@@ -140,6 +140,10 @@ pub struct RunData {
     /// HITMAN-V7 pipeline.rs:173, Arbor pipeline.rs:176, MiniVI pipeline.rs:205. Empty when the port
     /// prints none: then nothing can be counted.
     pub shader_first_uses: Vec<f64>,
+    /// 1.0.19: rows of the port's per-frame log that could not be read (a frame time that is not a
+    /// finite number above 0, or a time that is not a number): skipped, counted, and reported as
+    /// the FRAME_ROWS_SKIPPED warning
+    pub frame_rows_skipped: u64,
     pub provenance: serde_json::Map<String, Value>,
     pub gpu_telemetry: Vec<IndexMap<String, Option<f64>>>,
     pub busiest_core: Vec<(f64, f64)>,
@@ -403,6 +407,18 @@ pub fn still_shot_id(rel: &str) -> Option<String> {
     Some(name.strip_suffix("-0").unwrap_or(name).to_string())
 }
 
+/// 1.0.19: a still listed in a report (`recording.video.stills`) as a path under the run's raw
+/// folder: only a relative path that stays inside it (no `..`, no root, no drive, no UNC or device
+/// prefix). None otherwise: a report from a shared folder could name any image on the PC, which
+/// `report` would then read and embed.
+pub fn still_under(raw: &Path, rel: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let ok = !rel.trim().is_empty() && !rel.contains(':') && !rel.starts_with(['/', '\\'])
+        && rel.split(['/', '\\']).all(|c| c != "..")
+        && Path::new(rel).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    ok.then(|| raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)))
+}
+
 fn read_events(p: &Path) -> Vec<Value> {
     if !p.is_file() {
         return vec![];
@@ -587,7 +603,7 @@ fn parse_play_log(run: &mut RunData, p: &Path, local: Option<&framelogs::LocalCl
                 if let Some(span) = span {
                     lines.push(SummaryLine { t_end: t, span_s: span, frames: m[1].parse().unwrap(), median_ms: m[2].parse().unwrap(),
                         p95_ms: m[3].parse().unwrap(), p99_ms: m[4].parse().unwrap(), longest_ms: m[5].parse().unwrap(),
-                        over_50: m[6].parse().unwrap(), over_100: m[7].parse().unwrap() });
+                        over_50: m[6].parse().unwrap(), over_100: m[7].parse().unwrap(), marks_elsewhere: false });
                 }
             }
             continue;
@@ -739,9 +755,14 @@ fn load_native(folder: &Path) -> Result<RunData, String> {
     let flog = folder.join(spec.get("file").and_then(|v| v.as_str()).unwrap_or("frames.csv"));
     let kind = spec.get("kind").and_then(|v| v.as_str()).unwrap_or("");
     if ["csv-header", "frame-epoch-us", "present-trace"].contains(&kind) && flog.is_file() {
-        let frames = framelogs::read(kind, &read_text(&flog), &spec, origin)?;
-        run.log_times = frames.iter().map(|f| f.0).collect();
-        run.frames = Some(frames);
+        // 1.0.19: unreadable rows are skipped and counted (FRAME_ROWS_SKIPPED), never fatal; a log
+        // with no readable row is no per-frame source (the summary lines or the present events are)
+        let (frames, skipped) = framelogs::read_counted(kind, &read_text(&flog), &spec, origin)?;
+        run.frame_rows_skipped = skipped;
+        if !frames.is_empty() {
+            run.log_times = frames.iter().map(|f| f.0).collect();
+            run.frames = Some(frames);
+        }
     }
     run.procmem = read_pidmem(&folder.join("procmem.csv"));
     for r in simple_csv(&folder.join("gpumem.csv")) {
@@ -971,5 +992,17 @@ mod tests {
         let none = RunData::default();
         assert_eq!(crate::report::shaders_first_used_in(&none, 0.0, 1e12), None);
         assert!(crate::report::measured_pass_shaders_event(&none, &windows).is_none());
+    }
+
+    /// 1.0.19: a report's stills are read only from inside the run's raw folder.
+    #[test]
+    fn a_still_is_only_a_relative_path_inside_the_run_folder() {
+        let raw = Path::new("C:\\Users\\Alex\\run\\data");
+        assert_eq!(still_under(raw, "stills/kitchen-0.jpg"), Some(raw.join("stills").join("kitchen-0.jpg")));
+        assert!(still_under(raw, "./stills/a.jpg").is_some());
+        for bad in ["../secret.jpg", "stills/../../x.jpg", "stills\\..\\..\\x.jpg", "C:\\Users\\Alex\\Pictures\\x.jpg", "C:x.jpg", "/x.jpg", "\\x.jpg",
+                    "\\\\server\\share\\x.jpg", "\\\\?\\C:\\x.jpg", "", "  "] {
+            assert_eq!(still_under(raw, bad), None, "{bad}");
+        }
     }
 }

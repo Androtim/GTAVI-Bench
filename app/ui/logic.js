@@ -644,15 +644,26 @@
     return rows;
   }
 
+  /** A number the report has, else "not measured" (1.0.19: a missing one was shown as 0.0). */
+  const msOrNot = (v) => (typeof v === "number" && isFinite(v) ? `${v.toFixed(1)} ms` : "not measured");
+  /** One shot's result line: its frame times, or "not measured" when it has none. */
+  function shotLine(s) {
+    const vals = [s.frameTimeMedianMs, s.frameTimeP95Ms, s.frameTimeP99Ms];
+    if (vals.every((v) => typeof v !== "number")) return `${s.name}: not measured (no frame times in its window)`;
+    return `${s.name}: median ${msOrNot(s.frameTimeMedianMs)}, p95 ${msOrNot(s.frameTimeP95Ms)}, p99 ${msOrNot(s.frameTimeP99Ms)}`;
+  }
+  /** Every warning with its reason, one per line ("Warning: CODE: detail"); the bare codes of an older result. */
+  function warningLines(r) {
+    return ((r.flagDetails && r.flagDetails.length ? r.flagDetails : r.flags) || []).map((f) => `Warning: ${f}`);
+  }
+
   /** Result summary lines for the finished run. */
   function resultLines(r) {
     const lines = [];
     if (r.shots && r.shots.length) {
       const measured = r.shots.filter((s) => s.valid).length;
       lines.push(`${measured}/${r.shots.length} shots measured`);
-      for (const s of r.shots) {
-        lines.push(`${s.name}: median ${s.frameTimeMedianMs.toFixed(1)} ms, p95 ${s.frameTimeP95Ms.toFixed(1)} ms, p99 ${s.frameTimeP99Ms.toFixed(1)} ms`);
-      }
+      for (const s of r.shots) lines.push(shotLine(s));
     }
     if (r.loading && r.loading.length) {
       // loading, apart from the shots: load times compare only between equal shader cache states
@@ -666,7 +677,7 @@
       lines.push(`Peak private commit ${fmt.gib(r.privateCommitPeakGib)}, peak working set ${fmt.gib(r.workingSetPeakGib)}`);
     }
     // every flag with its reason, one per line (owner, 2026-12-05: no stealth invalidation)
-    for (const f of (r.flagDetails && r.flagDetails.length ? r.flagDetails : r.flags) || []) lines.push(`Warning: ${f}`);
+    lines.push(...warningLines(r));
     if (r.message) lines.push(r.message);
     return lines;
   }
@@ -691,12 +702,17 @@
     return { title: msg || (cancelled ? "The warm-up was cancelled" : "The warm-up did not complete"), phase: cancelled ? "Cancelled" : "Stopped", runNow: false, openResults: false, copyError: !cancelled, errorText: errorDetails(r) };
   }
 
-  // With the result image shown, the screen keeps one short line above it: why a run did not
-  // complete (the image holds the score, parts, RAM and shots). Nothing for a clean run.
+  // With the result image shown, the screen keeps above it: why a run did not complete (one short
+  // line), then every warning with its reason (1.0.19: the image replaced them; owner, 2026-12-05:
+  // every warning is shown with its reason in the app, no stealth). The image holds the score,
+  // parts, RAM and shots.
   function resultNote(r) {
-    if (r.status === "completed") return [];
-    const why = r.message || (r.status === "cancelled" ? "The test was cancelled." : "");
-    return why ? [String(why).split("\n")[0]] : [];
+    const out = [];
+    if (r.status !== "completed") {
+      const why = r.message || (r.status === "cancelled" ? "The test was cancelled." : "");
+      if (why) out.push(String(why).split("\n")[0]);
+    }
+    return out.concat(warningLines(r));
   }
 
   // "Copy results image" exists only when the image was actually read back (the file is there):
@@ -706,7 +722,7 @@
   }
 
   const api = { copyImageVisible, LABELS, valueLabel, layerView, gameView, shouldCheckCache, cacheBanner, seedText, settingsLine, checkPresetName, suggestPresetName,
-    presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, inputShotAt, streamShotAt, shotBadgesAt, shotBars };
+    presetGroups, presetRow, missing, runDecision, fmt, resultLines, resultNote, shotLine, warningLines, inputShotAt, streamShotAt, shotBadgesAt, shotBars };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BenchLogic = api;
   // The "Hands off the game" card is for a Run (its own warm-up pass included): a warm-up-only job

@@ -5,7 +5,7 @@
 //! measured pass's presents in PresentMon's CSV format, when Bench's present capture or the user's
 //! PresentMon measured) and `<base>-mosaic.jpg` when the stills mosaic is on; then `data/` is
 //! deleted unless raw data is kept (`[output] keep_raw`, the launcher's checkbox, `--keep-raw`),
-//! the run failed or is invalid, or the HTML did not read back. A video (its own checkbox) is
+//! the run failed, no shot was measured, or the HTML did not read back. A video (its own checkbox) is
 //! kept in `data/` either way.
 
 use bench_core::{card, htmlreport, mosaic, runfolder, score};
@@ -170,8 +170,11 @@ fn frames_of(raw: &Path, rep: &Value) -> Option<Value> {
     Some(htmlreport::frame_series(rep, frames, t0, 300))
 }
 
-fn still_path(raw: &Path, rel: &str) -> PathBuf {
-    raw.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
+/// A still's path under `raw` from the report's `recording.video.stills` (1.0.19: only a relative
+/// path that stays inside `raw`, see [`runfolder::still_under`]; any other is left out, and the
+/// report's notes say so).
+fn still_path(raw: &Path, rel: &str) -> Option<PathBuf> {
+    runfolder::still_under(raw, rel)
 }
 
 /// The result image of a report (backdrop: the run's own game still in `raw`, when there).
@@ -194,7 +197,7 @@ pub fn thumbs_of(rep: &Value, raw: &Path) -> Vec<(String, Vec<u8>)> {
         .filter_map(Value::as_str)
         .filter_map(|rel| {
             let id = bench_core::runfolder::still_shot_id(rel)?;
-            bench_win::imageio::thumbnail(&still_path(raw, rel), THUMB_W).ok().map(|b| (id, b))
+            bench_win::imageio::thumbnail(&still_path(raw, rel)?, THUMB_W).ok().map(|b| (id, b))
         }).collect()
 }
 
@@ -217,7 +220,7 @@ const BACKDROP_W: u32 = 1920;
 pub fn render_mosaic(rep: &Value, raw: &Path, out: &Path) -> Result<Option<PathBuf>, String> {
     let mut imgs = vec![];
     for (rel, label) in mosaic::tiles(rep) {
-        let p = still_path(raw, &rel);
+        let Some(p) = still_path(raw, &rel) else { continue };
         if let Ok(img) = bench_win::imageio::decode(&p) {
             imgs.push((label, img));
         }
@@ -231,18 +234,30 @@ pub fn render_mosaic(rep: &Value, raw: &Path, out: &Path) -> Result<Option<PathB
     }
 }
 
-/// Write `html` and check it reads back: the same report, the same image.
+/// Write `html` and check it reads back: the same report, the same image. 1.0.19: written to a
+/// temporary file beside `path`, read back from there, and only then renamed over `path`, so a
+/// failed write or check never touches the file already there (`report --from` rewrites a run's
+/// HTML, after a normal run the only copy of its data). The temporary file is removed on failure.
 fn write_checked(path: &Path, html: &str, rep: &Value, png: Option<&[u8]>) -> Result<(), String> {
-    std::fs::write(path, html).map_err(|e| format!("{}: {e}", path.display()))?;
-    let back = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let r = htmlreport::extract_report(&back)?;
-    if &r != rep {
-        return Err("the report read back from the HTML differs from report.json".into());
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "report.html".into());
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let check = || -> Result<(), String> {
+        std::fs::write(&tmp, html).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        let back = std::fs::read_to_string(&tmp).map_err(|e| e.to_string())?;
+        let r = htmlreport::extract_report(&back)?;
+        if &r != rep {
+            return Err("the report read back from the HTML differs from report.json".into());
+        }
+        if htmlreport::extract_assets(&back).card_png.as_deref() != png {
+            return Err("the result image read back from the HTML differs".into());
+        }
+        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let r = check();
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    if htmlreport::extract_assets(&back).card_png.as_deref() != png {
-        return Err("the result image read back from the HTML differs".into());
-    }
-    Ok(())
+    r
 }
 
 /// How many shots of the report were measured in full: frames recorded over a window, not cut short.
@@ -302,6 +317,7 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
         return fin;
     };
     score::attach(&mut rep);
+    note_unsafe_stills(&mut rep);
     push_note(&mut rep, &format!("result image fonts: {}", card::fonts_used().join(", ")));
     // the frame-time log in PresentMon's format beside the HTML (kept), the whole capture's in
     // data/ (goes with it); without a measured capture the record says why (docs/DESIGN.md)
@@ -370,8 +386,13 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
         Some(format!("the run did not complete ({})", opt.failure.as_deref().unwrap_or("reason not recorded")))
     } else if opt.report_problems {
         Some("the report did not pass its schema check (report-problems.txt)".to_string())
-    } else if !valid {
-        Some("the run is not valid".to_string())
+    } else if !valid || recorded_in_full(&rep) == 0 {
+        // 1.0.19: no validity verdict in words a user reads; what is missing, and why it is kept
+        Some(if recorded_in_full(&rep) == 0 {
+            "no shot was measured in full (no frame times in a whole shot window), so the raw files are kept to look into".to_string()
+        } else {
+            "the report was written by an older Bench that tagged the run (its numbers still count)".to_string()
+        })
     } else {
         None
     };
@@ -410,6 +431,20 @@ fn finalize_inner(run_dir: &Path, opt: &Options) -> Finalized {
     fin.report = rep_path.is_file().then_some(rep_path);
     fin.display = Some(score::display(&rep));
     fin
+}
+
+/// 1.0.19: the report's listed stills that are not a path inside the run folder (`..`, a root, a
+/// drive): left out of the image, the HTML and the mosaic, and named in the report's notes once.
+fn note_unsafe_stills(rep: &mut Value) {
+    let bad: Vec<String> = rep.pointer("/recording/video/stills").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str).filter(|s| runfolder::still_under(Path::new("."), s).is_none()).map(String::from).collect();
+    if bad.is_empty() {
+        return;
+    }
+    let note = format!("stills left out (not a path inside the run folder): {}", bad.join(", "));
+    if !rep["notes"].as_array().is_some_and(|a| a.iter().any(|n| n.as_str() == Some(note.as_str()))) {
+        push_note(rep, &note);
+    }
 }
 
 fn push_note(rep: &mut Value, note: &str) {
@@ -469,6 +504,7 @@ pub fn regenerate(html_path: &Path, tool: &str) -> Result<(PathBuf, PathBuf, Val
     let mut rep = htmlreport::extract_report(&text)?;
     let mut assets = htmlreport::extract_assets(&text);
     score::attach(&mut rep);
+    note_unsafe_stills(&mut rep);
     let dir = html_path.parent().unwrap_or(Path::new("."));
     let raw = dir.join(DATA);
     // the stills in data/ when kept, else the backdrop embedded in the HTML
@@ -568,6 +604,52 @@ mod tests {
         let mut v: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         v.sort();
         v
+    }
+
+    /// 1.0.19: `report --from` rewrote the run's HTML in place; a failed write or read-back never
+    /// touches the file already there now, and leaves no temporary file.
+    #[test]
+    fn a_failed_rewrite_leaves_the_html_as_it_was() {
+        let d = tmp("atomic");
+        let p = d.join("GTAVI-Bench victory.html");
+        let mut rep = report(true);
+        score::attach(&mut rep);
+        let first = htmlreport::render(&rep, &htmlreport::Assets::default());
+        std::fs::write(&p, &first).unwrap();
+        // a check that fails (another report than the one embedded): the original stays
+        let other = report(false);
+        assert!(write_checked(&p, &htmlreport::render(&rep, &htmlreport::Assets::default()), &other, None).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), first);
+        assert_eq!(top(&d), vec!["GTAVI-Bench victory.html".to_string()], "no temporary file left");
+        // a good one replaces it
+        let mut rep2 = rep.clone();
+        rep2["notes"] = json!(["rewritten"]);
+        score::attach(&mut rep2);
+        let second = htmlreport::render(&rep2, &htmlreport::Assets::default());
+        write_checked(&p, &second, &rep2, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), second);
+        assert_eq!(top(&d).len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 1.0.19: a report's stills outside its run folder (`..`, a drive, a root) are never read: not
+    /// in the thumbnails, the strip or the mosaic; the notes name them.
+    #[test]
+    fn stills_outside_the_run_folder_are_left_out_with_a_note() {
+        let d = run_folder("unsafestills", true);
+        let outside = d.parent().unwrap().join("secret.jpg");
+        std::fs::copy(d.join("stills").join("a.jpg"), &outside).unwrap();
+        let mut rep = report(true);
+        rep["recording"]["video"]["stills"] = json!(["../secret.jpg", outside.to_string_lossy(), "stills/a.jpg"]);
+        let thumbs = thumbs_of(&rep, &d);
+        assert_eq!(thumbs.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), vec!["a"], "only the still inside the folder");
+        assert_eq!(bench_win::imageio::shot_stills(&rep, &d, 64).len(), 1);
+        note_unsafe_stills(&mut rep);
+        note_unsafe_stills(&mut rep);
+        let notes: Vec<&str> = rep["notes"].as_array().unwrap().iter().filter_map(Value::as_str).filter(|n| n.starts_with("stills left out")).collect();
+        assert_eq!(notes.len(), 1, "named once: {notes:?}");
+        assert!(notes[0].contains("../secret.jpg") && !notes[0].contains("stills/a.jpg"), "{}", notes[0]);
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 
     #[test]
@@ -675,7 +757,7 @@ mod tests {
         let d = run_folder("invalid", false);
         let f = finalize(&d, &opts(false, false, false));
         assert!(d.join("data").join("frames.csv").is_file());
-        assert!(f.raw_note.contains("not valid"), "{}", f.raw_note);
+        assert!(f.raw_note.contains("older Bench") && !f.raw_note.contains("not valid"), "{}", f.raw_note);
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
         let d = run_folder("failed", true);
         let mut o = opts(false, false, false);
