@@ -1,6 +1,6 @@
 {
  "schema": "gtavi-bench/report/1.6.0",
- "report_id": "synthetic-native/indoor/e025d68f6d45",
+ "report_id": "synthetic-native/indoor/e2c06278f17a",
  "generated_utc": "2026-01-01T00:00:00.000Z",
  "generator": {
   "name": "gtavi-bench",

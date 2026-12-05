@@ -2,7 +2,7 @@
 
 > **Shader cache before the run: unknown** (not recorded for this run); warm-up pass: not recorded.
 
-- Report `synthetic-native/indoor/e025d68f6d45` (gtavi-bench/report/1.6.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
+- Report `synthetic-native/indoor/e2c06278f17a` (gtavi-bench/report/1.6.0), generated 2026-01-01T00:00:00.000Z by gtavi-bench 0.1.0
 - Scenario indoor v1.0.0, path indoor-kitchen v1.0.0 (scouted), preset series-x-default v1.1.0 (custom from series-x-default 1.1.0, settings 53dc42f10f9a)
 - Settings used: series-x, 2560x1440, dlss quality, framegen off, cap none, windowed (DIFFERS: framegen: run 'off', wanted '2x'; window_mode: run 'windowed', wanted 'borderless') CUSTOM: framegen off -> 2x, window_mode windowed -> borderless
 - Port profile victory (reference), exe ff4c043cc3d8, commit 0123abc; game build 1.0.2.1 exe ff4c043cc3d8; GPU Synthetic GPU
