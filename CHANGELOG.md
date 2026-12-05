@@ -12,7 +12,8 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 - **A warning before Run when NVIDIA's shader heap is too small for larp** (`NV_SHADER_HEAP_DEFAULT`).
   - Driver setting `0x001ABC0F` is the address space NVIDIA's driver reserves for compiled shaders: 512 MB for DirectX 12 when nothing sets it. larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against "device lost" crashes after some minutes of play.
-  - Before Run, Bench reads the value for the port's own program name (`larp.exe`, not the game's exe): its driver profile's value, else the global profile's, else the default. Read only: Bench never changes a driver setting.
+  - Before Run, Bench reads the value for the port's own program (`larp.exe`, not the game's exe), looked up by its full path, then by its name: its driver profile's value, else the global profile's, else the driver's base or default value, each worded as what it is. Read only: Bench never changes a driver setting.
+  - When two driver profiles name the program (for different folders), the warning says the value could not be told, and why. Both NVAPI setting layouts are read (older and newer drivers); the driver library is loaded once per Bench process.
   - Below 1024 MB, the launcher and `launch` (plan) show the warning, saying what the value is now, what larp's authors advise and how to set it (NVIDIA Profile Inspector, or `larp nv-profile` on larp versions that have it).
   - It is a warning only: the run goes ahead, and the report and the result card list it with its reason. It never refuses a run, makes a shot invalid or touches the score.
   - No NVIDIA card, or a driver that can't be read: no warning; the run's events say it was not checked and why.
@@ -22,7 +23,15 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Changed
 
-- larp: Bench passes `-- -skipToIIS` after its switches, as larp's release launcher does, so the intro video is skipped (new profile key `[launch] argv_tail`). **Unverified in game.**
+- larp: Bench passes `-- -skipToIIS` after its switches, as larp's release launcher does, so the intro video is skipped (new profile key `[launch] argv_tail`). It always comes last, after any `--port-env` or pre-warm `--set` pairs, and is not added when a command line is given in full. **Unverified in game.**
+- larp: `LARP_FSR_PATH` (the port's own program folder) uses backslashes on Windows.
+- larp: the pad script that presses A on the title screen now lasts 30 minutes (a press every 30 s), as long as Bench waits for the world on a warm-up pass; it ended at 20 minutes before. A test keeps it as long as Bench's waits.
+- larp: "no frame-rate cap" is `LARP_FRAME_RATE=1000`, the highest larp takes (it refuses 0, and leaving it unset keeps the cap of the title's own settings). It was run at 60 and flagged before. **Unverified in game**, including how the game runs above 60 fps.
+- larp: a pipeline list with no compiled pipelines yet reads "cold" ("no compiled pipelines yet"), not "stale".
+- A launch whose switches or start folder would name your own layer data (the VIctory family's, Leonida's, the owner-layer homes or the port's own prefix folders) is refused before Run, in the launcher, `launch` (plan) and the run alike. The port's program folders and read-only switches are allowed.
+- Showing a plan (the launcher before Run, `launch` without `--run`) no longer writes Bench's folder map; only a run does. `launch` without `--run` honours `--output` for the plan's warnings.
+- `--port-env` treats a port as a locked build only when its profile says the build fixes its settings (`upscaling.fixed_by_build`), not when Bench has no preset setting for it.
+- The unused profile key `[launch] preload_in_stdout` is removed (a preload printed only on the console is known by its lines on every port). A test now fails on any profile key no part of Bench reads, so a misspelt key is caught.
 - larp as a whole is still **unverified in game** (one partial run reached the game window, 1.0.18).
 
 ## [1.0.18] - 2026-12-05
