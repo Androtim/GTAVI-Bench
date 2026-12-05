@@ -4,7 +4,7 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
-## [1.0.7] - Unreleased
+## [1.0.7] - 2026-12-05
 
 ### Changed
 
@@ -29,7 +29,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 - A warm-up pass could wait for the world forever: its waits before the world had no limit, so a run whose world was never detected sat at "waiting for the world" until the game was closed. The window, title-screen and world-entry waits of a warm-up pass now have a limit shown in the launcher and overlay, twice the measured pass's (20 minutes for the world by default). Its settle and drain still end when done.
 - The overlay showed "Warning: Not exact PortWatch:" with nothing after it. Warnings that span several lines are now one line, with their items: "Not exact PortWatch: DLSS Quality → FSR Quality (this port has no DLSS)".
 
-## [1.0.5] - Unreleased
+## [1.0.5] - not released separately; included in 1.0.7
 
 ### Added
 
@@ -44,7 +44,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 - Reading a PresentMon 1.x CSV with display tracking counted its dropped presents as displayed (1.x writes `MsUntilDisplayed` 0 for them): the `Dropped` column now decides.
 
-## [1.0.4] - Unreleased
+## [1.0.4] - 2026-12-04
 
 ### Fixed
 
