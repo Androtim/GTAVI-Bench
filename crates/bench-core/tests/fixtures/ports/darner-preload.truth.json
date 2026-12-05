@@ -1,0 +1,40 @@
+{
+ "run": "20261204-174101-darner-standard-portwatch",
+ "profile": "darner",
+ "log": "stdout.txt",
+ "extra": [],
+ "run_json": {
+  "profile": "darner",
+  "commit": "8a7ff4c02b9616a2a772b2a1389b94cb1d361390",
+  "status": null,
+  "failure": "no frame from the port before the world-entry timeout",
+  "warmup_pass": false,
+  "warm_then_measure": true
+ },
+ "events": [
+  {
+   "event": "launch",
+   "t": 1796402480.237948
+  },
+  {
+   "event": "preload-start",
+   "t": 1796402484.7688837
+  },
+  {
+   "event": "preload-end",
+   "t": 1796402485.0267193,
+   "outcome": "window",
+   "seconds": 0.2672913074493408
+  },
+  {
+   "event": "window",
+   "t": 1796402485.0274882,
+   "after_s": 4.79
+  },
+  {
+   "event": "failed",
+   "t": 1796403476.3034017,
+   "reason": "no frame from the port before the world-entry timeout"
+  }
+ ]
+}

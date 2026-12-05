@@ -1,0 +1,153 @@
+Preloading shaders: every shader of the title is translated, then the pipelines the game
+1000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 6 s
+2000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 7 s
+3000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 9 s
+4000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 10 s
+5000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 11 s
+6000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 11 s
+7000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 13 s
+8000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 13 s
+9000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 14 s
+10000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 15 s
+11000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 17 s
+12000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 19 s
+13000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 21 s
+14000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 24 s
+15000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 25 s
+16000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 26 s
+17000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 29 s
+18000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 31 s
+19000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 33 s
+20000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 37 s
+21000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 39 s
+22000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 45 s
+23000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 67 s
+24000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 90 s
+25000 shaders in the cache, file 27 of 34 (79 %, 84 % of bytes), 91 s
+25772 shaders in the cache, 213 do not translate, 92 s
+88825 pipelines known, 88825 to warm, named in 3.6 s (18 have no host pipeline here); 0 made before by what is in them (b6a9e8322b6afb76, on NVIDIA GeForce RTX 5070 Ti), 12194 the same as another, 0 bad; 76631 to make, 16 processes
+200 of 76631, 20 s
+400 of 76631, 35 s
+600 of 76631, 50 s
+800 of 76631, 65 s
+1000 of 76631, 78 s
+1200 of 76631, 92 s
+1400 of 76631, 105 s
+1600 of 76631, 120 s
+1800 of 76631, 132 s
+2000 of 76631, 144 s
+2200 of 76631, 159 s
+2400 of 76631, 176 s
+2600 of 76631, 192 s
+2800 of 76631, 206 s
+3000 of 76631, 222 s
+3200 of 76631, 239 s
+3400 of 76631, 252 s
+3600 of 76631, 261 s
+3800 of 76631, 269 s
+4000 of 76631, 274 s
+4200 of 76631, 279 s
+4400 of 76631, 284 s
+4600 of 76631, 290 s
+4800 of 76631, 296 s
+5000 of 76631, 301 s
+5200 of 76631, 307 s
+5400 of 76631, 312 s
+5600 of 76631, 317 s
+5800 of 76631, 325 s
+6000 of 76631, 331 s
+6200 of 76631, 336 s
+6400 of 76631, 341 s
+6600 of 76631, 348 s
+6800 of 76631, 354 s
+7000 of 76631, 360 s
+7200 of 76631, 365 s
+7400 of 76631, 371 s
+7600 of 76631, 375 s
+7800 of 76631, 379 s
+8000 of 76631, 387 s
+8200 of 76631, 394 s
+8400 of 76631, 399 s
+8600 of 76631, 406 s
+8800 of 76631, 412 s
+9000 of 76631, 416 s
+9200 of 76631, 423 s
+9400 of 76631, 428 s
+9600 of 76631, 433 s
+9800 of 76631, 441 s
+10000 of 76631, 446 s
+10200 of 76631, 452 s
+10400 of 76631, 458 s
+10600 of 76631, 462 s
+10800 of 76631, 468 s
+11000 of 76631, 473 s
+11200 of 76631, 482 s
+11400 of 76631, 487 s
+11600 of 76631, 491 s
+11800 of 76631, 495 s
+12000 of 76631, 501 s
+12200 of 76631, 507 s
+12400 of 76631, 514 s
+12600 of 76631, 520 s
+12800 of 76631, 526 s
+13000 of 76631, 531 s
+13200 of 76631, 535 s
+13400 of 76631, 542 s
+13600 of 76631, 547 s
+13800 of 76631, 552 s
+14000 of 76631, 557 s
+14200 of 76631, 562 s
+14400 of 76631, 569 s
+14600 of 76631, 574 s
+14800 of 76631, 580 s
+15000 of 76631, 586 s
+15200 of 76631, 591 s
+15400 of 76631, 597 s
+15600 of 76631, 603 s
+15800 of 76631, 609 s
+16000 of 76631, 616 s
+16200 of 76631, 622 s
+16400 of 76631, 628 s
+16600 of 76631, 634 s
+16800 of 76631, 638 s
+17000 of 76631, 644 s
+17200 of 76631, 648 s
+17400 of 76631, 657 s
+17600 of 76631, 663 s
+17800 of 76631, 669 s
+18000 of 76631, 674 s
+18200 of 76631, 680 s
+18400 of 76631, 686 s
+18600 of 76631, 693 s
+18800 of 76631, 700 s
+19000 of 76631, 707 s
+19200 of 76631, 715 s
+19400 of 76631, 722 s
+19600 of 76631, 729 s
+19800 of 76631, 734 s
+20000 of 76631, 740 s
+20200 of 76631, 747 s
+20400 of 76631, 753 s
+20600 of 76631, 759 s
+20800 of 76631, 764 s
+21000 of 76631, 769 s
+21200 of 76631, 776 s
+21400 of 76631, 784 s
+21600 of 76631, 789 s
+21800 of 76631, 795 s
+22000 of 76631, 806 s
+22200 of 76631, 812 s
+22400 of 76631, 818 s
+22600 of 76631, 823 s
+22800 of 76631, 830 s
+23000 of 76631, 837 s
+23200 of 76631, 843 s
+23400 of 76631, 851 s
+23600 of 76631, 859 s
+23800 of 76631, 866 s
+24000 of 76631, 872 s
+24200 of 76631, 878 s
+24400 of 76631, 885 s
+24600 of 76631, 891 s
+24800 of 76631, 897 s
+The preload was stopped; what it made is kept. Not starting the game.

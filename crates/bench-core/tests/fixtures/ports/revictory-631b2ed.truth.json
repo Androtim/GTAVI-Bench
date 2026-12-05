@@ -1,0 +1,57 @@
+{
+ "run": "20261204-143531-revictory-standard-series-x-4k-dlaa-warmup",
+ "profile": "revictory",
+ "log": "stdout.txt",
+ "extra": [
+  "prewarm-1-shaders.txt",
+  "prewarm-2-warm.txt"
+ ],
+ "run_json": {
+  "profile": "revictory",
+  "commit": "631b2ed4f2c3e41b7115198913c857a9310389c7",
+  "status": null,
+  "failure": null,
+  "warmup_pass": true,
+  "warm_then_measure": null
+ },
+ "events": [
+  {
+   "event": "preload-start",
+   "t": 1796391415.2744708
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796391418.6001415,
+   "phase": "translate-done",
+   "seconds": 80.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796391419.1384566
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796391541.5137253
+  },
+  {
+   "event": "launch",
+   "t": 1796391541.7174587
+  },
+  {
+   "event": "window",
+   "t": 1796391542.8169937,
+   "after_s": 1.1
+  },
+  {
+   "event": "first_3d_frame",
+   "t": 1796391592.397,
+   "source": "stats line draws"
+  },
+  {
+   "event": "ready",
+   "t": 1796391615.317,
+   "method": "automatic",
+   "source": "stats line"
+  }
+ ]
+}

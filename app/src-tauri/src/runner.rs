@@ -4605,20 +4605,32 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             "closing");
 
     // ---- close (always: keep the evidence). Every step is bounded; the watchdog is the last resort.
-    {
+    // Each step is said under the final message with its time so far (the run screen and the
+    // overlay tick it), never a still screen while the tools, the recorder and the game stop.
+    let close_t0 = Instant::now();
+    let final_status = {
         let n = pr.shot_count;
-        let final_status = match &failure {
+        match &failure {
             None if warmup_pass => st::Status { stage: st::Stage::Done, result: Some(format!("{}. {}", warm_done_line(warm_sum.borrow().as_ref()),
                 if ctx.warm_only { "The game closes now." } else { "The game closes now; the measured run starts next." })), ..Default::default() },
             None => st::Status { stage: st::Stage::Done, result: Some(format!("all {n} shot{} recorded. The game will close now.", if n == 1 { "" } else { "s" })), ..Default::default() },
             Some(e) if e == "cancelled" => st::Status { stage: st::Stage::Failed, result: Some("cancelled. The game will close now.".into()), ..Default::default() },
             Some(e) => st::Status { stage: st::Stage::Failed, result: Some(format!("{e}. The game will close now.")), ..Default::default() },
-        };
-        pr.send(RunPhase::Closing, "Closing the game", Some("asking the game to close".into()), None, None, None, Some(f(&tmo, "close_graceful_s")), final_status);
+        }
+    };
+    let close_status = |what: &str| st::Status { waiting_for: Some(what.into()), wait_so_far_s: Some(close_t0.elapsed().as_secs_f64()), ..final_status.clone() };
+    macro_rules! closing {
+        ($what:expr) => {{
+            let what: &str = $what;
+            wd.note(what);
+            pr.send(RunPhase::Closing, "Closing the game", Some(what.into()), None, None, None, None, close_status(what));
+        }};
     }
+    pr.send(RunPhase::Closing, "Closing the game", Some("asking the game to close".into()), None, None, None, Some(f(&tmo, "close_graceful_s")),
+            close_status("starting"));
     let (external_tools, present_trace) = match ext_tools.take() {
         Some(x) => {
-            wd.note("stopping PresentMon and nvidia-smi");
+            closing!("stopping PresentMon and nvidia-smi");
             let dir = run_dir.clone();
             let (e, t) = match bounded("external-tools", Duration::from_secs(60), move || x.finish(&dir)) {
                 Ok(r) => r,
@@ -4639,7 +4651,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     };
     readback_stop.store(true, Ordering::SeqCst);
     if let Some(t) = readback.take() {
-        wd.note("stopping the camera path player");
+        closing!("stopping the camera path player");
         match join_bounded(t, Duration::from_secs(10)) {
             Some(r) => {
                 let r = r.unwrap_or(json!({}));
@@ -4655,7 +4667,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     *undo.lock().unwrap_or_else(|e| e.into_inner()) = bench_win::camera::UndoPlan::default();
     if let Some(mut p) = pin.take() {
         if proc.running() {
-            wd.note("putting the camera and clock back");
+            closing!("putting the camera and clock back");
             let clock_held = p.clock_before.is_some();
             let r = p.restore();
             if clock_held {
@@ -4663,7 +4675,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             }
         }
     }
-    wd.note("unmuting the game");
+    closing!("unmuting the game");
     mute_stop.store(true, Ordering::SeqCst);
     if join_bounded(muter, Duration::from_secs(5)).is_none() {
         pr.warnings.push("the mute keeper did not stop within 5 s".into());
@@ -4679,18 +4691,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         ev.ev(json!({"event": "mute", "muted_sessions": m.0, "attempts": m.1, "unmuted_sessions": unmute.sessions, "error": m.2.clone().or(unmute.error.clone())}));
     }
     if let Some(g) = win_guard.take() {
-        wd.note("giving the game window its minimize box back");
+        closing!("giving the game window its minimize box back");
         // bounded inside (2 s); its own window-guard-end event says what was given back
         if !g.stop() {
             ev.ev(json!({"event": "window-guard-end", "error": "the guard did not stop within 2 s (the game window did not answer); left behind"}));
         }
     }
-    wd.note("asking the game to close");
+    closing!("asking the game to close");
     // bounded inside: the close request, `close_graceful_s`, then the process is stopped
     let close = winproc::close_gracefully_with(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")), close_method);
     // the overlay showed the final message until the game closed
     if let Some(o) = pr.overlay.take() {
-        wd.note("closing the overlay");
+        closing!("closing the overlay");
         if let Some(e) = o.failure() {
             overlay_status = "failed".into();
             ev.ev(json!({"event": "overlay", "status": "failed", "error": e, "note": "turned off; the run went on without it"}));
@@ -4713,7 +4725,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     }
     // the collectors stopped by themselves when the game exited; this collects their counts
     if let Some(mut s) = sampler.take() {
-        wd.note("stopping the collectors");
+        closing!("stopping the collectors");
         let r = s.stop();
         ev.ev(json!({"event": "sampler", "samples": r["samples"], "interval_s": r["interval_s"], "collectors": r["collectors"]}));
     }
@@ -4721,7 +4733,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                       watch.as_ref()), "closed");
     let mut video_result = Value::Null;
     if let Some(r) = recorder.take() {
-        wd.note("stopping the video recorder");
+        closing!("stopping the video recorder");
         // bounded inside (`[video]` stop timeout for the MP4, then the stills); the outer bound
         // covers the stills and a stop that never returned
         let limit = ctx.video_opt.stop_timeout + Duration::from_secs(90);

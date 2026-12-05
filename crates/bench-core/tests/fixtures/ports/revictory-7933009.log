@@ -1,0 +1,120 @@
+00:22:40.818 INFO  [app] PC upscaler: the sizes this profile gives (VICTORY_OUTPUT if set; else the stock 4K frontend on Series X and 1920x1080, written, on Series S) console="Series X" preset="quality" expected_render=[2560, 1440] output=[3840, 2160]
+00:22:44.126 INFO  [pipe] title pipelines known from earlier runs pipelines=88559 shaders=19104
+00:22:44.326 INFO  [hle] BENCH_START: starting automated benchmark runner spec=C:\Users\Alex\Documents\GTAVI-Bench\20261205-002020-revictory-standard-portwatch/layer-bench.toml steps=1
+00:22:44.326 INFO  [hle] BENCH_STEP: waiting for player in 3D world step=1 press_a=true timeout_s=600.0 settle_s=0.0
+00:22:48.473 INFO  [fsr] FidelityFX: upscaler context on the host provider="3.1.6" id=0xf5a5ca1e00c01006 render=[2560, 1440] output=[3840, 2160] flags=0x29
+00:22:49.676 INFO  [gpu] 30.0 fps | 33.3ms (prep 0.3ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=3 | pipe=75 making
+00:22:55.110 INFO  [gpu] 30.6 fps | 32.6ms (prep 0.4ms, gpu 0.0ms, present 0.4ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=7 | pipe=344 making
+00:23:00.180 INFO  [gpu] 29.9 fps | 33.5ms (prep 0.6ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=12 | pipe=344 making
+00:23:05.243 INFO  [gpu] 30.0 fps | 33.3ms (prep 0.4ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=12
+00:23:10.343 INFO  [gpu] 30.0 fps | 33.3ms (prep 0.4ms, gpu 0.0ms, present 0.4ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=14
+00:23:15.442 INFO  [gpu] 30.0 fps | 33.3ms (prep 0.3ms, gpu 0.0ms, present 0.4ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=6
+00:23:19.103 INFO  [hle] BENCH_WORLD_READY: player spawned in world elapsed_s=34.8 x=-2352.64 y=-5530.64 z=7.00 heading=-0.0 in_vehicle=false
+00:23:19.103 INFO  [hle] BENCH_COMPLETE: all steps finished total_s=34.8
+00:23:19.616 INFO  [hle] BENCH_COORDS: player pose (press F9 to save bookmark) x=-2352.64 y=-5530.64 z=7.00 heading=-0.0 in_vehicle=false
+00:23:21.483 INFO  [gpu] 10.0 fps | 100.3ms (prep 7.2ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 0.0ms) | focused=false | draws=19
+00:23:24.650 INFO  [hle] BENCH_COORDS: player pose (press F9 to save bookmark) x=-2347.40 y=-5533.98 z=7.01 heading=-0.0 in_vehicle=false
+00:23:28.915 INFO  [fsr] FidelityFX recorded the title's temporal dispatch provider="3.1.6" render=[2560, 1440] output=[3840, 2160] backing_extents=[Some((2560, 1440)), Some((2560, 1440)), Some((2560, 1440)), None, None, None, Some((3840, 2160))] jitter=[-0.0, -0.0] motion_vector_scale=[1.0, 1.0]
+00:23:31.599 INFO  [gpu] 1.1 fps | 882.0ms (prep 263.3ms, gpu 22.4ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 12.0ms) | focused=false | draws=4831 | pipe=0 making, 1576 dropped, 1 indirect_dropped
+00:23:37.522 INFO  [gpu] 4.6 fps | 217.6ms (prep 179.1ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 56.3ms) | focused=false | draws=18586 | pipe=0 making, 360 dropped, 2 indirect_dropped
+00:23:43.250 INFO  [gpu] 6.1 fps | 162.9ms (prep 148.2ms, gpu 0.0ms, present 1.0ms, idle 0.0ms, thin 0.0ms, readback 55.3ms) | focused=false | draws=15168 | pipe=0 making, 389 dropped, 2 indirect_dropped
+00:23:48.632 INFO  [gpu] 6.4 fps | 155.1ms (prep 133.6ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 56.6ms) | focused=false | draws=15530 | pipe=0 making, 337 dropped, 2 indirect_dropped
+00:23:54.404 INFO  [gpu] 7.3 fps | 136.1ms (prep 106.6ms, gpu 2.4ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 43.1ms) | focused=false | draws=3556 | pipe=0 making, 318 dropped
+00:23:59.408 INFO  [gpu] 7.3 fps | 137.7ms (prep 120.9ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 42.9ms) | focused=false | draws=6776 | pipe=0 making, 294 dropped, 2 indirect_dropped
+00:24:04.704 INFO  [gpu] 6.8 fps | 148.0ms (prep 124.5ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 47.2ms) | focused=false | draws=6995 | pipe=0 making, 310 dropped, 2 indirect_dropped
+00:24:10.010 INFO  [gpu] 7.8 fps | 128.5ms (prep 108.7ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 42.6ms) | focused=false | draws=6991 | pipe=0 making, 315 dropped, 2 indirect_dropped
+00:24:15.304 INFO  [gpu] 7.0 fps | 143.4ms (prep 118.9ms, gpu 0.0ms, present 1.6ms, idle 0.0ms, thin 0.0ms, readback 43.2ms) | focused=false | draws=6856 | pipe=0 making, 423 dropped, 2 indirect_dropped
+00:24:20.599 INFO  [gpu] 7.7 fps | 130.4ms (prep 112.7ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 44.2ms) | focused=false | draws=6920 | pipe=0 making, 304 dropped, 2 indirect_dropped
+00:24:26.050 INFO  [gpu] 8.1 fps | 122.9ms (prep 102.6ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 47.1ms) | focused=false | draws=6726 | pipe=0 making, 317 dropped, 2 indirect_dropped
+00:24:31.294 INFO  [gpu] 8.0 fps | 125.6ms (prep 107.8ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 49.1ms) | focused=false | draws=6945 | pipe=0 making, 313 dropped, 2 indirect_dropped
+00:24:36.460 INFO  [gpu] 8.0 fps | 125.3ms (prep 108.0ms, gpu 0.0ms, present 1.4ms, idle 0.0ms, thin 0.0ms, readback 44.4ms) | focused=false | draws=6307 | pipe=0 making, 272 dropped, 2 indirect_dropped
+00:24:41.963 INFO  [gpu] 8.0 fps | 125.4ms (prep 107.9ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 46.0ms) | focused=false | draws=7192 | pipe=0 making, 314 dropped, 2 indirect_dropped
+00:24:47.378 INFO  [gpu] 8.3 fps | 120.3ms (prep 99.3ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 46.7ms) | focused=false | draws=6971 | pipe=0 making, 316 dropped, 2 indirect_dropped
+00:24:52.851 INFO  [gpu] 8.2 fps | 121.9ms (prep 105.6ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.4ms) | focused=false | draws=6942 | pipe=0 making, 324 dropped, 2 indirect_dropped
+00:24:58.176 INFO  [gpu] 7.9 fps | 125.9ms (prep 109.2ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 41.1ms) | focused=false | draws=7010 | pipe=0 making, 311 dropped, 2 indirect_dropped
+00:25:03.573 INFO  [gpu] 8.6 fps | 116.4ms (prep 100.3ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 40.0ms) | focused=false | draws=6683 | pipe=0 making, 310 dropped, 2 indirect_dropped
+00:25:08.955 INFO  [gpu] 8.3 fps | 120.5ms (prep 103.0ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 41.6ms) | focused=false | draws=6851 | pipe=0 making, 317 dropped, 2 indirect_dropped
+00:25:14.117 INFO  [gpu] 8.0 fps | 125.6ms (prep 108.3ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.4ms) | focused=false | draws=6867 | pipe=0 making, 324 dropped, 2 indirect_dropped
+00:25:19.483 INFO  [gpu] 7.8 fps | 127.6ms (prep 110.9ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 41.0ms) | focused=false | draws=6918 | pipe=0 making, 315 dropped, 2 indirect_dropped
+00:25:24.822 INFO  [gpu] 8.1 fps | 124.2ms (prep 105.8ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.5ms) | focused=false | draws=6889 | pipe=0 making, 309 dropped, 2 indirect_dropped
+00:25:30.221 INFO  [gpu] 8.1 fps | 124.0ms (prep 108.3ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 42.7ms) | focused=false | draws=7163 | pipe=0 making, 309 dropped, 2 indirect_dropped
+00:25:36.371 INFO  [gpu] 1.4 fps | 736.0ms (prep 102.8ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 40.6ms) | focused=false | draws=6454 | pipe=0 making, 309 dropped, 2 indirect_dropped
+00:25:41.826 INFO  [gpu] 8.2 fps | 121.5ms (prep 102.9ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 41.0ms) | focused=false | draws=6925 | pipe=0 making, 304 dropped, 2 indirect_dropped
+00:25:47.173 INFO  [gpu] 7.4 fps | 134.3ms (prep 114.4ms, gpu 0.0ms, present 1.2ms, idle 0.0ms, thin 0.0ms, readback 44.6ms) | focused=false | draws=6857 | pipe=0 making, 318 dropped, 2 indirect_dropped
+00:25:52.301 INFO  [gpu] 7.8 fps | 128.2ms (prep 111.7ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.7ms) | focused=false | draws=6920 | pipe=0 making, 315 dropped, 2 indirect_dropped
+00:25:57.449 INFO  [gpu] 7.5 fps | 134.2ms (prep 107.7ms, gpu 3.4ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 42.1ms) | focused=false | draws=6982 | pipe=0 making, 310 dropped, 2 indirect_dropped
+00:26:02.692 INFO  [gpu] 7.2 fps | 139.4ms (prep 119.7ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 40.9ms) | focused=false | draws=6999 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:26:08.107 INFO  [gpu] 6.4 fps | 156.3ms (prep 134.5ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 45.3ms) | focused=false | draws=6943 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:26:13.402 INFO  [gpu] 7.1 fps | 140.1ms (prep 121.9ms, gpu 0.0ms, present 1.0ms, idle 0.0ms, thin 0.0ms, readback 43.6ms) | focused=false | draws=6919 | pipe=0 making, 313 dropped, 2 indirect_dropped
+00:26:18.686 INFO  [gpu] 8.3 fps | 121.1ms (prep 103.7ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.0ms) | focused=false | draws=6892 | pipe=0 making, 302 dropped, 2 indirect_dropped
+00:26:24.156 INFO  [gpu] 7.7 fps | 130.1ms (prep 110.0ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 41.9ms) | focused=false | draws=6758 | pipe=0 making, 318 dropped, 2 indirect_dropped
+00:26:29.434 INFO  [gpu] 8.3 fps | 120.9ms (prep 103.8ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 42.6ms) | focused=false | draws=6986 | pipe=0 making, 314 dropped, 2 indirect_dropped
+00:26:34.756 INFO  [gpu] 8.3 fps | 120.4ms (prep 101.9ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 41.2ms) | focused=false | draws=6926 | pipe=0 making, 308 dropped, 2 indirect_dropped
+00:26:40.151 INFO  [gpu] 7.8 fps | 127.5ms (prep 109.9ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.6ms) | focused=false | draws=6822 | pipe=0 making, 314 dropped, 2 indirect_dropped
+00:26:45.538 INFO  [gpu] 7.7 fps | 130.1ms (prep 110.4ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 41.9ms) | focused=false | draws=6934 | pipe=0 making, 322 dropped, 2 indirect_dropped
+00:26:50.954 INFO  [gpu] 8.3 fps | 120.7ms (prep 107.1ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.5ms) | focused=false | draws=6978 | pipe=0 making, 316 dropped, 2 indirect_dropped
+00:26:56.327 INFO  [gpu] 8.4 fps | 119.6ms (prep 103.8ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 39.9ms) | focused=false | draws=6861 | pipe=0 making, 308 dropped, 2 indirect_dropped
+00:27:01.740 INFO  [gpu] 8.5 fps | 117.9ms (prep 102.5ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.4ms) | focused=false | draws=7005 | pipe=0 making, 320 dropped, 2 indirect_dropped
+00:27:07.207 INFO  [gpu] 8.3 fps | 120.5ms (prep 104.4ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 41.2ms) | focused=false | draws=6931 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:27:12.555 INFO  [gpu] 8.4 fps | 118.6ms (prep 102.1ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.3ms) | focused=false | draws=7273 | pipe=0 making, 313 dropped, 2 indirect_dropped
+00:27:18.035 INFO  [gpu] 8.2 fps | 122.0ms (prep 103.8ms, gpu 0.0ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 43.5ms) | focused=false | draws=6753 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:27:23.397 INFO  [gpu] 8.4 fps | 119.5ms (prep 101.7ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 46.0ms) | focused=false | draws=7043 | pipe=0 making, 339 dropped, 2 indirect_dropped
+00:27:28.751 INFO  [gpu] 8.4 fps | 119.3ms (prep 102.2ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 41.9ms) | focused=false | draws=7019 | pipe=0 making, 314 dropped, 2 indirect_dropped
+00:27:34.075 INFO  [gpu] 7.8 fps | 129.0ms (prep 107.2ms, gpu 0.0ms, present 1.2ms, idle 0.0ms, thin 0.0ms, readback 44.4ms) | focused=false | draws=6966 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:27:39.438 INFO  [gpu] 7.9 fps | 126.6ms (prep 110.9ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 40.8ms) | focused=false | draws=7119 | pipe=0 making, 327 dropped, 2 indirect_dropped
+00:27:44.763 INFO  [gpu] 7.3 fps | 136.7ms (prep 113.4ms, gpu 0.0ms, present 1.0ms, idle 0.0ms, thin 0.0ms, readback 43.3ms) | focused=false | draws=6893 | pipe=0 making, 306 dropped, 2 indirect_dropped
+00:27:50.062 INFO  [gpu] 7.5 fps | 133.3ms (prep 115.2ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 42.6ms) | focused=false | draws=6900 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:27:55.329 INFO  [gpu] 8.3 fps | 120.2ms (prep 102.0ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 40.1ms) | focused=false | draws=6931 | pipe=0 making, 319 dropped, 2 indirect_dropped
+00:28:00.708 INFO  [gpu] 8.6 fps | 115.8ms (prep 99.0ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 40.7ms) | focused=false | draws=6755 | pipe=0 making, 310 dropped, 2 indirect_dropped
+00:28:06.026 INFO  [gpu] 8.5 fps | 117.8ms (prep 101.7ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 45.2ms) | focused=false | draws=6879 | pipe=0 making, 315 dropped, 2 indirect_dropped
+00:28:11.365 INFO  [gpu] 8.2 fps | 121.5ms (prep 97.7ms, gpu 2.4ms, present 0.9ms, idle 0.0ms, thin 0.0ms, readback 40.2ms) | focused=false | draws=6593 | pipe=0 making, 304 dropped, 2 indirect_dropped
+00:28:16.754 INFO  [gpu] 8.5 fps | 117.9ms (prep 102.3ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.2ms) | focused=false | draws=6907 | pipe=0 making, 311 dropped, 2 indirect_dropped
+00:28:22.136 INFO  [gpu] 8.5 fps | 117.6ms (prep 100.2ms, gpu 0.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 40.6ms) | focused=false | draws=6393 | pipe=0 making, 310 dropped, 2 indirect_dropped
+00:28:27.500 INFO  [gpu] 8.2 fps | 122.6ms (prep 106.6ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.5ms) | focused=false | draws=7050 | pipe=0 making, 313 dropped, 2 indirect_dropped
+00:28:32.785 INFO  [gpu] 8.5 fps | 117.0ms (prep 100.2ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 43.9ms) | focused=false | draws=6861 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:28:38.072 INFO  [gpu] 8.8 fps | 114.1ms (prep 99.2ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.0ms) | focused=false | draws=6762 | pipe=0 making, 318 dropped, 2 indirect_dropped
+00:28:43.381 INFO  [gpu] 8.2 fps | 121.9ms (prep 103.5ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.2ms) | focused=false | draws=6947 | pipe=0 making, 312 dropped, 2 indirect_dropped
+00:28:48.666 INFO  [gpu] 8.8 fps | 114.0ms (prep 97.9ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 45.3ms) | focused=false | draws=6680 | pipe=0 making, 316 dropped, 2 indirect_dropped
+00:28:53.942 INFO  [gpu] 8.5 fps | 118.0ms (prep 96.6ms, gpu 3.0ms, present 0.5ms, idle 0.0ms, thin 0.0ms, readback 40.9ms) | focused=false | draws=6786 | pipe=0 making, 302 dropped, 2 indirect_dropped
+00:28:59.234 INFO  [gpu] 8.4 fps | 119.7ms (prep 102.3ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 39.9ms) | focused=false | draws=6591 | pipe=0 making, 302 dropped, 2 indirect_dropped
+00:29:04.471 INFO  [gpu] 7.6 fps | 131.6ms (prep 112.1ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 48.0ms) | focused=false | draws=6783 | pipe=0 making, 314 dropped, 2 indirect_dropped
+00:29:09.878 INFO  [gpu] 8.4 fps | 119.3ms (prep 103.5ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 41.5ms) | focused=false | draws=6841 | pipe=0 making, 318 dropped, 2 indirect_dropped
+00:29:15.104 INFO  [gpu] 7.8 fps | 128.7ms (prep 109.3ms, gpu 0.0ms, present 1.2ms, idle 0.0ms, thin 0.0ms, readback 49.8ms) | focused=false | draws=7342 | pipe=0 making, 358 dropped, 2 indirect_dropped
+00:29:20.411 INFO  [gpu] 7.4 fps | 134.7ms (prep 107.9ms, gpu 3.4ms, present 1.1ms, idle 0.0ms, thin 0.0ms, readback 44.4ms) | focused=false | draws=6796 | pipe=0 making, 304 dropped, 2 indirect_dropped
+00:29:25.844 INFO  [gpu] 7.9 fps | 126.4ms (prep 106.6ms, gpu 0.0ms, present 0.8ms, idle 0.0ms, thin 0.0ms, readback 48.0ms) | focused=false | draws=6855 | pipe=0 making, 305 dropped, 2 indirect_dropped
+00:29:31.223 INFO  [gpu] 7.4 fps | 134.8ms (prep 114.9ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 44.9ms) | focused=false | draws=6796 | pipe=0 making, 308 dropped, 2 indirect_dropped
+00:29:36.564 INFO  [gpu] 7.9 fps | 127.3ms (prep 109.4ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 42.8ms) | focused=false | draws=6690 | pipe=0 making, 310 dropped, 2 indirect_dropped
+00:29:41.984 INFO  [gpu] 8.4 fps | 118.8ms (prep 103.6ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 41.0ms) | focused=false | draws=6942 | pipe=0 making, 308 dropped, 2 indirect_dropped
+00:29:47.352 INFO  [gpu] 8.2 fps | 122.3ms (prep 106.4ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 40.8ms) | focused=false | draws=6933 | pipe=0 making, 311 dropped, 2 indirect_dropped
+00:29:52.799 INFO  [gpu] 8.3 fps | 119.8ms (prep 103.3ms, gpu 0.0ms, present 0.7ms, idle 0.0ms, thin 0.0ms, readback 46.5ms) | focused=false | draws=6754 | pipe=0 making, 314 dropped, 2 indirect_dropped
+00:29:58.228 INFO  [gpu] 8.2 fps | 121.9ms (prep 105.2ms, gpu 0.0ms, present 0.6ms, idle 0.0ms, thin 0.0ms, readback 46.2ms) | focused=false | draws=6754 | pipe=0 making, 304 dropped, 2 indirect_dropped
+### prewarm-1-shaders.txt
+1000 shaders in the cache, 80 s
+2000 shaders in the cache, 81 s
+3000 shaders in the cache, 83 s
+4000 shaders in the cache, 84 s
+5000 shaders in the cache, 84 s
+6000 shaders in the cache, 84 s
+7000 shaders in the cache, 85 s
+8000 shaders in the cache, 85 s
+9000 shaders in the cache, 86 s
+10000 shaders in the cache, 87 s
+11000 shaders in the cache, 88 s
+12000 shaders in the cache, 88 s
+13000 shaders in the cache, 89 s
+14000 shaders in the cache, 90 s
+15000 shaders in the cache, 90 s
+16000 shaders in the cache, 90 s
+17000 shaders in the cache, 91 s
+18000 shaders in the cache, 91 s
+19000 shaders in the cache, 92 s
+20000 shaders in the cache, 92 s
+21000 shaders in the cache, 93 s
+22000 shaders in the cache, 93 s
+23000 shaders in the cache, 94 s
+24000 shaders in the cache, 95 s
+25000 shaders in the cache, 95 s
+25982 shaders in the cache, 3 do not translate, 95 s
+### prewarm-2-warm.txt
+88559 pipelines known, 2847 made before (c023b6e46834f51f/kept), 0 bad; 20 to make, 1 persistent worker(s) of 23 threads [saving pipeline library]
+20 made in 23 s (0 have no host pipeline, 0 ended their process); 19 came from the driver's cache (under 100 ms), 1 were compiled; ms each: median 17.0, p90 41.8, p99 5229.3, most 5229, sum 6 s

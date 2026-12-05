@@ -1,0 +1,44 @@
+{
+ "run": "20261204-125711-darner-standard-portwatch-warmup",
+ "profile": "darner",
+ "log": "stdout.txt",
+ "extra": [],
+ "run_json": {
+  "profile": "darner",
+  "commit": "8a7ff4c02b9616a2a772b2a1389b94cb1d361390",
+  "status": null,
+  "failure": null,
+  "warmup_pass": true,
+  "warm_then_measure": null
+ },
+ "events": [
+  {
+   "event": "launch",
+   "t": 1796385464.9279084
+  },
+  {
+   "event": "window",
+   "t": 1796385472.0811522,
+   "after_s": 7.153
+  },
+  {
+   "event": "title_detected",
+   "t": 1796385486.318359
+  },
+  {
+   "event": "title-passed",
+   "t": 1796385489.184594
+  },
+  {
+   "event": "first_3d_frame",
+   "t": 1796385523.637272,
+   "source": "frame log draws"
+  },
+  {
+   "event": "ready",
+   "t": 1796385567.605571,
+   "method": "automatic",
+   "source": "stats line"
+  }
+ ]
+}

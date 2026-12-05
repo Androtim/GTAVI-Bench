@@ -1,0 +1,64 @@
+{
+ "run": "20261204-172010-mandy-standard-portwatch",
+ "profile": "leonida",
+ "log": "play-log.log",
+ "extra": [
+  "prewarm-1-shaders.txt"
+ ],
+ "run_json": {
+  "profile": "leonida",
+  "commit": "d9b618f10150f275c30088e4769c1acbf1d8d689",
+  "status": null,
+  "failure": null,
+  "warmup_pass": false,
+  "warm_then_measure": true
+ },
+ "events": [
+  {
+   "event": "preload-start",
+   "t": 1796401269.6665678
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796401332.886436,
+   "phase": "translate-done",
+   "seconds": 121.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796401332.9304583
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796401332.9335055
+  },
+  {
+   "event": "launch",
+   "t": 1796401359.3409708
+  },
+  {
+   "event": "window",
+   "t": 1796401364.6509616,
+   "after_s": 5.31
+  },
+  {
+   "event": "title_detected",
+   "t": 1796401382.494531
+  },
+  {
+   "event": "title-passed",
+   "t": 1796401397.100788
+  },
+  {
+   "event": "first_3d_frame",
+   "t": 1796401455.336657,
+   "source": "stats line draws"
+  },
+  {
+   "event": "ready",
+   "t": 1796401484.2520835,
+   "method": "warmup-capped",
+   "source": "stats line"
+  }
+ ]
+}

@@ -1,0 +1,67 @@
+{
+ "run": "20261204-164456-hitman-v7-standard-portwatch",
+ "profile": "hitman-v7",
+ "log": "play-log.log",
+ "extra": [
+  "prewarm-1-shaders.txt",
+  "prewarm-2-warm.txt"
+ ],
+ "run_json": {
+  "profile": "hitman-v7",
+  "commit": "b8012aca69653ba7f77af5255168151aa8544f70",
+  "status": null,
+  "failure": null,
+  "warmup_pass": false,
+  "warm_then_measure": true
+ },
+ "events": [
+  {
+   "event": "preload-start",
+   "t": 1796399175.5782597
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796399185.735327,
+   "phase": "translate-done",
+   "seconds": 88.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796399186.3276274
+  },
+  {
+   "event": "preload-start",
+   "t": 1796399188.7840862
+  },
+  {
+   "event": "preload-phase",
+   "t": 1796399188.7846613,
+   "phase": "warm-done",
+   "seconds": 2.0
+  },
+  {
+   "event": "prewarm-command",
+   "t": 1796399189.0081952
+  },
+  {
+   "event": "launch",
+   "t": 1796399214.6842623
+  },
+  {
+   "event": "window",
+   "t": 1796399217.7942426,
+   "after_s": 3.109
+  },
+  {
+   "event": "first_3d_frame",
+   "t": 1796399297.702946,
+   "source": "stats line draws"
+  },
+  {
+   "event": "ready",
+   "t": 1796399328.16667,
+   "method": "warmup-capped",
+   "source": "stats line"
+  }
+ ]
+}
