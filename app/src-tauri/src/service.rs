@@ -114,6 +114,13 @@ pub trait Service: Send + Sync + 'static {
         self.launch_preview(layer, game, preset_id)
     }
 
+    /// `launch --port-env`: the port's own switches for one run, checked against this port's profile
+    /// as the run checks them (upper-cased; `code: "bad-port-env"` with the reason when one is
+    /// refused), so the plan says so before Run. The default takes them as they are.
+    fn check_port_switches(&self, _layer: &Path, asked: &Overrides) -> ServiceResult<Overrides> {
+        Ok(asked.clone())
+    }
+
     /// Every warning a run of `preset_id` with this port and game would start with, worked out as
     /// the run works them out (nothing is started): the launcher shows them before Run and again
     /// on its confirm (owner, 2026-12-05: "why didn't it tell me before the run"). Empty when no

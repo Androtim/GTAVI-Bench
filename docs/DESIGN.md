@@ -182,6 +182,37 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   `portwatch.json` record `gpu_vendor` (detected, used, overridden, source); the evidence stamp
   ends with `TEST: AMD assumed on NVIDIA (GPU_VENDOR_OVERRIDDEN)`; the report flags
   `GPU_VENDOR_OVERRIDDEN` (invalid). A value other than nvidia, amd or intel refuses the run.
+- **Port switches for one run** (`launch --port-env KEY=VALUE`, repeatable; `RunRequest::port_env`).
+  For a port's developer comparing the port's own switches on Bench's fixed shots. Checked in the
+  plan, before Run, and again when the run starts (`runner::port_switches`; refused with
+  `bad-port-env` and the reason). A switch is refused when:
+  - it doesn't carry the profile's prefix (`LONGROAD_`, `DARNER_`, ...), or the profile has none;
+  - the port is a locked build (`capabilities.settings = []` or `upscaling.fixed_by_build`:
+    `victory-locked`). Nothing a locked build drops is passed;
+  - Bench sets it itself: `[launch.env]`, `[launch.set]`, `preload_jobs_env`, `[launch.runtime] env`;
+  - the preset sets it: any `[[map]]` key, the ray-tracing and window switches included. Presets
+    are not changed per run, as `--set` is not;
+  - the shader pre-warm sets it (`[prewarm]` set, cold_env, a command's env, omit_set);
+  - it's a preload or a shader build before the game (a name with `PRELOAD`, `PRECOMPILE` or
+    `PREWARM`). Bench never builds all shaders;
+  - it names a folder or a file (a name ending `_DIR`, `_HOME`, `_FILE`, `_PATH`, `_LOG`,
+    `_CONFIG`, `_CSV`, `_CWD`, `_TIMES` or `_BOOK`), or its value looks like a path (`\`, `/`,
+    `%`, `X:`). The user's own folders and Bench's log readers stay out of reach.
+
+  They go through the profile's `set_flag` where it has one, after the profile's own (`--set
+  NAME=VALUE` last: VIctory's `play` clears inherited switches). Otherwise they go into the launch's
+  environment after the profile's (`runner::apply_port_switches`). They are never saved.
+
+  The run is labelled (warnings, never an invalidation):
+  - a `PORT_SWITCHES_SET` start warning (launcher, overlay, `run.warnings`);
+  - a `port-switches` event and run.json `port_switches`;
+  - the report flag `PORT_SWITCHES_SET` (warn): the port did not run as it ships;
+  - on PortWatch, `preset.match = closest` with a `port_switches` mismatch and `PORTWATCH_CLOSEST`:
+    never an exact PortWatch result.
+
+  The shader cache check doesn't know the switches, and some change the port's translation. So a
+  cache that reads warm is taken as unknown (the plan says so, and `warmup-decision.cache_read`
+  records it): the run asks for `--warm-then-run` or `--no-warmup`.
 - **Output check before the run** (`RealService::portwatch_gate`, also a blocker in the launch
   preview; error code `portwatch-output`). It reads the primary display mode
   (`system.display`, `EnumDisplaySettings`). Desktop 3840x2160: pass. A smaller or unknown
@@ -1514,6 +1545,7 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `PORTWATCH_NO_EVIDENCE` | warn | PortWatch: no evidence picture (capture, fps reading or file missing) |
 | `PORTWATCH_CLOSEST` | warn | PortWatch: the port can't run it exactly; the closest settings were used (not exact PortWatch, never ranked as one) |
 | `GPU_VENDOR_OVERRIDDEN` | warn | the graphics card maker came from the hidden test override (`--gpu-vendor`, `[dev] gpu_vendor`), not the machine |
+| `PORT_SWITCHES_SET` | warn | the run set some of the port's own switches (`launch --port-env`), named in the detail: the port did not run as it ships |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | warn | the run was a shader warm-up pass: discarded by design |

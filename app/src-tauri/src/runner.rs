@@ -651,6 +651,9 @@ pub(crate) struct Ctx {
     gpu_vendor: Value,
     /// The plain-words test-override line, shown as a warning for the whole run (None: no override).
     gpu_vendor_line: Option<String>,
+    /// The port's own switches for this run ([`RunRequest::port_env`], checked in [`start`]): set in
+    /// the launch's environment after the profile's, run.json `port_switches`, flag PORT_SWITCHES_SET.
+    port_env: Overrides,
     /// What the run starts with despite it (owner, 2026-12-04: "Yes, warnings"): `warning` events
     /// ({"code", "text", ...}) for PortWatch not matched and settings skipped.
     start_warnings: Vec<Value>,
@@ -729,6 +732,122 @@ fn warm_expectation(ctx: &Ctx, skip: Option<bench_core::warmskip::SkipCfg>) -> (
     (expect, saved)
 }
 
+/// Words in a switch's name that make it a preload or a build of shaders before the game
+/// (`{P}_PRELOAD`, Darner's `{P}_FIRST_START_PRELOAD`, ...): never passed (owner, 2026-12-05:
+/// "for all layers: never build all shaders", no opt-in).
+const PORT_ENV_PRELOAD_WORDS: [&str; 3] = ["PRELOAD", "PRECOMPILE", "PREWARM"];
+/// Name endings of switches that name a folder or a file (`{P}_CONFIG`, `{P}_LOG`, `{P}_GAME_DIR`,
+/// ...): never passed, so a run's switches can't point the port at the user's own folders or move
+/// the logs Bench reads.
+const PORT_ENV_PATH_ENDINGS: [&str; 10] = ["_DIR", "_HOME", "_FILE", "_PATH", "_LOG", "_CONFIG", "_CSV", "_CWD", "_TIMES", "_BOOK"];
+
+/// Every switch name the profile has Bench set, whatever the settings (upper case): `[launch.env]`,
+/// `[launch.set]`, the preload cap's jobs switch, `[launch.runtime] env`, every settings map's key
+/// (the preset's own switches), and the shader pre-warm's (`[prewarm]` set, cold_env, commands'
+/// env, omit_set).
+fn tool_switches(profile: &layers::Profile) -> Vec<(String, &'static str)> {
+    const OWN: &str = "the tool sets this one itself for every run";
+    const PRESET: &str = "the preset sets this one (presets are not changed per run)";
+    const PREWARM: &str = "the shader pre-warm sets this one";
+    let mut out: Vec<(String, &'static str)> = vec![];
+    let launch = &profile.data["launch"];
+    for t in ["env", "set"] {
+        for k in launch[t].as_object().into_iter().flatten().map(|(k, _)| k) {
+            out.push((k.to_uppercase(), OWN));
+        }
+    }
+    // the preload cap's jobs switch (`[launch] preload_jobs_env`, 1.0.12) and the DLSS runtime's folder
+    for k in [&launch["preload_jobs_env"], &launch["runtime"]["env"]] {
+        if let Some(k) = k.as_str().filter(|s| !s.is_empty()) {
+            out.push((k.to_uppercase(), OWN));
+        }
+    }
+    for m in profile.data["map"].as_array().into_iter().flatten() {
+        if let Some(k) = m["key"].as_str().filter(|s| !s.is_empty()) {
+            out.push((k.to_uppercase(), PRESET));
+        }
+    }
+    fn walk(v: &Value, out: &mut Vec<(String, &'static str)>) {
+        match v {
+            Value::Object(o) => for (k, x) in o {
+                match (k.as_str(), x) {
+                    ("set" | "cold_env" | "env", Value::Object(t)) => out.extend(t.keys().map(|n| (n.to_uppercase(), PREWARM))),
+                    ("omit_set", Value::Array(a)) => out.extend(a.iter().filter_map(|n| n.as_str()).map(|n| (n.to_uppercase(), PREWARM))),
+                    _ => walk(x, out),
+                }
+            },
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    walk(&profile.data["prewarm"], &mut out);
+    out
+}
+
+/// The port's own switches a run asks for (`--port-env`), checked: each an environment variable
+/// with the profile's prefix (`LONGROAD_...`) that Bench never sets itself ([`tool_switches`]: its
+/// home, cache and key file, the preset's settings, the pre-warm's), that builds no shaders before
+/// the game (no preload) and names no folder or file. A locked build (no setting Bench can choose)
+/// takes none. Upper-cased, as Windows treats variable names.
+pub(crate) fn port_switches(profile: &layers::Profile, asked: &Overrides) -> Result<Overrides, String> {
+    if asked.is_empty() {
+        return Ok(Overrides::new());
+    }
+    let prefix = profile.data["prefix"].as_str().unwrap_or("").to_uppercase();
+    if prefix.is_empty() {
+        return Err(format!("The {} profile has no switch prefix: --port-env is for ports with their own switches.", profile.id));
+    }
+    // owner rule: nothing a locked build drops is passed (its `--set` is left out, its switches cleared)
+    let locked = profile.data["upscaling"]["fixed_by_build"] == Value::Bool(true)
+        || profile.data["capabilities"]["settings"].as_array().is_some_and(|a| a.is_empty());
+    if locked {
+        return Err(format!("{} plays its built-in settings and takes no switch from Bench: --port-env is refused for it.", profile.id));
+    }
+    let prefix = format!("{prefix}_");
+    let tool = tool_switches(profile);
+    let mut out = Overrides::new();
+    for (k, v) in asked {
+        let key = k.trim().to_uppercase();
+        if key.len() <= prefix.len() || !key.starts_with(&prefix) || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Err(format!("{k}: a port switch is one of the port's own variables, {prefix}<NAME>."));
+        }
+        if let Some((_, why)) = tool.iter().find(|(n, _)| *n == key) {
+            return Err(format!("{k}: {why}."));
+        }
+        if PORT_ENV_PRELOAD_WORDS.iter().any(|w| key[prefix.len()..].contains(w)) {
+            return Err(format!("{k}: a preload switch: Bench never builds all shaders before the game."));
+        }
+        if PORT_ENV_PATH_ENDINGS.iter().any(|e| key.ends_with(e)) {
+            return Err(format!("{k}: a switch that names a folder or a file is not passed."));
+        }
+        let v = v.trim();
+        let b = v.as_bytes();
+        if v.contains(['\\', '/', '%']) || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') {
+            return Err(format!("{k}={v}: a port switch's value is never a path."));
+        }
+        out.insert(key, v.to_string());
+    }
+    Ok(out)
+}
+
+/// Puts the checked port switches ([`port_switches`]) into a launch, after the profile's own:
+/// through the port's set flag where it has one (VIctory's `play` clears every inherited switch and
+/// takes `--set NAME=VALUE` last), else into its environment. Returns how they went in.
+pub(crate) fn apply_port_switches(argv: &mut Vec<String>, env: &mut IndexMap<String, String>, set_flag: Option<&str>, port_env: &Overrides) -> String {
+    let set_flag = set_flag.filter(|f| !f.is_empty());
+    for (k, v) in port_env {
+        match set_flag {
+            Some(f) => argv.extend([f.to_string(), format!("{k}={v}")]),
+            None => {
+                // one name per variable whatever its case (Windows names are case-insensitive)
+                env.retain(|n, _| !n.eq_ignore_ascii_case(k));
+                env.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    set_flag.unwrap_or("environment").to_string()
+}
+
 pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {
     // everything known before the launch, warnings included: the same plan the launcher showed
     // before Run (plan_warnings)
@@ -740,6 +859,13 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
     }
     let game_exe = game_exe.ok_or_else(|| err("bad-game-folder", "The game folder does not hold the game executable."))?;
     let ctx_profile_family = family_of(&profile.title, &profile.id);
+    let port_env = port_switches(&profile, &req.port_env).map_err(|why| err("bad-port-env", why))?;
+    if !port_env.is_empty() {
+        let list = port_env.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ");
+        start_warnings.push(json!({"code": "PORT_SWITCHES_SET", "switches": port_env,
+            "text": format!("Port switches set for this run: {list}. The port does not run as it ships (report flag PORT_SWITCHES_SET){}.",
+                if pw_plan.is_some() { "; not an exact PortWatch result" } else { "" })}));
+    }
     let overrides = IndexMap::new();
     let portwatch_run = pw_plan.is_some();
     let sid = svc.scenario_id();
@@ -776,7 +902,14 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         }
         Err(why) => bench_core::playseed::skipped_event(&why, bench_win::shadercache::read_stamp(&cache_dir).as_ref()),
     };
-    let cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
+    let mut cache_word = state["state"].as_str().unwrap_or("unknown").to_string();
+    // the cache check does not know the port's switches for this run (--port-env), and some are part
+    // of the port's shader translation: a cache that reads warm is not known to be warm for them, so
+    // the run asks for Warm shaders and run (--warm-then-run) or Run anyway (--no-warmup), as for
+    // any cache not known to be warm
+    if !port_env.is_empty() && cache_word == "warm" {
+        cache_word = "unknown".into();
+    }
     let cold = cache_word != "warm";
     // measured on shaders that are not warm (Run anyway): said from the start (the play cache was
     // copied above when it could be)
@@ -792,6 +925,9 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
             "The shaders aren't warmed for this port: choose Warm shaders and run, or Run anyway (the frame times and score will be wrong).")),
     };
     warmup_decision["play_seed"] = play_seed;
+    if !port_env.is_empty() && state["state"] == "warm" {
+        warmup_decision["cache_read"] = json!("warm, taken as unknown: the port switches set for this run may change the shader translation");
+    }
     // shader pre-warm (docs/DESIGN.md, "Shader pre-warm"): a seed and the port's precompile for a
     // cache that is not warm, only when warming was asked; a Run anyway on a cold cache measures it
     // as it is (owner, 2026-12-04: Run never warms shaders by itself)
@@ -863,6 +999,7 @@ pub fn start(svc: &RealService, req: RunRequest, sink: Arc<dyn RunSink>) -> Serv
         warmup_decision,
         prewarm,
         gpu_vendor: vendor_facts.record(), gpu_vendor_line: vendor_facts.override_line(), start_warnings,
+        port_env,
     };
     let test_desktop = svc.opts.desktop.as_ref().map(|d| d.0);
     let slot_owner = svc.current.clone();
@@ -2661,6 +2798,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     // the port's own preload is capped (1.0.12): its jobs switch, set again after the scrub
     ctx.preload_cap.apply(&mut lp.env);
     ev.ev(json!({"event": "preload-cap", "cap": ctx.preload_cap.record(), "line": ctx.preload_cap.line()}));
+    // the port's own switches for this run (--port-env), never one the tool sets ([`port_switches`]):
+    // through the port's set flag where it has one, after the profile's (VIctory's `play` clears
+    // every inherited switch and takes `--set NAME=VALUE` last), else in its environment after the
+    // profile's, so the pre-launch commands and the game both get them
+    if !ctx.port_env.is_empty() {
+        let through = apply_port_switches(&mut lp.argv, &mut lp.env, prof.data["launch"]["set_flag"].as_str(), &ctx.port_env);
+        ev.ev(json!({"event": "port-switches", "switches": ctx.port_env, "through": through}));
+    }
     // what the run starts with despite it (owner, 2026-12-04: "Yes, warnings"): every warning of
     // the plan (the launcher's list before Run), in its order, on the run screen from the start;
     // the press-A note waits for the title screen. The report's flags and picture read the
@@ -5119,6 +5264,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         });
         // the graphics card maker (a test override makes the report invalid: GPU_VENDOR_OVERRIDDEN)
         meta["gpu_vendor"] = ctx.gpu_vendor.clone();
+        // the port's own switches for this run (report flag PORT_SWITCHES_SET)
+        if !ctx.port_env.is_empty() {
+            meta["port_switches"] = json!(ctx.port_env);
+        }
         // the shader pre-warm: seed, launch changes, preload or pre-launch commands (report shader_cache.prewarm)
         if !pw_rec.borrow().is_null() {
             meta["prewarm"] = pw_rec.borrow().clone();
@@ -6248,6 +6397,77 @@ mod plan_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn port_switches_are_the_ports_own_and_never_the_tools() {
+        let src = bench_core::defs::Source::embedded();
+        let all = bench_core::layers::load_profiles(&src).unwrap();
+        let lr = all.get("longroad").expect("the longroad profile");
+        let asked = |pairs: &[(&str, &str)]| -> crate::dto::Overrides { pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        // none: nothing to check
+        assert!(super::port_switches(lr, &asked(&[])).unwrap().is_empty());
+        // the port's own, upper-cased as Windows treats names
+        let ok = super::port_switches(lr, &asked(&[("longroad_heap_twin", "1"), ("LONGROAD_LEAVE_OUT", "none")])).unwrap();
+        assert_eq!(ok.get("LONGROAD_HEAP_TWIN").map(String::as_str), Some("1"));
+        assert_eq!(ok.get("LONGROAD_LEAVE_OUT").map(String::as_str), Some("none"));
+        // another program's variable, a bare prefix, an odd name: refused
+        for k in ["PATH", "DARNER_HEAP_TWIN", "LONGROAD_", "LONGROAD_A B"] {
+            let e = super::port_switches(lr, &asked(&[(k, "1")])).unwrap_err();
+            assert!(e.contains("LONGROAD_<NAME>"), "{k}: {e}");
+        }
+        // one the tool sets itself for every run (its key file, its cache): refused
+        for k in ["LONGROAD_KEYS_FILE", "LONGROAD_CACHE_DIR", "LONGROAD_PRELOAD_JOBS", "LONGROAD_STREAMLINE_DIR", "longroad_home"] {
+            let e = super::port_switches(lr, &asked(&[(k, "x")])).unwrap_err();
+            assert!(e.contains("sets this one itself"), "{k}: {e}");
+        }
+        // one the preset sets (any settings map's key): presets are not changed per run
+        for k in ["LONGROAD_HW_RT", "LONGROAD_BVH_BUILDER", "LONGROAD_AMBIENT", "LONGROAD_FULLSCREEN"] {
+            let e = super::port_switches(lr, &asked(&[(k, "0")])).unwrap_err();
+            assert!(e.contains("the preset sets this one"), "{k}: {e}");
+        }
+        // a preload or a build of shaders before the game: never (owner: "never build all shaders")
+        let darner = all.get("darner").expect("the darner profile");
+        for (p, k) in [(lr, "LONGROAD_PRELOAD"), (darner, "DARNER_FIRST_START_PRELOAD"), (lr, "LONGROAD_PRECOMPILE_ALL")] {
+            let e = super::port_switches(p, &asked(&[(k, "1")])).unwrap_err();
+            assert!(e.contains("preload switch"), "{k}: {e}");
+        }
+        // a folder or a file, by its name or its value: never (the user's own folders stay out)
+        for k in ["LONGROAD_CONFIG", "LONGROAD_LOG", "LONGROAD_GAME_DIR", "LONGROAD_MENU_CWD", "LONGROAD_TRACE_FILE"] {
+            let e = super::port_switches(lr, &asked(&[(k, "x")])).unwrap_err();
+            assert!(e.contains("names a folder or a file"), "{k}: {e}");
+        }
+        for v in [r"C:\Users\Alex\AppData\Local\longroad", "D:x", "../up", "%LOCALAPPDATA%"] {
+            let e = super::port_switches(lr, &asked(&[("LONGROAD_HEAP_TWIN", v)])).unwrap_err();
+            assert!(e.contains("never a path"), "{v}: {e}");
+        }
+        // a locked build takes nothing Bench decides: refused whatever the name (upper or lower case)
+        let locked = all.get("victory-locked").expect("the victory-locked profile");
+        for k in ["VICTORY_HEAP_TWIN", "victory_heap_twin"] {
+            let e = super::port_switches(locked, &asked(&[(k, "1")])).unwrap_err();
+            assert!(e.contains("takes no switch from Bench"), "{k}: {e}");
+        }
+        // a port with no switch prefix of its own: refused
+        let generic = all.get("generic").expect("the generic profile");
+        assert!(super::port_switches(generic, &asked(&[("VICTORY_X", "1")])).unwrap_err().contains("no switch prefix"));
+    }
+
+    #[test]
+    fn port_switches_go_in_after_the_profiles_own() {
+        let sw: crate::dto::Overrides = [("LONGROAD_HEAP_TWIN".to_string(), "1".to_string())].into_iter().collect();
+        // through the set flag, last on the command line (VIctory's `play` takes --set last)
+        let mut argv = vec!["play".to_string(), "--set".into(), "LONGROAD_KEYS_FILE=k".into()];
+        let mut env = IndexMap::new();
+        assert_eq!(super::apply_port_switches(&mut argv, &mut env, Some("--set"), &sw), "--set");
+        assert_eq!(argv[argv.len() - 2..], ["--set".to_string(), "LONGROAD_HEAP_TWIN=1".to_string()]);
+        assert!(env.is_empty());
+        // no set flag (an empty one counts as none): the environment, one name whatever its case
+        let mut argv = vec!["run".to_string()];
+        let mut env: IndexMap<String, String> = [("longroad_heap_twin".to_string(), "0".to_string())].into_iter().collect();
+        assert_eq!(super::apply_port_switches(&mut argv, &mut env, Some(""), &sw), "environment");
+        assert_eq!(argv, ["run"]);
+        assert_eq!(env.len(), 1);
+        assert_eq!(env.get("LONGROAD_HEAP_TWIN").map(String::as_str), Some("1"));
+    }
 
     #[test]
     fn a_warm_up_wait_before_the_world_always_has_a_cap() {

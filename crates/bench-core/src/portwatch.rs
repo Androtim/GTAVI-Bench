@@ -360,6 +360,7 @@ fn setting_prefix(k: &str) -> &'static str {
         "ray_tracing" => "ray tracing ",
         "frame_cap_fps" => "frame cap ",
         "window_mode" => "window ",
+        "port_switches" => "port switches ",
         _ => "",
     }
 }
