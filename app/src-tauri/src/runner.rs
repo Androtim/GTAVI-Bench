@@ -302,9 +302,10 @@ pub(crate) fn plan_warnings(svc: &RealService, layer: &Path, game: &Path, preset
     let cfg_out = crate::service::Service::load_config(svc).ok().map(|c| c.output_dir).unwrap_or_default();
     let (out_root, _) = svc.out_root(&cfg_out);
     let croot = svc.cache_root(&out_root);
-    let cache_dir = crate::real::cache_dir_for(&croot, &svc.scenario_id(), &plan.profile);
-    let home = croot.join(format!("home-{}", plan.profile.id));
-    let state = svc.cache_state(&plan.profile, Some(&plan.layer_exe), &json!(plan.resolved.settings), &cache_dir, &home);
+    // the port build's own cache and home, as the run would pick them (docs/DESIGN.md, "Cache and home per port")
+    let dirs = svc.port_dirs(&croot, &out_root, &plan.profile, Some(&plan.layer_exe));
+    let (cache_dir, home) = (dirs.cache, dirs.home);
+    let state = svc.cache_state(&plan.profile, Some(&plan.layer_exe), &json!(plan.resolved.settings), &cache_dir, &home, plan.game_exe.as_deref());
     let word = state["state"].as_str().unwrap_or("unknown").to_string();
     let play_copy = word != "warm" && svc.play_offer(&plan.profile, &plan.layer_exe, &cache_dir, &croot, &word).is_ok();
     w.extend(cache_warning(&word, WarmupMode::Ask, play_copy));
