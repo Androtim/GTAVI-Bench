@@ -8,11 +8,15 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ### Added
 
-- `launch --port-env KEY=VALUE` (repeatable): a port's own switches for one run, so a port's developer can compare them on Bench's fixed shots. Only variables with the profile's prefix (`LONGROAD_...`, `DARNER_...`) and none the tool sets itself; they go through the port's `--set` where it has one (VIctory's `play` clears inherited switches), else its environment. Never saved. The run starts with a warning and the report flags `PORT_SWITCHES_SET` (warn), naming them: the port did not run as it ships.
+- `launch --port-env KEY=VALUE` (repeatable; pull request #2 by Lesloo): a port's own switches for one run, so a port's developer can compare them on Bench's fixed shots. They go through the port's `--set` where it has one (VIctory's `play` clears inherited switches), else its environment. Never saved. The run starts with a warning and the report flags `PORT_SWITCHES_SET` (warn), naming them: the port did not run as it ships.
+  - Checked in the plan, before Run (`bad-port-env` with the reason), as the run checks them. Refused: a name without the profile's prefix; any switch for a locked build (`victory-locked`: nothing a locked build drops is passed); a switch Bench, the preset or the shader pre-warm sets (presets are not changed per run, as with `--set`); a preload or shader build before the game (never all shaders); a switch that names a folder or a file, or a value that looks like a path.
+  - On PortWatch a run with port switches is "closest" (`PORTWATCH_CLOSEST`, a warning), never an exact PortWatch result.
+  - The shader cache check doesn't know the switches, so a cache that reads warm is taken as unknown: pass `--warm-then-run` (or `--no-warmup`).
+  - Not run in game with these checks.
 
 ### Fixed
 
-- longroad with ray tracing on: the family's `{P}_BVH_BUILDER=1` is, in longroad, an early software builder its menu calls "slow, broken" that also reserves 3.2 GB up front, while longroad's real ray tracing is the card's own (`LONGROAD_HW_RT=1`, already set). The longroad variant now sets `BVH_BUILDER=0` and turns the stand-in ambient light off (`AMBIENT=0`), as longroad's own launcher does, so its RT runs measure what longroad actually runs. `ray_tracing=software` is refused for longroad with a message.
+- longroad with ray tracing on (pull request #2 by Lesloo): the family's `{P}_BVH_BUILDER=1` is, in longroad, an early software builder its menu calls "slow, broken" that also reserves 3.2 GB up front, while longroad's real ray tracing is the card's own (`LONGROAD_HW_RT=1`, already set). The longroad variant now sets `BVH_BUILDER=0` and turns the stand-in ambient light off (`AMBIENT=0`), as longroad's own launcher does, so its RT runs measure what longroad actually runs (checked against longroad's source at 87feabe; unverified in game through Bench). longroad ray-tracing results from earlier versions are not comparable with later ones. `ray_tracing=software` is skipped for longroad, with a warning. No shipped preset turns ray tracing on.
 
 ## [1.0.16] - 2026-12-05
 

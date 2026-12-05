@@ -497,8 +497,8 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
     let overrides = parse_sets(&a.set)?;
     // Presets are not changed per run: --set is refused here, before anything else is checked.
     svc.effective_settings(&preset, &overrides, None)?;
-    // the port's own switches for this run (checked against the port's prefix when the run starts)
-    let port_env = parse_sets(&a.port_env)?;
+    // the port's own switches for this run, checked below against the port's profile as the run checks them
+    let asked_port_env = parse_sets(&a.port_env)?;
     let det = svc.detect_layer(Path::new(&layer))?;
     print_detection(out, &det)?;
     let g = svc.validate_game_folder(Path::new(&game))?;
@@ -509,10 +509,18 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         writeln!(out, "  {:24} {}{}{}", s.key, s.value, if s.overridden { format!(" (base {})", s.preset_value) } else { String::new() },
             if s.supported_by_layer { "" } else { "  [not applied by this port]" })?;
     }
-    for (k, v) in &port_env {
-        writeln!(out, "  port switch {k}={v}  (this run only: the report is flagged PORT_SWITCHES_SET)")?;
-    }
     let mut blockers = vec![];
+    // refused in the plan, before Run, for the reason the run would give (runner::port_switches)
+    let port_env = match svc.check_port_switches(Path::new(&layer), &asked_port_env) {
+        Ok(p) => p,
+        Err(e) => {
+            blockers.push(format!("port switches: {}", e.message));
+            Overrides::new()
+        }
+    };
+    for (k, v) in &port_env {
+        writeln!(out, "  port switch {k}={v}  (this run only: the report is flagged PORT_SWITCHES_SET, the port does not run as it ships)")?;
+    }
     if det.support.level == SupportLevel::Unsupported {
         blockers.push(format!("port: {}", det.support.reasons.first().cloned().unwrap_or_default()));
     }
@@ -527,12 +535,18 @@ fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, 
         // 1.0.16: the cache under --output, the one the run would use
         let c = svc.check_shader_cache_in(Path::new(&layer), Path::new(&game), &preset, &overrides, a.short, a.output.as_deref())?;
         writeln!(out, "shader cache: {:?}: {}", c.state, c.message)?;
-        let word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Partial => "partial", CacheState::Unknown => "unknown" };
+        let mut word = match c.state { CacheState::Warm => "warm", CacheState::Cold => "cold", CacheState::Stale => "stale", CacheState::Partial => "partial", CacheState::Unknown => "unknown" };
+        // the cache check does not know the port switches, and some change the port's shader
+        // translation: a warm reading is not known to be warm for them (the run decides the same)
+        if !port_env.is_empty() && word == "warm" {
+            word = "unknown";
+            writeln!(out, "shader cache: taken as unknown: the port switches may change the shader translation, which the cache check does not include")?;
+        }
         match crate::runner::warmup_decision(word, warmup) {
             Some((warm, d)) => {
                 writeln!(out, "warm-up pass: {}: {}", if d["warm_then_measure"] == true { "in the same game process" } else if warm { "yes" } else { "no" },
                          d["reason"].as_str().unwrap_or(""))?;
-                if c.state == CacheState::Warm && !matches!(warmup, WarmupMode::Only | WarmupMode::WarmThenMeasure) {
+                if word == "warm" && !matches!(warmup, WarmupMode::Only | WarmupMode::WarmThenMeasure) {
                     warmup = WarmupMode::Proceed;
                 }
             }

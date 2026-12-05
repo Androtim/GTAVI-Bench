@@ -1067,7 +1067,16 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     // (profile [portwatch] render_log). The captured window never decides (owner, 2026-12-04: "look
     // as long as internal res is good then i'm good"). Such a run is never an exact PortWatch result.
     let pw_seen = pw_meta.and_then(|_| crate::portwatch::render_seen_in(&profile, &run.folder));
-    let pw_after = pw_meta.map(|pw| crate::portwatch::found_after_run(pw, &run.events, &pw_mismatches, pw_seen.as_ref())).unwrap_or_default();
+    let mut pw_after = pw_meta.map(|pw| crate::portwatch::found_after_run(pw, &run.events, &pw_mismatches, pw_seen.as_ref())).unwrap_or_default();
+    // the port's own switches set for this run (`launch --port-env`): the port did not run as it
+    // ships, so the run is never an exact PortWatch result (PORTWATCH_CLOSEST, a warning)
+    let port_switches = meta.get("port_switches").and_then(|v| v.as_object()).filter(|m| !m.is_empty())
+        .map(|ps| ps.iter().map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default())).collect::<Vec<_>>().join(", "));
+    if let (Some(_), Some(list)) = (pw_meta, &port_switches) {
+        pw_after.push(crate::portwatch::Mismatch { setting: "port_switches".into(), asked: "none".into(), used: list.clone(),
+            why: format!("port switches set for this run (launch --port-env): {list}; the port did not run as it ships"),
+            plain: "set for this run".into() });
+    }
     let pw_closest = pw_meta.filter(|_| pw_planned.is_some() || !pw_after.is_empty());
     if let Some(used) = pw_closest.and_then(|p| p.get("settings_used")).and_then(|v| v.as_object()) {
         // a setting left to the port's own default is absent there: null here (the schema lists every setting)
@@ -1843,10 +1852,9 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     }
     // The port's own switches set for this run (`launch --port-env`): a developer's comparison of
     // the port's switches, so the port did not run as it ships
-    if let Some(ps) = meta.get("port_switches").and_then(|v| v.as_object()).filter(|m| !m.is_empty()) {
-        let list = ps.iter().map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or_default())).collect::<Vec<_>>().join(", ");
+    if let Some(list) = &port_switches {
         flags.add(FLAG_PORT_SWITCHES, "warn",
-            format!("port switches set for this run: {list}; the port did not run as it ships"), None);
+            format!("port switches set for this run: {list}; the port did not run as it ships{}", if pw_meta.is_some() { " (not an exact PortWatch result)" } else { "" }), None);
     }
     // PortWatch: the picture is the game window on the desktop, which Windows scales down from the
     // port's output on a smaller desktop: noted (info), with the internal resolution the port's log

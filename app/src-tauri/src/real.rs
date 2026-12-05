@@ -1096,6 +1096,14 @@ impl Service for RealService {
         self.launch_preview_in(layer, game, preset_id, None)
     }
 
+    fn check_port_switches(&self, layer: &Path, asked: &Overrides) -> ServiceResult<Overrides> {
+        if asked.is_empty() {
+            return Ok(Overrides::new());
+        }
+        let (det, _, _) = self.detection(layer)?;
+        crate::runner::port_switches(&det.profile, asked).map_err(|why| err("bad-port-env", why))
+    }
+
     fn launch_preview_in(&self, layer: &Path, game: &Path, preset_id: &str, output: Option<&str>) -> ServiceResult<LaunchPreview> {
         let mut out = LaunchPreview::default();
         if !layer.exists() {
