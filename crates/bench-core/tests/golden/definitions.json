@@ -9581,7 +9581,7 @@
      },
      {
       "repo": "github.com/0Arbor0/Arbor-mix",
-      "commit": "fddcfab",
+      "commit": "fddcfab951ca1280f3ed3af478efd98597b70192",
       "note": "v1.0.1, static read 2026-12-05: apps/victory/src/play.rs:1070-1073 clears only std::env::vars_os() names with k.starts_with(\"VICTORY_\") (case-sensitive) outside KEPT; crates/victory-hle/src/modules/gameinput.rs:1507-1551 reads std::env::var_os(\"VICTORY_KEYS_FILE\") (GetEnvironmentVariableW, any case) on the first input poll and logs 'keys are read from a file as it grows'; the release exes Arbor-mix-fps/pw-v1.0.1.exe contain both strings. Unverified in game"
      }
     ]
