@@ -43,6 +43,11 @@ def test_stats_line():
     assert parse_stats_line(line) == {"fps": 52.5, "ms": 19.0, "draws": 4123.0, "making": 2}
     assert parse_stats_line("darner_gpu::host: 60.0 fps, 16.7 ms/frame (...), 3000 draws/frame")["making"] is None
     assert parse_stats_line("frame times: 60 frames, median 16.6 ms") is None
+    # larp 85b5b41 larp-gpu host.rs:12205-12210: "dropped per frame: <d> without a host pipeline (<n> being made)"
+    larp = ("2026-12-05T19:00:00.123456Z  INFO larp_gpu::host: 57.9 fps, 17.3 ms/frame (4.1 ms preparing: copies 0.6 ms "
+            "1.2 MB; 2.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 5210 draws/frame; dropped per frame: 3 without a "
+            "host pipeline (12 being made), 0 indirect executions")
+    assert parse_stats_line(larp) == {"fps": 57.9, "ms": 17.3, "draws": 5210.0, "making": 12}
 
 
 def fake(root: Path, files: dict) -> Path:

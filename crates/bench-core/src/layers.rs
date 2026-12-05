@@ -588,6 +588,8 @@ pub fn launch_plan(profile: &Profile, settings: &IndexMap<String, Value>, p: &La
     let launch = profile.data.get("launch").unwrap_or(&empty);
     let mut vals = IndexMap::new();
     vals.insert("layer_exe".to_string(), p.layer_exe.to_string());
+    // `{layer}`: the port executable's folder (larp's LARP_FSR_PATH names the FSR folder its release ships beside it)
+    vals.insert("layer".into(), std::path::Path::new(p.layer_exe).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
     vals.insert("game_exe".into(), p.game_exe.to_string());
     vals.insert("run".into(), p.run_dir.to_string());
     vals.insert("cache".into(), p.cache_dir.to_string());

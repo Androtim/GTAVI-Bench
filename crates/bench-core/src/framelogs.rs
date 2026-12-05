@@ -36,8 +36,9 @@ pub fn parse_stats_line(line: &str) -> Option<StatsLine> {
         // '(<n> being made)' after the dropped count, in every wording: VIctory and Darner 'dropped <d>
         // draws or dispatches (<n> being made)', longroad, HITMAN-V7 and Leonida 'dropped <d> without
         // a host pipeline (<n> being made)' (defect 30: longroad's count was missed), MiniVI '(<n> being
-        // made, <k> repeat-waits skipped)' (714cf5f host.rs)
-        if let Some(b) = re(&B, r"dropped [\d.]+ [^()]*\((\d+) being made[,)]").captures(&line) {
+        // made, <k> repeat-waits skipped)' (714cf5f host.rs), larp 'dropped per frame: <d> without a host
+        // pipeline (<n> being made)' (larp 85b5b41 larp-gpu host.rs:12205-12210)
+        if let Some(b) = re(&B, r"dropped (?:per frame: )?[\d.]+ [^()]*\((\d+) being made[,)]").captures(&line) {
             out.making = b[1].parse().ok();
         }
         return Some(out);
@@ -412,6 +413,9 @@ mod layer_log_tests {
         // MiniVI 714cf5f host.rs: the count is followed by the repeat-waits it skipped
         let m = "2026-12-05T07:00:00.1Z  INFO victory_gpu::host: 58.0 fps, 17.2 ms/frame (3.0 preparing: copies 1.0 ms 2.0 MB, textures 0.5 ms 1.0 MB; 0.0 on the GPU; 0.1 copying back 0.0 MB), 5100 draws/frame, dropped 3 without a host pipeline (7 being made, 2 repeat-waits skipped) and 0 indirect (0 of all these left out on purpose: ray-tracing passes without the structure builder); heap buffers 1.0 passes 2.0 ms;";
         assert_eq!(parse_stats_line(m).map(|s| (s.fps, s.draws, s.making)), Some((58.0, 5100.0, Some(7))));
+        // larp 85b5b41 larp-gpu host.rs:12205-12210 (its format string; not yet seen in a run)
+        let l = "2026-12-05T19:00:00.123456Z  INFO larp_gpu::host: 57.9 fps, 17.3 ms/frame (4.1 ms preparing: copies 0.6 ms 1.2 MB; 2.0 ms on the GPU; 0.1 ms copying back 0.0 MB), 5210 draws/frame; dropped per frame: 3 without a host pipeline (12 being made), 0 indirect executions";
+        assert_eq!(parse_stats_line(l).map(|s| (s.fps, s.ms, s.draws, s.making)), Some((57.9, 17.3, 5210.0, Some(12))));
         // no count printed: unknown, not zero
         assert_eq!(parse_stats_line("2026-12-04T04:08:08Z  INFO x: 60.0 fps, 16.7 ms/frame, 5000 draws/frame").unwrap().making, None);
     }

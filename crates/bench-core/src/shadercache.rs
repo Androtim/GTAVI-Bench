@@ -273,8 +273,12 @@ pub fn classify(l: &CacheListing, spec: &Value, settings: Option<&Value>, layer_
         let book = format!("{pipes}/{}", spec.get("book").and_then(|v| v.as_str()).unwrap_or("known-pipelines.bin"));
         let prefix = spec.get("compiled_prefix").and_then(|v| v.as_str()).unwrap_or("host-pipelines.bin");
         let book_present = files.iter().any(|e| e.path == book);
-        let compiled: Vec<&&CacheEntry> = files.iter().filter(|e| {
-            e.path.starts_with(&format!("{pipes}/")) && e.path.rsplit('/').next().is_some_and(|n| is_compiled_pipeline(n, prefix)) && e.bytes > 0
+        // `compiled_dir`: a port that keeps one file per compiled pipeline in a folder under the
+        // pipelines folder (larp: `pipelines/blobs/<2 hex>/<rest>`) instead of prefixed files
+        let compiled_dir = spec.get("compiled_dir").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+        let compiled: Vec<&&CacheEntry> = files.iter().filter(|e| match compiled_dir {
+            Some(d) => e.path.starts_with(&format!("{pipes}/{d}/")) && e.bytes > 0,
+            None => e.path.starts_with(&format!("{pipes}/")) && e.path.rsplit('/').next().is_some_and(|n| is_compiled_pipeline(n, prefix)) && e.bytes > 0,
         }).collect();
         let mut lf = json!({"pipeline_book": book_present, "compiled_pipeline_files": compiled.len(),
                             "compiled_pipeline_bytes": compiled.iter().map(|e| e.bytes).sum::<u64>()});
@@ -702,6 +706,25 @@ mod tests {
         for no in ["host-pipelines.lock", "host-pipelines-10de.lock", "slow-pipelines-10de-2c05.txt", "known-pipelines.bin", "host-pipelines-x.txt"] {
             assert!(!is_compiled_pipeline(no, p), "{no}");
         }
+    }
+
+    #[test]
+    fn compiled_dir_counts_one_file_per_pipeline() {
+        // adapters/larp.toml [shader_cache]: created-pipelines.bin is the list, compiled pipelines
+        // are pipelines/blobs/<2 hex>/<rest> (larp 85b5b41 larp-gpu pipeline/blobs.rs, created.rs)
+        let f = |p: &str, b: u64| CacheEntry { path: p.into(), dir: false, bytes: b };
+        let spec = json!({"kind": "victory-pipelines", "book": "created-pipelines.bin", "compiled_dir": "blobs", "min_bytes": 1048576});
+        let listing = |entries| CacheListing { configured: true, exists: true, entries, ..Default::default() };
+        let cold_list = listing(vec![f("pipelines/created-pipelines.bin", 2 << 20), f("pipelines/created-shaders.bin", 4096), f("pipelines/blobs/ab/empty", 0)]);
+        let v = classify(&cold_list, &spec, None, None, "<cache>");
+        assert_eq!(v["state"], "stale", "the list without compiled pipelines: {v}");
+        assert_eq!(v["evidence"]["layer_files"]["compiled_pipeline_files"], 0);
+        let warm_list = listing(vec![f("pipelines/created-pipelines.bin", 2 << 20), f("pipelines/blobs/ab/cdef0123", 9000),
+                                     f("pipelines/blobs/01/23456789", 7000), f("pipelines/host-pipelines.bin", 5)]);
+        let v = classify(&warm_list, &spec, None, None, "<cache>");
+        assert_eq!(v["state"], "partial", "compiled pipelines, no completed warm-up stamp yet: {v}");
+        assert_eq!(v["evidence"]["layer_files"]["compiled_pipeline_files"], 2, "only files under blobs/ count: {v}");
+        assert_eq!(v["evidence"]["layer_files"]["pipeline_book"], true);
     }
 
     #[test]

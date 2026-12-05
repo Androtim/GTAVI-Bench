@@ -137,7 +137,12 @@ def classify(cache_dir: Path | None, spec: dict | None, layer_exe: Path | None =
         pipes = cache_dir / spec.get("pipelines_dir", "pipelines")
         book = pipes / spec.get("book", "known-pipelines.bin")
         prefix = spec.get("compiled_prefix", "host-pipelines.bin")
-        compiled = [p for p in pipes.rglob("*") if is_compiled_pipeline(p.name, prefix) and p.is_file() and p.stat().st_size > 0] if pipes.is_dir() else []
+        compiled_dir = str(spec.get("compiled_dir") or "").strip()
+        if compiled_dir:   # one file per compiled pipeline in a folder (larp: pipelines/blobs/<2 hex>/<rest>)
+            cdir = pipes / compiled_dir
+            compiled = [p for p in cdir.rglob("*") if p.is_file() and p.stat().st_size > 0] if cdir.is_dir() else []
+        else:
+            compiled = [p for p in pipes.rglob("*") if is_compiled_pipeline(p.name, prefix) and p.is_file() and p.stat().st_size > 0] if pipes.is_dir() else []
         ev["layer_files"] = {"pipeline_book": book.is_file(), "compiled_pipeline_files": len(compiled),
                              "compiled_pipeline_bytes": sum(p.stat().st_size for p in compiled)}
         if marks_dir is not None:

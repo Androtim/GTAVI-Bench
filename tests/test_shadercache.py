@@ -44,6 +44,22 @@ def test_victory_layout_warm_and_stale():
         assert classify(d / "book-only", SPEC)["state"] == "stale"    # the layer's own "made for another version" sign
 
 
+def test_larp_layout_counts_its_blob_files():
+    spec = dict(get_profile("larp").data["shader_cache"])
+    assert spec["compiled_dir"] == "blobs" and spec["book"] == "created-pipelines.bin"
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        put(d / "list-only", "pipelines/created-pipelines.bin", 2 * MIB)
+        put(d / "list-only", "pipelines/host-pipelines.bin", MIB)      # not larp's: never counted
+        s = classify(d / "list-only", spec)
+        assert s["state"] == "stale" and s["evidence"]["layer_files"]["compiled_pipeline_files"] == 0
+        put(d / "warm", "pipelines/created-pipelines.bin", 2 * MIB)
+        put(d / "warm", "pipelines/blobs/ab/cdef0123", 9000)
+        put(d / "warm", "pipelines/blobs/01/23456789", 7000)
+        s = classify(d / "warm", spec)
+        assert s["state"] == "warm" and s["evidence"]["layer_files"]["compiled_pipeline_files"] == 2, s
+
+
 def test_harness_stamp_checks_build_and_settings():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)

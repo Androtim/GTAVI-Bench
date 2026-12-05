@@ -1137,6 +1137,35 @@ mod release_tests {
         assert_eq!(det(&clues("C:/r/c", &[("notes.exe", NONE, NONE)], Some("notes.exe"))).kind, "unrelated");
     }
 
+    /// CNF's larp release (2026-12-05, read statically): bin/larp.exe beside launch.ps1, dlss/ and fsr/;
+    /// LARP_* switches, the timed pad script LARP_INPUT_SCRIPT and no key file (adapters/larp.toml).
+    #[test]
+    fn larp_release_is_its_own_profile_and_presses_a_through_its_pad_script() {
+        let s: &[&str] = &["LARP_CACHE_DIR", "LARP_DATA_DIR", "LARP_INPUT_SCRIPT", "larp-image-", "LARP_UPSCALER_SCALE"];
+        let files: &[(&str, &[&str], &[&str])] = &[("larp/bin/larp.exe", s, &["LARP"]), ("larp/bin/launch.ps1", NONE, NONE),
+            ("larp/bin/dlss/nvngx_dlss.dll", NONE, NONE), ("larp/bin/fsr/amd_fidelityfx_upscaler_dx12.dll", NONE, NONE)];
+        let d = det(&clues("C:/Users/Alex/Downloads", files, None));
+        assert_eq!((d.profile.id.as_str(), d.exe.as_deref(), d.confidence.as_str()), ("larp", Some("larp/bin/larp.exe"), "high"), "{:?}", d.evidence);
+        assert!(d.inferred_prefix.is_none());
+        let d = det(&clues("C:/Users/Alex/larp/bin", &[("larp.exe", s, &["LARP"]), ("launch.ps1", NONE, NONE)], Some("larp.exe")));
+        assert_eq!((d.profile.id.as_str(), d.profile.status.as_str()), ("larp", "unverified"));
+        assert!(d.profile.launchable() && !d.profile.has("key_file_input") && d.profile.has("camera_pin"));
+        let sup = support(&d, &host(), "C:/Users/Alex/larp/bin", None);
+        assert_eq!(sup.level, "partial", "{:?}", sup.reasons);
+        assert!(sup.reasons.iter().any(|r| r.contains("presses A on the title screen itself")), "{:?}", sup.reasons);
+        let ex = crate::layers::launch_extras(&d.profile, &crate::layers::LaunchPaths { layer_exe: "C:/Users/Alex/larp/bin/larp.exe",
+            game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") });
+        let (path, text) = &ex.write_files[0];
+        assert_eq!(path, "R/input-script.txt");
+        assert!(text.lines().any(|l| l == "10s press A") && text.lines().any(|l| l == "1200s press A"), "{text}");
+        assert!(ex.play_log_is_stdout && ex.scrub_env == vec!["LARP_".to_string()]);
+        let plan = crate::layers::launch_plan(&d.profile, &indexmap::IndexMap::new(), &crate::layers::LaunchPaths { layer_exe: "C:/Users/Alex/larp/bin/larp.exe",
+            game_exe: "G/game.exe", run_dir: "R", cache_dir: "C", save_dir: Some("S"), home_dir: Some("H") }, None);
+        assert_eq!(plan.argv, vec!["C:/Users/Alex/larp/bin/larp.exe", "run", "G/game.exe", "--execute"]);
+        assert_eq!(plan.env["LARP_FSR_PATH"], "C:/Users/Alex/larp/bin/fsr");
+        assert_eq!(plan.env["LARP_INPUT_SCRIPT"], "R/input-script.txt");
+    }
+
     /// What Arbor-mix's exe carries of the needles (0Arbor0/Arbor-mix 350fbe0, read from source):
     /// the `play` front-end with a per-frame log, and VICTORY_LOCKED (read by every build).
     const ARBOR: &[&str] = &["Log: ", "VICTORY_BENCH_CSV", "VICTORY_BVH_BUILDER", "VICTORY_CACHE_DIR", "VICTORY_DATA_DIR", "VICTORY_DLSS",

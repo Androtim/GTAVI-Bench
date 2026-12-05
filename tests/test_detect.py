@@ -245,6 +245,32 @@ def test_jaxe_amd_release_is_told_from_the_nvidia_build():
         assert "jaxe-amd" not in [x[0] if isinstance(x, (tuple, list)) else getattr(x, "id", x) for x in (nv.alternatives or [])]
 
 
+def test_larp_release_is_its_own_profile_with_its_pad_script():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        # the release's layout: bin/larp.exe beside launch.ps1, dlss/ and fsr/ (adapters/larp.toml evidence)
+        larp = exe(t / "larp/bin/larp.exe", "LARP_CACHE_DIR", "LARP_DATA_DIR", "LARP_INPUT_SCRIPT", "larp-image-",
+                   "LARP_UPSCALER_SCALE", "LARP_RESOLUTION", "LARP_FRAME_RATE")
+        for rel in ("bin/launch.ps1", "bin/dlss/nvngx_dlss.dll", "bin/fsr/amd_fidelityfx_upscaler_dx12.dll"):
+            (t / "larp" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (t / "larp" / rel).write_bytes(b"placeholder")
+        for target in (larp, t / "larp"):          # the exe, or the release folder it sits under
+            d = det(target)
+            assert (d.profile.id, d.confidence) == ("larp", "high"), (d.profile.id, d.confidence, d.alternatives)
+            assert d.inferred_prefix is None
+        assert d.profile.status == "unverified" and d.profile.launchable and not d.profile.capabilities["key_file_input"]
+        s = support(d, vendors=NVIDIA, platform="windows")
+        assert s["level"] == "partial", s                     # never green before a run in game
+        assert any("the layer presses A on the title screen itself" in r for r in s["reasons"]), s["reasons"]
+        launch = d.profile.data["launch"]
+        assert launch["env"]["LARP_INPUT_SCRIPT"] == "{run}/input-script.txt"
+        script = launch["write_file"][0]
+        assert script["path"] == launch["env"]["LARP_INPUT_SCRIPT"]
+        steps = [ln for ln in script["text"].splitlines() if ln and not ln.startswith("#")]
+        assert steps[0] == "10s press A" and steps[-1] == "1200s press A"
+        assert all(ln.endswith("s press A") and ln.split("s ")[0].isdigit() for ln in steps)   # its script.rs line form
+
+
 def _tree(root: Path, prefix: str) -> Path:
     """A renamed-fork source tree (layercompat): crates, play front-end, example config."""
     p = prefix.lower()

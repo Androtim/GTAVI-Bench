@@ -1,0 +1,321 @@
+# larp (CNF, "Community Enhanced Fork"): a modified VIctory with the `run <game exe> --execute` front-end,
+# LARP_* switches, its own settings table (data\<title>\settings.ini, environment wins), timed pad
+# input from a script file (LARP_INPUT_SCRIPT) and no key file. Read from source and from the
+# 2026-12-05 release's scripts and executable strings; never run by this project. Interfaces only.
+# Every capability below is unverified in game.
+schema = "gtavi-bench/layer-profile/1.0.0"
+id = "larp"
+version = "1.0.0"
+status = "unverified"
+title = "larp (CNF): run --execute, LARP_* switches, timed pad script, 5 s averages"
+prefix = "LARP"
+licence_of_layer = "GPL-3.0-or-later"
+
+[detect]
+exe_names = ["{p}.exe"]
+exe_dirs = ["bin", "target/release"]   # the release keeps larp.exe in bin\ beside launch.ps1
+cargo_crates = ["{p}-gpu", "{p}-hle", "{p}-loader"]
+files = ["apps/{p}/src/run.rs", ".{p}-root"]
+text_markers = { "README.md" = "{P}_" }
+priority = 2
+[detect.exe_strings]            # weights; see adapters/victory.toml
+"{P}_CACHE_DIR" = 2
+"{P}_DATA_DIR" = 2
+"{P}_INPUT_SCRIPT" = 2          # the timed pad script the title press goes through
+"{p}-image-" = 2                # the title image's module name (larp-loader prepare.rs)
+"{P}_UPSCALER_SCALE" = 1
+
+[save]
+data_env = "{P}_DATA_DIR"
+layout = "victory-data"         # <data>/<title id>/{storage,saves} (larp-hle runtime.rs), settings.ini beside storage
+
+[launch]
+supported = true
+argv = ["{layer_exe}", "run", "{game_exe}", "--execute"]
+cwd = "{run}"                   # its release starts it from the package folder; nothing is read from the current folder, but never the user's
+play_log = "stdout"             # tracing to stderr (larp-core logging.rs), settings lines on stdout: stdout.txt holds both
+scrub_env = ["{P}_"]            # the user's own LARP_* switches stay out (its launch.ps1 clears them too)
+make_dirs = ["{home}/localappdata"]
+self_title_press = "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1200 s after the start"
+[launch.env]
+"LOCALAPPDATA" = "{home}/localappdata"   # its default %LOCALAPPDATA%\larp\{cache,data} land in the tool's home if a switch is ever missed
+"NO_COLOR" = "1"
+"{P}_LOG" = "info"
+"{P}_CACHE_DIR" = "{cache}"
+"{P}_DATA_DIR" = "{save}"
+"{P}_INPUT_SCRIPT" = "{run}/input-script.txt"
+"{P}_FSR_PATH" = "{layer}/fsr"  # AMD's FidelityFX DLLs: the release ships them in bin\fsr (launch.ps1); FSR needs the folder named (larp-gpu ffx.rs)
+[[launch.write_file]]           # read once when its input hub starts (larp-hle gameinput/script.rs); a bad line refuses the whole script
+path = "{run}/input-script.txt"
+text = """
+# written by GTAVI-Bench: pad A on slot 0 until the title is passed (larp holds input while its pipeline queue drains)
+10s press A
+15s press A
+20s press A
+25s press A
+30s press A
+35s press A
+40s press A
+45s press A
+50s press A
+55s press A
+60s press A
+65s press A
+70s press A
+75s press A
+80s press A
+85s press A
+90s press A
+95s press A
+100s press A
+105s press A
+110s press A
+115s press A
+120s press A
+125s press A
+130s press A
+135s press A
+140s press A
+145s press A
+150s press A
+155s press A
+160s press A
+165s press A
+170s press A
+175s press A
+180s press A
+185s press A
+190s press A
+195s press A
+200s press A
+205s press A
+210s press A
+215s press A
+220s press A
+225s press A
+230s press A
+235s press A
+240s press A
+250s press A
+260s press A
+270s press A
+280s press A
+290s press A
+300s press A
+310s press A
+320s press A
+330s press A
+340s press A
+350s press A
+360s press A
+370s press A
+380s press A
+390s press A
+400s press A
+410s press A
+420s press A
+430s press A
+440s press A
+450s press A
+460s press A
+470s press A
+480s press A
+490s press A
+500s press A
+510s press A
+520s press A
+530s press A
+540s press A
+550s press A
+560s press A
+570s press A
+580s press A
+590s press A
+600s press A
+630s press A
+660s press A
+690s press A
+720s press A
+750s press A
+780s press A
+810s press A
+840s press A
+870s press A
+900s press A
+930s press A
+960s press A
+990s press A
+1020s press A
+1050s press A
+1080s press A
+1110s press A
+1140s press A
+1170s press A
+1200s press A
+"""
+[launch.runtime]                # NVIDIA's DLSS files: the release ships them in bin\dlss and names the folder (launch.ps1 LARP_DLSS_PATH)
+env = "{P}_DLSS_PATH"
+file = "nvngx_dlss.dll"
+search = ["{parent_env}", "{layer}/dlss", "{layer}"]
+flag = "DLSS_UNAVAILABLE"
+wanted_when = [{ upscaler = "dlss" }, { framegen = ["2x", "3x", "4x"], framegen_type = ["auto", "dlss"] }]
+
+[capabilities]
+settings = ["console_profile", "output_resolution", "upscaler", "upscaler_mode", "framegen",
+            "framegen_type", "frame_cap_fps", "window_mode"]
+key_file_input = ""             # no key file: see notes.input
+live_settings = ""
+camera_pin = "external: in-memory patch of the title's camera publish (camera map), title image (larp-image-*.dll) found by the map's bytes; unverified for larp"
+clock_pin = "external: the title's clock-pause flag (same map); unverified for larp"
+weather_pin = ""
+time_of_day = ""
+teleport = ""
+camera_path_player = ""
+frame_log = ""
+frame_log_summary = "stats-line-5s"           # '<fps> fps, <ms> ms/frame (...), <n> draws/frame; dropped per frame: ...' every 5 s at info
+graceful_close = "sc-close"     # WM_SYSCOMMAND SC_CLOSE ends the title (larp-hle lifecycle.rs: end_title("window closed"))
+effective_settings_readback = ""
+shader_compile_log = "stats-line-being-made"  # the 5 s line's '(<n> being made)'
+
+[shader_cache]                  # larp-gpu pipeline/created.rs, blobs.rs: the list of pipelines the title made, one file per compiled pipeline
+kind = "victory-pipelines"
+pipelines_dir = "pipelines"
+book = "created-pipelines.bin"  # every pipeline the title created in earlier runs: all queued again at the next start, input held until made
+compiled_dir = "blobs"          # pipelines/blobs/<2 hex>/<rest>
+min_bytes = 1048576
+# no [prewarm]: larp's only pre-launch step is `translate`, which translates every shader of the game (never used,
+# owner 2026-12-05: "never build all shaders"); a cold cache is warmed in game (warm-then-run)
+
+[notes]
+input = "no key file, so the tool cannot press A when it sees the title screen. Instead the tool writes a timed pad script (LARP_INPUT_SCRIPT: '<s>s press A' lines, pad slot 0) that presses A on a fixed schedule up to 20 minutes after the start. larp gives the title pads at rest while it holds input for its pipeline queue (gameinput.rs held_at_menu: until the queue has been empty 3 s), so presses in that time are lost and later ones pass the title. Presses after world entry are pad A in the world, before and during the shots (the camera and clock are pinned from outside). Unverified in game: the title may need presses at other moments, and A in the world is assumed harmless."
+frame_rate = "LARP_FRAME_RATE sets the title's own frame-rate field (the frame interval it asks for and the least step of its game clock); its release allows 30, 40 or 60. 'No cap' (frame_cap_fps = 0) is run at 60, the highest its release offers, and flagged as not set by the tool (SETTINGS_UNCONTROLLED)"
+upscaler = "LARP_UPSCALER dlss or fsr with LARP_UPSCALER_SCALE (quality 0.6667, balanced 0.58, performance 0.5, ultra performance 0.3333, DLAA 1); 'title' is LARP_UPSCALER=off (the title's own upscaling at two thirds). No native mode without an upscaler"
+ray_tracing = "no switch: larp's ray tracing fields are untested and have no variable; left to the title (SETTINGS_UNCONTROLLED)"
+intro = "its release passes -skipToIIS after `--` to skip the intro video; the tool does not (its mapped switches follow the arguments), so the intro plays and the input script's presses skip it if the title allows"
+window = "windowed, fitted to the work area, the swap chain at the output size; borderless is only its Alt+Enter toggle"
+cache = "pipelines/created-pipelines.bin and pipelines/blobs/ are what makes a start fast; images/, shaders/ and dstorage/ are the other cache folders. No play-cache seeding (its own cache is the package's cache\\ folder)"
+
+[upscaling]
+vendors = ["nvidia"]            # its README: "Needs ... an NVIDIA card"; FSR runs on any Direct3D 12 card, but the build is made for NVIDIA
+upscalers = { dlss = ["dlaa", "quality", "balanced", "performance", "ultraperformance"], fsr = ["quality", "balanced", "performance", "ultraperformance"], xess = [] }
+note = "DLSS and AMD FSR (FSR 4 where AMD's SDK offers it, else FSR 3.1) in place of the title's own upscaler, chosen by LARP_UPSCALER; the render size is LARP_UPSCALER_SCALE, rounded to multiples of 16 (DLAA at 0.98 or more)"
+
+[portwatch]                     # larp-gpu dlss.rs:1161-1168 info "DLSS: feature made" render=WxH output=WxH perf_quality preset flags; not seen in a run yet. FSR logs only the title's maximum sizes (not read)
+render_log = ['DLSS: feature made.*?render=(?P<rw>\d+)x(?P<rh>\d+) output=(?P<ow>\d+)x(?P<oh>\d+)']
+
+[[map]]
+setting = "console_profile"
+channel = "cli"
+key = "--console"
+values = { "series-x" = "series-x", "series-s" = "series-s" }
+
+[[map]]
+setting = "output_resolution"
+channel = "env"
+key = "{P}_RESOLUTION"          # one of the title's sizes by its text, applied at start
+values = { "1920x1080" = "1920x1080", "2560x1440" = "2560x1440", "3840x2160" = "3840x2160" }
+
+[[map]]
+setting = "upscaler"
+channel = "env"
+key = "{P}_UPSCALER"
+values = { dlss = "dlss", fsr = "fsr", title = "off" }
+
+[[map]]
+setting = "upscaler_mode"
+when = { upscaler = "dlss" }
+channel = "env"
+key = "{P}_UPSCALER_SCALE"
+values = { dlaa = "1", quality = "0.6667", balanced = "0.58", performance = "0.5", ultraperformance = "0.3333" }
+
+[[map]]
+setting = "upscaler_mode"
+when = { upscaler = "fsr" }
+channel = "env"
+key = "{P}_UPSCALER_SCALE"
+values = { quality = "0.6667", balanced = "0.58", performance = "0.5", ultraperformance = "0.3333" }
+
+[[map]]
+setting = "upscaler_mode"
+when = { upscaler = "title" }
+channel = "none"                # the title's own two thirds
+value = ""
+
+[[map]]
+setting = "framegen"
+channel = "env"
+key = "{P}_FRAME_GENERATION"
+values = { off = "off", "2x" = "2x", "3x" = "3x", "4x" = "4x" }
+
+[[map]]
+setting = "framegen_type"
+when = { framegen_type = "auto" }
+channel = "none"                # its own default generator
+value = ""
+
+[[map]]
+setting = "framegen_type"
+when = { framegen_type = ["dlss", "fsr"] }
+channel = "env"
+key = "{P}_FRAME_GENERATOR"
+values = { dlss = "dlss", fsr = "fsr" }
+
+[[map]]
+setting = "frame_cap_fps"
+channel = "env"
+key = "{P}_FRAME_RATE"
+values = { "0" = "60", "30" = "30", "40" = "40", "60" = "60" }
+
+[[map]]
+setting = "frame_cap_fps"
+when = { frame_cap_fps = 0 }
+channel = "uncontrolled"        # no 'no cap': run at 60 (notes.frame_rate), flagged
+value = ""
+
+[[map]]
+setting = "window_mode"
+when = { window_mode = "windowed" }
+channel = "none"
+value = ""
+
+[[constraint]]
+forbid = { upscaler = ["none", "xess"] }
+message = "larp has no XeSS and no native picture without an upscaler (LARP_UPSCALER is off, dlss or fsr)"
+
+[[constraint]]
+forbid = { upscaler_mode = ["native", "ultraquality"] }
+message = "larp's upscaler modes are quality, balanced, performance and ultra performance (DLAA with DLSS)"
+
+[[constraint]]
+forbid = { upscaler = "fsr", upscaler_mode = "dlaa" }
+message = "no DLAA mode for larp's FSR"
+
+[[constraint]]
+forbid = { framegen = ["5x", "6x"] }
+message = "larp's frame generation goes to 4x"
+
+[[constraint]]
+forbid = { framegen_type = "fsr4" }
+message = "larp's frame generators are dlss and fsr"
+
+[[constraint]]
+forbid = { framegen_type = "fsr", framegen = ["3x", "4x"] }
+message = "larp's FSR frame generation makes one picture to each frame (2x)"
+
+[[constraint]]
+when = { framegen = ["2x", "3x", "4x"] }
+require = { upscaler = ["dlss", "fsr"] }
+message = "larp's frame generation needs DLSS or FSR upscaling"
+
+[[constraint]]
+forbid = { window_mode = "borderless" }
+message = "larp opens a window; borderless is only its Alt+Enter toggle"
+
+[[evidence]]
+repo = "github.com/gamingwithhomie/larp"
+commit = "85b5b41a99d7685823ce43854b5f524f3109f536"
+note = "source read 2026-12-05 (tag v1c2a608-stock-original, 'Initial import of larp source (commit 1c2a608)', GPL-3.0-or-later, 'a modified version of VIctory'): apps/larp/src/main.rs (run <exe> --execute --console series-x|series-s --stream-budget, title args after --); larp-core config.rs:25-29 (LARP_CACHE_DIR, LARP_DATA_DIR, defaults %LOCALAPPDATA%\\larp); logging.rs:63-77 (tracing to stderr, LARP_LOG); larp-game settings.rs:192-315 and larp-hle settings.rs:147-195 (LARP_RESOLUTION, LARP_FRAME_RATE 1-1000, LARP_UPSCALER off|dlss|fsr, LARP_UPSCALER_SCALE 0.33-1, LARP_FRAME_GENERATION, LARP_FRAME_GENERATOR; the environment wins over data\\<title>\\settings.ini); gameinput/script.rs:1-23 (LARP_INPUT_SCRIPT); gameinput.rs:324-334 (input held at the menu); larp-gpu host.rs:12205-12210 (5 s line), dlss.rs:1161-1168 (DLSS: feature made), dlss.rs:672 (LARP_DLSS_PATH), ffx.rs:329 (LARP_FSR_PATH), pipeline/created.rs:54-60, blobs.rs, make.rs:808-905 (created-pipelines.bin queued at start, input held until made); larp-hle lifecycle.rs:173 (SC_CLOSE)"
+[[evidence]]
+repo = "github.com/gamingwithhomie/larp"
+commit = "85b5b41a99d7685823ce43854b5f524f3109f536"
+note = "release of 2026-12-05 read statically, never run (larp.exe sha256 CFB9F1CE9E95F89A83CA2546B9EEBD928FB03437DF6A2753F86376FA77EDFC47; its BUILD.txt names commit 57b0877 with 177 uncommitted files, not in the public repository): bin\\launch.ps1 clears LARP_*, sets LARP_CACHE_DIR, LARP_DATA_DIR, LARP_FRAME_RATE (30, 40 or 60), LARP_DLSS_PATH=bin\\dlss, LARP_FSR_PATH=bin\\fsr and runs larp.exe run <game exe> --execute [--console series-s] -- -skipToIIS; the 36 translator sources the exe embeds are byte-identical to this commit's, and every LARP_ switch in the exe is in this commit"

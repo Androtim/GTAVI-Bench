@@ -63,6 +63,7 @@ variables only), the switch prefix, the frame-time source and the title-screen i
 | **Renamed play forks** (`darner`, `sixmoon`, `longroad`, `blackbebe`, inferred `<P>`) | `<p>.exe play <game>` | `--res/--dlss/--framegen/--fg-type/--fps` + `--set` | `<P>_CACHE_DIR` | none (1.0.17: Darner's and longroad's `shaders <game>` is gone; their full preloads are never asked) | Darner `DARNER_BENCH_CSV` (host clock); others 5 s line | key file `<P>_KEYS_FILE` | Darner supported (reference); others partial |
 | **VIctory env lineage** (`victory-env`, `victory-base`, `hitman-v7`, `revictory`, `victory-fsr4k`, `victory-xess`, `victory-bogdy`, `victory-xmem`) | `victory.exe run <game> --console <x> --execute` | environment only (`VICTORY_*`), per fork | `VICTORY_CACHE_DIR` | HITMAN-V7 and ReVIctory: `warm --used` (1.0.17: no `shaders`); others none | 5 s stats line (stdout/stderr) | key file where the exe has `VICTORY_KEYS_FILE`; HITMAN timed `VICTORY_KEYS`; ReVIctory its own `VICTORY_BENCH` script | partial; xmem unsupported on Windows |
 | **Leonida lineage** (`leonida`, `jaxe`, `jaxe-amd`) | `<p>.exe run <game> --execute` | `LEONIDA_*`/`JAXE_*` environment | `<P>_CACHE_DIR` | `warm --used` (1.0.17: no `shaders`) | `LEONIDA_FRAME_TIMES` per frame (epoch µs); jaxe-amd CSV | key file (held-state format); jaxe-amd timed `JAXE_KEYS` | partial (unverified) |
+| **larp** (`larp`, CNF's "Community Enhanced Fork" of VIctory) | `larp.exe run <game> --execute` | `LARP_*` environment (`LARP_RESOLUTION`, `LARP_UPSCALER`, `LARP_UPSCALER_SCALE`, `LARP_FRAME_GENERATION`, `LARP_FRAME_GENERATOR`, `LARP_FRAME_RATE`) + `--console` | `LARP_CACHE_DIR` | none before the game (its `translate` is whole-game: never used); at start it remakes every pipeline of `created-pipelines.bin` and holds input until they are made | 5 s stats line | timed pad script `LARP_INPUT_SCRIPT` (A on a schedule; no key file) | partial (unverified, never run) |
 | **Own front-ends** (`vesper`, `leila`, `nova`) | not described | – | – | – | – | – | unsupported (stub) |
 | **Independent layers** (`openscarlett`, `fitgirl`) | – | – | – | – | – | – | unsupported (not playable) |
 
@@ -87,6 +88,7 @@ image is found in the process by the camera map's bytes) and work the same on ev
 | `razda4a-xen` | refused at the output check unless the desktop is 3840x2160 | refused | not driven (`VICTORY_FSR_PC` meaning unread) | refused | `VICTORY_FIDELITYFX_FRAMEGEN=0` | yes | `--console` |
 | `leonida`, `jaxe` | `<P>_OUTPUT` | `<P>_DLSS_QUALITY=quality` (value names unverified) | refused | refused | yes (no switch set) | yes (no switch set) | `--console series-x` |
 | `jaxe-amd` | `JAXE_OUTPUT` | refused | `JAXE_FSR_4K` | refused | yes | yes | yes |
+| `larp` | `LARP_RESOLUTION=3840x2160` | `LARP_UPSCALER=dlss` + `LARP_UPSCALER_SCALE=0.6667` | refused (its README asks for an NVIDIA card) | refused | `LARP_FRAME_GENERATION=off` | left to the layer (no switch) | `--console series-x` |
 
 "Refused" means the PortWatch gate stops the run with the reason before it starts; it never
 substitutes another upscaler or mode.

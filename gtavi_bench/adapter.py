@@ -16,6 +16,7 @@ flags. Nothing in this module starts, attaches to or writes into a process.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -78,7 +79,8 @@ class ProfileAdapter:
         """home_dir: the layer's home, kept across runs (the layer keeps its warm-up marks there) but owned
         by the harness, never the user's own. argv_override: the generic profile's argument list."""
         launch = self.profile.data.get("launch", {})
-        vals = {"layer_exe": layer_exe, "game_exe": game_exe, "run": run_dir, "cache": cache_dir,
+        # {layer}: the port executable's folder, separators kept as given (same as bench_core::layers::launch_plan)
+        vals = {"layer_exe": layer_exe, "layer": os.path.dirname(str(layer_exe)), "game_exe": game_exe, "run": run_dir, "cache": cache_dir,
                 "save": save_dir if save_dir is not None else "",
                 "home": home_dir if home_dir is not None else Path(run_dir) / "home"}
         mapping = map_settings(self.profile, settings)

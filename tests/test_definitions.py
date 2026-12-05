@@ -40,7 +40,7 @@ def test_everything_loads():
                              "blackbebe", "leonida", "jaxe", "generic", "unknown", "vesper", "leila", "victory-bogdy",
                              "nova", "openscarlett", "fitgirl", "hitman-v7", "revictory", "victory-xmem",
                              "victory-fsr4k", "victory-xess", "victory-intel", "victory-locked", "minivi", "jaxe-amd", "razda4a-xen",
-                             "percyscarlett", "midrange-lab", "arc-b580-notes"}
+                             "percyscarlett", "midrange-lab", "arc-b580-notes", "larp"}
     assert "_template" not in profiles and "template" not in profiles
 
 
@@ -240,6 +240,34 @@ def test_fsr_layers_map_portwatch_on_amd_and_uncontrolled_rules_flag_the_value()
     rt = get_profile("victory-fsr4k").data["launch"]["runtime"]["search"]
     assert "{layer}/ffx" in rt and "{layer}/ffx" in get_profile("revictory").data["launch"]["runtime"]["search"]
 
+
+
+def test_larp_maps_every_preset_and_flags_what_it_cannot_set():
+    p = get_profile("larp")
+    for i in all_ids("presets", ".toml"):
+        s = resolve(load_preset(i)).settings
+        m = map_settings(p, s)
+        if s["upscaler"] == "dlss":
+            assert m.unsupported == [], (i, m.unsupported)
+            # no ray-tracing switch; 'no cap' runs at the release's highest cap (60) and is flagged
+            assert set(m.uncontrolled) == {"ray_tracing", "frame_cap_fps"}, (i, m.uncontrolled)
+            assert m.channels["env"]["LARP_FRAME_RATE"] == "60" and m.channels["env"]["LARP_UPSCALER"] == "dlss"
+        else:
+            assert m.unsupported, i                     # XeSS: not offered, refused by name
+    pw = map_settings(p, resolve(load_preset("portwatch")).settings)
+    assert pw.channels["cli"] == {"--console": "series-x"}
+    assert {k: pw.channels["env"][k] for k in ("LARP_RESOLUTION", "LARP_UPSCALER_SCALE", "LARP_FRAME_GENERATION")} == {
+        "LARP_RESOLUTION": "3840x2160", "LARP_UPSCALER_SCALE": "0.6667", "LARP_FRAME_GENERATION": "off"}
+    amd = map_settings(p, resolve(load_preset("portwatch"), {"upscaler": "fsr", "upscaler_mode": "quality"}).settings)
+    assert amd.unsupported == [] and amd.channels["env"]["LARP_UPSCALER"] == "fsr"
+    capped = map_settings(p, resolve(load_preset("portwatch"), {"frame_cap_fps": 30}).settings)
+    assert capped.channels["env"]["LARP_FRAME_RATE"] == "30" and "frame_cap_fps" not in capped.uncontrolled
+    assert map_settings(p, resolve(load_preset("portwatch"), {"frame_cap_fps": 120}).settings).unsupported   # above its release's 60
+    fg = resolve(load_preset("series-x-fg2x"), {"upscaler": "title"}).settings
+    assert any("needs DLSS or FSR" in u for u in map_settings(p, fg).unsupported)
+    lp = get("larp").launch_plan(resolve(load_preset("portwatch")).settings, "L/larp.exe", "G/game.exe", "R", "C", "S", "H")
+    assert lp.argv == ["L/larp.exe", "run", "G/game.exe", "--execute", "--console", "series-x"]
+    assert lp.env["LARP_FSR_PATH"] == "L/fsr" and lp.env["LARP_CACHE_DIR"] == "C" and lp.env["LARP_DATA_DIR"] == "S"
 
 @pytest.mark.parametrize("name", ["benchmark-save-v1.0", "first"])
 def test_bundled_save_matches_its_hash_list(name):
