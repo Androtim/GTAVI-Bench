@@ -40,6 +40,7 @@ scrub_env = ["{P}_"]            # the user's own LARP_* switches stay out (its l
 make_dirs = ["{home}/localappdata"]
 read_only_env = ["{P}_FSR_PATH"]   # a folder of the port's own program files (AMD's DLLs beside larp.exe), only loaded from: not the user's layer data
 nv_shader_heap_min_mb = 1024      # before Run, NVIDIA's shader heap for larp.exe (driver setting 0x001ABC0F) is read from the driver's profiles, never changed; below this: warning NV_SHADER_HEAP_DEFAULT
+pipelines_up_front = true         # larp makes every pipeline the title creates at its start before the title gets input (larp-gpu pipeline/make.rs holding_input); with the heap at the driver's default the warning adds notes.shader_heap_seen
 self_title_press = "LARP_INPUT_SCRIPT timed pad script: A on pad slot 0 every 5 s from 10 s to 240 s, every 10 s to 600 s, every 30 s to 1800 s after the start (as long as Bench waits for the world on a warm-up pass)"
 [launch.env]
 "LOCALAPPDATA" = "{home}/localappdata"   # its default %LOCALAPPDATA%\larp\{cache,data} land in the tool's home if a switch is ever missed
@@ -223,7 +224,8 @@ upscaler = "LARP_UPSCALER dlss or fsr with LARP_UPSCALER_SCALE (quality 0.6667, 
 ray_tracing = "no switch: larp's ray tracing fields are untested and have no variable; left to the title (SETTINGS_UNCONTROLLED)"
 intro = "the tool passes -skipToIIS after `--` (argv_tail), as larp's release launcher does, to skip the intro video; unverified in game"
 shader_heap = "larp's authors advise 1024 MB (2048 MB on cards with 12 GB or more) against \"device lost\" crashes (0x887A0005) after some minutes of play"
-shader_heap_tool = "with `larp nv-profile` on larp versions that have it (run once as administrator)"
+shader_heap_seen = "On a Bench run on 2026-12-06 with the heap at the driver's default and a cold cache, larp's private commit grew from 26 GB to 61 GB in about 3 minutes while it made the title's start-up pipelines, until Windows ran out of memory and larp stopped (cause unproven; Bench now stops a port before that happens)"
+shader_heap_tool ="with `larp nv-profile` on larp versions that have it (run once as administrator)"
 window = "windowed, fitted to the work area, the swap chain at the output size; borderless is only its Alt+Enter toggle"
 cache = "pipelines/created-pipelines.bin and pipelines/blobs/ are what makes a start fast; images/, shaders/ and dstorage/ are the other cache folders. No play-cache seeding (its own cache is the package's cache\\ folder)"
 

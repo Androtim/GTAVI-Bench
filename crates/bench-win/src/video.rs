@@ -530,7 +530,13 @@ impl Recorder {
             Ok(e) => (e.written, e.finalized, e.error.clone(), e.cpu_s, e.worker_cpu_s),
             Err(why) => (self.shared.written.load(Ordering::SeqCst), false, Some(why.clone()), 0.0, 0.0),
         };
-        let error = cap_error.or(enc_error).or_else(|| (written == 0).then(|| "no frame was written".into()));
+        // 1.0.22: "the encoder stopped" (the capture's view) carries the encoder's own reason (the
+        // larp run of 2026-12-06: its encoder failed when Windows' commit ran out, and only the
+        // capture's words were kept)
+        let error = match (cap_error, enc_error) {
+            (Some(c), Some(e)) if c == ENCODER_STOPPED => Some(format!("{c}: {e}")),
+            (c, e) => c.or(e),
+        }.or_else(|| (written == 0).then(|| "no frame was written".into()));
         // the capture loop's running time: one tick a period (late ticks counted as dropped)
         let wall = ticks as f64 / fps as f64;
         let cpu = capture_cpu + enc_cpu + worker_cpu;
@@ -765,6 +771,9 @@ struct Frame {
     data: Arc<Vec<u8>>,
 }
 
+/// The capture loop's words when the encoder thread is gone (its own reason follows them).
+const ENCODER_STOPPED: &str = "the encoder stopped";
+
 struct EncodeEnd {
     written: u64,
     /// `Finalize` returned: the MP4 has its index.
@@ -914,7 +923,7 @@ fn capture_thread(hwnd: HWND, path: PathBuf, opt: VideoOptions, stop: Arc<Atomic
             Ok(()) => {}
             Err(TrySendError::Full(_)) => dropped += 1,
             Err(TrySendError::Disconnected(_)) => {
-                error = Some("the encoder stopped".into());
+                error = Some(ENCODER_STOPPED.into());
                 break;
             }
         }

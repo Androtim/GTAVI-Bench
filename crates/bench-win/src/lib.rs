@@ -11,6 +11,7 @@ pub mod camera;
 pub mod clipboard;
 pub mod clues;
 pub mod collectors;
+pub mod commitguard;
 pub mod console;
 pub mod crashguard;
 pub mod desktop;

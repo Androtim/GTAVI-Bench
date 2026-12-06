@@ -2890,6 +2890,7 @@
                 "FRAME_ROWS_SKIPPED",
                 "PRESENT_EVENTS_GAP",
                 "CAMERA_NOT_RESTORED",
+                "COMMIT_GUARD_STOP",
                 "NO_VALID_SHOTS"
               ]
             },

@@ -36,6 +36,8 @@ argv = []                      # e.g. ["{layer_exe}", "run", "{game_exe}", "--ex
 # nv_shader_heap_min_mb = 1024: before Run, NVIDIA's shader heap for the port's exe name (driver setting
 # 0x001ABC0F, read from the driver's profiles, never changed) below this is warned (NV_SHADER_HEAP_DEFAULT);
 # [notes] shader_heap (the advice sentence) and shader_heap_tool (another way to set it) word the warning.
+# pipelines_up_front = true: the port makes every pipeline the title creates at its start before the title
+# gets input (larp); with the heap at the driver's default the warning adds [notes] shader_heap_seen.
 # The title image for the camera pin is found by the camera map's bytes; [camera] base_log_regex
 # (e.g. 'image mapped base=(0x[0-9a-f]+) .*{p}-image-[0-9a-f]+\.dll') is only a cross-check.
 

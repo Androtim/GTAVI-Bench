@@ -576,6 +576,30 @@ fn a_present_capture_gap_and_a_camera_left_pinned_are_warnings_with_reasons() {
     assert_eq!(valid(&r), valid(&plain), "warnings never take a shot's numbers");
 }
 
+/// 1.0.22: the commit guard's stop is a warning with its reason (COMMIT_GUARD_STOP); the shots
+/// measured keep their numbers.
+#[test]
+fn a_commit_guard_stop_is_a_warning_with_its_reason() {
+    let fixture = Source::dir(repo().join("tests/fixtures/definitions"));
+    let sc = defs::load_scenario("indoor", &fixture).unwrap();
+    let path = defs::load_path(sc.data["path"].as_str().unwrap(), &fixture).unwrap();
+    let preset = defs::load_preset(sc.data["preset"].as_str().unwrap(), &fixture).unwrap();
+    let opt = BuildOptions { generated_at: Some(1767225600.0), ..Default::default() };
+    let flag = |r: &Value| r["validity"]["flags"].as_array().unwrap().iter().find(|f| f["code"] == "COMMIT_GUARD_STOP").cloned();
+    let plain = report::build(&runfolder::load(&golden("synthetic-run"), true).unwrap(), &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert!(flag(&plain).is_none());
+    let mut run = runfolder::load(&golden("synthetic-run"), true).unwrap();
+    run.events.push(json!({"event": "commit-guard-stop", "t": 999.0, "flag": "COMMIT_GUARD_STOP",
+                           "text": "Bench stopped the port to keep the PC from running out of memory: free system commit stayed under 1.0 GiB; larp.exe (PID 6616) held 61.2 GiB of private commit."}));
+    let r = report::build(&run, &sc, &path, &preset, &fixture, &opt).unwrap();
+    assert_eq!(report::validate(&r), Vec::<String>::new());
+    let f = flag(&r).expect("COMMIT_GUARD_STOP");
+    assert_eq!(f["severity"], "warn");
+    assert!(f["detail"].as_str().unwrap().contains("larp.exe (PID 6616) held 61.2 GiB"), "{f}");
+    let valid = |r: &Value| r["shots"].as_array().unwrap().iter().map(|s| s["valid"].clone()).collect::<Vec<_>>();
+    assert_eq!(valid(&r), valid(&plain), "a warning never takes a shot's numbers");
+}
+
 /// 1.4.0: a path that names a time of day gets run/shot `time_of_day` as plain data: no flag when
 /// it was not set or drifted (TIME_OF_DAY_NOT_SET was removed, owner 2026-12-04), and no
 /// CLOCK_NOT_PINNED.

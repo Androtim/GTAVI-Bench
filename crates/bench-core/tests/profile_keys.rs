@@ -18,7 +18,7 @@ const READ: &[&str] = &[
     // [launch]
     "launch", "launch.supported", "launch.argv", "launch.argv_tail", "launch.set_flag", "launch.set", "launch.env", "launch.cwd",
     "launch.play_log", "launch.play_log_stdout", "launch.scrub_env", "launch.make_dirs", "launch.read_only_env",
-    "launch.nv_shader_heap_min_mb", "launch.self_title_press", "launch.settings_file", "launch.settings_file_format",
+    "launch.nv_shader_heap_min_mb", "launch.pipelines_up_front", "launch.self_title_press", "launch.settings_file", "launch.settings_file_format",
     "launch.clear_files", "launch.preload_jobs_env", "launch.keys_file_format", "launch.keys_taken_log", "launch.preload_window_classes",
     "launch.write_file", "launch.write_file.path", "launch.write_file.text",
     "launch.runtime", "launch.runtime.env", "launch.runtime.file", "launch.runtime.search", "launch.runtime.flag", "launch.runtime.wanted_when",

@@ -4,6 +4,15 @@ All notable changes to GTAVI-Bench. The format follows [Keep a Changelog](https:
 and versions follow [Semantic Versioning](https://semver.org/). The version is set in one place:
 `[workspace.package] version` in `Cargo.toml`.
 
+## [1.0.22] - 2026-12-06
+
+**Nothing in this version has been run in game.**
+
+- **Bench stops a port before the PC runs out of memory (the commit guard).** On a larp run, larp's private commit grew from 26 GB to 61 GB in about three minutes, until Windows' commit limit was reached: larp ended on a failed allocation, and every other program on the PC was refused memory for those seconds. While a port runs, Bench now reads the PC's free system commit (memory plus page file that Windows can still promise) every second, every half second once it is low. When it stays under 1 GiB on two samples in a row (at most 1.5 s apart) and the commit limit is not growing (a page file Windows is still enlarging makes room by itself), Bench ends the port's processes at once (only the processes the run started) and says why: which process held how much private commit, and how much was free at the stop. The reason is shown in the app, the command line and the HTML, and the report carries it as the warning `COMMIT_GUARD_STOP`. Shots measured before the stop keep their numbers. The floor is `[memory] commit_floor_mib` in config.toml (default 1024; 0 turns the guard off). Nothing before Run refuses a run because of it, and a normal run never gets near it. The stop path allocates no memory until the port is ended. Unverified in game: covered by unit tests, including one that lets the guard end a real process in its own Job.
+- **larp: the NVIDIA shader-heap warning says what happened on our run.** With the heap at the driver's default (512 MB), `NV_SHADER_HEAP_DEFAULT` now adds that on a Bench run larp's private commit grew from 26 GB to 61 GB in about three minutes while it made the title's start-up pipelines, until Windows ran out of memory. The cause is unproven. Bench still never changes a driver setting. New profile key `[launch] pipelines_up_front`.
+- **A crash message named the play log where it no longer is.** It said `<run>\stdout.txt`; the file is moved to `<run>\data\stdout.txt` when the run ends, and the message now names that path.
+- **A video that stopped early now says why.** When the video encoder failed, the run said only "the encoder stopped"; it now adds the encoder's own error. On the larp run the encoder failed when Windows ran out of memory, which left the MP4 unfinished and unplayable. The commit guard now stops the port before that point. A video cut short by a crash is still unfinished: making it playable needs a different MP4 layout, which has not been tested and is not in this version.
+
 ## [1.0.21] - 2026-12-06
 
 **Nothing in this version has been run in game.**

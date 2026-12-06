@@ -23,6 +23,8 @@ pub const FLAG_PORT_SWITCHES: &str = "PORT_SWITCHES_SET";
 pub const FLAG_PRESENT_EVENTS_GAP: &str = "PRESENT_EVENTS_GAP";
 /// 1.0.19: the camera or clock pin was not fully undone after the run (event `camera-restore`).
 pub const FLAG_CAMERA_NOT_RESTORED: &str = "CAMERA_NOT_RESTORED";
+/// 1.0.22: the commit guard ended the port before the PC ran out of memory (event `commit-guard-stop`).
+pub const FLAG_COMMIT_GUARD_STOP: &str = "COMMIT_GUARD_STOP";
 const GIB: f64 = (1u64 << 30) as f64;
 const HOST_CPU_WARN_PCT: f64 = 90.0;
 const DISK_BUSY_WARN_PCT: f64 = 50.0;
@@ -1484,6 +1486,11 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
     if let Some(e) = run.events.iter().rev().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("camera-restore") && e["ok"] == json!(false)) {
         flags.add(FLAG_CAMERA_NOT_RESTORED, "warn", format!("the camera was not fully put back in the game after the run (the measurement is not affected): {}",
             e["error"].as_str().unwrap_or("no reason recorded")), None);
+    }
+    // 1.0.22: the commit guard ended the port before the PC ran out of memory (a warning: the shots
+    // measured before the stop keep their numbers)
+    if let Some(e) = run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("commit-guard-stop")) {
+        flags.add(FLAG_COMMIT_GUARD_STOP, "warn", e["text"].as_str().unwrap_or("Bench stopped the port to keep the PC from running out of memory").to_string(), None);
     }
 
     // --- segments

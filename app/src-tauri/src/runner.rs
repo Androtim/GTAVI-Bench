@@ -501,8 +501,16 @@ pub(crate) fn nv_heap_check(profile: &layers::Profile, exe_path: &str, nvidia: b
         HeapSource::Default => format!("NVIDIA's shader heap for {exe_name} is {mb} MB ({id}, the driver's own predefined value: set in no \
                                         driver profile)."),
     };
-    let advice = profile.data.pointer("/notes/shader_heap").and_then(|v| v.as_str()).map(end_sentence)
+    let mut advice = profile.data.pointer("/notes/shader_heap").and_then(|v| v.as_str()).map(end_sentence)
         .unwrap_or_else(|| format!("This port's profile asks for at least {min_mb} MB."));
+    // 1.0.22: a port that makes the title's pipelines up front (`[launch] pipelines_up_front`), with
+    // the heap at the driver's default: what Bench saw on such a run (`[notes] shader_heap_seen`)
+    let at_default = matches!(r.source, HeapSource::Unset | HeapSource::Default | HeapSource::Base);
+    if at_default && profile.data.pointer("/launch/pipelines_up_front").and_then(|v| v.as_bool()) == Some(true) {
+        if let Some(seen) = profile.data.pointer("/notes/shader_heap_seen").and_then(|v| v.as_str()) {
+            advice = format!("{advice} {}", end_sentence(seen));
+        }
+    }
     let text = format!("{now} {advice} The setting goes by program name: set it for {exe_name}, not for the game's executable, with NVIDIA Profile \
                         Inspector{}. Bench does not change driver settings; the run goes ahead.",
                        profile.data.pointer("/notes/shader_heap_tool").and_then(|v| v.as_str()).map(|t| format!(", or {t}")).unwrap_or_default());
@@ -1541,6 +1549,10 @@ fn finish(ctx: &Ctx, ctl: &RunCtl, o: Outcome, prefix: &str) -> RunResult {
     } else if closed_for_memory {
         format!("The test failed: Windows ran out of memory (the commit limit was reached), so the tool closed the game to keep running ({}).",
                 o.reason.clone().unwrap_or_else(|| "the game closed".into()))
+    } else if let Some(r) = o.reason.as_deref().filter(|r| r.starts_with(bench_win::commitguard::MESSAGE_START)) {
+        // 1.0.22: the commit guard's stop is said as it is, with what was measured before it (a
+        // warning, never a verdict: the shots measured keep their numbers)
+        format!("{r} {} of {} shots measured.", o.shots_valid, o.shots_total)
     } else if o.ok {
         // 1.0.19: measured, never "valid" (a shot counts as measured when it has frame times)
         format!("Done: {} of {} shots measured.{}", o.shots_valid, o.shots_total, report_problems_note(&o.report_problems))
@@ -3619,6 +3631,23 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                  "env": lp.env.iter().map(|(k, v)| (k.clone(), json!(rel.apply(v)))).collect::<serde_json::Map<_, _>>(),
                  "settings_file": settings_entries, "cwd": spec.cwd.as_ref().map(|c| rel.apply(&c.to_string_lossy())),
                  "scrubbed_env_prefixes": extras.scrub_env, "priority": "below-normal", "preload_cap": ctx.preload_cap.record()}));
+    // 1.0.22: the commit guard. When the PC's free system commit stays under the floor, the port's
+    // Job is ended before Windows runs out (larp run of 2026-12-06: 26 -> 61 GB of private commit in
+    // three minutes, 0.2 GB left); the run says why. Nothing before Run refuses a run for it.
+    let mut commit_guard = match bench_win::commitguard::floor_from_config(&ctx.cfg) {
+        None => {
+            ev.ev(json!({"event": "commit-guard", "on": false, "why": "[memory] commit_floor_mib = 0"}));
+            None
+        }
+        Some(floor) => {
+            let ev2 = ev.clone();
+            let g = bench_win::commitguard::JobRef::of(&proc).ok_or_else(|| "the port's Job could not be shared with the guard".to_string())
+                .and_then(|job| bench_win::commitguard::CommitGuard::start(floor, job, move |s| { ev2.ev(s.record()); }).map_err(|e| e.to_string()));
+            ev.ev(json!({"event": "commit-guard", "on": g.is_ok(), "floor_mib": floor >> 20, "error": g.as_ref().err(),
+                         "rule": "free system commit under the floor on two samples in a row (at most 1.5 s apart, the commit limit not grown): the port's Job is ended"}));
+            g.ok()
+        }
+    };
 
     let mute_stop = Arc::new(AtomicBool::new(false));
     let mute_state = Arc::new(Mutex::new((0usize, 0u64, None::<String>)));
@@ -5678,11 +5707,18 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         stills_doc = Some(doc);
     }
     let body = body.map_err(|e| {
+        // 1.0.22: the commit guard ended the port (its record waits a moment for the port to be gone)
+        if let Some(s) = commit_guard.as_ref().and_then(|g| g.outcome(Duration::from_secs(15))) {
+            return s.message();
+        }
         // the process ended on its own: a crash (NTSTATUS exit code or an "unhandled exception" line) is said so
         if !e.contains("process exited") && !e.contains("(the process exited)") {
             return e;
         }
+        // the play log as it will be found: the run folder's raw files go into data/ at the end
+        // (1.0.22; the text named <run>\stdout.txt, where the file no longer is)
         let log_path = run_dir.join("stdout.txt");
+        let log_shown = if ctx.legacy_layout { log_path.clone() } else { run_dir.join(crate::resultfile::DATA).join("stdout.txt") };
         let text = std::fs::read(&log_path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         let after = window_opened_t.get().map(|w| (now() - w).max(0.0));
         let stage = if e.contains("world") || e.contains("title") || e.contains("window") || e.contains("first frame") { "loading" } else { "running" };
@@ -5693,8 +5729,8 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         match bench_core::crash::detect_with_dump(code, &text, dump.as_deref()) {
             Some(c) => {
                 let msg = c.message(after, stage);
-                ev.ev(c.record(Some(&log_path.to_string_lossy())));
-                format!("{msg} Crash log: {}", log_path.to_string_lossy())
+                ev.ev(c.record(Some(&log_shown.to_string_lossy())));
+                format!("{msg} Crash log: {}", log_shown.to_string_lossy())
             }
             None => {
                 ev.ev(bench_core::crash::ended_record(code, stage));
@@ -5706,6 +5742,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         failure = Some(e.clone());
         ev.ev(json!({"event": "failed", "reason": e}));
         pr.warnings.push(e);
+    } else if let Some(s) = commit_guard.as_ref().and_then(|g| g.outcome(Duration::from_secs(15))) {
+        // the guard ended the port after the measured part: the shots stand, the stop is a warning
+        pr.warnings.push(s.message());
     }
     if t0.is_none() && failure.as_deref().is_some_and(|f| f.starts_with(CAMERA_NOT_PINNED)) {
         // nothing was measured: this t0 only places the path for the report, in which every shot
@@ -5941,6 +5980,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
     closing!("asking the game to close");
     // bounded inside: the close request, `close_graceful_s`, then the process is stopped
     let close = winproc::close_gracefully_with(&proc, Duration::from_secs_f64(f(&tmo, "close_graceful_s")), close_method);
+    // the commit guard watches until the port is closed (its record, if it fired, is in events.jsonl)
+    if let Some(g) = commit_guard.take() {
+        let _ = g.finish();
+    }
     // the overlay showed the final message until the game closed
     if let Some(o) = pr.overlay.take() {
         closing!("closing the overlay");
@@ -7040,6 +7083,10 @@ mod plan_tests {
             assert!(t.contains(part), "{part}: {t}");
         }
         assert!(!t.contains(r"C:\Users"), "the words name the file, not the path: {t}");
+        // 1.0.22: larp makes the title's pipelines up front: what Bench saw on its run at the default
+        assert!(t.contains("26 GB to 61 GB in about 3 minutes") && t.contains("cause unproven"), "{t}");
+        let (w, _) = nv_heap_check(&larp, EXE, true, &read(Some(0x2000_0000), HeapSource::Application));
+        assert!(!vstr(&w.unwrap()["text"]).contains("61 GB"), "a heap set in its own profile is not the default");
         assert_eq!(e.as_ref().unwrap()["checked"], true);
         assert_eq!(e.as_ref().unwrap()["exe"], "larp.exe");
         assert_eq!(e.unwrap()["warned"], true);

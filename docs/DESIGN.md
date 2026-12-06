@@ -1525,6 +1525,24 @@ Reported per measured segment and for the run, for the exact game process (the g
 
 Machine-wide numbers (available memory, host CPU, disk busy, the layer's own memory-pressure messages) go in `host_context`, marked `secondary`: they are context, not the game's usage and never evidence of a saving.
 
+### Commit guard
+
+1.0.22 (`bench_win::commitguard`). While a port runs, Bench reads the PC's free system commit (what
+Windows can still promise programs: memory plus page file) every second, every half second once it
+is under four times the floor (at least 4 GiB). When it is under the floor on two samples in a row, at
+most 1.5 s apart, and the commit limit did not grow between them (a page file Windows is still
+enlarging makes room by itself), Bench reads the port's Job (its processes, their private commit and
+names, into fixed buffers: nothing on that path allocates), ends the Job at once (only what the run
+started; no graceful close, there is no time for one) and records `commit-guard-stop` with the floor,
+free commit and limit at the stop, the processes and their commit, and free commit after. The run's
+reason says it in those words; the report carries the warning `COMMIT_GUARD_STOP` with the same text;
+shots measured before the stop keep their numbers. The floor is `[memory] commit_floor_mib` (default
+1024; 0: off). Nothing before Run refuses a run for it: a PC with less than 1 GiB of commit left is
+already refusing allocations. Why: a larp run on 2026-12-06 grew from 26 GB to 61 GB of private commit
+in three minutes, until the commit limit was reached and larp ended on a failed allocation; every other
+program was refused memory in those seconds. The tool's own allocator survives such a moment
+(`crashguard`: a 64 MB reserve given back, retries); the guard commits that reserve again after a stop.
+
 ## Validity flags
 
 **Bench warns; it does not invalidate. Only missing data is "not measured"** (owner, 2026-12-05;
@@ -1594,6 +1612,7 @@ when it has frame times, and the run is always `valid`. Reports made before 1.0.
 | `FRAME_ROWS_SKIPPED` | warn | 1.0.19: rows of the port's per-frame log that could not be read (a frame time that is not a finite number above 0, such as NaN or inf, or a time that is not a number) were skipped and counted; before, one such row stopped the whole report |
 | `PRESENT_EVENTS_GAP` | warn | 1.0.19: Bench's own present capture (Windows present events) lost events or could not trace some presents (run.json `external_tools.present_etw.warning`); its frames are kept and the gap is named |
 | `CAMERA_NOT_RESTORED` | warn | 1.0.19: after the run the camera (or the clock) pin could not be fully undone in the game (event `camera-restore`, with the sites not put back); the measurement is not affected |
+| `COMMIT_GUARD_STOP` | warn | 1.0.22: the commit guard ended the port before the PC ran out of memory (event `commit-guard-stop`; "Commit guard"): which process held how much private commit, free commit at the stop; shots measured before it keep their numbers |
 | `FSR_UNAVAILABLE`, `XESS_UNAVAILABLE` | warn / info | as `DLSS_UNAVAILABLE`, for AMD's FidelityFX upscaler and Intel's XeSS files |
 | `T0_FALLBACK` | warn | no pin event; t0 = world entry + the path's pin offset |
 | `WARMUP_PASS` | warn | the run was a shader warm-up pass: discarded by design |

@@ -99,6 +99,12 @@ enabled = false               # true: after the fixed shots, hold candidate pose
 # preload_max_s = 1800        # RETIRED: read and ignored. The port's preload and the pre-launch commands have no time limit
 #                             # (shader warm-up never gives up: it ends when it is done, when the game exits, or on Cancel)
 
+[memory]                      # the commit guard (1.0.22, docs/DESIGN.md, "Commit guard")
+# commit_floor_mib = 1024     # while a port runs, free system commit (memory plus page file Windows can still promise) under this
+#                             # on two samples in a row (at most 1.5 s apart, the commit limit not growing) ends the port's
+#                             # processes before the PC runs out; the run says why (warning COMMIT_GUARD_STOP). 0: off.
+#                             # Nothing before Run refuses a run for it
+
 [overlay]                     # the in-game status panel's "TOTAL TIME LEFT: about m:ss - <wait>": every wait still ahead, at:
 # typical_title_s = 26        # launch to the title screen, used only when no run has recorded its loading (else this port's, else other ports' median)
 # typical_world_s = 42        # from the title screen to the world (same rule)
