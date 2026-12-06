@@ -358,6 +358,42 @@ impl RealService {
         Some(self.portwatch_gate_for(profile, resolved, layer_exe).map_err(|why| why.replace(" The run was not started.", "")))
     }
 
+    /// The settings a run of `preset` on this port effectively applies, after every substitution
+    /// the run makes: the PortWatch row or the closest settings the port supports (ReVIctory: FSR
+    /// Quality for DLSS Quality), then the settings the port cannot apply left out
+    /// (`layers::drop_unsupported`). One computation for the run ([`crate::runner::plan_run`],
+    /// whose settings the cache stamp records after the run) and for everything that judges or
+    /// stamps the shader cache before it (the plan, the launcher's cache check, the play-cache
+    /// copy): both sides of the cache verdict are then the same settings (1.0.21 run on ReVIctory:
+    /// the plan compared the stamp's FSR with the preset's DLSS and called a warm cache stale).
+    pub(crate) fn run_settings(&self, preset: &defs::Loaded, profile: &layers::Profile, layer_exe: Option<&Path>) -> RunSettings {
+        let mut resolved = self.resolve(preset);
+        let mut pw_unmatched = None;
+        let pw_plan = if portwatch::is_portwatch(preset) {
+            Some(match self.portwatch_gate_for(profile, &resolved, layer_exe) {
+                Ok(plan) => plan,
+                Err(why) => {
+                    let plan = portwatch::unmatched_plan(&resolved.settings, &why);
+                    pw_unmatched = Some(plan.mismatches[0].why.clone());
+                    plan
+                }
+            })
+        } else {
+            None
+        };
+        if let Some(p) = &pw_plan {
+            resolved.settings = p.settings.clone();
+        }
+        let (kept, skipped) = layers::drop_unsupported(profile, &resolved.settings);
+        let mut skipped_keys = vec![];
+        if !skipped.is_empty() {
+            // dropped, or set to the value the port imposes (Series S: its 1920x1080)
+            skipped_keys = resolved.settings.iter().filter(|(k, v)| kept.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
+            resolved.settings = kept;
+        }
+        RunSettings { resolved, pw_plan, pw_unmatched, skipped, skipped_keys }
+    }
+
     /// Before Run: why a run with this preset on this port would be refused, or None (tests;
     /// effective_settings reads portwatch_check for the refusal and the closest plan together).
     #[cfg(test)]
@@ -538,10 +574,28 @@ pub(crate) fn cache_state_for(profile: &layers::Profile, layer_exe: Option<&Path
     shadercache::for_shot_set(bench_core::prewarm::apply_translator_rule(&st, tr), stamp.as_ref(), shot_set)
 }
 
+/// [`RealService::run_settings`]: what a run applies on this port, and what was substituted.
+#[derive(Clone, Debug)]
+pub(crate) struct RunSettings {
+    /// the preset's settings after the substitutions below (the run's `ctx.settings`)
+    pub resolved: layers::Resolved,
+    /// the PortWatch plan (exact, closest, or the preset's own settings when nothing matched);
+    /// None: not the PortWatch preset
+    pub pw_plan: Option<portwatch::Plan>,
+    /// why no PortWatch setting matched (the plan above is then the preset's own settings)
+    pub pw_unmatched: Option<String>,
+    /// the settings this port cannot apply, in words (`layers::drop_unsupported`)
+    pub skipped: Vec<String>,
+    /// their keys (left out, or set to the value the port imposes)
+    pub skipped_keys: Vec<String>,
+}
+
 /// The settings a cache is judged against: none for a build whose settings are compiled in
 /// (`[upscaling] fixed_by_build`, Arbor-mix's locked releases). Its pipelines follow the build, not
 /// the preset it never takes: a finished warm-up stays warm whatever preset the next run picks
-/// (1.0.16; before, another preset called it stale and Run was refused).
+/// (1.0.16; before, another preset called it stale and Run was refused). Every other port is judged
+/// against the settings the run effectively applies ([`RealService::run_settings`]), never the
+/// preset's when the port substitutes one.
 pub(crate) fn cache_settings<'a>(profile: &layers::Profile, settings: &'a Value) -> Option<&'a Value> {
     (!portwatch::fixed_by_build(profile)).then_some(settings)
 }
@@ -1020,11 +1074,13 @@ impl Service for RealService {
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
         self.refuse_overrides(&preset, overrides)?;
-        let resolved = self.resolve(&preset);
         let cfg_out = output.map(str::to_string).unwrap_or_else(|| self.load_config().ok().map(|c| c.output_dir).unwrap_or_default());
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det);
+        // judged against what the run will apply on this port (closest PortWatch, settings the port
+        // cannot apply), as the run judges it and stamps it: never the preset's own when it differs
+        let resolved = self.run_settings(&preset, &det.profile, exe.as_deref()).resolved;
         let dirs = self.port_dirs(&croot, &out_root, &det.profile, exe.as_deref());
         let cache_dir = dirs.cache.clone();
         let game_exe = self.find_game_exe(game);
@@ -1104,12 +1160,12 @@ impl Service for RealService {
         let (det, _, _) = self.detection(layer)?;
         let preset = self.load_preset(preset_id)?;
         self.refuse_overrides(&preset, overrides)?;
-        let resolved = self.resolve(&preset);
-        let settings = json!(resolved.settings);
         let cfg_out = self.load_config().ok().map(|c| c.output_dir).unwrap_or_default();
         let (out_root, _) = self.out_root(&cfg_out);
         let croot = self.cache_root(&out_root);
         let exe = Self::layer_exe(layer, &det).ok_or_else(|| err("unsupported-layer", "No port executable found: point the port field at the executable."))?;
+        // the settings the run applies on this port: the copy's stamp is judged by the run against them
+        let settings = json!(self.run_settings(&preset, &det.profile, Some(&exe)).resolved.settings);
         let dirs = self.port_dirs(&croot, &out_root, &det.profile, Some(&exe));
         let (cache_dir, home) = (dirs.cache, dirs.home);
         let game_exe = self.find_game_exe(game);
@@ -1181,6 +1237,9 @@ impl Service for RealService {
         let game_exe = self.find_game_exe(game).unwrap_or_else(|| game.to_path_buf());
         let preset = self.load_preset(preset_id)?;
         let resolved = self.resolve(&preset);
+        // what the run applies on this port (closest PortWatch, settings it cannot apply left out):
+        // the launch, the runtime and the cache seed below are the run's, not the preset's
+        let run_set = self.run_settings(&preset, &prof, Some(&layer_exe)).resolved.settings;
         let cfg = self.tool_config();
         let user_cfg = self.load_config().ok();
         let cfg_out = output.map(str::to_string).unwrap_or_else(|| user_cfg.as_ref().map(|c| c.output_dir.clone()).unwrap_or_default());
@@ -1193,7 +1252,7 @@ impl Service for RealService {
         let (le, ge, rd, cd, hd) = (s(&layer_exe), s(&game_exe), s(&run), s(&cache_dir), s(&home));
         let sd = s(&run.join("data"));
         let paths = layers::LaunchPaths { layer_exe: &le, game_exe: &ge, run_dir: &rd, cache_dir: &cd, save_dir: Some(&sd), home_dir: Some(&hd) };
-        let mut lp = layers::launch_plan(&prof, &resolved.settings, &paths, None);
+        let mut lp = layers::launch_plan(&prof, &run_set, &paths, None);
         let extras = layers::launch_extras(&prof, &paths);
         // the port's own preload is capped (1.0.12): its jobs switch and below-normal priority
         let adv_jobs = self.load_config().map(|c| c.advanced.preload_jobs).unwrap_or(0);
@@ -1201,7 +1260,7 @@ impl Service for RealService {
             bench_core::preloadcap::logical_processors(), &|k| std::env::var(k).ok());
         cap.apply(&mut lp.env);
         let mut rt_line = None;
-        if let Some(rt) = layers::find_runtime(&prof, &resolved.settings, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
+        if let Some(rt) = layers::find_runtime(&prof, &run_set, &le, &|k| std::env::var(k).ok().filter(|v| !v.is_empty()), &|p| p.is_file()) {
             match &rt.dir {
                 Some(dir) => {
                     lp.env.entry(rt.env.clone()).or_insert_with(|| dir.clone());
@@ -1272,7 +1331,7 @@ impl Service for RealService {
             let now = crate::prewarmrun::cache_facts(&cache_dir);
             // 1.0.17: the seed another GTAVI-Bench cache of this profile would give a cache that is
             // not warm, said before Run (it was found out only in the run: 25,774 files, 1.25 GB)
-            match self.seed_preview(&prof, &layer_exe, &game_exe, &json!(resolved.settings), &croot, &cache_dir, &home) {
+            match self.seed_preview(&prof, &layer_exe, &game_exe, &json!(run_set), &croot, &cache_dir, &home) {
                 Some(sp) => {
                     out.lines.push(sp.line(&base));
                     out.lines.push(bench_core::prewarm::before_game_line_seeded(&base, used.as_ref(), &sp.facts_after(&now), sp.brings_book && !now.book));
@@ -1308,12 +1367,20 @@ impl Service for RealService {
         }));
         if bench_win::pressprobe::enabled() {
             out.lines.push(if lp.files.keys().any(|k| k.ends_with("_keys_file")) && prof.has("key_file_input") {
-                "title-press probe: ON (developer switch): on the title screen, before Bench's first press, A is held through the key file for a few                  seconds while the title's memory is read (reads only); record in title-press-probe.json; not a performance measurement".to_string()
+                "title-press probe: ON (developer switch): on the title screen, before Bench's first press, A is held through the key file for a few seconds while the title's memory is read (reads only); record in title-press-probe.json; not a performance measurement".to_string()
             } else {
                 "title-press probe: ON (developer switch), but this port takes no key file from Bench: it will not run (a warning in the run)".to_string()
             });
         }
-        out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),
+        // a port that logs no frames is still timed frame by frame from the game's present events
+        // when Bench may read them (elevated, and a present-event layout it decodes)
+        let per_frame = match prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()) {
+            Some(log) => log.to_string(),
+            None if host().present_capture && present_layout_problems().is_empty() => "the game's present events (Bench times every frame)".to_string(),
+            None if host().present_capture => "none per frame (the present events of this Windows have a layout Bench does not decode: PRESENT_EVENTS_LAYOUT)".to_string(),
+            None => "none per frame (Bench times every frame from the game's present events only when it runs as administrator)".to_string(),
+        };
+        out.lines.push(format!("frame source: {per_frame}{}",
             prof.capabilities()["frame_log_summary"].as_str().map(|s| format!("; summary {s}")).unwrap_or_default()));
         // the user's own layer data must stay out of the run: the check runner::plan_run makes for
         // the launcher too (prewarmrun::owner_data_named; the runtime and read_only_env are exempt)
@@ -1349,7 +1416,7 @@ impl Service for RealService {
                 out.lines.push(format!("camera: NOT PINNABLE: {p}"));
                 out.blockers.push(crate::runner::camera_refusal(&p));
             }
-            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any port), checked against the port's log line when it has one".into()),
+            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own bytes (any port), checked against the port's log line when it has one".into()),
         }
         Ok(out)
     }
@@ -2062,5 +2129,81 @@ mod port_cache_tests {
         assert!(line.starts_with("the port's own full preload is skipped"), "{line}");
         // the reference profile (a locked exe detected as `victory` by an older tool) never looks for it
         assert_eq!(state("victory", &fx)["evidence"]["layer_files"].get("preload_mark_for_this_exe"), None);
+    }
+
+    /// An NVIDIA box with a 3840x2160 desktop (PortWatch asks DLSS Quality there).
+    fn nvidia_4k(home: &Path) -> RealService {
+        RealService::with(home.to_path_buf(), TestOptions {
+            portwatch_host: Some(PortwatchHost { gpus: vec![("NVIDIA GeForce RTX 4080".into(), Some(16384))], desktop: (Some(3840), Some(2160)) }),
+            ..Default::default()
+        })
+    }
+
+    /// ReVIctory's cache warmed by a PortWatch run, stamped as the run stamps it (`ctx.settings`):
+    /// the settings in `stamped`.
+    fn revictory_warmed(stamped: &IndexMap<String, Value>) -> Fx {
+        let fx = fixture("standard-revictory", &[("pipelines/known-pipelines.bin", MB), ("pipelines/host-pipelines-10de-2c05.bin", MB),
+            ("pipelines/warm-done.txt", 10)], done());
+        let sha = bench_win::clues::sha256_file(&fx.exe).unwrap();
+        let mut st = shadercache::stamp(&sha, &json!(stamped), "revictory", "2026-12-06T04:15:11.018Z");
+        st["warmup"] = done().unwrap();
+        bench_win::shadercache::write_stamp(&fx.cache, &st).unwrap();
+        fx
+    }
+
+    fn state_with(id: &str, fx: &Fx, settings: &IndexMap<String, Value>) -> Value {
+        cache_state_for(&profile(id), Some(&fx.exe), &json!(settings), &fx.cache, &fx.home, Some(&fx.game), &cache_label(&fx.cache), None)
+    }
+
+    #[test]
+    fn a_portwatch_run_on_an_fsr_only_port_leaves_its_cache_warm_for_the_next_plan() {
+        // 1.0.21 on ReVIctory: PortWatch asks DLSS Quality, the port has FSR only, the run used FSR
+        // Quality (closest) and stamped it; the plan then compared the stamp with the preset's DLSS
+        // and called the cache stale, so every run asked for the warm-up again
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = nvidia_4k(tmp.path());
+        let preset = svc.load_preset("portwatch").unwrap();
+        let asked = svc.resolve(&preset).settings;
+        assert_eq!(asked["upscaler"], "dlss");
+        let rs = svc.run_settings(&preset, &profile("revictory"), None);
+        let run = rs.resolved.settings.clone();
+        assert_eq!((run["upscaler"].as_str(), run["upscaler_mode"].as_str()), (Some("fsr"), Some("quality")), "{run:?}");
+        assert!(rs.pw_plan.as_ref().is_some_and(|p| !p.exact()) && rs.pw_unmatched.is_none(), "{:?}", rs.pw_plan);
+        let fx = revictory_warmed(&run);
+        // judged against the run's effective settings: warm
+        let v = state_with("revictory", &fx, &run);
+        assert_eq!(v["state"], "warm", "{v}");
+        assert_eq!(v["evidence"]["settings_match"], "match", "{v}");
+        assert_eq!(cache_check(&v).state, CacheState::Warm);
+        // the same settings again, computed a second time (the plan, then the run): identical
+        assert_eq!(svc.run_settings(&preset, &profile("revictory"), None).resolved.settings, run);
+        // the old judgement (the preset's own DLSS) is what called it stale
+        let old = state_with("revictory", &fx, &asked);
+        assert_eq!(old["state"], "stale", "{old}");
+    }
+
+    #[test]
+    fn a_cache_warmed_with_other_effective_settings_stays_stale() {
+        let tmp = tempfile::tempdir().unwrap();
+        let svc = nvidia_4k(tmp.path());
+        let preset = svc.load_preset("portwatch").unwrap();
+        let run = svc.run_settings(&preset, &profile("revictory"), None).resolved.settings;
+        // warmed with FSR Balanced (another preset): this run's FSR Quality needs other pipelines
+        let mut other = run.clone();
+        other.insert("upscaler_mode".into(), json!("balanced"));
+        let fx = revictory_warmed(&other);
+        let v = state_with("revictory", &fx, &run);
+        assert_eq!(v["state"], "stale", "{v}");
+        assert_eq!(v["evidence"]["settings_match"], "mismatch", "{v}");
+        let c = cache_check(&v);
+        assert_eq!(c.state, CacheState::Stale);
+        assert!(c.message.contains("upscaler mode balanced, this run uses quality"), "{}", c.message);
+        // and another output resolution, ray tracing or frame generation: stale too
+        for (k, val) in [("output_resolution", json!("2560x1440")), ("ray_tracing", json!("on")), ("framegen", json!("on"))] {
+            let mut other = run.clone();
+            other.insert(k.into(), val);
+            let fx = revictory_warmed(&other);
+            assert_eq!(state_with("revictory", &fx, &run)["state"], "stale", "{k}");
+        }
     }
 }
