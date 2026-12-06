@@ -1372,7 +1372,15 @@ impl Service for RealService {
                 "title-press probe: ON (developer switch), but this port takes no key file from Bench: it will not run (a warning in the run)".to_string()
             });
         }
-        out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),
+        // a port that logs no frames is still timed frame by frame from the game's present events
+        // when Bench may read them (elevated, and a present-event layout it decodes)
+        let per_frame = match prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()) {
+            Some(log) => log.to_string(),
+            None if host().present_capture && present_layout_problems().is_empty() => "the game's present events (Bench times every frame)".to_string(),
+            None if host().present_capture => "none per frame (the present events of this Windows have a layout Bench does not decode: PRESENT_EVENTS_LAYOUT)".to_string(),
+            None => "none per frame (Bench times every frame from the game's present events only when it runs as administrator)".to_string(),
+        };
+        out.lines.push(format!("frame source: {per_frame}{}",
             prof.capabilities()["frame_log_summary"].as_str().map(|s| format!("; summary {s}")).unwrap_or_default()));
         // the user's own layer data must stay out of the run: the check runner::plan_run makes for
         // the launcher too (prewarmrun::owner_data_named; the runtime and read_only_env are exempt)
