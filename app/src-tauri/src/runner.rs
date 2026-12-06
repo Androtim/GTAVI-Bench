@@ -5497,15 +5497,14 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             if let Some(w) = pr.warm.borrow_mut().as_mut() {
                 w.draining = true;
             }
-            let mut drained = None;
-            if q_end.is_some_and(|q| q > 0.0) {
-                drained = Some(false);
+            // the wait has no time limit: it ends only when the queue is empty (Some(true)), or by
+            // returning (cancel, the game exited); None when nothing was being made at the route's end
+            let drained = if q_end.is_some_and(|q| q > 0.0) {
                 loop {
                     let so_far = now() - t_route_end;
                     let latest = pr.warm.borrow().as_ref().and_then(|w| w.est.latest_queue());
                     if latest.is_some_and(|(t, q)| t > t_route_end && q <= 0.0) {
-                        drained = Some(true);
-                        break;
+                        break Some(true);
                     }
                     if cancelled() {
                         return Err("cancelled".into());
@@ -5517,7 +5516,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                         st::Status { stage: st::Stage::WarmupDrain, wait_so_far_s: Some(so_far), ..Default::default() });
                     std::thread::sleep(Duration::from_millis(250));
                 }
-            }
+            } else {
+                None
+            };
             let t_end = now();
             let left_at_end = pr.warm.borrow().as_ref().and_then(|w| w.est.latest_queue()).map(|l| l.1);
             ev.ev(json!({"event": "warmup-drain", "being_made_at_route_end": q_end, "waited_s": t_end - t_route_end, "drained": drained,
