@@ -886,8 +886,13 @@ fn shot_warn_words(rep: &Value, shot: &Value) -> String {
     let mut words: Vec<String> = shot_warnings(rep, shot).iter().map(|c| invalid_reason(c)).collect();
     if shot["valid"] == false && f(shot, "/frame_time/mean_fps").is_some() {
         let old = old_invalid_reasons(rep, shot);
+        let run_wide_old = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
+            .any(|f| f["severity"] == "invalid" && f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()));
         if !old.is_empty() && !words.contains(&old) {
             words.push(old);
+        } else if old.is_empty() && !run_wide_old {
+            // tagged with no reason the report kept: said, never silently (owner, 2026-12-05: no stealth)
+            words.push("flagged by an older Bench, no reason recorded".into());
         }
     }
     words.join(", ")
@@ -1357,7 +1362,9 @@ mod tests {
             shot("c", true, &["STREAM_NOT_SETTLED", "IDLE_CAMERA_ACTIVE"]),
         ]});
         let kinds: Vec<&str> = legend_of(&rep).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(kinds, ["INPUT", "STREAMING", "STALL", "Invalid"]);
+        // shot b, tagged invalid by an older report with no reason kept: a WARNING row that says so
+        assert_eq!(kinds, ["INPUT", "STREAMING", "STALL", "WARNING"]);
+        assert!(legend_of(&rep)[3].1.contains("b: flagged by an older Bench, no reason recorded"), "{:?}", legend_of(&rep));
         assert!(legend_of(&rep).iter().all(|(_, m)| !m.is_empty()));
         let only_hud = json!({"shots": [shot("a", true, &["HUD_VISIBLE"]), shot("b", true, &["HUD_VISIBLE"])]});
         // no HUD badge (owner, 2026-12-04): HUD_VISIBLE alone gives no legend
