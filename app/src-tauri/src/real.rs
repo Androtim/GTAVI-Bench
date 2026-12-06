@@ -1367,7 +1367,7 @@ impl Service for RealService {
         }));
         if bench_win::pressprobe::enabled() {
             out.lines.push(if lp.files.keys().any(|k| k.ends_with("_keys_file")) && prof.has("key_file_input") {
-                "title-press probe: ON (developer switch): on the title screen, before Bench's first press, A is held through the key file for a few                  seconds while the title's memory is read (reads only); record in title-press-probe.json; not a performance measurement".to_string()
+                "title-press probe: ON (developer switch): on the title screen, before Bench's first press, A is held through the key file for a few seconds while the title's memory is read (reads only); record in title-press-probe.json; not a performance measurement".to_string()
             } else {
                 "title-press probe: ON (developer switch), but this port takes no key file from Bench: it will not run (a warning in the run)".to_string()
             });
@@ -1416,7 +1416,7 @@ impl Service for RealService {
                 out.lines.push(format!("camera: NOT PINNABLE: {p}"));
                 out.blockers.push(crate::runner::camera_refusal(&p));
             }
-            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own                 bytes (any port), checked against the port's log line when it has one".into()),
+            None => out.lines.push("camera: pinned through the camera map; the title image is found in the started process by the map's own bytes (any port), checked against the port's log line when it has one".into()),
         }
         Ok(out)
     }
