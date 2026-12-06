@@ -574,50 +574,40 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
     };
     let preset = svc.load_preset(preset_id)?;
     svc.refuse_overrides(&preset, overrides)?;
-    let mut resolved = layers::resolve_for(&preset, &IndexMap::new(), svc.vendor_key(&preset));
     let mut warnings: Vec<Value> = vec![];
     // PortWatch first: the card maker's row when the port can apply it exactly, else the closest
     // settings it supports with every difference listed (owner, 2026-12-04: "serve a warning and
     // mention which setting doesn't match portwatch but still allow the run"); refused only when no
     // setting can help (an unknown card, a port made for other cards): then the run goes ahead with
     // the preset's own settings, warned and marked closest (owner, 2026-12-04: "Yes, warnings").
-    // The tool never changes Windows' display settings. Decided before the shader cache is
-    // checked: the settings key it.
-    let pw_plan = if portwatch::is_portwatch(&preset) {
-        Some(match svc.portwatch_gate_for(&profile, &resolved, Some(&layer_exe)) {
-            Ok(plan) => {
+    // The tool never changes Windows' display settings. Then the settings this port cannot apply:
+    // skipped, the run goes ahead with the rest (owner, 2026-12-04: "Yes, warnings"); a setting left
+    // out is the port's own default. Both decided before the shader cache is checked: the settings
+    // key it, and the plan and the launcher's cache check use the same computation
+    // (RealService::run_settings), so the cache stamp a run writes is judged against the same settings.
+    let rs = svc.run_settings(&preset, &profile, Some(&layer_exe));
+    let resolved = rs.resolved;
+    let pw_plan = rs.pw_plan;
+    if let Some(plan) = &pw_plan {
+        match &rs.pw_unmatched {
+            Some(why) => warnings.push(json!({"code": "PORTWATCH_NOT_MATCHED", "why": why,
+                "text": format!("PortWatch settings could not be matched: {} The run goes ahead with the preset's own settings and is marked closest, not exact.",
+                                end_sentence(why))})),
+            None => {
                 if let Some(text) = plan.warning() {
                     warnings.push(json!({"code": "PORTWATCH_CLOSEST", "text": text}));
                 } else if portwatch::fixed_by_build(&profile) {
                     // exact or not is the internal resolution in the port's log, after the run
                     warnings.push(json!({"code": "PORTWATCH_AFTER_RUN", "text": portwatch::fixed_by_build_warning()}));
                 }
-                plan
             }
-            Err(why) => {
-                let plan = portwatch::unmatched_plan(&resolved.settings, &why);
-                warnings.push(json!({"code": "PORTWATCH_NOT_MATCHED", "why": plan.mismatches[0].why,
-                    "text": format!("PortWatch settings could not be matched: {} The run goes ahead with the preset's own settings and is marked closest, not exact.",
-                                    end_sentence(&plan.mismatches[0].why))}));
-                plan
-            }
-        })
-    } else {
-        None
-    };
-    if let Some(p) = &pw_plan {
-        resolved.settings = p.settings.clone();
+        }
     }
-    // settings this port cannot apply: skipped, the run goes ahead with the rest (owner, 2026-12-04:
-    // "Yes, warnings"); a setting left out is the port's own default
-    let (kept, skipped) = layers::drop_unsupported(&profile, &resolved.settings);
-    if !skipped.is_empty() {
-        // dropped, or set to the value the port imposes (Series S: its 1920x1080)
-        let keys: Vec<String> = resolved.settings.iter().filter(|(k, v)| kept.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
-        warnings.push(json!({"code": "SETTINGS_SKIPPED", "skipped": keys, "why": skipped,
+    if !rs.skipped.is_empty() {
+        let keys = &rs.skipped_keys;
+        warnings.push(json!({"code": "SETTINGS_SKIPPED", "skipped": keys, "why": rs.skipped,
             "text": format!("This port cannot apply: {}. The run goes ahead without {} (the port's own default).",
-                            skipped.join(", "), if keys.len() == 1 { "it" } else { "them" })}));
-        resolved.settings = kept;
+                            rs.skipped.join(", "), if keys.len() == 1 { "it" } else { "them" })}));
     }
     // The camera pin: a port that cannot pin, no camera map or an unusable one refuses the run
     // before the launch (owner, 2026-12-05: "no, refuse such runs"): its numbers could not be
