@@ -431,6 +431,27 @@ fn frame_log_warning(profile: &layers::Profile, present_capture: bool) -> Option
     })
 }
 
+/// 1.0.19 review: a Windows whose present-event manifests differ from the layouts Bench decodes
+/// (`problems`, from bench_win::etw::check_layouts: TDH reads only, no trace session, no rights
+/// needed) gets no per-frame times from present events; the run used to say so only after it had
+/// ended. Before Run now: what the run will measure instead (the port's own log, its 5 s averages,
+/// or nothing). A warning only: the run goes ahead. None when the layouts match.
+fn present_layout_warning(profile: &layers::Profile, problems: &[String]) -> Option<Value> {
+    let first = problems.first()?;
+    let more = if problems.len() > 1 { format!(", and {} more", problems.len() - 1) } else { String::new() };
+    let s = |k: &str| profile.cap(k).map(|v| !vstr(v).is_empty()).unwrap_or(false);
+    let instead = if s("frame_log") {
+        "Frame times still come from the port's own log; there will be no frame-time CSV and no display data."
+    } else if s("frame_log_summary") {
+        "Frame times will be the port's 5-second averages, with no stutter figures, no frame-time CSV and no display data."
+    } else {
+        "This port logs no frame times, so the run will have none."
+    };
+    Some(json!({"code": "PRESENT_EVENTS_LAYOUT", "problems": problems,
+        "text": format!("This Windows describes its present events differently from what Bench reads ({first}{more}), so Bench cannot time \
+                         frames from them on this PC, even as administrator. {instead}")}))
+}
+
 /// NVIDIA's shader heap for the port's executable (1.0.19, `[launch] nv_shader_heap_min_mb`, for
 /// ports that render through Direct3D 12), from the driver's profiles as `read` gave it for the
 /// executable's full path (bench_win::nvdrs, read only): (the warning before Run when it is below
@@ -638,6 +659,9 @@ pub(crate) fn plan_run(svc: &RealService, layer: &Path, game: &Path, need_game: 
     warnings.extend(press_a_warning(&profile, &scenario.data));
     // frame times without the right to read present events
     warnings.extend(frame_log_warning(&profile, crate::real::host().present_capture));
+    // present events this Windows describes differently from what Bench decodes (read once per
+    // process from the manifests; no trace session is started)
+    warnings.extend(present_layout_warning(&profile, &crate::real::present_layout_problems()));
     // a runtime the settings need that this build does not have (DLSS's files): looked for as the
     // run looks for it (the port's switch in Bench's environment, then beside the exe)
     if let Some(rt) = layers::find_runtime(&profile, &resolved.settings, &layer_exe.to_string_lossy(),
@@ -6934,6 +6958,23 @@ mod plan_tests {
         let w = frame_log_warning(&profile("victory"), false).unwrap();
         assert_eq!(w["code"], "NO_FRAME_TIME_LOG");
         assert!(vstr(&w["text"]).contains("Frame times still come from the port's own log"), "{w}");
+    }
+
+    /// 1.0.19 review: a present-event layout this Windows describes differently was said only after
+    /// the run. The plan says it before Run, with what the run measures instead; a warning only.
+    #[test]
+    fn a_present_event_layout_mismatch_is_a_warning_before_run() {
+        assert!(present_layout_warning(&profile("victory"), &[]).is_none(), "matching layouts: nothing to say");
+        let probs = vec!["DxgKrnl 184 (Present) v1: not in the manifest (has v2)".to_string(), "Win32k 46 (TokenStateChanged): no event information".to_string()];
+        let w = present_layout_warning(&profile("victory-locked"), &probs).unwrap();
+        assert_eq!(w["code"], "PRESENT_EVENTS_LAYOUT");
+        let t = vstr(&w["text"]);
+        assert!(t.contains("DxgKrnl 184 (Present) v1: not in the manifest (has v2), and 1 more"), "{t}");
+        assert!(t.contains("even as administrator") && t.contains("5-second averages"), "{t}");
+        let t = vstr(&present_layout_warning(&profile("victory"), &probs).unwrap()["text"]);
+        assert!(t.contains("Frame times still come from the port's own log"), "{t}");
+        // never a refusal: it is not a blocker code and carries no `blocks`
+        assert!(w.get("blocks").is_none());
     }
 
     #[test]

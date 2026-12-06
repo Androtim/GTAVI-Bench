@@ -662,6 +662,14 @@ pub(crate) fn host() -> detect::Host {
     }).clone()
 }
 
+/// How this Windows's present-event manifests differ from the layouts Bench decodes (empty: they
+/// match). Read once per process through TDH (bench_win::etw::check_layouts): read only, no
+/// trace session, no rights needed. Present capture refuses to start on a mismatch.
+pub(crate) fn present_layout_problems() -> Vec<String> {
+    static P: OnceLock<Vec<String>> = OnceLock::new();
+    P.get_or_init(bench_win::etw::check_layouts).clone()
+}
+
 const LABELS: [(&str, &str); 9] = [
     ("console_profile", "Console profile"), ("output_resolution", "Output resolution"), ("upscaler", "Upscaler"),
     ("upscaler_mode", "Upscaler mode"), ("framegen", "Framegen"), ("framegen_type", "Framegen type"),

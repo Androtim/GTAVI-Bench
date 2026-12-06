@@ -263,6 +263,9 @@ windowed, and as evidence a 3840x2160 screenshot in the world with the fps shown
   screen is waited for); only `SETTINGS_SKIPPED`, `PORTWATCH_NOT_MATCHED` and
   `NV_SHADER_HEAP_DEFAULT` are written as `warning` events for the report. `launch` without `--run`
   prints the same list under "warnings before Run" (1.0.19; the shader cache's is its own line).
+  `PRESENT_EVENTS_LAYOUT` (after 1.0.20): this Windows's present-event manifests differ from the
+  layouts Bench decodes (read once through TDH: read only, no trace session, no rights needed), so
+  present capture will not start, even elevated; the warning says what the run measures instead.
 - **NVIDIA shader heap** (1.0.19, `[launch] nv_shader_heap_min_mb`; larp: 1024). Before Run the
   tool reads, from NVIDIA's driver profiles and never changing them, driver setting `0x001ABC0F`
   (the address space the driver reserves for compiled shaders; 512 MB for Direct3D 12 when unset)
