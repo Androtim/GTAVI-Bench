@@ -73,7 +73,7 @@ fn the_probe_finds_the_fake_titles_pad_and_the_run_goes_on() {
     assert_eq!(keys.len(), 1, "{keys:?}");
     assert!(keys[0]["why"].as_str().unwrap().contains("probe"), "{}", keys[0]);
     let rec: Value = serde_json::from_str(&std::fs::read_to_string(dir.join(bench_win::pressprobe::PROBE_FILE)).unwrap()).unwrap();
-    let pad = rec["candidates"].as_array().unwrap().iter().find(|c| c["rva"] == "0xc0").unwrap_or_else(|| panic!("the pad byte: {rec:#}"));
+    let pad = rec["candidates"].as_array().unwrap().iter().find(|c| c["rva"] == "0xd0").unwrap_or_else(|| panic!("the pad byte: {rec:#}"));
     assert_eq!((pad["rest"].as_str(), pad["held"].as_str()), (Some("00"), Some("10")), "{pad}");
     assert_eq!(pad["returned_after_release"], true, "{pad}");
     assert_eq!(rec["title"]["edge"], "down", "{}", rec["title"]);
@@ -95,7 +95,7 @@ fn the_probe_finds_the_fake_titles_pad_and_the_run_goes_on() {
     let json_at = text.find('{').unwrap();
     let draft: Value = serde_json::from_str(&text[json_at..]).unwrap();
     let e = &draft["title_press"];
-    assert_eq!(e["field"]["va"], format!("{:#x}", PREFERRED + 0xc0), "{e}");
+    assert_eq!(e["field"]["va"], format!("{:#x}", PREFERRED + 0xd0), "{e}");
     assert_eq!((e["value"].as_str(), e["mask"].as_str(), e["size"].as_u64()), (Some("10"), Some("10"), Some(1)));
     assert!(e["measured"].as_str().unwrap().starts_with("measured on victory ("), "{e}");
     std::env::remove_var(bench_win::pressprobe::PROBE_ENV);

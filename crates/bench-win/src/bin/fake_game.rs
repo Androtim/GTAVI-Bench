@@ -260,8 +260,9 @@ mod play {
     const CLOCK_HMS: usize = 0xA0;
     const TITLE_OWNED: usize = 0xE0;
     /// The title's pad byte (Bench's title-press probe finds it): 0x10 while `Enter` is held
-    /// through the key file (its line's hold, default 0.2 s), else 0, written every frame.
-    const PAD: usize = 0xC0;
+    /// through the key file (its line's hold, default 0.2 s), else 0, written every frame. Off
+    /// 0xC0..0xC8, which the play-mode test maps as the weather fields.
+    const PAD: usize = 0xD0;
     const BLOCK: usize = 0x100;
     const SITE_MAIN_BYTES: [u8; 5] = [0xe8, 0x81, 0xd8, 0x45, 0x04];
     const SITE_ALT_BYTES: [u8; 5] = [0xe8, 0xdd, 0x0f, 0x33, 0x05];
