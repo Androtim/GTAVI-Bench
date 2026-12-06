@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 
 ## [Unreleased]
 
+- **Developer: the title-press probe** (`launch --probe-title-press`, hidden, off by default; docs/DESIGN.md "The title-press probe"). On a key-file port it reads the title's memory at rest and while A is held through the key file, before Bench's first press, and writes `title-press-probe.json` (the pad field's candidates, the edge, the store sites); `probe-draft` turns it into a draft `title_press` map entry. Reads only; a warning in the report (`TITLE_PRESS_PROBE`, `TITLE_PRESS_PROBE_FAILED`), never a refusal. Not run in game.
+
 ## [1.0.20] - 2026-12-06
 
 **Nothing in this version has been run in game.**

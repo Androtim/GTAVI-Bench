@@ -2876,6 +2876,8 @@
                 "PROFILE_SETTINGS_NOT_SET",
                 "KEY_FILE_NOT_TAKEN",
                 "MEMORY_PRESS_FAILED",
+                "TITLE_PRESS_PROBE",
+                "TITLE_PRESS_PROBE_FAILED",
                 "CLOCK_NOT_HELD",
                 "FOCUS_UNAVAILABLE",
                 "HOST_NOT_QUIET",

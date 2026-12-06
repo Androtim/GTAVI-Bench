@@ -90,6 +90,22 @@ pub enum Cmd {
         #[arg(long)]
         repo: Option<String>,
     },
+    /// Developer: a draft `title_press` camera-map entry from a run's title-press probe record
+    /// (`title-press-probe.json`, written by `launch --probe-title-press`)
+    #[command(hide = true)]
+    ProbeDraft {
+        /// The probe record (or the run folder holding it)
+        probe: PathBuf,
+        /// The candidate's rank in the record (default: 1, the top one)
+        #[arg(long)]
+        candidate: Option<usize>,
+        /// Leave out the store sites the probe's code scan found (the press then races the title's store)
+        #[arg(long)]
+        no_sites: bool,
+        /// Write the entry here instead of printing it
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -235,6 +251,11 @@ pub struct LaunchArgs {
     /// Start the run (otherwise only the plan is printed)
     #[arg(long)]
     pub run: bool,
+    /// Developer: the title-press probe (on a key-file port: the title's memory read at rest and
+    /// while A is held through the key file, before Bench's first press; reads only; record in
+    /// title-press-probe.json). Same as GTAVI_BENCH_PROBE_TITLE_PRESS=1
+    #[arg(long, hide = true)]
+    pub probe_title_press: bool,
 }
 
 fn emit(out: &mut dyn Write, text: &str, file: Option<&Path>) -> std::io::Result<()> {
@@ -347,6 +368,18 @@ fn dispatch(svc: &dyn Service, cmd: Cmd, out: &mut dyn Write) -> Result<i32, Box
             Ok(i32::from(d.support.level == SupportLevel::Unsupported))
         }
         Cmd::Launch(a) => launch(svc, a, out),
+        Cmd::ProbeDraft { probe, candidate, no_sites, out: file } => {
+            let path = if probe.is_dir() { probe.join(bench_win::pressprobe::PROBE_FILE) } else { probe };
+            let rec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?)?;
+            let (entry, notes) = bench_win::pressprobe::draft_entry(&rec, candidate, no_sites)?;
+            for n in &notes {
+                writeln!(out, "note: {n}")?;
+            }
+            let text = serde_json::to_string_pretty(&serde_json::json!({"title_press": entry}))? + "
+";
+            emit(out, &text, file.as_deref())?;
+            Ok(0)
+        }
         Cmd::Report(a) => report_cmd(a, out),
         Cmd::Sysinfo => {
             writeln!(out, "{}", svc.sysinfo()?)?;
@@ -487,6 +520,10 @@ fn preset_cmd(svc: &dyn Service, c: PresetCmd, out: &mut dyn Write) -> Result<i3
 }
 
 fn launch(svc: &dyn Service, a: LaunchArgs, out: &mut dyn Write) -> Result<i32, Box<dyn std::error::Error>> {
+    if a.probe_title_press {
+        // read by the runner (and the plan) of this process
+        std::env::set_var(bench_win::pressprobe::PROBE_ENV, "1");
+    }
     let cfg = svc.load_config().unwrap_or_default();
     let layer = a.layer.unwrap_or(cfg.layer_path);
     let game = a.game.unwrap_or(cfg.game_path);

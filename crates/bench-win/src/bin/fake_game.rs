@@ -259,6 +259,9 @@ mod play {
     const CLOCK_FLAG: usize = 0x90;
     const CLOCK_HMS: usize = 0xA0;
     const TITLE_OWNED: usize = 0xE0;
+    /// The title's pad byte (Bench's title-press probe finds it): 0x10 while `Enter` is held
+    /// through the key file (its line's hold, default 0.2 s), else 0, written every frame.
+    const PAD: usize = 0xC0;
     const BLOCK: usize = 0x100;
     const SITE_MAIN_BYTES: [u8; 5] = [0xe8, 0x81, 0xd8, 0x45, 0x04];
     const SITE_ALT_BYTES: [u8; 5] = [0xe8, 0xdd, 0x0f, 0x33, 0x05];
@@ -401,6 +404,9 @@ mod play {
         title_draws: u32,
         /// `fake-frame-ms.txt` next to the game exe: the frame interval in ms, when present.
         frame_ms_file: Option<PathBuf>,
+        /// `title_on_release = 1`: the title takes `Enter` when its hold ends (on the way up), not
+        /// when it is read
+        title_on_release: bool,
         /// `end_after_s` and `end_code` (1.0.16): the process ends this long after its start with
         /// this exit code, no log line, no dump, as a port stopped from outside leaves it
         /// (TerminateProcess(-1): 4294967295)
@@ -429,6 +435,7 @@ mod play {
                 "title_draws" => b.title_draws = v.parse().unwrap_or(0),
                 "end_after_s" => b.end_after_s = v.parse().ok(),
                 "end_code" => b.end_code = v.parse().unwrap_or(0),
+                "title_on_release" => b.title_on_release = v == "1",
                 "close" => CLOSE_MODE.store(match v { "sc" => 1, "wm" => 2, _ => 0 }, Ordering::SeqCst),
                 _ => {}
             }
@@ -444,6 +451,8 @@ mod play {
         }
         let (mut keys_pos, mut entered_at, mut n) = (0u64, None::<Instant>, 0u64);
         let mut ignored = 0u32;
+        // the pad's A: held until; a press the title takes when that hold ends (title_on_release)
+        let (mut held_until, mut on_release) = (None::<Instant>, None::<Instant>);
         let t_first = Instant::now();
         let mut last = t_first;
         let (mut next_stats, mut next_clock, mut next_keys) = (t_first, t_first, t_first);
@@ -478,8 +487,11 @@ mod play {
                     }
                 }
                 let on_title = (now - t_first).as_secs_f64() >= boot.title_after_s;
-                for _ in new.lines().filter(|l| l.split_whitespace().next() == Some("Enter")) {
+                for l in new.lines().filter(|l| l.split_whitespace().next() == Some("Enter")) {
                     line("victory_hle::gameinput: scripted key Enter");
+                    let hold = l.split_whitespace().nth(1).and_then(|h| h.parse::<f64>().ok()).unwrap_or(0.2).clamp(0.0, 60.0);
+                    let until = now + Duration::from_secs_f64(hold);
+                    held_until = Some(until);
                     if entered_at.is_some() || !on_title {
                         continue; // lost on the boot screen
                     }
@@ -487,8 +499,17 @@ mod play {
                         ignored += 1;
                         continue;
                     }
-                    entered_at = Some(now);
+                    if boot.title_on_release {
+                        on_release = Some(until);
+                    } else {
+                        entered_at = Some(now);
+                    }
                 }
+            }
+            block.write(PAD, &[if held_until.is_some_and(|u| now < u) { 0x10 } else { 0 }]);
+            if let Some(r) = on_release.filter(|r| now >= *r && entered_at.is_none()) {
+                entered_at = Some(r);
+                on_release = None;
             }
             if let (None, Some(s)) = (entered_at, boot.self_start_s) {
                 if (now - t_first).as_secs_f64() >= s {

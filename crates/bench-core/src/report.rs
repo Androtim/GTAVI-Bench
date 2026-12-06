@@ -1606,6 +1606,15 @@ pub fn build(run: &RunData, scenario: &Loaded, path: &Loaded, preset: &Loaded, s
         flags.add("MEMORY_PRESS_FAILED", "warn", format!("Bench's own title press failed ({}), so the port's own presses passed the title screen",
             e["reason"].as_str().unwrap_or("no reason recorded")), None);
     }
+    // the title-press probe (bench_win::pressprobe, a developer switch): it held A on the title
+    // screen before Bench's press, or could not measure; a warning with its reason either way
+    if let Some(e) = run.event("title-press-probe", &[]) {
+        flags.add("TITLE_PRESS_PROBE", "warn", format!("the title-press probe ran (developer switch): A was held {} s on the title screen before Bench's press,             {} s spent there; its record is {} (not a performance measurement)", e["hold_s"], e["extra_title_s"], e["file"].as_str().unwrap_or("in the run folder")), None);
+    }
+    if let Some(e) = run.event("title-press-probe-failed", &[]) {
+        flags.add("TITLE_PRESS_PROBE_FAILED", "warn", format!("the title-press probe (developer switch) measured nothing ({}); the run went on with Bench's normal press",
+            e["reason"].as_str().unwrap_or("no reason recorded")), None);
+    }
     let gate_of = |id: &str| run.events.iter().find(|e| e.get("event").and_then(|v| v.as_str()) == Some("stream-gate") && e["phase"] == json!("end") && e["segment"] == json!(id));
     // the steady-state windows: every measured window but the streaming shots' (fast camera runs measured on their own)
     let mut steady: Vec<(f64, f64)> = vec![];

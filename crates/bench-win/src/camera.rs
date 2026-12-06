@@ -270,8 +270,15 @@ impl ProcessMemory {
         scan_chunked(start, len, sig, max_hits, 1 << 20, &|a, n| self.read(a, n).ok(), &|lo, hi| self.readable_spans(lo, hi))
     }
 
+    /// The end of the committed region holding `addr`, when there is one.
+    pub fn region_end(&self, addr: u64) -> Option<u64> {
+        let mut mbi = MEMORY_BASIC_INFORMATION::default();
+        let n = unsafe { VirtualQueryEx(self.h.0, Some(addr as *const _), &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) };
+        (n != 0 && mbi.State == MEM_COMMIT).then(|| (mbi.BaseAddress as u64).saturating_add(mbi.RegionSize as u64))
+    }
+
     /// The readable parts of [lo, hi) (committed, not guard or no-access), adjacent regions merged.
-    fn readable_spans(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
+    pub(crate) fn readable_spans(&self, lo: u64, hi: u64) -> Vec<(u64, u64)> {
         let mut out: Vec<(u64, u64)> = Vec::new();
         let mut addr = lo;
         while addr < hi {

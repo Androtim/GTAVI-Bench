@@ -23,6 +23,7 @@ pub mod imageio;
 pub mod keyfile;
 pub mod layerid;
 pub mod mempress;
+pub mod pressprobe;
 pub mod nvdrs;
 pub mod overlay;
 pub mod pdh;

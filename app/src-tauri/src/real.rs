@@ -1282,6 +1282,13 @@ impl Service for RealService {
                     } else { "" }),
             _ => "none".into(),
         }));
+        if bench_win::pressprobe::enabled() {
+            out.lines.push(if lp.files.keys().any(|k| k.ends_with("_keys_file")) && prof.has("key_file_input") {
+                "title-press probe: ON (developer switch): on the title screen, before Bench's first press, A is held through the key file for a few                  seconds while the title's memory is read (reads only); record in title-press-probe.json; not a performance measurement".to_string()
+            } else {
+                "title-press probe: ON (developer switch), but this port takes no key file from Bench: it will not run (a warning in the run)".to_string()
+            });
+        }
         out.lines.push(format!("frame source: {}{}", prof.capabilities()["frame_log"].as_str().filter(|s| !s.is_empty()).unwrap_or("none per frame"),
             prof.capabilities()["frame_log_summary"].as_str().map(|s| format!("; summary {s}")).unwrap_or_default()));
         // the user's own layer data must stay out of the run: the check runner::plan_run makes for

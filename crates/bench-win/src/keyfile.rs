@@ -141,6 +141,30 @@ impl KeyFile {
         Ok(line)
     }
 
+    /// Start holding one key for `seconds` (capped at [`MAX_HOLD_S`]) without waiting: a queue file
+    /// gets `<key> <s>` (the port releases it after `s`), a held-state file names the key until
+    /// [`KeyFile::hold_end`]. Returns the record of what was written.
+    pub fn hold_begin(&self, name: &str, seconds: f64) -> crate::Result<String> {
+        let s = seconds.clamp(0.0, MAX_HOLD_S);
+        let key = key_name(name)?;
+        if self.format == KeyFormat::Held {
+            std::fs::write(&self.path, format!("{key}\n"))?;
+            return Ok(format!("{key} held until released"));
+        }
+        let line = format!("{key} {}", fmt_g(s));
+        self.write_line(&line)?;
+        Ok(line)
+    }
+
+    /// End a [`KeyFile::hold_begin`] hold: a held-state file names no key again; a queue file's
+    /// hold ends by itself.
+    pub fn hold_end(&self) -> crate::Result<()> {
+        if self.format == KeyFormat::Held {
+            std::fs::write(&self.path, b"")?;
+        }
+        Ok(())
+    }
+
     /// Hold one key for `seconds` (capped at [`MAX_HOLD_S`]) and wait for it.
     pub fn hold(&self, name: &str, seconds: f64) -> crate::Result<String> {
         let s = seconds.min(MAX_HOLD_S);
@@ -170,6 +194,18 @@ mod tests {
         assert_eq!(k.press_a().unwrap(), "Enter 0.2");
         k.press(&["rb"], 0.0, 0.0).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "Enter 0.2\nE 0\n");
+        // a hold that does not wait (the title-press probe's)
+        let t0 = std::time::Instant::now();
+        assert_eq!(k.hold_begin("a", 2.5).unwrap(), "Enter 2.5");
+        assert!(t0.elapsed() < Duration::from_secs(1));
+        k.hold_end().unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "Enter 0.2\nE 0\nEnter 2.5\n");
+        let _ = std::fs::remove_file(&p);
+        let h = KeyFile::with_format(&p, KeyFormat::Held).unwrap();
+        h.hold_begin("a", 2.5).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "Enter\n");
+        h.hold_end().unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "");
         let _ = std::fs::remove_file(&p);
     }
 

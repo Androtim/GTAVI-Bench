@@ -338,6 +338,77 @@ impl MemPress {
     }
 }
 
+/// The title-press probe (bench_win::pressprobe; a developer switch, off unless
+/// `GTAVI_BENCH_PROBE_TITLE_PRESS` is set, e.g. by `launch --probe-title-press`): on the title
+/// screen, before Bench's first press, the title image's writable memory is read at rest and while A
+/// is held through the key file, the changed bytes are followed past the release, and the code is
+/// scanned for their stores. Reads only. The record goes to `title-press-probe.json` in the run
+/// folder; a probe that measures nothing is a warning with its reason, and the run goes on with
+/// Bench's normal press. Returns when the hold began (a press, for the title gate), if it did.
+#[allow(clippy::too_many_arguments)]
+fn title_press_probe(prof: &layers::Profile, cmap: Option<&bench_win::camera::CameraMap>, pid: u32, play_log: Option<&Path>, run_dir: &Path,
+                     layer_exe: &Path, layer_sha: &str, keys: &keyfile::KeyFile, w: &mut Watch, ev: &EventLog, warnings: &mut Vec<String>,
+                     cancelled: &dyn Fn() -> bool, running: &dyn Fn() -> bool) -> Option<f64> {
+    use bench_win::pressprobe::{self, ProbeConfig, ProbeIo, ProbeTick, PROBE_FILE, PROBE_SCHEMA, TITLE_PRESS_PROBE_FAILED};
+    ev.ev(json!({"event": "title-press-probe-start", "note": "developer switch: the title image's memory is read at rest and while A is held through the key file; nothing is written into the process"}));
+    let facts = json!({"port": prof.id, "port_exe": layer_exe.file_name().map(|n| n.to_string_lossy().into_owned()),
+                       "port_sha256": layer_sha, "game_build": cmap.map(|m| m.game_build.clone()), "date": utc(now()),
+                       "run_folder": run_dir.file_name().map(|n| n.to_string_lossy().into_owned()), "bench": env!("CARGO_PKG_VERSION")});
+    let file = (1..100).map(|i| run_dir.join(if i == 1 { PROBE_FILE.to_string() } else { PROBE_FILE.replace(".json", &format!("-{i}.json")) }))
+        .find(|p| !p.exists()).unwrap_or_else(|| run_dir.join(PROBE_FILE));
+    let mut hold_t: Option<f64> = None;
+    let result: Result<Value, String> = (|| {
+        let map = cmap.ok_or("no camera map: the title image can't be located")?;
+        let regex = prof.data["camera"]["base_log_regex"].as_str().unwrap_or("").to_string();
+        let base = image_base(map, pid, play_log, &regex, ev, cancelled)?;
+        let preferred = match map.preferred_base.as_deref().map(bench_win::camera::parse_hex_u64).transpose() {
+            Ok(p) => p.unwrap_or(base),
+            Err(e) => return Err(format!("the camera map's preferred base: {e}")),
+        };
+        let mem = bench_win::camera::ProcessMemory::open(pid).map_err(|e| e.to_string())?;
+        let clock = now;
+        let mut begin = |s: f64| -> Result<String, String> {
+            let r = keys.hold_begin("a", s).map_err(|e| format!("the key file could not be written: {e}"));
+            if let Ok(line) = &r {
+                hold_t = Some(now());
+                ev.ev(json!({"event": "key", "key": "Enter", "line": line, "channel": "key file", "hold_s": s,
+                             "why": "the title-press probe's hold (developer switch), before Bench's first title press"}));
+            }
+            r
+        };
+        let mut end = || keys.hold_end().map_err(|e| e.to_string());
+        let mut tick = || {
+            w.poll();
+            ProbeTick { left_t: w.nav.title.left_t,
+                        stop: if cancelled() { Some("cancelled".into()) } else if !running() { Some("the process ended".into()) } else { None } }
+        };
+        let mut io = ProbeIo { mem: &mem, base, preferred, now: &clock, hold_begin: &mut begin, hold_end: &mut end, tick: &mut tick };
+        pressprobe::run(&mut io, &ProbeConfig::default())
+    })();
+    match result {
+        Ok(mut v) => {
+            v["run"] = facts;
+            let top = &v["candidates"][0];
+            ev.ev(json!({"event": "title-press-probe", "file": file.file_name().map(|n| n.to_string_lossy().into_owned()),
+                         "candidates": v["candidates"].as_array().map(|a| a.len()), "top_rva": top["rva"], "top_rest": top["rest"], "top_held": top["held"],
+                         "top_returned": top["returned_after_release"], "edge": v["title"]["edge"], "hold_s": v["key"]["hold_s"],
+                         "extra_title_s": v["probe"]["extra_title_s"], "store_site": v["answers"]["store_site"]}));
+            if let Err(e) = std::fs::write(&file, serde_json::to_string_pretty(&v).unwrap_or_default()) {
+                warnings.push(format!("the title-press probe's record could not be written ({e}) ({TITLE_PRESS_PROBE_FAILED})"));
+            }
+            warnings.push(format!("title-press probe on (developer switch): A was held {} s on the title screen before Bench's press, {} s spent there; \
+                                   record in {} (not a measurement of the game's performance)",
+                                  v["key"]["hold_s"], v["probe"]["extra_title_s"], file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        }
+        Err(why) => {
+            let _ = std::fs::write(&file, serde_json::to_string_pretty(&json!({"schema": PROBE_SCHEMA, "run": facts, "error": why})).unwrap_or_default());
+            ev.ev(json!({"event": "title-press-probe-failed", "reason": why, "held": hold_t.is_some()}));
+            warnings.push(format!("the title-press probe measured nothing ({why}): the run went on with Bench's normal press ({TITLE_PRESS_PROBE_FAILED})"));
+        }
+    }
+    hold_t
+}
+
 /// What the frame times will lack without the right to read present events (Windows lets only
 /// elevated programs and members of Performance Log Users read them): known before the launch.
 /// A port that logs no frames gives its 5 s averages only; one that does still gets no
@@ -4069,6 +4140,17 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             _ => None,
         };
         let boot: Vec<String> = nav["boot_press"].as_array().map(|a| a.iter().map(vstr).collect()).unwrap_or_default();
+        // the title-press probe (developer switch): before the first press through the key file
+        let mut probe_pending = false;
+        if bench_win::pressprobe::enabled() && !boot.is_empty() {
+            if keys.is_some() {
+                probe_pending = true;
+            } else {
+                ev.ev(json!({"event": "title-press-probe-failed", "reason": "the port takes no key file from Bench", "held": false}));
+                pr.warnings.push(format!("the title-press probe did not run: it holds A through the port's key file, and this port takes none from Bench ({})",
+                                         bench_win::pressprobe::TITLE_PRESS_PROBE_FAILED));
+            }
+        }
         // Bench's own memory press (bench_win::mempress) for a port with no live channel, when the
         // profile enables it and the camera map has a measured entry (none shipped yet)
         let mut mem_press: Option<MemPress> = None;
@@ -4226,6 +4308,12 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                 }
             };
             let draws_known = w.nav.frames_has_draws || w.play.is_some();
+            if probe_pending && !draws_known {
+                probe_pending = false;
+                ev.ev(json!({"event": "title-press-probe-failed", "reason": "the port shows no draw counts, so the title screen is not seen", "held": false}));
+                pr.warnings.push(format!("the title-press probe did not run: this port shows no draw counts, so Bench can't see the title screen ({})",
+                                         bench_win::pressprobe::TITLE_PRESS_PROBE_FAILED));
+            }
             if !draws_known {
                 std::thread::sleep(Duration::from_secs_f64(f(&nav, "boot_press_after_s")));
                 // a key file the port may not take: the boot press waits for its play log (bounded)
@@ -4286,6 +4374,15 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
                     let timed_left = timed_step(w, t, &title_presses, &mut timed_presses, &mut pr);
                     match w.nav.title.next(t, first_frame, &title_presses) {
                         Action::Wait => {}
+                        // the title-press probe first, once the port takes its key file; its hold
+                        // counts as a press (the gate presses again only if the title stays up)
+                        Action::Press if probe_pending && kt.ready(t) => {
+                            probe_pending = false;
+                            if let Some(h) = title_press_probe(prof, cmap.as_ref(), pid, play_log.as_deref(), &run_dir, &ctx.layer_exe, &layer_sha, k, w, &ev,
+                                                               &mut pr.warnings, &cancelled, &|| proc.running()) {
+                                title_presses.push(h);
+                            }
+                        }
                         Action::Press => {
                             let n = title_presses.len() + 1;
                             press(format!("title screen press {n} of at most {}", w.nav.title.crit.max_presses), &mut title_presses, w.nav.title.detected_t);
