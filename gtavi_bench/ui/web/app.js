@@ -264,7 +264,7 @@ function showResult(s) {
   box.className = `result ${r.ok ? "ok" : "fail"}`;
   $("result-title").textContent = r.ok ? "Test complete" : "The test did not complete";
   const lines = (r.runs || []).filter((x) => !x.warmup_pass).map((x) =>
-    `${x.ok ? "Valid" : "Not valid"}${x.shots_total ? `: ${x.shots_valid}/${x.shots_total} shots valid` : ""}${x.reason ? ` (${x.reason})` : ""}`);
+    `${x.ok ? "Completed" : "Did not complete"}${x.shots_total ? `: ${x.shots_measured || 0}/${x.shots_total} shots measured` : ""}${x.reason ? ` (${x.reason})` : ""}`);
   if (r.message) lines.push(r.message);
   $("result-lines").replaceChildren(...lines.map((l) => el("li", {}, l)));
   $("start-now").hidden = true; $("open-results").hidden = false; $("back").hidden = false;

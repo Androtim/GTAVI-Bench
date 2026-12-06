@@ -1,5 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build a gtavi-bench/report/1.5.0 document from a recorded run and its definitions."""
+"""Build a gtavi-bench/report/1.5.0 document from a recorded run and its definitions.
+
+OUT OF STEP WITH THE SHIPPED TOOL: this Python prototype is not what GTAVI-Bench.exe runs
+(`crates/bench-core/src/report.rs` is). Two rules here are older than the tool's:
+
+- 5 s averages (runs without per-frame times): `frame_block` takes only the averages lying
+  wholly inside a shot. Since 1.0.17 the tool also counts an average that straddles a shot's edge,
+  and since 1.0.20 only when more than half of it lies inside the shot; a shot that no average
+  lies mostly inside takes the one that overlaps it most, so every rendered shot gets numbers.
+- Severities: flags here can still be "invalid" and make a shot or the run invalid. Since 1.0.11
+  the tool only warns (every flag a warning with its reason; only a shot without frames is
+  "not measured").
+
+Not brought in line: its tests and golden files are written to these older rules. Do not take
+numbers or wording from it as the tool's.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -158,7 +173,8 @@ def frame_in(t: float, ms: float, a: float, b: float) -> bool:
 
 
 def frame_block(run: RunData, a: float, b: float) -> tuple[dict, float | None, float | None, int]:
-    """Frame statistics over [a, b): per-frame by present time, or per-second lines fully inside."""
+    """Frame statistics over [a, b): per-frame by present time, or per-second lines fully inside
+    (the pre-1.0.17 rule: see the module docstring for the tool's rule since 1.0.20)."""
     if run.frames is not None:
         sel = [(t, ms) for t, ms in run.frames if frame_in(t, ms, a, b)]
         st = frame_stats([ms for _, ms in sel]) if sel else empty_stats("exact_per_frame")

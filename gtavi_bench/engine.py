@@ -609,11 +609,13 @@ def run_once(ctx: Context, folder: str, warmup_pass: bool = False, warmup_before
         rs = rep.get("run_summary") or {}
         result.update(report=str(run_dir / "report.json"), schema_problems=problems, valid=rep["validity"]["valid"],
                       flags=[f["code"] for f in rep["validity"]["flags"]],
-                      shots_valid=rs.get("shots_valid"), shots_total=rs.get("shots_total"))
+                      shots_valid=rs.get("shots_valid"), shots_total=rs.get("shots_total"),
+                      # shots with frame data (what a person reads: "measured", never "valid")
+                      shots_measured=sum(1 for s in rep.get("shots") or [] if (s.get("frame_time") or {}).get("frames")))
         # ok: the run completed with a schema-valid report and at least one valid shot (a warm-up pass
         # only needs to complete: its shots are invalid by design)
         result["ok"] = failure is None and not problems and (warmup_pass or bool(rs.get("shots_valid")))
-        result["reason"] = failure or ("; ".join(problems) if problems else None) or             (None if result["ok"] else "no valid shot: " + ", ".join(sorted(set(result["flags"]))))
+        result["reason"] = failure or ("; ".join(problems) if problems else None) or             (None if result["ok"] else "every shot has a flag this prototype still counts against it: " + ", ".join(sorted(set(result["flags"]))))
     except Exception as e:  # noqa: BLE001
         result["reason"] = f"report not built: {e!r}"
     return result

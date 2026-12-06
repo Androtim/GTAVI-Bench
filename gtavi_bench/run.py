@@ -246,6 +246,6 @@ def launch(plan: dict, confirmed: bool = False, req: RunRequest | None = None, c
     measured = [r for r in results if not r.get("warmup_pass")]
     ok = bool(measured) and all(r["ok"] for r in measured)
     lines = [f"{Path(r['run_dir']).name}: {'ok' if r['ok'] else 'failed'}"
-             + (f", {r['shots_valid']}/{r['shots_total']} shots valid" if r.get("shots_total") and not r.get("warmup_pass") else "")
+             + (f", {r.get('shots_measured', 0)}/{r['shots_total']} shots measured" if r.get("shots_total") and not r.get("warmup_pass") else "")
              + (f" ({r['reason']})" if r.get("reason") else "") for r in results]
     return ok, "\n".join(lines) or "nothing ran"
