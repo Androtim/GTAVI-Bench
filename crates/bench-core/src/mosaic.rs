@@ -26,9 +26,11 @@ pub fn tiles(rep: &Value) -> Vec<(String, String)> {
         let id = s.get("id")?.as_str()?;
         let path = stills.iter().find(|p| crate::runfolder::still_shot_id(p).as_deref() == Some(id))?;
         let name = s.get("title").and_then(Value::as_str).unwrap_or(id);
-        let fps = s.pointer("/frame_time/mean_fps").and_then(Value::as_f64)
-            .map(|v| format!("{v:.1} fps average")).unwrap_or_else(|| "fps not measured".into());
-        let bad = if s.get("valid").and_then(Value::as_bool) == Some(false) { " (invalid)" } else { "" };
+        let mean = s.pointer("/frame_time/mean_fps").and_then(Value::as_f64);
+        let fps = mean.map(|v| format!("{v:.1} fps average")).unwrap_or_else(|| "fps not measured".into());
+        // no verdict words (Bench warns, it never invalidates): a measured shot an older report
+        // tagged invalid says it has warnings (their reasons are on the card and in the report)
+        let bad = if mean.is_some() && s.get("valid").and_then(Value::as_bool) == Some(false) { " (with warnings)" } else { "" };
         Some((path.to_string(), format!("{name}  \u{00b7}  {fps}{bad}")))
     }).collect()
 }
@@ -81,6 +83,10 @@ mod tests {
             "shots": [{"id": "a", "title": "Shot A", "frame_time": {"mean_fps": 33.33}}, {"id": "c"}, {"id": "b", "valid": false}]});
         let t = tiles(&rep);
         assert_eq!(t, vec![("stills/a.jpg".to_string(), "Shot A  \u{00b7}  33.3 fps average".to_string()),
-                           ("stills/b.jpg".to_string(), "b  \u{00b7}  fps not measured (invalid)".to_string())]);
+                           ("stills/b.jpg".to_string(), "b  \u{00b7}  fps not measured".to_string())]);
+        // a measured shot an older report tagged invalid: a warning, never "invalid"
+        let old = json!({"recording": {"video": {"stills": ["stills/a.jpg"]}},
+            "shots": [{"id": "a", "title": "Shot A", "valid": false, "frame_time": {"mean_fps": 33.33}}]});
+        assert_eq!(tiles(&old)[0].1, "Shot A  \u{00b7}  33.3 fps average (with warnings)");
     }
 }

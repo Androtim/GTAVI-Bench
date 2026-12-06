@@ -553,8 +553,9 @@ pub fn render(rep: &Value, backdrop: Option<&Rgb>, shots: &[(String, Rgb)], tool
         pills.push("PROVISIONAL".to_string());
     }
     if d.dropped > 0 {
-        // an invalid shot is only tagged (owner, 2026-12-05): it stays in the score
-        pills.push(format!("{} SHOT{} INVALID", d.dropped, if d.dropped == 1 { "" } else { "S" }));
+        // a shot an older Bench (before 1.0.11) tagged invalid: a warning with its reason on the
+        // tile and in the legend (Bench warns, it never invalidates); it stays in the score
+        pills.push(format!("{} SHOT{} WITH WARNINGS", d.dropped, if d.dropped == 1 { "" } else { "S" }));
     }
     if d.partial {
         let ns: Vec<String> = sc["not_scored_parts"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(|v| v.replace('_', " ").to_uppercase()).collect();
@@ -827,12 +828,17 @@ pub fn invalid_reason(code: &str) -> String {
     }
 }
 
-/// A dropped shot's reasons: its invalid-severity flags (the report's `validity.dropped_shots`,
-/// else its own flags whose run-level severity is invalid), at most two, then "+N".
-fn invalid_reasons(rep: &Value, shot: &Value) -> String {
+/// The reasons an older report (before 1.0.11) gave for tagging a measured shot invalid, as
+/// warnings: its own invalid-severity flags (the report's `validity.dropped_shots`, else its own
+/// flags whose run-level severity is invalid), at most two, then "+N"; empty when only the run's
+/// own flags tagged it (those are the legend's "whole run" warning rows).
+fn old_invalid_reasons(rep: &Value, shot: &Value) -> String {
     let id = shot["id"].as_str().unwrap_or("");
+    // the shot's own (segment) invalid flags; the run-wide ones are the legend's "whole run" rows
     let invalid_codes: Vec<&str> = rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
-        .filter(|f| f["severity"] == "invalid").filter_map(|f| f["code"].as_str()).collect();
+        .filter(|f| f["severity"] == "invalid")
+        .filter(|f| f.get("segments").and_then(Value::as_array).is_some_and(|a| !a.is_empty()))
+        .filter_map(|f| f["code"].as_str()).collect();
     let mut codes: Vec<String> = rep.pointer("/validity/dropped_shots").and_then(Value::as_array).into_iter().flatten()
         .filter(|d| d["id"] == id).flat_map(|d| d["codes"].as_array().cloned().unwrap_or_default())
         .filter_map(|c| c.as_str().map(String::from)).collect();
@@ -841,14 +847,7 @@ fn invalid_reasons(rep: &Value, shot: &Value) -> String {
             .filter_map(|f| f.as_str().or(f["code"].as_str()))
             .filter(|c| invalid_codes.contains(c)).map(String::from).collect();
     }
-    if codes.is_empty() {
-        // the run's own invalid flags (no segment): every shot carries them
-        codes = run_wide_invalid(rep).into_iter().map(|(c, _)| c).collect();
-    }
     codes.dedup();
-    if codes.is_empty() && f(shot, "/frame_time/mean_fps").is_none() {
-        codes.push("NOT_MEASURED".into());
-    }
     let mut words: Vec<String> = codes.iter().take(2).map(|c| invalid_reason(c)).collect();
     if codes.len() > 2 {
         words.push(format!("+{}", codes.len() - 2));
@@ -856,19 +855,12 @@ fn invalid_reasons(rep: &Value, shot: &Value) -> String {
     words.join(", ")
 }
 
-/// The run-wide invalid flags (severity invalid, no segment): (code, detail). They tag every shot;
-/// the card's legend names them (1.0.10: a run invalid for PRESET_MISMATCH showed no reason).
-pub fn run_wide_invalid(rep: &Value) -> Vec<(String, String)> {
-    rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
-        .filter(|f| f["severity"] == "invalid")
-        .filter(|f| f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()))
-        .filter_map(|f| Some((f["code"].as_str()?.to_string(), f["detail"].as_str().unwrap_or("").to_string()))).collect()
-}
-
-/// The run-wide warnings (severity warn, no segment): (code, detail), for the legend's WARNING rows.
+/// The run-wide warnings (no segment): (code, detail), for the legend's WARNING rows. An older
+/// report's "invalid" severity (before 1.0.11) is shown as a warning too: Bench warns, it never
+/// invalidates (owner, 2026-12-05).
 pub fn run_wide_warnings(rep: &Value) -> Vec<(String, String)> {
     rep.pointer("/validity/flags").and_then(Value::as_array).into_iter().flatten()
-        .filter(|f| f["severity"] == "warn")
+        .filter(|f| f["severity"] == "warn" || f["severity"] == "invalid")
         .filter(|f| f.get("segments").and_then(Value::as_array).is_none_or(|a| a.is_empty()))
         .filter_map(|f| Some((f["code"].as_str()?.to_string(), f["detail"].as_str().unwrap_or("").to_string()))).collect()
 }
@@ -885,6 +877,20 @@ pub fn shot_warnings(rep: &Value, shot: &Value) -> Vec<String> {
         .map(String::from).collect();
     out.dedup();
     out
+}
+
+/// A shot's warnings in plain words for its WARNING badge and legend row: its warn-severity flags
+/// ([`shot_warnings`]), then, on a measured shot an older report (before 1.0.11) tagged invalid,
+/// that report's own reasons for it, as warnings.
+fn shot_warn_words(rep: &Value, shot: &Value) -> String {
+    let mut words: Vec<String> = shot_warnings(rep, shot).iter().map(|c| invalid_reason(c)).collect();
+    if shot["valid"] == false && f(shot, "/frame_time/mean_fps").is_some() {
+        let old = old_invalid_reasons(rep, shot);
+        if !old.is_empty() && !words.contains(&old) {
+            words.push(old);
+        }
+    }
+    words.join(", ")
 }
 
 /// The plain-words meaning of a badge (from the flag table in DESIGN.md).
@@ -911,9 +917,6 @@ struct Strip {
     cols: usize,
     /// a layout preview (`layout_preview` in the report): no fps, a hero chip
     preview: bool,
-    /// the run's own invalid reasons in plain words ("preset mismatch (PRESET_MISMATCH): ..."),
-    /// shown on the legend's Invalid line
-    run_wide: Vec<String>,
     /// the run's own warnings (no shot) in plain words, each a legend row (owner, 2026-12-05: "i
     /// don't want any stealth invalidation"): "settings uncontrolled (SETTINGS_UNCONTROLLED): ..."
     run_warn: Vec<String>,
@@ -923,9 +926,6 @@ struct StripShot {
     id: String,
     name: String,
     fps: Option<f64>,
-    valid: bool,
-    /// why an invalid shot was left out, in plain words (the legend's Invalid line)
-    reasons: String,
     hero: bool,
     /// small amber warning chips on the thumbnail (INPUT, STREAMING, STALL; [`shot_chips`]; WARNING
     /// for the shot's other warnings)
@@ -952,20 +952,17 @@ impl Strip {
             id: s["id"].as_str().unwrap_or("").to_string(),
             name: s["title"].as_str().filter(|t| !t.is_empty()).or(s["id"].as_str()).unwrap_or("shot").to_string(),
             fps: f(s, "/frame_time/mean_fps"),
-            valid: s["valid"] == true,
-            reasons: if s["valid"] == true { String::new() } else { invalid_reasons(rep, s) },
             hero: is_hero(s),
             chips: {
                 let mut c = shot_chips(s);
-                if !shot_warnings(rep, s).is_empty() {
+                if !shot_warn_words(rep, s).is_empty() {
                     c.push(WARNING);
                 }
                 c
             },
-            warns: shot_warnings(rep, s).iter().map(|c| invalid_reason(c)).collect::<Vec<_>>().join(", "),
+            warns: shot_warn_words(rep, s),
         }).collect();
         let words = |(c, d): (String, String)| if d.is_empty() { format!("{} ({c})", invalid_reason(&c)) } else { format!("{} ({c}): {d}", invalid_reason(&c)) };
-        let run_wide = run_wide_invalid(rep).into_iter().map(words).collect();
         let run_warn = run_wide_warnings(rep).into_iter().map(words).collect();
         if shots.is_empty() {
             return None;
@@ -973,14 +970,14 @@ impl Strip {
         // 10-12 shots: two rows of 5-6; 16: two rows of 8
         let rows = shots.len().div_ceil(8).clamp(1, 3);
         let cols = shots.len().div_ceil(rows);
-        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some(), run_wide, run_warn })
+        Some(Strip { shots, rows, cols, preview: rep.get("layout_preview").is_some(), run_warn })
     }
 
     /// The legend: only the badges that appear on this card (deduplicated, in a fixed order:
-    /// INPUT, STREAMING, STALL, Invalid), each with its meaning. The Invalid line names each
-    /// invalid shot and why (owner, 2026-12-04; since 1.0.10 a tag only, and the run's own reasons
-    /// come first): "a tag only: ... — whole run: ...; City
-    /// centre intersection: scene not ready; Swamp: camera moved". Empty when none is shown.
+    /// INPUT, STREAMING, STALL, WARNING), each with its meaning; one WARNING row per run-wide
+    /// warning and per warned shot, with its reason. An older report's invalid tags are among the
+    /// warnings (no Invalid row since 1.0.21: Bench warns, it never invalidates). Empty when none
+    /// is shown.
     fn legend(&self) -> Vec<(&'static str, String)> {
         if self.preview {
             return vec![];
@@ -996,24 +993,6 @@ impl Strip {
         for (i, r) in warn_rows.into_iter().enumerate() {
             out.push((WARNING, if i == 0 { format!("{} \u{2014} {r}", chip_meaning(WARNING)) } else { r }));
         }
-        let invalid: Vec<(&'static str, String)> = [INVALID].into_iter()
-            .filter(|_| !self.run_wide.is_empty() || self.shots.iter().any(|s| !s.valid && s.fps.is_some()))
-            .map(|k| {
-                let mut m = chip_meaning(k).to_string();
-                if k == INVALID {
-                    // the whole run's reasons first ("whole run: preset mismatch (PRESET_MISMATCH): ..."),
-                    // then each shot's own
-                    let mut why: Vec<String> = self.run_wide.iter().map(|r| format!("whole run: {r}")).collect();
-                    let run_words: Vec<String> = self.run_wide.iter().map(|r| r.split(" (").next().unwrap_or("").to_string()).collect();
-                    why.extend(self.shots.iter().filter(|s| !s.valid && s.fps.is_some() && !s.reasons.is_empty() && !run_words.contains(&s.reasons))
-                        .map(|s| format!("{}: {}", s.name, s.reasons)));
-                    if !why.is_empty() {
-                        m = format!("{m} \u{2014} {}", why.join("; "));
-                    }
-                }
-                (k, m)
-            }).collect();
-        out.extend(invalid);
         out
     }
 
@@ -1081,11 +1060,6 @@ impl Strip {
                     let cw = chip_draw(c, fonts, cx, y + ih - 17.0, chip, AMBER);
                     cx += cw + 4.0;
                 }
-            }
-            if !sh.valid && sh.fps.is_some() && !self.preview {
-                // (a report made before 1.0.11, when flags could still invalidate) the red Invalid chip only, the numbers undimmed (a tag: owner, 2026-12-05); the
-                // reason is in the legend
-                chip_draw(c, fonts, x + 5.0, y + 5.0, INVALID, RED);
             }
         }
     }
@@ -1486,8 +1460,11 @@ mod tests {
         assert!(crate::portwatch::report_mismatches(&exact).is_none());
     }
 
+    /// 1.0.19 review: a report made before 1.0.11 (when flags could still invalidate) showed a red
+    /// "Invalid" chip on its shots. Bench warns, it never invalidates: those shots get the amber
+    /// WARNING badge with the old report's reasons, and no Invalid chip or legend row anywhere.
     #[test]
-    fn an_invalid_shot_has_the_red_chip_and_its_reason_is_in_the_legend() {
+    fn an_older_reports_invalid_shot_is_a_warning_with_its_reason() {
         let rep = json!({
             "validity": {"valid": true, "flags": [
                 {"code": "SHOT_NOT_READY", "severity": "invalid", "detail": "x", "segments": ["seg-a"]},
@@ -1501,44 +1478,52 @@ mod tests {
                 {"id": "swamp", "title": "Swamp", "valid": false, "flags": ["CAMERA_OVERRIDDEN", "IMAGE_SOFTENED", "FOCUS_UNAVAILABLE"], "frame_time": {"mean_fps": 38.0}},
                 {"id": "beach", "title": "Beach", "valid": true, "flags": [], "frame_time": {"mean_fps": 50.0}}]});
         let leg = legend_of(&rep);
-        let inv = leg.iter().find(|(k, _)| *k == INVALID).expect("an Invalid line");
-        assert_eq!(inv.1, "a tag only: the shot's numbers are shown and still count in the score \u{2014} City centre intersection: scene not ready; \
-                           Swamp: camera moved, image softened, +1");
-        // only invalid-severity flags give a reason (LONG_STALL is a warning: its own STALL badge)
-        assert!(!inv.1.contains("stall"), "{}", inv.1);
+        assert!(!leg.iter().any(|(k, _)| *k == INVALID), "no Invalid row: {leg:?}");
+        let warn: Vec<&String> = leg.iter().filter(|(k, _)| *k == WARNING).map(|(_, m)| m).collect();
+        assert_eq!(warn, [&format!("{} \u{2014} City centre intersection: scene not ready", chip_meaning(WARNING)),
+                          &"Swamp: camera moved, image softened, +1".to_string()]);
+        // the stall keeps its own STALL badge and is not repeated as a warning reason
+        assert!(!warn.iter().any(|m| m.contains("stall")), "{warn:?}");
         assert_eq!(invalid_reason("STREAMING_NOT_READY"), "streaming not ready");
-        // the tile: a red chip on the dropped shot, none on the valid one
-        let png = render(&rep, None, &[], "t").unwrap();
         let t = Strip::of(&rep).unwrap();
+        assert!(t.shots[0].chips.contains(&WARNING) && t.shots[0].chips.contains(&"STALL"));
+        assert!(t.shots[1].chips.contains(&WARNING));
+        assert!(t.shots[2].chips.is_empty(), "nothing on the shot without warnings");
+        // the tiles: no red chip anywhere; the numbers stay
+        let png = render(&rep, None, &[], "t").unwrap();
         let (tw, sy) = (t.tile_w(), TOP_BAND + 322.0 + 18.0 + 44.0);
         let red = |col: f32| count_colour(&png, RED, (34.0 + 32.0 + col * (tw + STRIP_GAP), sy, 34.0 + 32.0 + col * (tw + STRIP_GAP) + 60.0, sy + 20.0), 40);
-        assert!(red(0.0) > 20 && red(1.0) > 20, "red chips on the dropped shots: {} {}", red(0.0), red(1.0));
-        assert_eq!(red(2.0), 0, "no chip on the valid shot");
+        assert_eq!((red(0.0), red(1.0), red(2.0)), (0, 0, 0), "no red Invalid chip");
+        assert_eq!(t.shots.iter().map(|s| s.fps).collect::<Vec<_>>(), vec![Some(41.0), Some(38.0), Some(50.0)]);
+        // the pill under the tiles says warnings, not invalid
+        assert_eq!(score::display(&rep).dropped, 1);
     }
 
     /// 1.0.8: a run invalid for a run-wide flag (PRESET_MISMATCH, no segment) showed every shot
-    /// Invalid, "Not measured" and no reason. Now the reason is on the legend and every number stays.
+    /// Invalid, "Not measured" and no reason. Now the reason is a whole-run warning on the legend
+    /// and every number stays.
     #[test]
-    fn a_run_wide_invalid_flag_is_named_on_the_card_and_the_numbers_stay() {
+    fn a_run_wide_invalid_flag_of_an_older_report_is_a_named_warning_and_the_numbers_stay() {
         let rep = json!({
             "validity": {"valid": false, "flags": [
                 {"code": "PRESET_MISMATCH", "severity": "invalid", "detail": "upscaler: run 'dlss', wanted 'fsr'"}]},
-            "score": {"version": score::VERSION, "total": 812, "status": "complete", "provisional": true,
-                      "provisional_reasons": ["the run is invalid (PRESET_MISMATCH)"], "playable_pct": 140.2, "mean_fps": 42.06, "parts": []},
+            "score": {"version": score::VERSION, "total": 812, "status": "complete", "provisional": false,
+                      "playable_pct": 140.2, "mean_fps": 42.06, "parts": []},
             "shots": [
                 {"id": "city", "title": "City centre intersection", "valid": false, "flags": [], "frame_time": {"mean_fps": 41.0}},
                 {"id": "beach", "title": "Beach", "valid": false, "flags": [], "frame_time": {"mean_fps": 50.0}}]});
         let leg = legend_of(&rep);
-        let inv = leg.iter().find(|(k, _)| *k == INVALID).expect("an Invalid line");
-        assert!(inv.1.contains("whole run: preset mismatch (PRESET_MISMATCH): upscaler: run 'dlss', wanted 'fsr'"), "{}", inv.1);
-        assert!(!inv.1.contains("City centre"), "the run's reason is not repeated per shot: {}", inv.1);
+        assert!(!leg.iter().any(|(k, _)| *k == INVALID), "{leg:?}");
+        assert_eq!(leg.len(), 1, "{leg:?}");
+        assert_eq!(leg[0].0, WARNING);
+        assert!(leg[0].1.contains("whole run: preset mismatch (PRESET_MISMATCH): upscaler: run 'dlss', wanted 'fsr'"), "{}", leg[0].1);
+        assert!(!leg[0].1.contains("City centre"), "the run's reason is not repeated per shot: {}", leg[0].1);
         let t = Strip::of(&rep).unwrap();
-        assert_eq!(t.shots[0].reasons, "preset mismatch");
+        assert_eq!(t.shots[0].warns, "", "the run's own reason is on the whole-run row only");
         assert_eq!(t.shots.iter().map(|s| s.fps).collect::<Vec<_>>(), vec![Some(41.0), Some(50.0)]);
         assert_eq!(best_shot_fps(&rep), Some((50.0, "Beach".to_string())));
         assert!(render(&rep, None, &[], "t").is_ok());
     }
-
     #[test]
     fn badges_are_half_transparent() {
         assert!(CHIP_ALPHA > 0.4 && CHIP_ALPHA < 0.7 && CHIP_ALPHA < 1.0);

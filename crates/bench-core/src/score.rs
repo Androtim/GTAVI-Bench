@@ -730,7 +730,8 @@ pub fn display(rep: &Value) -> Display {
     }
     let dropped = dropped_count(rep);
     if dropped > 0 {
-        q.push(format!("{dropped} shot{} flagged invalid", if dropped == 1 { "" } else { "s" }));
+        // shots an older Bench (before 1.0.11) tagged invalid: warnings, never a verdict
+        q.push(format!("{dropped} shot{} with warnings", if dropped == 1 { "" } else { "s" }));
     }
     let qualifier = if q.is_empty() { String::new() } else { format!("({})", q.join("; ")) };
     let headline = match total {
@@ -1044,7 +1045,7 @@ mod tests {
         assert_eq!(sc["shots_scored"], base["shots_scored"], "the invalid shot stays in the score");
         assert_eq!(sc["shots_left_out"], base["shots_left_out"], "only the shot without frames is out");
         let d = display(&r);
-        assert_eq!((d.dropped, d.qualifier.as_str()), (1, "(1 shot flagged invalid)"));
+        assert_eq!((d.dropped, d.qualifier.as_str()), (1, "(1 shot with warnings)"));
         assert!(!d.notes.iter().any(|n| n.contains("left out: invalid")), "{:?}", d.notes);
     }
 

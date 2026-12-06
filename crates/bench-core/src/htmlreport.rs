@@ -243,7 +243,8 @@ fn shots_table(rep: &Value, assets: &Assets) -> String {
     h += "</table>";
     // the legend: only the badges shown above, each in plain words
     for (label, meaning) in crate::card::legend_of(rep) {
-        let cls = if label == crate::card::INVALID { "chip-input chip-invalid" } else { "chip-input" };
+        // (no Invalid badge since 1.0.21: an older report's invalid tags are WARNING rows)
+        let cls = "chip-input";
         h += &format!("<p class=dim><span class=\"{cls}\" style=\"margin:0 8px 0 0\">{label}</span>{}</p>", esc(&meaning));
     }
     h
