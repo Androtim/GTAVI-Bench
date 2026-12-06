@@ -106,7 +106,7 @@ impl VendorFacts {
         let det = self.detected.map(|v| v.name()).unwrap_or("unknown");
         Some(match self.used {
             Some(u) => format!("TEST OVERRIDE: the graphics card maker is taken as {} ({from}); this computer's main card is {det}. \
-                               The report is flagged {FLAG_VENDOR_OVERRIDDEN} (invalid): such a run is a test of the tool, not a result.", u.name()),
+                               The report is flagged {FLAG_VENDOR_OVERRIDDEN} (a warning): such a run is a test of the tool, not a result.", u.name()),
             None => self.override_error.clone().unwrap_or_default(),
         })
     }
@@ -1940,7 +1940,7 @@ mod tests {
         assert_eq!(f.record(), json!({"detected": "nvidia", "used": "amd", "overridden": true, "override_source": "--gpu-vendor"}));
         let l = f.override_line().unwrap();
         assert!(l.starts_with("TEST OVERRIDE: the graphics card maker is taken as AMD (--gpu-vendor); this computer's main card is NVIDIA."), "{l}");
-        assert!(l.contains(FLAG_VENDOR_OVERRIDDEN) && l.contains("(invalid)"), "{l}");
+        assert!(l.contains(FLAG_VENDOR_OVERRIDDEN) && l.contains("(a warning)") && !l.contains("invalid"), "{l}");
         assert_eq!(override_stamp(&f.record()).unwrap(), "TEST: AMD assumed on NVIDIA (GPU_VENDOR_OVERRIDDEN)");
         // an empty value is no override; a bad one is refused, never guessed
         assert!(!VendorFacts::new(None, Some(("  ", "[dev] gpu_vendor"))).overridden());
