@@ -7,6 +7,7 @@ and versions follow [Semantic Versioning](https://semver.org/). The version is s
 ## [Unreleased]
 
 - **Developer: the title-press probe** (`launch --probe-title-press`, hidden, off by default; docs/DESIGN.md "The title-press probe"). On a key-file port it reads the title's memory at rest and while A is held through the key file, before Bench's first press, and writes `title-press-probe.json` (the pad field's candidates, the edge, the store sites); `probe-draft` turns it into a draft `title_press` map entry. Reads only; a warning in the report (`TITLE_PRESS_PROBE`, `TITLE_PRESS_PROBE_FAILED`), never a refusal. Not run in game.
+- **A run the watchdog has ended gets no late files beside its report.** When the run's own close path finished after the watchdog had already written the report, it still wrote `stills.json`, `video-markers.json` and a copy of `play-log.log` at the top of the run folder, which the report did not reflect. It now writes none of them once the watchdog has fired (the events it logs were already limited in 1.0.19). Unverified in game; no test covers the late path end to end.
 
 ## [1.0.20] - 2026-12-06
 

@@ -5631,7 +5631,10 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         if ctx.evidence_screenshot {
             doc["evidence"] = evidence_screenshot(&ctx, &run_dir, evidence_frame, &ev);
         }
-        let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
+        // once the watchdog has finalised the run folder, this late thread writes no file beside its report
+        if !wd.fired() {
+            let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&doc).unwrap_or_default());
+        }
         ev.ev(json!({"event": "stills", "taken": all.len() - errors.len(), "errors": errors.len(), "contact_sheet": contact,
                      "hero": doc["hero"]["file"], "grab_ms_median": doc["grab_ms"]["median"], "grab_ms_max": doc["grab_ms"]["max"]}));
         // a still that was not a fresh frame at its time is said so (late after a stall, or the
@@ -5991,7 +5994,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             let shot_names: Vec<(String, String)> = defs::path_shots(&ctx.path.data).iter()
                 .map(|s| (vstr(&s["id"]), s["title"].as_str().map(String::from).unwrap_or_else(|| vstr(&s["id"])))).collect();
             let vm = bench_win::video::video_markers(&marks, t, res.duration_s, &shot_names);
-            let _ = std::fs::write(run_dir.join("video-markers.json"), serde_json::to_string_pretty(&vm).unwrap_or_default());
+            if !wd.fired() {
+                let _ = std::fs::write(run_dir.join("video-markers.json"), serde_json::to_string_pretty(&vm).unwrap_or_default());
+            }
         }
         // a measured shot with no still from the window gets one from the video (the last resort)
         if let (Some(doc), Some(t), true) = (stills_doc.as_mut(), res.start_epoch, res.status == "recorded") {
@@ -6008,7 +6013,9 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
             format!("no video to take it from ({}{})", video_status, video_error.as_deref().map(|e| format!(": {e}")).unwrap_or_default())
         };
         let missing = stills_missing(doc, &still_segs, &no_video, &ev);
-        let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&*doc).unwrap_or_default());
+        if !wd.fired() {
+            let _ = std::fs::write(run_dir.join("stills.json"), serde_json::to_string_pretty(&*doc).unwrap_or_default());
+        }
         if !missing.is_empty() {
             pr.warnings.push(format!("{} shot(s) have no still: {}", missing.len(), missing.join("; ")));
         }
@@ -6029,7 +6036,7 @@ fn run_once(ctx: &Ctx, ctl: &Arc<RunCtl>, sink: &Arc<dyn RunSink>, delivery: &Ar
         _ => st::Status { stage: st::Stage::Reporting, wait_so_far_s: Some(0.0), ..Default::default() },
     };
     pr.send(RunPhase::Reporting, "Writing the report", None, None, None, None, None, reporting);
-    if let Some(p) = play_log.as_ref().filter(|p| p.is_file()) {
+    if let Some(p) = play_log.as_ref().filter(|p| p.is_file() && !wd.fired()) {
         let _ = std::fs::copy(p, run_dir.join("play-log.log"));
     }
     let meta = make_meta(video_now(&video_status, &video_error, &video_result), &overlay_status, &overlay_error, &external_tools, &present_trace,
