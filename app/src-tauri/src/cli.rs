@@ -450,10 +450,31 @@ fn print_detection(out: &mut dyn Write, d: &LayerDetection) -> std::io::Result<(
     if !d.capabilities.is_empty() {
         writeln!(out, "  capabilities:")?;
         for c in &d.capabilities {
-            writeln!(out, "    {} [{:?}]: {}", c.name, c.state, c.note)?;
+            writeln!(out, "    {} [{}]: {}", c.name, capability_word(c.state, &d.profile_status), c.note)?;
         }
     }
     Ok(())
+}
+
+/// A capability's label in `detect`: "Works" only on a profile validated in game (status
+/// supported, reference or partial); on any other profile (unverified, generic, fallback, stub) a
+/// capability Bench can drive says the profile's own status instead ("Unverified"), never "Works".
+fn capability_word(state: CapabilityState, profile_status: &str) -> String {
+    match state {
+        CapabilityState::Works if !matches!(profile_status, "supported" | "reference" | "partial" | "ready") => {
+            let mut w = profile_status.trim().to_string();
+            if w.is_empty() {
+                return "Unverified".into();
+            }
+            if let Some(first) = w.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            w
+        }
+        CapabilityState::Works => "Works".into(),
+        CapabilityState::Degraded => "Degraded".into(),
+        CapabilityState::Missing => "Missing".into(),
+    }
 }
 
 struct ConsoleSink {
@@ -820,5 +841,31 @@ mod tests {
         assert!(launch(&["--stills-mosaic"]).unwrap().mosaic);
         assert!(launch(&["--no-mosaic"]).unwrap().no_mosaic);
         assert!(launch(&["--mosaic", "--no-mosaic"]).is_err());
+    }
+
+    /// 1.0.19 review: `detect` printed "Launch with settings [Works]" for larp, whose profile is
+    /// unverified in game. "Works" only on a profile validated in game; else its own status word.
+    #[test]
+    fn detect_never_says_works_for_an_unverified_profile() {
+        assert_eq!(capability_word(CapabilityState::Works, "unverified"), "Unverified");
+        assert_eq!(capability_word(CapabilityState::Works, "generic"), "Generic");
+        assert_eq!(capability_word(CapabilityState::Works, ""), "Unverified");
+        assert_eq!(capability_word(CapabilityState::Works, "supported"), "Works");
+        assert_eq!(capability_word(CapabilityState::Works, "reference"), "Works");
+        // what Bench cannot do is said as before, whatever the profile's status
+        assert_eq!(capability_word(CapabilityState::Missing, "unverified"), "Missing");
+        assert_eq!(capability_word(CapabilityState::Degraded, "unverified"), "Degraded");
+        let d = LayerDetection {
+            path: "C:\\Users\\Alex\\larp\\larp.exe".into(), kind: LayerKind::Build, exe: None, family: "larp".into(), profile_id: "larp".into(),
+            profile_title: "larp".into(), profile_status: "unverified".into(), confidence: Confidence::High, score: 5,
+            support: Support { level: SupportLevel::Partial, reasons: vec![], suggestion: None, elevate: None },
+            capabilities: vec![Capability { name: "Launch with settings".into(), state: CapabilityState::Works, note: "5 of the nine benchmark settings applied".into() }],
+            facts: vec![], evidence: vec![],
+        };
+        let mut out = Vec::new();
+        print_detection(&mut out, &d).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("Launch with settings [Unverified]:"), "{text}");
+        assert!(!text.contains("[Works]"), "{text}");
     }
 }
