@@ -284,6 +284,13 @@ pub async fn seed_play_cache<R: Runtime>(app: AppHandle<R>, state: State<'_, App
     .await
 }
 
+/// Stop the play-cache copy `seed_play_cache` is making (the launcher's Stop during the copy).
+/// Quick (sets a flag), so it runs on the calling thread: it never waits behind the copy.
+#[tauri::command]
+pub fn cancel_seed(state: State<'_, AppState>) -> ServiceResult<()> {
+    state.svc.cancel_seed()
+}
+
 #[tauri::command]
 pub async fn shots(state: State<'_, AppState>) -> ServiceResult<Vec<ShotInfo>> {
     off_main(state.svc.clone(), |s| s.shots()).await
@@ -501,6 +508,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
         old_caches,
         remove_cache,
         seed_play_cache,
+        cancel_seed,
         shots,
         shot_sets,
         start_run,

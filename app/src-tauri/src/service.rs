@@ -85,6 +85,13 @@ pub trait Service: Send + Sync + 'static {
         Err(ServiceError::new("not-implemented", "Copying the play cache needs the real service."))
     }
 
+    /// Stop the play-cache copy [`Service::seed_play_cache`] is making (the launcher's Stop): it
+    /// ends at its next file, removes its own folder and leaves the Bench cache as it was. Nothing
+    /// to stop is not an error.
+    fn cancel_seed(&self) -> ServiceResult<()> {
+        Ok(())
+    }
+
     /// Shader cache folders idle for `[retention] cache_days` (docs/DESIGN.md, "Disk use"), biggest
     /// first; the cache of `layer` (the launcher's current port) is never listed. Removes nothing.
     fn old_caches(&self, _layer: Option<&Path>) -> ServiceResult<Vec<bench_core::retention::CacheFolder>> {

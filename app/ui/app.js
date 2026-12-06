@@ -246,8 +246,11 @@ To run it exactly: ${ne.hint}` : ""),
       $("cache-banner").classList.toggle("ok", !!b.ok);
       $("cache-dot").className = `dot ${b.ok ? "green" : "amber"}`;
       $("cache-text").textContent = b.message;
-      // no "Run anyway" here: Run itself asks (owner, 2026-12-04)
-      $("cache-choice").replaceChildren(b.choiceText);
+      // no "Run anyway" here: Run itself asks (owner, 2026-12-04). While the play cache is copied,
+      // Stop ends the copy (the cache stays as it was) and Run does not go on to start the game
+      const stopping = !!(st.seeding && st.seeding.stopping);
+      $("cache-choice").replaceChildren(b.choiceText, ...(b.state === "seeding" ? [" ", el("button", Object.assign({ class: "btn", id: "seed-stop",
+        onclick: stopSeed }, stopping ? { disabled: "" } : {}), stopping ? "Stopping…" : "Stop")] : []));
     }
     if (st.cache) st.lastCacheState = st.cache.state;
     // every warning the run would start with that is not shown above (owner, 2026-12-05)
@@ -575,9 +578,19 @@ To run it exactly: ${ne.hint}` : ""),
     st.seeding = null;
     if (r.ok) st.cache = r.ok.cache;
     const ok = !!(r.ok && r.ok.ok);
-    if (!ok) showMissing([r.err ? r.err.message : r.ok.message], "Couldn't copy the play cache:");
+    // stopped by the user: not an error, nothing to show; the caller does not go on to the run
+    const stopped = !!(r.ok && r.ok.stopped);
+    if (!ok && !stopped) showMissing([r.err ? r.err.message : r.ok.message], "Couldn't copy the play cache:");
     render();
-    return ok;
+    return stopped ? "stopped" : ok;
+  }
+
+  // Stop during the copy: the copy ends at its next file and removes what it copied
+  function stopSeed() {
+    if (!st.seeding || st.seeding.stopping) return;
+    st.seeding = Object.assign({}, st.seeding, { stopping: true });
+    render();
+    call("cancel_seed");
   }
 
   // ---------------------------------------------------------------- run
@@ -586,8 +599,9 @@ To run it exactly: ${ne.hint}` : ""),
     if (d.action === "blocked") { render(); return; }   // greyed out: checking, or an unsupported port
     if (d.action === "missing") { showMissing(d.items); return; }
     if (d.action === "seed") {
-      // the play cache first, then the warm-up decision on what the cache is now
-      await seedPlay();
+      // the play cache first, then the warm-up decision on what the cache is now; Stop during
+      // the copy ends there (no game is started)
+      if (await seedPlay() === "stopped") return;
       st.seedTried = true;
       try { await run(choice, confirmed); } finally { st.seedTried = false; }
       return;
@@ -989,7 +1003,7 @@ To run it exactly: ${ne.hint}` : ""),
     await T.event.listen("run-finished", (e) => onFinished(e.payload));
     await T.event.listen("play-seed-progress", (e) => {
       if (!st.seeding) return;
-      st.seeding = { done: e.payload.doneBytes, total: e.payload.totalBytes };
+      st.seeding = { done: e.payload.doneBytes, total: e.payload.totalBytes, stopping: st.seeding.stopping };
       render();
     });
 

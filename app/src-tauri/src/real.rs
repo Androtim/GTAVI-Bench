@@ -77,6 +77,9 @@ pub struct RealService {
     pub(crate) home: PathBuf,
     pub(crate) opts: TestOptions,
     pub(crate) current: Arc<Mutex<Option<Arc<RunCtl>>>>,
+    /// Stop pressed while the launcher copies the play cache ([`Service::cancel_seed`]): the copy
+    /// stops at its next file and removes its own folder; the Bench cache stays as it was.
+    pub(crate) seed_cancel: Arc<AtomicBool>,
 }
 
 pub struct RunCtl {
@@ -146,7 +149,7 @@ impl RealService {
             Some(d) => Source::dir(d.clone()),
             None => Source::embedded(),
         };
-        Self { src, home, opts, current: Arc::new(Mutex::new(None)) }
+        Self { src, home, opts, current: Arc::new(Mutex::new(None)), seed_cancel: Arc::new(AtomicBool::new(false)) }
     }
 
     pub fn config_path(&self) -> PathBuf {
@@ -1111,7 +1114,13 @@ impl Service for RealService {
         if self.current.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
             return Err(err("busy", "A run is going: the shader cache is in use."));
         }
-        let r = crate::prewarmrun::seed_from_play(&offer, &det.profile, &exe, &settings, &cache_dir, &croot, &registry, game_exe.as_deref(), progress, &|| false);
+        // Stop in the launcher (cancel_seed) ends the copy at its next file; a Stop pressed before
+        // this copy began does not carry over to it
+        self.seed_cancel.store(false, Ordering::SeqCst);
+        let cancel = self.seed_cancel.clone();
+        let r = crate::prewarmrun::seed_from_play(&offer, &det.profile, &exe, &settings, &cache_dir, &croot, &registry, game_exe.as_deref(), progress,
+                                                  &|| cancel.load(Ordering::SeqCst));
+        let stopped = r["ok"] != true && cancel.swap(false, Ordering::SeqCst);
         let after = self.cache_state(&det.profile, Some(&exe), &settings, &cache_dir, &home, game_exe.as_deref(), None);
         let mut cache = cache_check(&after);
         if cache.state != CacheState::Warm {
@@ -1120,11 +1129,18 @@ impl Service for RealService {
         let n = |k: &str| r[k].as_u64().unwrap_or(0);
         let message = if r["ok"] == true {
             format!("Copied {} MB from your play cache in {:.0} s.", n("copied_bytes") / 1_000_000, r["seconds"].as_f64().unwrap_or(0.0).max(1.0))
+        } else if stopped {
+            "The copy was stopped; the shader cache is as it was before it.".to_string()
         } else {
             format!("The play cache could not be copied: {}", r["error"].as_str().unwrap_or("unknown error"))
         };
         Ok(PlaySeedResult { ok: r["ok"] == true, message, copied_files: n("copied_files"), copied_bytes: n("copied_bytes"), skipped: n("skipped"),
-                            seconds: r["seconds"].as_f64().unwrap_or(0.0), cache })
+                            seconds: r["seconds"].as_f64().unwrap_or(0.0), cache, stopped })
+    }
+
+    fn cancel_seed(&self) -> ServiceResult<()> {
+        self.seed_cancel.store(true, Ordering::SeqCst);
+        Ok(())
     }
 
     fn start_run(&self, req: RunRequest, sink: Arc<dyn RunSink>) -> ServiceResult<RunHandle> {

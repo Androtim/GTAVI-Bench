@@ -371,6 +371,9 @@ pub struct PlaySeedResult {
     pub skipped: u64,
     pub seconds: f64,
     pub cache: ShaderCacheCheck,
+    /// Stop was pressed during the copy: nothing was copied and the cache is as it was (not an error)
+    #[serde(default)]
+    pub stopped: bool,
 }
 
 // ---------------------------------------------------------------- runs
